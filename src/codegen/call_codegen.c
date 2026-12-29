@@ -2446,6 +2446,141 @@ static bool lower_strconv_call(CodeGenerator* codegen, TypeChecker* checker, AST
     return false;
 }
 
+static ValueInfo* lower_errors_new(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                   CallExprNode* call) {
+    // errors.New(string) -> error. Box the message into a heap goo_error and
+    // store its pointer (as i8*) in the nullable error handle.
+    if (!call->args) {
+        codegen_error(codegen, expr->pos, "errors.New: expected a string argument");
+        return NULL;
+    }
+    ValueInfo* msg = codegen_generate_expression(codegen, checker, call->args);
+    if (!msg) return NULL;
+    LLVMValueRef msg_val = msg->llvm_value;
+    if (msg->is_lvalue && msg->goo_type) {
+        LLVMTypeRef mt = codegen_type_to_llvm(codegen, msg->goo_type);
+        if (mt) msg_val = LLVMBuildLoad2(codegen->builder, mt, msg_val, "errnew_msg");
+    }
+    value_info_free(msg);
+
+    LLVMValueRef from_str = LLVMGetNamedFunction(codegen->module, "goo_error_from_string");
+    if (!from_str) { codegen_error(codegen, expr->pos, "goo_error_from_string not found in module"); return NULL; }
+    LLVMTypeRef from_str_ty = LLVMGlobalGetValueType(from_str);
+    LLVMValueRef args1[] = { msg_val };
+    LLVMValueRef handle = LLVMBuildCall2(codegen->builder, from_str_ty, from_str, args1, 1, "errnew_box");
+
+    Type* err_type = type_checker_error_type(checker);
+    LLVMTypeRef err_llvm = codegen_type_to_llvm(codegen, err_type);
+    LLVMValueRef err_val = LLVMGetUndef(err_llvm);
+    err_val = LLVMBuildInsertValue(codegen->builder, err_val,
+                                   codegen_nullable_flag_const(codegen, 0), 0, "en.has_value");
+    err_val = LLVMBuildInsertValue(codegen->builder, err_val, handle, 1, "en.ptr");
+    return value_info_new(NULL, err_val, err_type);
+}
+
+static ValueInfo* lower_errors_is(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                  CallExprNode* call) {
+    // errors.Is(err, target) -> bool. An error value is
+    // {i1 has_value, i8* handle}; the handle IS the identity, and a
+    // nil error carries a null handle, so passing the two handles
+    // to the runtime covers the nil cases without a separate test
+    // here. Mirrors the Unwrap arm below.
+    if (!call->args || !call->args->next) {
+        codegen_error(codegen, expr->pos,
+                      "errors.Is: expected (error, error) -> bool");
+        return NULL;
+    }
+    LLVMTypeRef is_i8p = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
+    LLVMValueRef handles[2];
+    ASTNode* ia = call->args;
+    for (int k = 0; k < 2; k++, ia = ia->next) {
+        // A bare `nil` argument is NOT an error-shaped value —
+        // evaluating it yields nothing to extract a field from, so
+        // the extract below would fault on it. Its handle is simply
+        // null, which is exactly what the runtime's nil cases read.
+        // The shared codegen_emit_fixed_call_arg carries the same
+        // nil-literal pre-arm for the same reason.
+        if (ia->type == AST_LITERAL &&
+            ((LiteralNode*)ia)->literal_type == TOKEN_NIL) {
+            handles[k] = LLVMConstNull(is_i8p);
+            continue;
+        }
+        ValueInfo* iv = codegen_generate_expression(codegen, checker, ia);
+        if (!iv) return NULL;
+        LLVMValueRef loaded = iv->llvm_value;
+        if (iv->is_lvalue && iv->goo_type) {
+            LLVMTypeRef it = codegen_type_to_llvm(codegen, iv->goo_type);
+            if (it) loaded = LLVMBuildLoad2(codegen->builder, it, loaded, "is_load");
+        }
+        value_info_free(iv);
+        handles[k] = LLVMBuildExtractValue(codegen->builder, loaded, 1, "is.handle");
+    }
+    LLVMValueRef is_fn = LLVMGetNamedFunction(codegen->module, "goo_error_is");
+    if (!is_fn) {
+        codegen_error(codegen, expr->pos, "goo_error_is not found in module");
+        return NULL;
+    }
+    LLVMValueRef raw = LLVMBuildCall2(codegen->builder,
+        LLVMGlobalGetValueType(is_fn), is_fn, handles, 2, "errors.is");
+    // The runtime returns int (0/1) to match the other
+    // SHIM_RET_BOOL entries; Goo's bool is narrower, so truncate.
+    Type* bool_type = type_checker_get_builtin(checker, TYPE_BOOL);
+    LLVMTypeRef bool_llvm = codegen_type_to_llvm(codegen, bool_type);
+    LLVMValueRef res = LLVMBuildTrunc(codegen->builder, raw, bool_llvm, "errors.is.b");
+    return value_info_new(NULL, res, bool_type);
+}
+
+static ValueInfo* lower_errors_unwrap(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                      CallExprNode* call) {
+    // errors.Unwrap(error) -> error: read goo_error.cause via the runtime
+    // helper, rebuild the nullable {has_value = cause!=null, ptr = cause}.
+    if (!call->args) {
+        codegen_error(codegen, expr->pos, "errors.Unwrap: expected an error argument");
+        return NULL;
+    }
+    ValueInfo* ev = codegen_generate_expression(codegen, checker, call->args);
+    if (!ev) return NULL;
+    LLVMValueRef err_loaded = ev->llvm_value;
+    if (ev->is_lvalue && ev->goo_type) {
+        LLVMTypeRef et = codegen_type_to_llvm(codegen, ev->goo_type);
+        if (et) err_loaded = LLVMBuildLoad2(codegen->builder, et, err_loaded, "unwrap_load");
+    }
+    value_info_free(ev);
+
+    LLVMValueRef handle2 = LLVMBuildExtractValue(codegen->builder, err_loaded, 1, "unwrap.handle");
+    LLVMValueRef unwrap_fn = LLVMGetNamedFunction(codegen->module, "goo_error_unwrap");
+    if (!unwrap_fn) { codegen_error(codegen, expr->pos, "goo_error_unwrap not found in module"); return NULL; }
+    LLVMValueRef uargs[] = { handle2 };
+    LLVMValueRef cause = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(unwrap_fn), unwrap_fn, uargs, 1, "unwrap.cause");
+
+    LLVMTypeRef i8pt = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
+    LLVMValueRef uw_has_value = LLVMBuildICmp(codegen->builder, LLVMIntNE, cause, LLVMConstNull(i8pt), "unwrap.hasvalue");
+    Type* uw_err_type = type_checker_error_type(checker);
+    LLVMTypeRef uw_err_llvm = codegen_type_to_llvm(codegen, uw_err_type);
+    LLVMValueRef uw_err_val = LLVMGetUndef(uw_err_llvm);
+    uw_err_val = LLVMBuildInsertValue(codegen->builder, uw_err_val, uw_has_value, 0, "uw.has_value");
+    uw_err_val = LLVMBuildInsertValue(codegen->builder, uw_err_val, cause, 1, "uw.ptr");
+    return value_info_new(NULL, uw_err_val, uw_err_type);
+}
+
+static bool lower_errors_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                              CallExprNode* call, const SelectorExprNode* sel,
+                              const char* dispatch_pkg, ValueInfo** result) {
+    if (strcmp(dispatch_pkg, "errors") == 0 && strcmp(sel->selector, "New") == 0) {
+        *result = lower_errors_new(codegen, checker, expr, call);
+        return true;
+    }
+    if (strcmp(dispatch_pkg, "errors") == 0 && strcmp(sel->selector, "Is") == 0) {
+        *result = lower_errors_is(codegen, checker, expr, call);
+        return true;
+    }
+    if (strcmp(dispatch_pkg, "errors") == 0 && strcmp(sel->selector, "Unwrap") == 0) {
+        *result = lower_errors_unwrap(codegen, checker, expr, call);
+        return true;
+    }
+    return false;
+}
+
     // Stdlib package calls. The type checker resolves these against a
     // hardcoded symbol table (see stdlib_package_lookup); codegen routes
     // each known call to its runtime backing. This is the deliberate
@@ -2471,124 +2606,7 @@ static bool lower_package_call(CodeGenerator* codegen, TypeChecker* checker, AST
     if (lower_math_or_qsim_call(codegen, checker, expr, sel, dispatch_pkg, result)) return true;
     if (lower_strings_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
     if (lower_strconv_call(codegen, checker, expr, sel, dispatch_pkg, result)) return true;
-    if (strcmp(dispatch_pkg, "errors") == 0 && strcmp(sel->selector, "New") == 0) {
-        // errors.New(string) -> error. Box the message into a heap goo_error and
-        // store its pointer (as i8*) in the nullable error handle.
-        if (!call->args) {
-            codegen_error(codegen, expr->pos, "errors.New: expected a string argument");
-            *result = NULL;
-            return true;
-        }
-        ValueInfo* msg = codegen_generate_expression(codegen, checker, call->args);
-        if (!msg) { *result = NULL; return true; }
-        LLVMValueRef msg_val = msg->llvm_value;
-        if (msg->is_lvalue && msg->goo_type) {
-            LLVMTypeRef mt = codegen_type_to_llvm(codegen, msg->goo_type);
-            if (mt) msg_val = LLVMBuildLoad2(codegen->builder, mt, msg_val, "errnew_msg");
-        }
-        value_info_free(msg);
-
-        LLVMValueRef from_str = LLVMGetNamedFunction(codegen->module, "goo_error_from_string");
-        if (!from_str) { codegen_error(codegen, expr->pos, "goo_error_from_string not found in module"); *result = NULL; return true; }
-        LLVMTypeRef from_str_ty = LLVMGlobalGetValueType(from_str);
-        LLVMValueRef args1[] = { msg_val };
-        LLVMValueRef handle = LLVMBuildCall2(codegen->builder, from_str_ty, from_str, args1, 1, "errnew_box");
-
-        Type* err_type = type_checker_error_type(checker);
-        LLVMTypeRef err_llvm = codegen_type_to_llvm(codegen, err_type);
-        LLVMValueRef err_val = LLVMGetUndef(err_llvm);
-        err_val = LLVMBuildInsertValue(codegen->builder, err_val,
-                                       codegen_nullable_flag_const(codegen, 0), 0, "en.has_value");
-        err_val = LLVMBuildInsertValue(codegen->builder, err_val, handle, 1, "en.ptr");
-        *result = value_info_new(NULL, err_val, err_type);
-        return true;
-    }
-    if (strcmp(dispatch_pkg, "errors") == 0 && strcmp(sel->selector, "Is") == 0) {
-        // errors.Is(err, target) -> bool. An error value is
-        // {i1 has_value, i8* handle}; the handle IS the identity, and a
-        // nil error carries a null handle, so passing the two handles
-        // to the runtime covers the nil cases without a separate test
-        // here. Mirrors the Unwrap arm below.
-        if (!call->args || !call->args->next) {
-            codegen_error(codegen, expr->pos,
-                          "errors.Is: expected (error, error) -> bool");
-            *result = NULL;
-            return true;
-        }
-        LLVMTypeRef is_i8p = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
-        LLVMValueRef handles[2];
-        ASTNode* ia = call->args;
-        for (int k = 0; k < 2; k++, ia = ia->next) {
-            // A bare `nil` argument is NOT an error-shaped value —
-            // evaluating it yields nothing to extract a field from, so
-            // the extract below would fault on it. Its handle is simply
-            // null, which is exactly what the runtime's nil cases read.
-            // The shared codegen_emit_fixed_call_arg carries the same
-            // nil-literal pre-arm for the same reason.
-            if (ia->type == AST_LITERAL &&
-                ((LiteralNode*)ia)->literal_type == TOKEN_NIL) {
-                handles[k] = LLVMConstNull(is_i8p);
-                continue;
-            }
-            ValueInfo* iv = codegen_generate_expression(codegen, checker, ia);
-            if (!iv) { *result = NULL; return true; }
-            LLVMValueRef loaded = iv->llvm_value;
-            if (iv->is_lvalue && iv->goo_type) {
-                LLVMTypeRef it = codegen_type_to_llvm(codegen, iv->goo_type);
-                if (it) loaded = LLVMBuildLoad2(codegen->builder, it, loaded, "is_load");
-            }
-            value_info_free(iv);
-            handles[k] = LLVMBuildExtractValue(codegen->builder, loaded, 1, "is.handle");
-        }
-        LLVMValueRef is_fn = LLVMGetNamedFunction(codegen->module, "goo_error_is");
-        if (!is_fn) {
-            codegen_error(codegen, expr->pos, "goo_error_is not found in module");
-            *result = NULL;
-            return true;
-        }
-        LLVMValueRef raw = LLVMBuildCall2(codegen->builder,
-            LLVMGlobalGetValueType(is_fn), is_fn, handles, 2, "errors.is");
-        // The runtime returns int (0/1) to match the other
-        // SHIM_RET_BOOL entries; Goo's bool is narrower, so truncate.
-        Type* bool_type = type_checker_get_builtin(checker, TYPE_BOOL);
-        LLVMTypeRef bool_llvm = codegen_type_to_llvm(codegen, bool_type);
-        LLVMValueRef res = LLVMBuildTrunc(codegen->builder, raw, bool_llvm, "errors.is.b");
-        *result = value_info_new(NULL, res, bool_type);
-        return true;
-    }
-    if (strcmp(dispatch_pkg, "errors") == 0 && strcmp(sel->selector, "Unwrap") == 0) {
-        // errors.Unwrap(error) -> error: read goo_error.cause via the runtime
-        // helper, rebuild the nullable {has_value = cause!=null, ptr = cause}.
-        if (!call->args) {
-            codegen_error(codegen, expr->pos, "errors.Unwrap: expected an error argument");
-            *result = NULL;
-            return true;
-        }
-        ValueInfo* ev = codegen_generate_expression(codegen, checker, call->args);
-        if (!ev) { *result = NULL; return true; }
-        LLVMValueRef err_loaded = ev->llvm_value;
-        if (ev->is_lvalue && ev->goo_type) {
-            LLVMTypeRef et = codegen_type_to_llvm(codegen, ev->goo_type);
-            if (et) err_loaded = LLVMBuildLoad2(codegen->builder, et, err_loaded, "unwrap_load");
-        }
-        value_info_free(ev);
-
-        LLVMValueRef handle2 = LLVMBuildExtractValue(codegen->builder, err_loaded, 1, "unwrap.handle");
-        LLVMValueRef unwrap_fn = LLVMGetNamedFunction(codegen->module, "goo_error_unwrap");
-        if (!unwrap_fn) { codegen_error(codegen, expr->pos, "goo_error_unwrap not found in module"); *result = NULL; return true; }
-        LLVMValueRef uargs[] = { handle2 };
-        LLVMValueRef cause = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(unwrap_fn), unwrap_fn, uargs, 1, "unwrap.cause");
-
-        LLVMTypeRef i8pt = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
-        LLVMValueRef uw_has_value = LLVMBuildICmp(codegen->builder, LLVMIntNE, cause, LLVMConstNull(i8pt), "unwrap.hasvalue");
-        Type* uw_err_type = type_checker_error_type(checker);
-        LLVMTypeRef uw_err_llvm = codegen_type_to_llvm(codegen, uw_err_type);
-        LLVMValueRef uw_err_val = LLVMGetUndef(uw_err_llvm);
-        uw_err_val = LLVMBuildInsertValue(codegen->builder, uw_err_val, uw_has_value, 0, "uw.has_value");
-        uw_err_val = LLVMBuildInsertValue(codegen->builder, uw_err_val, cause, 1, "uw.ptr");
-        *result = value_info_new(NULL, uw_err_val, uw_err_type);
-        return true;
-    }
+    if (lower_errors_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
     if (strcmp(dispatch_pkg, "strings") == 0 && strcmp(sel->selector, "Join") == 0) {
         *result = lower_strings_join(codegen, checker, expr, call);
         return true;
