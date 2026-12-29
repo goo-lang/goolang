@@ -3827,6 +3827,228 @@ static bool check_print_writer(TypeChecker* checker, const CallExprNode* call,
     return true;
 }
 
+// Where the parameter list of a call comes from, when it is checked.
+typedef struct {
+    const char* name; // the callee as the arity messages spell it
+    // Comptime value params Task 2: the resolved callee Variable, captured
+    // for an identifier, struct-method, or source-package-function call, so
+    // the per-argument check can walk its func_decl_node (FuncDeclNode) to
+    // find each parameter's is_comptime_param flag. Stays NULL for
+    // interface-method calls (no concrete Variable to resolve to) — comptime
+    // params on an interface method are simply not checked.
+    Variable* callee;
+    size_t recv_offset; // 1 when params[0] is the spliced receiver
+    bool check;         // validate arity and argument types
+} CalleeSignature;
+
+// `main()` is the process ENTRY POINT here, not an ordinary function.
+// Codegen gives it the C entry signature — an i32 return plus
+// (argc, argv) appended by codegen_append_entry_main_params — so a
+// Goo-level call emits a 0-argument call to a 2-parameter function and
+// dies in the LLVM verifier with "Incorrect number of arguments passed
+// to called function". That is exactly the raw backend noise the
+// golden-reject harness forbids reaching users.
+//
+// Rejected rather than supported, and the divergence is deliberate: Go
+// permits calling main. Passing dummy argc/argv instead would be WORSE
+// than the current failure, because the entry prologue re-runs
+// goo_os_args_init on every call (function_codegen.c), so a recursive
+// call would silently wipe os.Args — a quiet wrong answer in place of a
+// loud one. Supporting it properly means emitting the body under a
+// non-entry symbol and making the C main a thin wrapper; that is the
+// right fix, and it changes emission for every program, so it is not
+// worth the blast radius for a construct this rare.
+static bool is_entry_point(const Variable* callee, const char* name) {
+    return !callee->is_builtin && strcmp(name, "main") == 0 &&
+           callee->type && callee->type->kind == TYPE_FUNCTION &&
+           callee->type->data.function.param_count == 0 &&
+           callee->type->data.function.return_type &&
+           callee->type->data.function.return_type->kind == TYPE_VOID;
+}
+
+// A callee that is a bare name. Returns true when the call ends here: a generic
+// function, or a call of main.
+static bool resolve_identifier_callee(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
+                                      CalleeSignature* sig, Type** result) {
+    const IdentifierNode* callee_ident = (const IdentifierNode*)call->function;
+    Variable* callee = type_checker_lookup_variable(checker, callee_ident->name);
+    // Function generics Task 6: a call through a generic Variable is
+    // handled ENTIRELY by type_check_generic_call — arity, per-argument
+    // type-checking, inference, and the result type all happen there,
+    // bypassing the fixed-arity signature/param_types path (which knows
+    // nothing about TYPE_PARAM and would either false-reject every call or,
+    // worse, silently pass one through with the wrong result type). Must
+    // come before the `!callee->is_builtin` test: a generic function is
+    // never is_builtin, but is also not meant to fall into the ordinary
+    // signature path.
+    if (callee && callee->is_generic) {
+        *result = type_check_generic_call(checker, expr, call, callee, callee_ident->name);
+        return true;
+    }
+    if (callee && is_entry_point(callee, callee_ident->name)) {
+        type_error(checker, expr->pos,
+            "main is the program entry point and cannot be called");
+        *result = type_checker_get_builtin(checker, TYPE_VOID);
+        return true;
+    }
+    if (callee && !callee->is_builtin) {
+        sig->check = true;
+        sig->name = callee_ident->name;
+        sig->callee = callee;
+    }
+    return false;
+}
+
+// A method of the struct type `st`: the receiver is spliced into params[0].
+//
+// Confirm the selector names a METHOD, not a struct field that happens to hold
+// a function value, by re-resolving the mangled method name exactly as the
+// selector checker does and demanding it yields THIS func_type. This
+// precision avoids over-rejecting a function-valued field call (which has no
+// receiver to offset).
+static void resolve_method_callee(TypeChecker* checker, const SelectorExprNode* sel, Type* st,
+                                  const Type* func_type, CalleeSignature* sig) {
+    const char* tn = type_receiver_name(st);
+    if (!tn) {
+        return;
+    }
+    char* mangled = type_method_mangled_name(tn, sel->selector);
+    // P4.3: st may be a package-owned receiver type whose
+    // method Variable only lives in that package's exports
+    // scope (see type_checker_lookup_method's doc comment).
+    Variable* m = mangled
+        ? type_checker_lookup_method(checker, st, sel->selector, mangled)
+        : NULL;
+    free(mangled);
+    if (m && m->type == func_type && !m->is_builtin) {
+        sig->check = true;
+        sig->recv_offset = 1;
+        sig->name = sel->selector;
+        sig->callee = m;
+    }
+}
+
+// Interface method call (P4-4): the method type carries no
+// receiver, so check args directly (recv_offset = 0).
+static void resolve_interface_callee(const SelectorExprNode* sel, const Type* st,
+                                     const Type* func_type, CalleeSignature* sig) {
+    for (const InterfaceMethod* im = st->data.interface.methods; im; im = im->next) {
+        if (im->name && strcmp(im->name, sel->selector) == 0 && im->type == func_type) {
+            sig->check = true;
+            sig->name = sel->selector;
+            return;
+        }
+    }
+}
+
+// Source-compiled package function call (stdlib Phase 1):
+// `pkg.Fn(args)`. Unlike the hardcoded stdlib shims — whose
+// markers carry no Package* (or an empty exports scope) and
+// whose func_type is a param-less stub that must NOT be
+// arity-checked (else `fmt.Println("x")` would false-reject) —
+// a source-package export carries a real signature. Without
+// this function a `pkg.Fn` selector matches neither the struct-
+// method nor interface-method case, so its args slip past
+// type checking and a width mismatch (int32 arg into an int64
+// param) reaches the LLVM verifier as invalid IR. Enable
+// checking only when the selector resolves in the package's
+// exports scope to THIS func_type (identity) — true for source
+// exports, false for shim lookups (which are not in exports).
+// recv_offset=0: package functions carry no spliced receiver.
+static void resolve_package_callee(TypeChecker* checker, SelectorExprNode* sel,
+                                   const Type* func_type, CalleeSignature* sig) {
+    const Package* package = type_checker_selector_package(checker, sel);
+    if (!package) {
+        return;
+    }
+    Variable* exp = scope_lookup_variable(package->exports, sel->selector);
+    if (exp && exp->type == func_type) {
+        sig->check = true;
+        sig->name = sel->selector;
+        sig->callee = exp;
+    }
+    // P4.1: no source export matched (true for every shim symbol —
+    // the seeded shim Package carries an empty exports scope, per
+    // the comment of this function) — fall back to the declarative shim
+    // table. shim_signature_lookup already built func_type's real
+    // param list (see stdlib_package_lookup), so this only needs
+    // to confirm (package, name) names a known shim CALLABLE
+    // before setting sig->check; no re-lookup of the
+    // Type itself, and no Variable to record as sig->callee
+    // (shim functions never have comptime params to walk).
+    if (!sig->check &&
+        shim_signature_is_known_call(package->import_path, sel->selector)) {
+        sig->check = true;
+        sig->name = sel->selector;
+    }
+}
+
+// A callee that is a selector: a method, an interface method or a package
+// function.
+static void resolve_selector_callee(TypeChecker* checker, const CallExprNode* call,
+                                    const Type* func_type, CalleeSignature* sig) {
+    SelectorExprNode* sel = (SelectorExprNode*)call->function;
+    Type* st = sel->expr ? sel->expr->node_type : NULL;
+    if (!st) {
+        return;
+    }
+    if (st->kind == TYPE_POINTER &&
+        st->data.pointer.pointee_type &&
+        st->data.pointer.pointee_type->kind == TYPE_STRUCT) {
+        st = st->data.pointer.pointee_type;
+    }
+    if (st->kind == TYPE_STRUCT) {
+        resolve_method_callee(checker, sel, st, func_type, sig);
+    } else if (st->kind == TYPE_INTERFACE) {
+        resolve_interface_callee(sel, st, func_type, sig);
+    } else if (st->kind == TYPE_PACKAGE && sel->expr->type == AST_IDENTIFIER) {
+        resolve_package_callee(checker, sel, func_type, sig);
+    }
+}
+
+// Decide whether to validate arity/arg types against the callee's
+// declared parameter list. We do so for ordinary *user* functions called
+// by their bare name, AND for user *method* calls (selectors that resolve
+// to a method). Two wrinkles:
+//   - Builtins (println/print/len/cap/append/error/make_chan/new) carry
+//     param_types=NULL/param_count=0 and are variadic or special-cased,
+//     so checking them against their stub signature would false-reject
+//     (e.g. len("x")). They are flagged is_builtin — skip them.
+//   - A method's func_type carries the spliced receiver as params[0]
+//     while the call's arg list omits it. So for methods we offset every
+//     comparison by recv_offset=1: arg i is matched against params[i+1]
+//     and the expected user-visible arity is (param_count - 1).
+//   - Variadic user functions have no fixed arity to check.
+// Package functions (fmt.Println) are also selectors but resolve through
+// TYPE_PACKAGE, not a struct receiver, so the method case skips
+// them; their variadic flag would skip them regardless.
+// Task 2: a user-defined variadic function (param_types non-NULL — its
+// last entry is the TYPE_SLICE the checker built in
+// declare_function_signature) DOES get its signature checked, just
+// with variadic-aware arity/element-type rules. Only the NULL-param
+// builtins (println/print/panic, which are separately excluded via
+// is_builtin) rely on skipping this entirely — gating on
+// param_types instead of a blanket is_variadic exclusion preserves that
+// special case while covering the new feature.
+//
+// Returns true when the call ends here, with its type in `*result`.
+static bool resolve_callee_signature(TypeChecker* checker, ASTNode* expr, const Type* func_type,
+                                     CalleeSignature* sig, Type** result) {
+    CallExprNode* call = (CallExprNode*)expr;
+    bool skip_variadic_builtin = func_type->data.function.is_variadic &&
+                                 !func_type->data.function.param_types;
+    if (skip_variadic_builtin || !call->function) {
+        return false;
+    }
+    if (call->function->type == AST_IDENTIFIER) {
+        return resolve_identifier_callee(checker, call, expr, sig, result);
+    }
+    if (call->function->type == AST_SELECTOR_EXPR) {
+        resolve_selector_callee(checker, call, func_type, sig);
+    }
+    return false;
+}
+
 Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
     if (!checker || !expr || expr->type != AST_CALL_EXPR) return NULL;
 
@@ -3877,185 +4099,15 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
         return result;
     }
 
-    // Decide whether to validate arity/arg types against the callee's
-    // declared parameter list. We do so for ordinary *user* functions called
-    // by their bare name, AND for user *method* calls (selectors that resolve
-    // to a method). Two wrinkles:
-    //   - Builtins (println/print/len/cap/append/error/make_chan/new) carry
-    //     param_types=NULL/param_count=0 and are variadic or special-cased,
-    //     so checking them against their stub signature would false-reject
-    //     (e.g. len("x")). They are flagged is_builtin — skip them.
-    //   - A method's func_type carries the spliced receiver as params[0]
-    //     while the call's arg list omits it. So for methods we offset every
-    //     comparison by recv_offset=1: arg i is matched against params[i+1]
-    //     and the expected user-visible arity is (param_count - 1).
-    //   - Variadic user functions have no fixed arity to check.
-    // Package functions (fmt.Println) are also selectors but resolve through
-    // TYPE_PACKAGE, not a struct receiver, so the method branch below skips
-    // them; their variadic flag would skip them regardless.
-    // Task 2: a user-defined variadic function (param_types non-NULL — its
-    // last entry is the TYPE_SLICE the checker built in
-    // declare_function_signature) DOES get its signature checked below, just
-    // with variadic-aware arity/element-type rules. Only the NULL-param
-    // builtins (println/print/panic, which are separately excluded via
-    // is_builtin below) rely on skipping this entirely — gating on
-    // param_types instead of a blanket is_variadic exclusion preserves that
-    // special case while covering the new feature.
-    int callee_is_variadic = func_type->data.function.is_variadic;
-    int skip_variadic_builtin = callee_is_variadic && !func_type->data.function.param_types;
-    int check_signature = 0;
-    size_t recv_offset = 0;
-    const char* callee_name = NULL;
-    // Comptime value params Task 2: the resolved callee Variable, captured
-    // whenever check_signature is set below (identifier, struct-method, or
-    // source-package-function call), so the per-argument loop can walk its
-    // func_decl_node (FuncDeclNode) to find each parameter's
-    // is_comptime_param flag. Stays NULL for interface-method calls (no
-    // concrete Variable to resolve to) — comptime params on an interface
-    // method are simply not checked here.
-    Variable* checked_callee = NULL;
-    if (call->function && call->function->type == AST_IDENTIFIER
-        && !skip_variadic_builtin) {
-        IdentifierNode* callee_ident = (IdentifierNode*)call->function;
-        Variable* callee = type_checker_lookup_variable(checker, callee_ident->name);
-        // Function generics Task 6: a call through a generic Variable is
-        // handled ENTIRELY by type_check_generic_call — arity, per-argument
-        // type-checking, inference, and the result type all happen there,
-        // bypassing the fixed-arity check_signature/param_types path below
-        // (which knows nothing about TYPE_PARAM and would either false-reject
-        // every call or, worse, silently pass one through with the wrong
-        // result type). Must come before the `!callee->is_builtin` arm below:
-        // a generic function is never is_builtin, but is also not meant to
-        // fall into the ordinary check_signature path.
-        if (callee && callee->is_generic) {
-            return type_check_generic_call(checker, expr, call, callee,
-                                            callee_ident->name);
-        }
-        // `main()` is the process ENTRY POINT here, not an ordinary function.
-        // Codegen gives it the C entry signature — an i32 return plus
-        // (argc, argv) appended by codegen_append_entry_main_params — so a
-        // Goo-level call emits a 0-argument call to a 2-parameter function and
-        // dies in the LLVM verifier with "Incorrect number of arguments passed
-        // to called function". That is exactly the raw backend noise the
-        // golden-reject harness forbids reaching users.
-        //
-        // Rejected rather than supported, and the divergence is deliberate: Go
-        // permits calling main. Passing dummy argc/argv instead would be WORSE
-        // than the current failure, because the entry prologue re-runs
-        // goo_os_args_init on every call (function_codegen.c), so a recursive
-        // call would silently wipe os.Args — a quiet wrong answer in place of a
-        // loud one. Supporting it properly means emitting the body under a
-        // non-entry symbol and making the C main a thin wrapper; that is the
-        // right fix, and it changes emission for every program, so it is not
-        // worth the blast radius for a construct this rare.
-        if (callee && !callee->is_builtin &&
-            strcmp(callee_ident->name, "main") == 0 &&
-            callee->type && callee->type->kind == TYPE_FUNCTION &&
-            callee->type->data.function.param_count == 0 &&
-            callee->type->data.function.return_type &&
-            callee->type->data.function.return_type->kind == TYPE_VOID) {
-            type_error(checker, expr->pos,
-                "main is the program entry point and cannot be called");
-            return type_checker_get_builtin(checker, TYPE_VOID);
-        }
-        if (callee && !callee->is_builtin) {
-            check_signature = 1;
-            callee_name = callee_ident->name;
-            checked_callee = callee;
-        }
-    } else if (call->function && call->function->type == AST_SELECTOR_EXPR
-               && !skip_variadic_builtin) {
-        // Confirm the selector names a METHOD (receiver spliced into
-        // params[0]), not a struct field that happens to hold a function
-        // value, by re-resolving the mangled method name exactly as the
-        // selector checker does and demanding it yields THIS func_type. This
-        // precision avoids over-rejecting a function-valued field call (which
-        // has no receiver to offset) and skips package functions cleanly.
-        SelectorExprNode* sel = (SelectorExprNode*)call->function;
-        Type* recv_t = sel->expr ? sel->expr->node_type : NULL;
-        if (recv_t) {
-            Type* st = recv_t;
-            if (st->kind == TYPE_POINTER &&
-                st->data.pointer.pointee_type &&
-                st->data.pointer.pointee_type->kind == TYPE_STRUCT) {
-                st = st->data.pointer.pointee_type;
-            }
-            if (st->kind == TYPE_STRUCT) {
-                const char* tn = type_receiver_name(st);
-                if (tn) {
-                    char* mangled = type_method_mangled_name(tn, sel->selector);
-                    // P4.3: st may be a package-owned receiver type whose
-                    // method Variable only lives in that package's exports
-                    // scope (see type_checker_lookup_method's doc comment).
-                    Variable* m = mangled
-                        ? type_checker_lookup_method(checker, st, sel->selector, mangled)
-                        : NULL;
-                    free(mangled);
-                    if (m && m->type == func_type && !m->is_builtin) {
-                        check_signature = 1;
-                        recv_offset = 1;
-                        callee_name = sel->selector;
-                        checked_callee = m;
-                    }
-                }
-            } else if (st->kind == TYPE_INTERFACE) {
-                // Interface method call (P4-4): the method type carries no
-                // receiver, so check args directly (recv_offset = 0).
-                for (InterfaceMethod* im = st->data.interface.methods; im; im = im->next) {
-                    if (im->name && strcmp(im->name, sel->selector) == 0 &&
-                        im->type == func_type) {
-                        check_signature = 1;
-                        recv_offset = 0;
-                        callee_name = sel->selector;
-                        break;
-                    }
-                }
-            } else if (st->kind == TYPE_PACKAGE &&
-                       sel->expr->type == AST_IDENTIFIER) {
-                // Source-compiled package function call (stdlib Phase 1):
-                // `pkg.Fn(args)`. Unlike the hardcoded stdlib shims — whose
-                // markers carry no Package* (or an empty exports scope) and
-                // whose func_type is a param-less stub that must NOT be
-                // arity-checked (else `fmt.Println("x")` would false-reject) —
-                // a source-package export carries a real signature. Without
-                // this branch a `pkg.Fn` selector matches neither the struct-
-                // method nor interface-method case above, so its args slip past
-                // type checking and a width mismatch (int32 arg into an int64
-                // param) reaches the LLVM verifier as invalid IR. Enable
-                // checking only when the selector resolves in the package's
-                // exports scope to THIS func_type (identity) — true for source
-                // exports, false for shim lookups (which are not in exports).
-                // recv_offset=0: package functions carry no spliced receiver.
-                Package* package = type_checker_selector_package(checker, sel);
-                if (package) {
-                    Variable* exp = scope_lookup_variable(
-                        package->exports, sel->selector);
-                    if (exp && exp->type == func_type) {
-                        check_signature = 1;
-                        recv_offset = 0;
-                        callee_name = sel->selector;
-                        checked_callee = exp;
-                    }
-                }
-                // P4.1: no source export matched (true for every shim symbol —
-                // the seeded shim Package carries an empty exports scope, per
-                // the comment above) — fall back to the declarative shim
-                // table. shim_signature_lookup already built func_type's real
-                // param list (see stdlib_package_lookup), so this only needs
-                // to confirm (package, name) names a known shim CALLABLE
-                // before flipping check_signature on; no re-lookup of the
-                // Type itself, and no Variable to record as checked_callee
-                // (shim functions never have comptime params to walk).
-                if (!check_signature && package &&
-                    shim_signature_is_known_call(package->import_path, sel->selector)) {
-                    check_signature = 1;
-                    recv_offset = 0;
-                    callee_name = sel->selector;
-                }
-
-            }
-        }
+    CalleeSignature sig = {0};
+    if (resolve_callee_signature(checker, expr, func_type, &sig, &result)) {
+        return result;
     }
+    int callee_is_variadic = func_type->data.function.is_variadic;
+    int check_signature = sig.check;
+    size_t recv_offset = sig.recv_offset;
+    const char* callee_name = sig.name;
+    Variable* checked_callee = sig.callee;
 
     // Task 3 (spread `f(s...)`): validated BEFORE the per-argument loop
     // below, which would otherwise misread the spread's slice-typed final
