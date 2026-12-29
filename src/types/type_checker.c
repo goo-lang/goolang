@@ -2718,6 +2718,61 @@ static void short_decl_split_reuse(const TypeChecker* checker, VarDeclNode* decl
     }
 }
 
+// The type of the value in `v, ok :=` of a map read, a type assertion or a
+// channel receive. The check of the initializer already stamped the types on
+// the nodes, so this reads them back and does not check a second time. False
+// when the declaration has none of the three forms.
+static bool comma_ok_value_type(VarDeclNode* var_decl, Type** value_type) {
+    if (var_decl->name_count != 2 || !var_decl->is_short_decl || !var_decl->values) {
+        return false;
+    }
+    ASTNode* value = var_decl->values;
+    if (value->type == AST_INDEX_EXPR) {
+        const Type* base_type = ((IndexExprNode*)value)->expr->node_type;
+        if (!base_type || base_type->kind != TYPE_MAP) {
+            return false;
+        }
+        *value_type = base_type->data.map.value_type;
+        return true;
+    }
+    // A type assertion can have a concrete or an interface target: the pair has
+    // the same shape for both. For `<-ch` the node has the element type of the
+    // channel. Without the pair, both names get that type, `ok` is not a bool,
+    // and codegen receives from the channel two times.
+    if (value->type == AST_TYPE_ASSERT ||
+        (value->type == AST_UNARY_EXPR && ((UnaryExprNode*)value)->operator == TOKEN_ARROW)) {
+        *value_type = value->node_type;
+        return *value_type != NULL;
+    }
+    return false;
+}
+
+// The struct {v value_type, ok bool}, or NULL if there is no memory.
+static Type* comma_ok_pair_type(TypeChecker* checker, Type* value_type) {
+    Type* pair = type_new(TYPE_STRUCT);
+    if (!pair) {
+        return NULL;
+    }
+    pair->data.struct_type.fields = calloc(2, sizeof(StructField));
+    if (!pair->data.struct_type.fields) {
+        type_free(pair);
+        return NULL;
+    }
+    pair->data.struct_type.field_count = 2;
+    pair->data.struct_type.name = NULL;
+    pair->data.struct_type.fields[0].name = xstrdup("v");
+    pair->data.struct_type.fields[0].type = value_type;
+    pair->data.struct_type.fields[0].offset = 0;
+    pair->data.struct_type.fields[0].ownership = OWNERSHIP_NONE;
+    pair->data.struct_type.fields[0].mutability = MUTABILITY_MUTABLE;
+    pair->data.struct_type.fields[1].name = xstrdup("ok");
+    pair->data.struct_type.fields[1].type = type_checker_get_builtin(checker, TYPE_BOOL);
+    pair->data.struct_type.fields[1].offset = 0;
+    pair->data.struct_type.fields[1].ownership = OWNERSHIP_NONE;
+    pair->data.struct_type.fields[1].mutability = MUTABILITY_MUTABLE;
+    return pair;
+}
+
 int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
     if (!checker || !decl || decl->type != AST_VAR_DECL) return 0;
 
@@ -2926,123 +2981,13 @@ int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
         return 0;
     }
 
-    // comma-ok map read: `v, ok := m[k]` — synthesize {V, bool} so the
-    // multi-LHS loop below binds name0→V and name1→bool. The single-LHS
-    // path `v := m[k]` (name_count==1) is untouched and still yields bare V.
-    if (var_decl->name_count == 2 && var_decl->is_short_decl &&
-        var_decl->values && var_decl->values->type == AST_INDEX_EXPR) {
-        // The base expression was already type-checked above; read back the
-        // resolved type from the AST node instead of re-checking.
-        ASTNode* base_expr = ((IndexExprNode*)var_decl->values)->expr;
-        Type* base_type = base_expr->node_type;
-        if (base_type && base_type->kind == TYPE_MAP) {
-            Type* commaok_struct = type_new(TYPE_STRUCT);
-            if (commaok_struct) {
-                commaok_struct->data.struct_type.fields = calloc(2, sizeof(StructField));
-                if (commaok_struct->data.struct_type.fields) {
-                    commaok_struct->data.struct_type.field_count = 2;
-                    commaok_struct->data.struct_type.name = NULL;
-                    commaok_struct->data.struct_type.fields[0].name = xstrdup("v");
-                    commaok_struct->data.struct_type.fields[0].type = base_type->data.map.value_type;
-                    commaok_struct->data.struct_type.fields[0].offset = 0;
-                    commaok_struct->data.struct_type.fields[0].ownership = OWNERSHIP_NONE;
-                    commaok_struct->data.struct_type.fields[0].mutability = MUTABILITY_MUTABLE;
-                    commaok_struct->data.struct_type.fields[1].name = xstrdup("ok");
-                    commaok_struct->data.struct_type.fields[1].type = type_checker_get_builtin(checker, TYPE_BOOL);
-                    commaok_struct->data.struct_type.fields[1].offset = 0;
-                    commaok_struct->data.struct_type.fields[1].ownership = OWNERSHIP_NONE;
-                    commaok_struct->data.struct_type.fields[1].mutability = MUTABILITY_MUTABLE;
-                    final_type = commaok_struct;
-                } else {
-                    type_free(commaok_struct);
-                }
-            }
-        }
-    }
-
-    // Task 2 of type assertions: comma-ok `v, ok := x.(T)` — sibling of the
-    // comma-ok map read above, same {V, bool} synthesis. The single-value
-    // result type was already computed and stamped by type_check_expression's
-    // AST_TYPE_ASSERT case (called above via the initial
-    // `type_check_expression(checker, var_decl->values)`); read it back
-    // instead of re-checking, exactly as the map arm reads back base_type.
-    if (var_decl->name_count == 2 && var_decl->is_short_decl &&
-        var_decl->values && var_decl->values->type == AST_TYPE_ASSERT) {
-        Type* v_type = var_decl->values->node_type;
-        // Interface-target RTTI, Task 2: `v, ok := x.(I)` where I is an
-        // interface now type-checks like any other comma-ok assertion — the
-        // {v, bool} synthesis below is target-shape-agnostic (v's type is
-        // whatever node_type resolved to, concrete or interface). Task 1
-        // rejected this case here because its codegen counterpart
-        // (function_codegen.c's comma-ok arm) only knew how to call
-        // codegen_interface_assert_match (concrete targets only); Task 2's
-        // codegen arm now branches on target->kind and calls
-        // codegen_interface_target_match for an interface target instead,
-        // so the reject-here guard that used to live in this spot is no
-        // longer needed.
-        if (v_type) {
-            Type* commaok_struct = type_new(TYPE_STRUCT);
-            if (commaok_struct) {
-                commaok_struct->data.struct_type.fields = calloc(2, sizeof(StructField));
-                if (commaok_struct->data.struct_type.fields) {
-                    commaok_struct->data.struct_type.field_count = 2;
-                    commaok_struct->data.struct_type.name = NULL;
-                    commaok_struct->data.struct_type.fields[0].name = xstrdup("v");
-                    commaok_struct->data.struct_type.fields[0].type = v_type;
-                    commaok_struct->data.struct_type.fields[0].offset = 0;
-                    commaok_struct->data.struct_type.fields[0].ownership = OWNERSHIP_NONE;
-                    commaok_struct->data.struct_type.fields[0].mutability = MUTABILITY_MUTABLE;
-                    commaok_struct->data.struct_type.fields[1].name = xstrdup("ok");
-                    commaok_struct->data.struct_type.fields[1].type = type_checker_get_builtin(checker, TYPE_BOOL);
-                    commaok_struct->data.struct_type.fields[1].offset = 0;
-                    commaok_struct->data.struct_type.fields[1].ownership = OWNERSHIP_NONE;
-                    commaok_struct->data.struct_type.fields[1].mutability = MUTABILITY_MUTABLE;
-                    final_type = commaok_struct;
-                } else {
-                    type_free(commaok_struct);
-                }
-            }
-        }
-    }
-
-    // comma-ok channel receive: `v, ok := <-ch` — sibling of the map/type-
-    // assert arms above, same {V, bool} synthesis. `<-ch` is AST_UNARY_EXPR
-    // with operator TOKEN_ARROW (parser.y: `ARROW unary_expr`); its already-
-    // type-checked node_type (set by type_check_channel_receive_op via the
-    // initial `type_check_expression(checker, var_decl->values)` above) is
-    // just the channel's element type — read it back instead of re-checking,
-    // exactly as the map/type-assert arms do. Without this synthesis,
-    // final_type stays the bare element type and BOTH names bind to it below
-    // (per_name_types stays NULL), so `ok` silently gets the element type
-    // instead of bool (Task 5: this is the type-level half of the
-    // double-goo_chan_recv miscompile — the codegen half is the comma-ok arm
-    // in function_codegen.c).
-    if (var_decl->name_count == 2 && var_decl->is_short_decl &&
-        var_decl->values && var_decl->values->type == AST_UNARY_EXPR &&
-        ((UnaryExprNode*)var_decl->values)->operator == TOKEN_ARROW) {
-        Type* elem_type = var_decl->values->node_type;
-        if (elem_type) {
-            Type* commaok_struct = type_new(TYPE_STRUCT);
-            if (commaok_struct) {
-                commaok_struct->data.struct_type.fields = calloc(2, sizeof(StructField));
-                if (commaok_struct->data.struct_type.fields) {
-                    commaok_struct->data.struct_type.field_count = 2;
-                    commaok_struct->data.struct_type.name = NULL;
-                    commaok_struct->data.struct_type.fields[0].name = xstrdup("v");
-                    commaok_struct->data.struct_type.fields[0].type = elem_type;
-                    commaok_struct->data.struct_type.fields[0].offset = 0;
-                    commaok_struct->data.struct_type.fields[0].ownership = OWNERSHIP_NONE;
-                    commaok_struct->data.struct_type.fields[0].mutability = MUTABILITY_MUTABLE;
-                    commaok_struct->data.struct_type.fields[1].name = xstrdup("ok");
-                    commaok_struct->data.struct_type.fields[1].type = type_checker_get_builtin(checker, TYPE_BOOL);
-                    commaok_struct->data.struct_type.fields[1].offset = 0;
-                    commaok_struct->data.struct_type.fields[1].ownership = OWNERSHIP_NONE;
-                    commaok_struct->data.struct_type.fields[1].mutability = MUTABILITY_MUTABLE;
-                    final_type = commaok_struct;
-                } else {
-                    type_free(commaok_struct);
-                }
-            }
+    // A comma-ok form gives a {v, ok} pair, so that the two names bind to the
+    // value and to a bool. A single name (`v := m[k]`) keeps the bare value.
+    Type* value_type = NULL;
+    if (comma_ok_value_type(var_decl, &value_type)) {
+        Type* pair = comma_ok_pair_type(checker, value_type);
+        if (pair) {
+            final_type = pair;
         }
     }
 
