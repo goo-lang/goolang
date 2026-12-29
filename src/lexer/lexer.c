@@ -465,67 +465,101 @@ typedef struct {
     TokenType type;
 } LexerOperator;
 
-#define LEXER_OPERATORS_PER_ROW 5
-
-// The operators and marks, in one row for each first character, so that a token
-// does not search the whole set. The lexer takes the longest operator at its
-// position, so in a row a longer text must come before each text that is its
-// prefix.
-static const LexerOperator lexer_operators[128][LEXER_OPERATORS_PER_ROW] = {
-    ['<'] = {{"<<=", TOKEN_LSHIFT_ASSIGN}, {"<=", TOKEN_LE}, {"<<", TOKEN_LSHIFT},
-             {"<-", TOKEN_ARROW}, {"<", TOKEN_LT}},
-    ['>'] = {{">>=", TOKEN_RSHIFT_ASSIGN}, {">=", TOKEN_GE}, {">>", TOKEN_RSHIFT},
-             {">", TOKEN_GT}},
+// The operators and marks, in the ASCII order of their first character, because
+// lexer_find_operator does a binary search on it. The lexer takes the longest
+// operator at its position, so among the texts with one first character a longer
+// text must come before each text that is its prefix.
+static const LexerOperator lexer_operators[] = {
+    {"!=", TOKEN_NE},
+    {"!", TOKEN_BANG},
+    {"%=", TOKEN_MOD_ASSIGN},
+    {"%", TOKEN_MODULO},
     // `&^` is Go's bit-clear operator (AND NOT). It and `&^=` are one token
     // each, so `&^` does not split into `&` then unary `^`.
-    ['&'] = {{"&^=", TOKEN_AND_NOT_ASSIGN}, {"&&", TOKEN_AND}, {"&^", TOKEN_AND_NOT},
-             {"&=", TOKEN_AND_ASSIGN}, {"&", TOKEN_BIT_AND}},
+    {"&^=", TOKEN_AND_NOT_ASSIGN},
+    {"&&", TOKEN_AND},
+    {"&^", TOKEN_AND_NOT},
+    {"&=", TOKEN_AND_ASSIGN},
+    {"&", TOKEN_BIT_AND},
+    {"(", TOKEN_LPAREN},
+    {")", TOKEN_RPAREN},
+    {"*=", TOKEN_MUL_ASSIGN},
+    {"*", TOKEN_MULTIPLY},
+    {"++", TOKEN_INCREMENT},
+    {"+=", TOKEN_PLUS_ASSIGN},
+    {"+", TOKEN_PLUS},
+    {",", TOKEN_COMMA},
+    {"--", TOKEN_DECREMENT},
+    {"-=", TOKEN_MINUS_ASSIGN},
+    {"-", TOKEN_MINUS},
+    {"...", TOKEN_ELLIPSIS},
     // Two dots without a third are an error. The text is the error message.
-    ['.'] = {{"...", TOKEN_ELLIPSIS}, {"..", TOKEN_ERROR}, {".", TOKEN_DOT}},
+    {"..", TOKEN_ERROR},
+    {".", TOKEN_DOT},
+    {"/=", TOKEN_DIV_ASSIGN},
+    {"/", TOKEN_DIVIDE},
+    {":=", TOKEN_SHORT_ASSIGN},
+    {":", TOKEN_COLON},
+    {";", TOKEN_SEMICOLON},
+    {"<<=", TOKEN_LSHIFT_ASSIGN},
+    {"<=", TOKEN_LE},
+    {"<<", TOKEN_LSHIFT},
+    {"<-", TOKEN_ARROW},
+    {"<", TOKEN_LT},
+    {"==", TOKEN_EQ},
     // `=>` (fat arrow): the value-yielding catch fallback form, `f() catch => -1`
     // (P2.9). One token, so `catch =` followed by `>` can never split into
     // ASSIGN then GT.
-    ['='] = {{"==", TOKEN_EQ}, {"=>", TOKEN_FAT_ARROW}, {"=", TOKEN_ASSIGN}},
-    ['+'] = {{"++", TOKEN_INCREMENT}, {"+=", TOKEN_PLUS_ASSIGN}, {"+", TOKEN_PLUS}},
-    ['-'] = {{"--", TOKEN_DECREMENT}, {"-=", TOKEN_MINUS_ASSIGN}, {"-", TOKEN_MINUS}},
-    ['|'] = {{"||", TOKEN_OR}, {"|=", TOKEN_OR_ASSIGN}, {"|", TOKEN_BIT_OR}},
-    [':'] = {{":=", TOKEN_SHORT_ASSIGN}, {":", TOKEN_COLON}},
-    ['*'] = {{"*=", TOKEN_MUL_ASSIGN}, {"*", TOKEN_MULTIPLY}},
-    ['/'] = {{"/=", TOKEN_DIV_ASSIGN}, {"/", TOKEN_DIVIDE}},
-    ['%'] = {{"%=", TOKEN_MOD_ASSIGN}, {"%", TOKEN_MODULO}},
-    ['!'] = {{"!=", TOKEN_NE}, {"!", TOKEN_BANG}},
-    ['^'] = {{"^=", TOKEN_XOR_ASSIGN}, {"^", TOKEN_BIT_XOR}},
-    ['('] = {{"(", TOKEN_LPAREN}},
-    [')'] = {{")", TOKEN_RPAREN}},
-    ['{'] = {{"{", TOKEN_LBRACE}},
-    ['}'] = {{"}", TOKEN_RBRACE}},
-    ['['] = {{"[", TOKEN_LBRACKET}},
-    [']'] = {{"]", TOKEN_RBRACKET}},
-    [';'] = {{";", TOKEN_SEMICOLON}},
-    [','] = {{",", TOKEN_COMMA}},
-    ['~'] = {{"~", TOKEN_BIT_NOT}},
-    ['?'] = {{"?", TOKEN_QUESTION}},
-    ['@'] = {{"@", TOKEN_DEREF}},
+    {"=>", TOKEN_FAT_ARROW},
+    {"=", TOKEN_ASSIGN},
+    {">>=", TOKEN_RSHIFT_ASSIGN},
+    {">=", TOKEN_GE},
+    {">>", TOKEN_RSHIFT},
+    {">", TOKEN_GT},
+    {"?", TOKEN_QUESTION},
+    {"@", TOKEN_DEREF},
+    {"[", TOKEN_LBRACKET},
+    {"]", TOKEN_RBRACKET},
+    {"^=", TOKEN_XOR_ASSIGN},
+    {"^", TOKEN_BIT_XOR},
+    {"{", TOKEN_LBRACE},
+    {"||", TOKEN_OR},
+    {"|=", TOKEN_OR_ASSIGN},
+    {"|", TOKEN_BIT_OR},
+    {"}", TOKEN_RBRACE},
+    {"~", TOKEN_BIT_NOT},
 };
+
+// The index of the first entry whose first character is not less than `first`.
+static size_t lexer_operator_lower_bound(char first) {
+    size_t low = 0;
+    size_t high = sizeof(lexer_operators) / sizeof(lexer_operators[0]);
+    while (low < high) {
+        const size_t middle = low + ((high - low) / 2u);
+        if (lexer_operators[middle].text[0] < first) {
+            low = middle + 1u;
+        } else {
+            high = middle;
+        }
+    }
+    return low;
+}
 
 // The first entry of the table that the input at the lexer starts with, or NULL.
 // The zero byte that ends the input differs from each byte of a text, so the
 // comparison reads nothing after it.
 static const LexerOperator* lexer_find_operator(const Lexer* lexer) {
-    const unsigned char first = (unsigned char)lexer->ch;
-    if (first >= 128u) {
-        return NULL;
-    }
+    const size_t count = sizeof(lexer_operators) / sizeof(lexer_operators[0]);
     const char* input = &lexer->input[lexer->position];
-    const LexerOperator* row = lexer_operators[first];
-    for (size_t i = 0; i < LEXER_OPERATORS_PER_ROW && row[i].text; i++) {
-        const char* text = row[i].text;
-        size_t n = 1; // the row already matched the first byte
+    for (size_t i = lexer_operator_lower_bound(lexer->ch);
+         i < count && lexer_operators[i].text[0] == lexer->ch; i++) {
+        const char* text = lexer_operators[i].text;
+        size_t n = 1; // the first byte matched
         while (text[n] && input[n] == text[n]) {
             n++;
         }
         if (!text[n]) {
-            return &row[i];
+            return &lexer_operators[i];
         }
     }
     return NULL;
@@ -596,7 +630,7 @@ static Token* lexer_rune_token(Lexer* lexer, Position pos) {
     char* body = lexer_read_char_literal(lexer, &length);
     long rune_val;
     const char* rune_err = NULL;
-    const int decoded = body && lexer_decode_char_value(body, length, &rune_val, &rune_err);
+    const bool decoded = body && lexer_decode_char_value(body, length, &rune_val, &rune_err);
     free(body);
     if (!decoded) {
         const char* why = rune_err ? rune_err
@@ -693,7 +727,7 @@ Token* lexer_next_token(Lexer* lexer) {
         }
         // Go ends the last statement at the end of the input as at a newline, so
         // a file needs no newline at its end.
-        if (lexer->ch == 0 && token_ends_value(lexer->prev_token_type)) {
+        if (lexer->ch == '\0' && token_ends_value(lexer->prev_token_type)) {
             return lexer_semicolon(lexer, current_pos);
         }
 
@@ -708,7 +742,7 @@ Token* lexer_next_token(Lexer* lexer) {
             token = lexer_raw_string_token(lexer, current_pos);
         } else if (lexer->ch == '\'') {
             token = lexer_rune_token(lexer, current_pos);
-        } else if (lexer->ch == 0) {
+        } else if (lexer->ch == '\0') {
             token = token_new(TOKEN_EOF, NULL, 0, current_pos);
         } else {
             const LexerOperator* op = lexer_find_operator(lexer);
