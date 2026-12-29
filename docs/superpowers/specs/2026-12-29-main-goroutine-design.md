@@ -1,7 +1,8 @@
 # Main as a goroutine
 
-Status: design for review, 2026-12-29. Issue #685. No scheduler code exists for it, and none
-follows before the owner approves this page.
+Status: design for review, 2026-12-29. Issue #685. The owner made two of the three decisions at the
+end of this page, and one part is open. No scheduler code exists, and none follows before the owner
+approves this page.
 
 ## Problem
 
@@ -218,9 +219,31 @@ Stop after step 4 and report, if one of these is true:
 - The IR text or the speed of a program with no goroutine changes.
 - A program that waits uses CPU time, or an exchange causes more than 100 ticks in a second.
 
-## Decisions for the owner
+## Decisions of the owner, 2026-12-29
 
-1. Is option A correct, or must `main` stay on the first OS thread (option D)?
-2. Is a new schedule for each seed acceptable, and must it come after the first public release? The
-   recommendation is yes to both: the demos then keep their seeds until the release exists.
-3. May the replay line get the number of the schedule rules?
+1. `main` stays on the first OS thread, so C libraries for windows and OpenGL continue to work. **One
+   part is open, see below.**
+2. Each seed can give a new run after this change. The change comes after the first public release.
+3. The replay line shows the version of the schedule rules. A compiler with other rules refuses the
+   seed with a clear message.
+
+### The open part of decision 1
+
+The decision also says that the first thread runs other goroutines while `main` waits. These two
+parts together cause a hang. The scheduler cannot interrupt a goroutine, and `main` cannot move. If a
+goroutine loops for ever on the first thread, `main` never continues, with each number of workers.
+Program a ends today and in Go.
+
+A test with the runtime of today shows it. A goroutine with the work of `main` shared one worker with
+a goroutine that loops. The program did not end. With a loop that ends, it did.
+
+| Form | C libraries | Program a | Exchange with `main` |
+|---|---|---|---|
+| 1. The first thread runs only `main` | safe | ends | as slow as today |
+| 2. The first thread also runs other goroutines | safe | can hang | fast |
+| **3. `main` stays on the first thread only in a program that declares an `extern "C"` function (recommended)** | safe | ends | fast in each program with no `extern "C"`, as today in the others |
+
+Form 3 needs no new part of the scheduler. The compiler already selects one of two modes, and a
+declaration of a C function selects the mode of today. A program cannot call a C library without this
+declaration, and no package of the standard library has one. The cost is that a program with C code
+gets no faster exchange and no deadlock report. A lock function as in Go can remove this limit later.
