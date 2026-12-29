@@ -8,7 +8,7 @@
 // value in variable declaration (overflows)`.
 //
 // The unfolded AST is available at the diagnostic site (`top` in
-// adapt_untyped_int_operand, expression_checker.c) — it is the node the fold
+// untyped_const_adapt_int, expression_checker.c) — it is the node the fold
 // ran ON — so the expression is rendered back to text the way Go's own
 // diagnostics do, with a printer over the AST rather than by slicing the
 // source buffer.

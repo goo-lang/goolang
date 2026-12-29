@@ -3629,11 +3629,11 @@ goo_fixture(
 # Rationale, moved from the deleted Make recipe:
 # var-init-cluster review-fix negative gate: a constant that overflows the
 # BASE type behind a NULLABLE declared type must be REJECTED (`var gz ?int8
-# = 300` compiled and printed 44 before this fix — adapt_var_decl_initializer
+# = 300` compiled and printed 44 before this fix — untyped_const_adapt_initializer
 # bailed on any TYPE_NULLABLE declared type since it isn't itself numeric, so
 # the range check never saw the literal). Go-conformant (go run rejects the
 # unwrapped equivalent with "constant 300 overflows int8" too). See
-# examples/constnul_reject.goo and adapt_var_decl_initializer's doc comment
+# examples/constnul_reject.goo and untyped_const_adapt_initializer's doc comment
 # in expression_checker.c. The accept side (boundary + negation through a
 # nullable declared type) lives in nullable_adapt_probe.goo.
 #
@@ -3919,7 +3919,7 @@ goo_fixture(
 # Task 2 (variadic ...T params): the #102 narrow-integer range-check net must
 # fire for a variadic ELEMENT type at the call-site PACK, not just for an
 # ordinary fixed parameter. `small(300)` into `func small(bs ...int8)` routes
-# through the same is_untyped_int_rooted/adapt_untyped_int_operand path a
+# through the same untyped_const_is_int_rooted/untyped_const_adapt_int path a
 # non-variadic int8 param already uses (expression_checker.c's call-arg
 # loop, keyed off the variadic param's element type once the fixed prefix is
 # exhausted) — this is what proves that reuse actually happened instead of

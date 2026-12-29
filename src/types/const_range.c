@@ -63,7 +63,7 @@ bool const_range_is_finite(double d) {
 
 // Task 3 (constant representability): does literal `lit`'s value, under
 // `negated` (an odd number of enclosing unary MINUS — see
-// adapt_untyped_int_operand's doc comment in
+// untyped_const_adapt_int's doc comment in
 // expression_checker.c), fit representably in `target`?
 // Pure predicate — emits nothing; const_range_check_literal (below) is the sole
 // caller and owns the "constant %s overflows %s" diagnostic, so every
@@ -274,7 +274,7 @@ static int check_literal_integral(TypeChecker* checker, const LiteralNode* lit,
 // asymmetry is the whole point, and it's why this walks the operand's AST
 // SHAPE instead of just asking for its type. Checked shapes: a bare
 // INT/FLOAT literal, or one under unary -/+ (negation threading identical
-// to adapt_untyped_int_operand's — flipped at MINUS, unchanged at PLUS).
+// to untyped_const_adapt_int's — flipped at MINUS, unchanged at PLUS).
 // A `^`-rooted operand is excluded per the task-3 deviation (Go folds `^`
 // on the constant; checking the raw literal under it would be wrong, not
 // just imprecise). Everything else — identifiers, calls, nested
@@ -343,9 +343,9 @@ int const_range_check_conversion(TypeChecker* checker, ASTNode* n,
 }
 
 // Genuinely negative-rooted, per the AST SHAPE, not the fold's sign: is
-// `node` a top-level unary MINUS? Sibling to is_untyped_int_const_expr in
+// `node` a top-level unary MINUS? Sibling to untyped_const_is_int_expr in
 // type_checker.c, to const_range_check_conversion above and to the `negated`
-// convention of expression_checker.c's adapt_untyped_int_operand,
+// convention of expression_checker.c's untyped_const_adapt_int,
 // but deliberately shallower
 // — it does NOT recurse through nested unary or binary structure the way
 // those adapters do, because it exists for exactly one purpose: telling
@@ -384,7 +384,7 @@ int const_range_is_bare_int(ASTNode* node) {
 // or unsigned [0, 2^w-1]. Mirrors literal_fits_type above
 // (same bounds, same Go-conformant "constant N overflows T" shape) but keyed
 // off an already-folded 64-bit value rather than a single literal's text, so
-// it also covers constant arithmetic (`1 + 200`) that is_untyped_int_const_expr
+// it also covers constant arithmetic (`1 + 200`) that untyped_const_is_int_expr
 // admits but literal_fits_type cannot parse. int64 targets are satisfied by
 // every value EXCEPT a bare literal >= 2^63 (see `bare_literal` below and the
 // signed case table) — raw is already the exact 64-bit value for anything an

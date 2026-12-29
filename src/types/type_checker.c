@@ -2510,25 +2510,6 @@ int check_interface_assign(TypeChecker* checker, Type* src, Type* target,
     return 0;
 }
 
-// Task 3 (constant representability): bridge into expression_checker.c's
-// untyped-constant-literal adapters — see that file's adapt_var_decl_
-// initializer doc comment for why a var-decl initializer needs its own
-// entry point (it doesn't already route through the adapters the way a
-// binary-expr operand, struct-literal field, or call argument does).
-// Forward-declared here with its own `extern` prototype instead of via a
-// shared header — this task's constraint set excludes header/parser
-// changes, and this is the only external caller.
-extern int adapt_var_decl_initializer(TypeChecker* checker, ASTNode* value, Type* declared);
-
-// Arc 14 (f/g) bridges into expression_checker.c's untyped-float-constant
-// adapters — see that file's adapt_switch_case_float_into_int and
-// adapt_constant_to_float doc comments. Same forward-declared-`extern`
-// convention as adapt_var_decl_initializer just above (one external caller
-// each, no header change).
-extern int adapt_switch_case_float_into_int(TypeChecker* checker, ASTNode* case_expr,
-                                             Type* tag_type);
-extern Type* type_check_constant_to_float(TypeChecker* checker, ASTNode* value, Type* type, Type* target);
-
 // Registers a single var-decl name in scope, mirroring the bindings the
 // success path has always set (ownership, is_initialized). Both the
 // success path and the Task 3 failure-recovery path (below) construct a
@@ -2837,7 +2818,7 @@ int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
         // on (a var-decl'd Variable is never built from a FuncDeclNode), so a
         // later call through `f` would silently accept a runtime argument
         // into the comptime slot. Reject the capture itself, before that
-        // Variable is ever bound. Checked before adapt_var_decl_initializer
+        // Variable is ever bound. Checked before untyped_const_adapt_initializer
         // below since that path is numeric-only and would no-op on a
         // function type anyway.
         if (!reject_comptime_function_value(checker, var_decl->values, inferred_type,
@@ -2853,13 +2834,13 @@ int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
         // NULL here (a `:=` short decl with no annotation) — nothing sized to
         // check against in that case.
         if (declared_type) {
-            if (!adapt_var_decl_initializer(checker, var_decl->values, declared_type)) {
+            if (!untyped_const_adapt_initializer(checker, var_decl->values, declared_type)) {
                 // Task 3: this is the cascade probe's exact failure path
                 // (`var b int8 = 300`; examples/cascade_reject.goo) —
                 // register `b:int8` before failing so `fmt.Println(int(b))`
                 // and `c := b` on later lines don't cascade.
                 register_declared_names_after_failure(checker, var_decl, declared_type);
-                return 0; // range violation; adapt_var_decl_initializer already emitted the error
+                return 0; // range violation; untyped_const_adapt_initializer already emitted the error
             }
             // Adaptation may have re-stamped the initializer's node_type to a
             // narrower/wider type than the checker-default INT64/FLOAT64
@@ -3273,17 +3254,17 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
         // decls already rejected the literal shape (adapt_untyped_int_
         // operand's range check) — const decls were the asymmetric hole.
         // Judge the FOLDED RHS against the declared type via the shared
-        // core (see check_const_int_expr_fits): unlike the chan-send gate
+        // core (see untyped_const_check_int_fits): unlike the chan-send gate
         // there is no kind-difference precondition, because `const k int64
         // = 18446744073709551615` is a same-kind, value-level hole (the
         // same bare-huge-literal rule the return gate enforces). Not-
         // applicable (0) — non-integer target, unfoldable RHS, comptime-
         // param-tainted — falls through unchanged.
-        if (check_const_int_expr_fits(checker, const_decl->values,
+        if (untyped_const_check_int_fits(checker, const_decl->values,
                                       declared_type) < 0) {
             return 0;
         }
-        if (!type_check_constant_to_float(checker, const_decl->values, value_type, declared_type)) {
+        if (!untyped_const_to_float(checker, const_decl->values, value_type, declared_type)) {
             return 0;
         }
         value_type = declared_type;
@@ -3877,7 +3858,7 @@ static int type_check_multi_assign_body(TypeChecker* checker, MultiAssignNode* m
                 // ma->values must be re-walked (linear in the name count).
                 ASTNode* v = ma->values;
                 for (size_t vi = 0; v && vi < i; vi++) v = v->next;
-                if (v && check_const_int_expr_fits(checker, v, tt) < 0) {
+                if (v && untyped_const_check_int_fits(checker, v, tt) < 0) {
                     return 0;
                 }
             }
@@ -4508,20 +4489,20 @@ int type_check_for_stmt(TypeChecker* checker, ASTNode* stmt) {
 // which the constant is representable (Go representability rule); the caller
 // (`int_const_coerce`) accepts both widening and narrowing targets, but only
 // after const_range_int_fits confirms the folded value fits — see there.
-int is_untyped_int_const_expr(ASTNode* node) {
+int untyped_const_is_int_expr(ASTNode* node) {
     if (!node) return 0;
     if (node->type == AST_LITERAL)
         return ((LiteralNode*)node)->literal_type == TOKEN_INT;
     if (node->type == AST_UNARY_EXPR) {
         UnaryExprNode* u = (UnaryExprNode*)node;
         return u->operator == TOKEN_MINUS && u->operand &&
-               is_untyped_int_const_expr(u->operand);
+               untyped_const_is_int_expr(u->operand);
     }
     if (node->type == AST_BINARY_EXPR) {
         BinaryExprNode* b = (BinaryExprNode*)node;
         return b->left && b->right &&
-               is_untyped_int_const_expr(b->left) &&
-               is_untyped_int_const_expr(b->right);
+               untyped_const_is_int_expr(b->left) &&
+               untyped_const_is_int_expr(b->right);
     }
     return 0;
 }
@@ -4582,7 +4563,7 @@ static int check_result_values(TypeChecker* checker, ASTNode* values, const Type
     size_t i = 0;
     for (ASTNode* v = values; v; v = v->next, i++) {
         Type* want = results->data.struct_type.fields[i].type;
-        Type* have = type_check_constant_to_float(checker, v, v->node_type, want);
+        Type* have = untyped_const_to_float(checker, v, v->node_type, want);
         if (!have && v->node_type) {
             return 0;
         }
@@ -4741,7 +4722,7 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
         Type* expected = checker->current_return_type;
         if (expected && type_is_error_union(expected)) {
             Type* value_type = expected->data.error_union.value_type;
-            return_type = type_check_constant_to_float(checker, ret_stmt->values, return_type, value_type);
+            return_type = untyped_const_to_float(checker, ret_stmt->values, return_type, value_type);
             if (!return_type) { return 0; }
             int is_error_or_forward = type_equals(return_type, expected);
             const int width = int_width_mismatch(checker, ret_stmt->values, return_type, value_type);
@@ -4771,7 +4752,7 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
                                                ret_stmt->values->pos);
             }
 
-            return_type = type_check_constant_to_float(checker, ret_stmt->values, return_type, expected);
+            return_type = untyped_const_to_float(checker, ret_stmt->values, return_type, expected);
             if (!return_type) { return 0; }
 
             // A value returned from a function with no declared return type
@@ -4810,7 +4791,7 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
             // (e.g. `return 65` into a byte) gets no trunc and must still be
             // rejected here — gate the exemption on expected being no narrower
             // than the operand, mirroring codegen's widen-only behavior.
-            const int shift_adapted = adapt_int_shift(checker, ret_stmt->values, expected);
+            const int shift_adapted = untyped_const_adapt_shift(checker, ret_stmt->values, expected);
             if (shift_adapted < 0) { return 0; }
             if (shift_adapted > 0) { return_type = expected; }
             if (type_is_numeric(return_type) && type_is_numeric(expected)) {
@@ -4835,7 +4816,7 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
                 // the illusion of cross-decl poisoning.
                 int int_const_coerce =
                     type_is_integer(expected) &&
-                    is_untyped_int_const_expr(ret_stmt->values);
+                    untyped_const_is_int_expr(ret_stmt->values);
 
                 // Representability gate: an untyped constant's default type
                 // has no fixed width, but its VALUE does need to fit the
@@ -4887,7 +4868,7 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
                     // non-constants. Not applicable (0) keeps the clean
                     // width-mismatch diagnostic below.
                     int ident_fit = type_is_integer(expected)
-                                    ? check_const_int_expr_fits(
+                                    ? untyped_const_check_int_fits(
                                           checker, ret_stmt->values, expected)
                                     : 0;
                     if (ident_fit < 0) return 0;
@@ -4933,10 +4914,10 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
 // const_expr's exact shape (a bare literal, a unary MINUS through to one, or
 // a binary op whose sides are both recursively const-rooted) — to `target`
 // at EVERY level, not just the leaf literal. Mirrors expression_checker.c's
-// adapt_untyped_int_operand (that function is `static` to its own file and
+// untyped_const_adapt_int (that function is `static` to its own file and
 // wired only into binary-expr checking, so this is a same-shape companion
 // kept local rather than a header edit for this one call site — same
-// rationale as this file's pre-existing is_untyped_int_const_expr
+// rationale as this file's pre-existing untyped_const_is_int_expr
 // staying local instead of reaching into expression_checker.c). Only ever
 // called AFTER const_range_int_fits has
 // confirmed representability (see type_check_switch_stmt below), so no
@@ -4963,8 +4944,8 @@ static void stamp_parts(ASTNode* node, Type* target) {
     }
 }
 
-void stamp_int_const_expr_type(TypeChecker* checker, ASTNode* node, Type* target) {
-    (void)store_int_constant(checker, node, target);
+void untyped_const_stamp_int(TypeChecker* checker, ASTNode* node, Type* target) {
+    (void)untyped_const_store_int(checker, node, target);
     stamp_parts(node, target);
 }
 
@@ -4973,7 +4954,7 @@ void stamp_int_const_expr_type(TypeChecker* checker, ASTNode* node, Type* target
 // literal-only gate (type_check_channel_send_op in expression_checker.c and
 // the select-comm send path in type_check_select_stmt below) — and extended
 // to close the const-IDENTIFIER fail-open both copies shared: their
-// is_untyped_int_const_expr admission is an AST-shape predicate that never
+// untyped_const_is_int_expr admission is an AST-shape predicate that never
 // matches AST_IDENTIFIER, so `const k = 300; ch <- k` into a chan int8 fell
 // through to the blanket any-int type_compatible and the receiver printed 44.
 // Admission is now "does the checker-aware folder fold it": goo_fold_const_
@@ -4990,7 +4971,7 @@ void stamp_int_const_expr_type(TypeChecker* checker, ASTNode* node, Type* target
 //     negative folds): a signed const folding negative IS genuinely negative
 //     (negated=1); an unsigned const holding a raw > INT64_MAX IS a huge
 //     positive, unrepresentable in every signed width (bare_literal=1).
-//   - pure literal shape (is_untyped_int_const_expr): arc 3's exact
+//   - pure literal shape (untyped_const_is_int_expr): arc 3's exact
 //     conventions, bit-compatible — including the subtree stamp that makes
 //     codegen emit the constant at the element width.
 //   - compound with identifier leaves (`k + 100`): top-level shape checks
@@ -4998,7 +4979,7 @@ void stamp_int_const_expr_type(TypeChecker* checker, ASTNode* node, Type* target
 //     deviation class as `0 - 1` (a fold that lands in [2^63, 2^64) via
 //     arithmetic reads as huge-positive). NOT stamped: identifier leaves
 //     load at their variable's own width, so stamping the literal leaves
-//     would fight adapt_untyped_int_operand's earlier stamp and hand binary
+//     would fight untyped_const_adapt_int's earlier stamp and hand binary
 //     codegen mixed-width operands. Unstamped is safe — codegen_generate_
 //     channel_send coerces the send value to the element width regardless,
 //     and truncation of a representable value is exact.
@@ -5008,22 +4989,22 @@ void stamp_int_const_expr_type(TypeChecker* checker, ASTNode* node, Type* target
 // rejected (diagnostic already reported at value_expr's position).
 //
 // Arc 5 (h): the screen->fold->reconstruct->fit core moved to
-// check_const_int_expr_fits below when the typed-const/var decl gates became
+// untyped_const_check_int_fits below when the typed-const/var decl gates became
 // its second and third consumers; this wrapper keeps only what is genuinely
 // send-specific — the kind-DIFFERENCE precondition (a same-kind send cannot
 // be unrepresentable: the decl gates have no such precondition because
 // `const k int64 = 18446744073709551615` is a same-kind, value-level hole)
 // and the pure-literal-shape stamp that makes codegen emit the constant at
 // the element width.
-int chan_send_const_int_gate(TypeChecker* checker, ASTNode* value_expr,
+int untyped_const_gate_send(TypeChecker* checker, ASTNode* value_expr,
                              Type* value_type, Type* elem_type) {
     if (!checker || !value_expr || !value_type || !elem_type) return 0;
     if (!type_is_integer(elem_type) || !type_is_integer(value_type) ||
         elem_type->kind == value_type->kind)
         return 0;
-    int fit = check_const_int_expr_fits(checker, value_expr, elem_type);
-    if (fit > 0 && is_untyped_int_const_expr(value_expr))
-        stamp_int_const_expr_type(checker, value_expr, elem_type);
+    int fit = untyped_const_check_int_fits(checker, value_expr, elem_type);
+    if (fit > 0 && untyped_const_is_int_expr(value_expr))
+        untyped_const_stamp_int(checker, value_expr, elem_type);
     return fit;
 }
 
@@ -5056,13 +5037,13 @@ int chan_send_const_int_gate(TypeChecker* checker, ASTNode* value_expr,
 //     negative (negated=1); an unsigned const holding a raw > INT64_MAX IS
 //     a huge positive, unrepresentable in every signed width
 //     (bare_literal=1).
-//   - pure literal shape (is_untyped_int_const_expr): the arc-3
+//   - pure literal shape (untyped_const_is_int_expr): the arc-3
 //     conventions, bit-compatible.
 //   - compound with identifier leaves (`k + 100`): top-level shape checks
 //     only, bare_literal=0 — inheriting the same documented under-reject
 //     deviation class as `0 - 1` (a fold that lands in [2^63, 2^64) via
 //     arithmetic reads as huge-positive).
-int check_const_int_expr_fits(TypeChecker* checker, ASTNode* expr,
+int untyped_const_check_int_fits(TypeChecker* checker, ASTNode* expr,
                               Type* target) {
     if (!checker || !expr || !target || !type_is_integer(target)) return 0;
     if (goo_expr_references_comptime_param(checker, expr)) return 0;
@@ -5085,7 +5066,7 @@ int check_const_int_expr_fits(TypeChecker* checker, ASTNode* expr,
         int var_signed = var && var->type && type_is_signed(var->type);
         negated = var_signed && (int64_t)raw < 0;
         bare_literal = !var_signed && raw > (uint64_t)INT64_MAX;
-    } else if (is_untyped_int_const_expr(expr)) {
+    } else if (untyped_const_is_int_expr(expr)) {
         negated = const_range_is_negated(expr);
         bare_literal = const_range_is_bare_int(expr);
     } else {
@@ -5287,7 +5268,7 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
             }
 
             if (type_is_integer(tag_type) && type_is_integer(e_type)) {
-                if (is_untyped_int_const_expr(e)) {
+                if (untyped_const_is_int_expr(e)) {
                     uint64_t raw;
                     int negated = const_range_is_negated(e);
                     int bare_literal = const_range_is_bare_int(e);
@@ -5305,10 +5286,10 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
                     // case-expr subtree to the tag's type so codegen emits
                     // the constant at that width directly, closing the
                     // width-mismatched ICmp this fix targets.
-                    stamp_int_const_expr_type(checker, e, tag_type);
+                    untyped_const_stamp_int(checker, e, tag_type);
                     continue;
                 }
-                const int shift_adapted = adapt_int_shift(checker, e, tag_type);
+                const int shift_adapted = untyped_const_adapt_shift(checker, e, tag_type);
                 if (shift_adapted < 0) { ok = 0; }
                 if (shift_adapted != 0) { continue; }
                 // Non-constant int-kind mismatch (e.g. a typed int64
@@ -5328,7 +5309,7 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
             // An untyped constant takes the type of a FLOAT tag, or of the
             // number in a ?float tag, so that codegen compares two floats of
             // the same width.
-            e_type = type_check_constant_to_float(checker, e, e_type, tag_type);
+            e_type = untyped_const_to_float(checker, e, e_type, tag_type);
             if (!e_type) { ok = 0; continue; }
 
             // Untyped float-literal case against an INTEGER tag (`switch n {
@@ -5344,7 +5325,7 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
             // ordinary comparison-op path below; >0 = fits, stamped to
             // tag_type; <0 = rejected (already reported at e->pos).
             if (type_is_integer(tag_type)) {
-                int adapted = adapt_switch_case_float_into_int(checker, e, tag_type);
+                int adapted = untyped_const_adapt_float_case(checker, e, tag_type);
                 if (adapted < 0) { ok = 0; continue; }
                 if (adapted > 0) continue;
             }
@@ -5579,12 +5560,12 @@ int type_check_select_stmt(TypeChecker* checker, ASTNode* stmt) {
                     // never routes through type_check_channel_send_op either
                     // (see the comment above this block), so it calls the
                     // same shared representability gate that site does —
-                    // chan_send_const_int_gate, deduped from the two former
+                    // untyped_const_gate_send, deduped from the two former
                     // inline copies (see its doc comment for the case
                     // classes). Not-applicable (0) falls through to the
                     // select-specific type_compatible diagnostic below.
                     } else {
-                        int gate = chan_send_const_int_gate(checker, send->right,
+                        int gate = untyped_const_gate_send(checker, send->right,
                                                             val_t, elem_t);
                         if (gate < 0) {
                             ok = 0;

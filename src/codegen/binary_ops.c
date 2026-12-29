@@ -79,7 +79,7 @@ void binary_op_cast_operand(CodeGenerator* codegen, ValueInfo* operand, Type* op
 }
 
 // Codegen-local duplicate of expression_checker.c's static
-// is_untyped_int_rooted called with for_float_context=1 (checker-internal,
+// untyped_const_is_int_rooted called with for_float_context=1 (checker-internal,
 // not exported via a header edit per the task-2 brief — change them
 // together). Is `node` an untyped-integer-constant-rooted AST operand,
 // judged for a FLOAT adaptation target: a bare int literal, a unary -/+/^
@@ -90,7 +90,7 @@ void binary_op_cast_operand(CodeGenerator* codegen, ValueInfo* operand, Type* op
 // rule), so it counts as "untyped" for the width-coercion backstop the same
 // way a bare int literal already does. Two shapes are excluded, mirroring
 // the checker's float-context exclusions exactly (see its
-// is_untyped_int_rooted doc comment for the full rationale): NO shift leg
+// untyped_const_is_int_rooted doc comment for the full rationale): NO shift leg
 // (a shift's operands are integer-only, so a shift-rooted subtree must
 // never be treated as float-adaptable), and NO / or % in the binop leg (an
 // all-int division/modulo truncates as an INT constant in Go before any
@@ -140,14 +140,14 @@ static int is_int_rooted_float_context(const ASTNode* node) {
 // papered over.
 //
 // Codegen-local duplicate of expression_checker.c's static
-// is_untyped_float_rooted (checker-internal, not exported via a header edit
+// untyped_const_is_float_rooted (checker-internal, not exported via a header edit
 // per the task-2 brief — cross-referenced by this comment rather than shared
 // through include/types.h — change them together). Is `node` an untyped-
 // float-constant-rooted AST operand: a bare float literal, a unary -/+
 // through to one, or an arithmetic binop (+,-,*,/) where each side is
 // float-rooted OR float-context int-rooted (is_int_rooted_float_context
 // above — no shift, no / or % in the int subtree), with at least one side
-// float-rooted (task 2 — see the checker's is_untyped_float_rooted for the
+// float-rooted (task 2 — see the checker's untyped_const_is_float_rooted for the
 // full rationale, including why an all-int binop like `1+2` stays OUT of
 // this predicate, and why `/` is kept HERE — a division containing a float
 // literal is a float division in Go's constant arithmetic — while an
@@ -182,7 +182,7 @@ static int is_float_literal_node(const ASTNode* node) {
 
 // With the checker now adapting an untyped float literal's stamped type to
 // match its typed operand (expression_checker.c's
-// is_untyped_float_rooted/adapt_untyped_float_operand, run before this
+// untyped_const_is_float_rooted/untyped_const_adapt_float, run before this
 // codegen pass), codegen_generate_literal already emits the
 // literal at the RIGHT width in the common literal-vs-typed case — so by
 // the time we get here `lk == rk` and this function returns early. What's

@@ -49,13 +49,6 @@ static unsigned long long literal_strtoull(const char* text, bool* clamped) {
 // under a `^` would be outright wrong rather than merely imprecise (see the
 // task-3 deviation note). Top-level callers always start with negated=0,
 // checkable=1 — the recursion updates both as it descends.
-static int is_untyped_int_rooted(TypeChecker* checker, ASTNode* n, int for_float_context);
-static int adapt_untyped_int_operand(TypeChecker* checker, ASTNode* n, Type* target,
-                                      int negated, int checkable);
-static int is_untyped_float_rooted(ASTNode* n);
-static int adapt_untyped_float_operand(TypeChecker* checker, ASTNode* n, Type* target,
-                                        int negated);
-static Type* adapt_constant_to_float(TypeChecker* checker, ASTNode* value, Type* type, Type* context);
 // Comptime value params (fix round 4): goo_expr_references_comptime_param
 // now lives in const_fold.c, declared in const_fold.h.
 // Task 3b: the composite-value adaptation helper (defined below, near
@@ -853,7 +846,7 @@ static bool check_field_value(TypeChecker* checker, ASTNode* value, Type* value_
 
 // Composite field-init sink (task 3): adapt an untyped numeric-rooted field
 // value (a bare literal, unary -/+/^, or arithmetic binop composed of those
-// — see is_untyped_int_rooted / is_untyped_float_rooted's doc comments) to
+// — see untyped_const_is_int_rooted / untyped_const_is_float_rooted's doc comments) to
 // the struct field's declared type, mirroring type_check_binary_expr's
 // int-int / float-float / cross-kind blocks but for a single field-value
 // node rather than two binop operands. Without this, `Q{F: 2.5}` (F
@@ -911,12 +904,12 @@ static Type* adapt_field_init_value(TypeChecker* checker, ASTNode* v, Type* fiel
     }
     if (!field_type || !type_is_numeric(field_type)) return vt;
     if (type_is_float(field_type)) {
-        return adapt_constant_to_float(checker, v, vt, field_type);
+        return untyped_const_to_float(checker, v, vt, field_type);
     } else if (type_is_integer(field_type)) {
         // for_float_context=0: an integer target, so shifts and /,% are
-        // all safe to adapt (see is_untyped_int_rooted's doc comment).
-        if (is_untyped_int_rooted(checker, v, 0)) {
-            if (!adapt_untyped_int_operand(checker, v, field_type, 0, 1)) return NULL;
+        // all safe to adapt (see untyped_const_is_int_rooted's doc comment).
+        if (untyped_const_is_int_rooted(checker, v, 0)) {
+            if (!untyped_const_adapt_int(checker, v, field_type, 0, 1)) return NULL;
             return field_type;
         }
         // Arc 7 (n): a CONST IDENTIFIER is not a literal leaf, so ident-
@@ -924,15 +917,15 @@ static Type* adapt_field_init_value(TypeChecker* checker, ASTNode* v, Type* fiel
         // 1}`, map values — every composite slot routes through here, Task
         // 3b) skipped the rooted adapter above and codegen's width coercion
         // truncated the store. Judge the FOLDED value via the shared core
-        // (check_const_int_expr_fits — same admission and disjointness
-        // argument as the arc-5 var-decl leg: is_untyped_int_rooted admits
+        // (untyped_const_check_int_fits — same admission and disjointness
+        // argument as the arc-5 var-decl leg: untyped_const_is_int_rooted admits
         // no identifier leaf, so literal shapes keep the per-literal
         // adapter semantics bit-for-bit). Fit (1) falls through returning
         // `vt` unchanged — the caller's type_compatible laxness accepts and
         // codegen's coercion is exact for a representable value. Not-
         // applicable (0) — plain variables, comptime-param-tainted — stays
         // on the v1 laxness path unchanged.
-        if (check_const_int_expr_fits(checker, v, field_type) < 0) return NULL;
+        if (untyped_const_check_int_fits(checker, v, field_type) < 0) return NULL;
     }
     return vt;
 }
@@ -1453,7 +1446,7 @@ Type* type_check_literal(TypeChecker* checker, ASTNode* expr) {
 //   Go permits in an untyped int constant is safe to stamp.
 //
 //   for_float_context=1 (float target: the cross-kind block in
-//   type_check_binary_expr and is_untyped_float_rooted's binop leg, both
+//   type_check_binary_expr and untyped_const_is_float_rooted's binop leg, both
 //   below): NO shift leg — a shift must NEVER be stamped to a float type
 //   (a shift's operands are integer-only, LLVM `shl`/`ashr` have no float
 //   form, and Go itself doesn't let a shift float-adapt in a mixed
@@ -1471,7 +1464,7 @@ Type* type_check_literal(TypeChecker* checker, ASTNode* expr) {
 //   — stricter than Go for the / and % cases, wrong-value-proof).
 //
 // This one function replaces what used to be two near-identical ones
-// (is_untyped_int_rooted / is_untyped_int_rooted_non_shift) merged via this
+// (untyped_const_is_int_rooted / is_untyped_int_rooted_non_shift) merged via this
 // flag — both were static, same-file helpers, so there was never a header-
 // edit reason to keep them apart. binary_ops.c's
 // is_int_rooted_float_context duplicates the for_float_context=1 shape of
@@ -1545,10 +1538,10 @@ static unsigned untyped_int_shape(TypeChecker* checker, ASTNode* n, int for_floa
     return 0U;
 }
 
-static int is_untyped_int_rooted(TypeChecker* checker, ASTNode* n, int for_float_context) {
+int untyped_const_is_int_rooted(TypeChecker* checker, ASTNode* n, int for_float_context) {
     const unsigned shape = untyped_int_shape(checker, n, for_float_context);
     const bool constant_bits = (shape & INT_SHAPE_BITWISE) != 0U && (shape & INT_SHAPE_VARIABLE) == 0U;
-    // A name has no literal to stamp. Only adapt_named_const_shift takes one.
+    // A name has no literal to stamp. Only untyped_const_adapt_named_shift takes one.
     return (shape != 0U && !constant_bits && (shape & INT_SHAPE_NAMED) == 0U) ? 1 : 0;
 }
 
@@ -1559,7 +1552,7 @@ static int is_untyped_int_rooted(TypeChecker* checker, ASTNode* n, int for_float
 // shift to 0, and makes `(1+2)*g` (g float32) stamp `1`, `2`, AND the `1+2`
 // node itself to float32 (task 2) so the whole parenthesized sub-expression
 // computes at that width, not just a leaf literal feeding a still-int add.
-// No for_float_context parameter here (unlike is_untyped_int_rooted): this
+// No for_float_context parameter here (unlike untyped_const_is_int_rooted): this
 // is only ever called after that predicate confirmed the shape is adaptable
 // FOR THE CALLER'S CONTEXT, so it just recurses through whatever shift/binop
 // structure is actually there — in a float context the predicate already
@@ -1588,7 +1581,7 @@ static int adapt_int_operand_of(TypeChecker* checker, const BinaryExprNode* pare
     if (n->type == AST_LITERAL || !is_constant_int(checker, n)) {
         return adapt_untyped_int_rec(checker, n, target, 0, checkable);
     }
-    return (!checkable || check_const_int_expr_fits(checker, n, target) >= 0) ? 1 : 0;
+    return (!checkable || untyped_const_check_int_fits(checker, n, target) >= 0) ? 1 : 0;
 }
 
 static int adapt_untyped_int_rec(TypeChecker* checker, ASTNode* n, Type* target,
@@ -1640,7 +1633,7 @@ static int adapt_untyped_int_rec(TypeChecker* checker, ASTNode* n, Type* target,
             // per-leaf checks alone let `100 + 100` into int8 through
             // uncaught (each 100 individually fits) — the WHOLE-expression
             // folded value is judged once, at the top-level entry in the
-            // adapt_untyped_int_operand wrapper below (arc 13).
+            // untyped_const_adapt_int wrapper below (arc 13).
             if (!adapt_int_operand_of(checker, b, b->left, target, negated, checkable))
                 return 0;
             if (!adapt_int_operand_of(checker, b, b->right, target, negated, checkable)) // binop result = operand type
@@ -1688,7 +1681,7 @@ static void report_constant_overflow(TypeChecker* checker, const ASTNode* n, con
     ast_node_free(literal);
 }
 
-bool store_int_constant(TypeChecker* checker, ASTNode* value, Type* target) {
+bool untyped_const_store_int(TypeChecker* checker, ASTNode* value, Type* target) {
     GooConstInt folded;
     ASTNode** slot = ast_constant_slot(value);
     if (!slot || !is_constant_int(checker, value) || !goo_fold_const_int_signed(checker, value, &folded) ||
@@ -1704,12 +1697,12 @@ bool store_int_constant(TypeChecker* checker, ASTNode* value, Type* target) {
 // Go computes a constant exactly and then converts the result, so `300 - 200` fits a
 // uint8, and `100000*100000/100000` is 100000 in an int32. A type on each part of the
 // expression cannot give that. So the value of the whole is judged, and the node gets the
-// literal of its result, as in adapt_constant_to_float. The parts get their type too,
+// literal of its result, as in untyped_const_to_float. The parts get their type too,
 // for a reader of the tree that is not codegen, but they are not judged.
 //
 // `^` of a constant that does not fit keeps the old rule: `^(1 << 3)` in a uint32 gives
 // the inverted bits, where Go refuses the negative number.
-static int adapt_untyped_int_operand(TypeChecker* checker, ASTNode* n, Type* target,
+int untyped_const_adapt_int(TypeChecker* checker, ASTNode* n, Type* target,
                                       int negated, int checkable) {
     GooConstInt folded;
     if (type_is_integer(target) && is_compound_constant(checker, n) &&
@@ -1720,20 +1713,20 @@ static int adapt_untyped_int_operand(TypeChecker* checker, ASTNode* n, Type* tar
             report_constant_overflow(checker, n, &folded, target);
             return 0;
         }
-        if (fits && store_int_constant(checker, n, target)) {
+        if (fits && untyped_const_store_int(checker, n, target)) {
             return adapt_untyped_int_rec(checker, n, target, negated, 0);
         }
     }
     return adapt_untyped_int_rec(checker, n, target, negated, checkable);
 }
 
-// Float analogue of is_untyped_int_rooted: is `n` an untyped-float-constant-
+// Float analogue of untyped_const_is_int_rooted: is `n` an untyped-float-constant-
 // rooted operand — a bare float literal, a unary -/+ through to one, or an
 // arithmetic binop (+,-,*,/ — floats have no `%`) where EACH side is float-
-// rooted OR int-rooted for a float context (is_untyped_int_rooted(side, 1):
+// rooted OR int-rooted for a float context (untyped_const_is_int_rooted(side, 1):
 // no shift, and no / or % anywhere in the int subtree — see that function's
 // doc comment for both exclusions), with AT LEAST ONE side float-rooted? An
-// all-int binop like `1+2` stays int-rooted only (see is_untyped_int_rooted)
+// all-int binop like `1+2` stays int-rooted only (see untyped_const_is_int_rooted)
 // — this leg is for a MIXED int+float constant expression, which Go's kind-
 // promotion rule makes float overall (e.g. `1 + 0.5`, or `1` meeting an
 // already-float-rooted `(2.0*3.0)` sibling). Floats have no shift/^
@@ -1750,7 +1743,7 @@ static int adapt_untyped_int_operand(TypeChecker* checker, ASTNode* n, Type* tar
 // binary_ops.c's is_float_literal_node duplicates this exact shape
 // (cross-referenced by comment rather than shared through a header edit —
 // see task-2 brief for the rationale) — change them together.
-static int is_untyped_float_rooted(ASTNode* n) {
+int untyped_const_is_float_rooted(ASTNode* n) {
     if (!n) return 0;
     if (n->type == AST_LITERAL && ((LiteralNode*)n)->literal_type == TOKEN_FLOAT)
         return 1;
@@ -1759,16 +1752,16 @@ static int is_untyped_float_rooted(ASTNode* n) {
         // untyped-rooted through the operand.
         UnaryExprNode* u = (UnaryExprNode*)n;
         if (u->operator == TOKEN_MINUS || u->operator == TOKEN_PLUS)
-            return is_untyped_float_rooted(u->operand);
+            return untyped_const_is_float_rooted(u->operand);
     }
     if (n->type == AST_BINARY_EXPR) {
         BinaryExprNode* b = (BinaryExprNode*)n;
         if (b->operator == TOKEN_PLUS || b->operator == TOKEN_MINUS ||
             b->operator == TOKEN_MULTIPLY || b->operator == TOKEN_DIVIDE) {
-            int left_ok  = is_untyped_float_rooted(b->left)  || is_untyped_int_rooted(NULL, b->left, 1);
-            int right_ok = is_untyped_float_rooted(b->right) || is_untyped_int_rooted(NULL, b->right, 1);
+            int left_ok  = untyped_const_is_float_rooted(b->left)  || untyped_const_is_int_rooted(NULL, b->left, 1);
+            int right_ok = untyped_const_is_float_rooted(b->right) || untyped_const_is_int_rooted(NULL, b->right, 1);
             return left_ok && right_ok &&
-                   (is_untyped_float_rooted(b->left) || is_untyped_float_rooted(b->right));
+                   (untyped_const_is_float_rooted(b->left) || untyped_const_is_float_rooted(b->right));
         }
     }
     return 0;
@@ -1777,25 +1770,25 @@ static int is_untyped_float_rooted(ASTNode* n) {
 // Retype an untyped-float-rooted operand — and, for unary -/+, the unary node
 // and its operand recursively, or for an arithmetic binop (+,-,*,/), the
 // binop node and BOTH sides recursively — to `target`. Mirrors
-// adapt_untyped_int_operand. Only ever called after is_untyped_float_rooted(n)
+// untyped_const_adapt_int. Only ever called after untyped_const_is_float_rooted(n)
 // confirmed true, so a binop's sides are each guaranteed float-rooted or
 // float-context int-rooted (no shift, /, or %) by that precondition; a
 // float-rooted side recurses here, an int-rooted side dispatches to
-// adapt_untyped_int_operand (which
+// untyped_const_adapt_int (which
 // stamps node_type = target regardless of target's own kind, so handing it a
 // float target is exactly how an int leg of a mixed `1 + 0.5` gets stamped
 // float here).
 //
-// Task 3: `negated` mirrors adapt_untyped_int_operand's (flipped only at
+// Task 3: `negated` mirrors untyped_const_adapt_int's (flipped only at
 // unary MINUS, unchanged at PLUS/binop legs); a float literal leaf is
 // range-checked via const_range_check_literal before stamping (float has no `^`,
 // so there is no `checkable` parameter to thread here — every float literal
 // this function reaches is always checkable). An int-rooted binop side
-// dispatches to adapt_untyped_int_operand with checkable=1 (that function's
+// dispatches to untyped_const_adapt_int with checkable=1 (that function's
 // own `^` handling takes over from there if the side happens to be
 // `^`-rooted). Returns 0 the moment a checked literal doesn't fit (error
 // already emitted); callers must propagate the failure.
-static int adapt_untyped_float_operand(TypeChecker* checker, ASTNode* n, Type* target,
+int untyped_const_adapt_float(TypeChecker* checker, ASTNode* n, Type* target,
                                         int negated) {
     if (!n) return 1;
     if (n->type == AST_LITERAL && ((LiteralNode*)n)->literal_type == TOKEN_FLOAT) {
@@ -1808,7 +1801,7 @@ static int adapt_untyped_float_operand(TypeChecker* checker, ASTNode* n, Type* t
         UnaryExprNode* u = (UnaryExprNode*)n;
         if (u->operator == TOKEN_MINUS || u->operator == TOKEN_PLUS) {
             int child_negated = (u->operator == TOKEN_MINUS) ? !negated : negated;
-            if (!adapt_untyped_float_operand(checker, u->operand, target, child_negated)) // unary result = operand type
+            if (!untyped_const_adapt_float(checker, u->operand, target, child_negated)) // unary result = operand type
                 return 0;
             n->node_type = target;
         }
@@ -1817,13 +1810,13 @@ static int adapt_untyped_float_operand(TypeChecker* checker, ASTNode* n, Type* t
         BinaryExprNode* b = (BinaryExprNode*)n;
         if (b->operator == TOKEN_PLUS || b->operator == TOKEN_MINUS ||
             b->operator == TOKEN_MULTIPLY || b->operator == TOKEN_DIVIDE) {
-            int ok = is_untyped_float_rooted(b->left)
-                ? adapt_untyped_float_operand(checker, b->left, target, negated)
-                : adapt_untyped_int_operand(checker, b->left, target, negated, 1);
+            int ok = untyped_const_is_float_rooted(b->left)
+                ? untyped_const_adapt_float(checker, b->left, target, negated)
+                : untyped_const_adapt_int(checker, b->left, target, negated, 1);
             if (!ok) return 0;
-            ok = is_untyped_float_rooted(b->right)
-                ? adapt_untyped_float_operand(checker, b->right, target, negated)
-                : adapt_untyped_int_operand(checker, b->right, target, negated, 1);
+            ok = untyped_const_is_float_rooted(b->right)
+                ? untyped_const_adapt_float(checker, b->right, target, negated)
+                : untyped_const_adapt_int(checker, b->right, target, negated, 1);
             if (!ok) return 0;
             n->node_type = target; // binop result = operand type
         }
@@ -1833,7 +1826,7 @@ static int adapt_untyped_float_operand(TypeChecker* checker, ASTNode* n, Type* t
 
 // The float type that a context of type `t` gives to a constant, or NULL. For a
 // nullable type it is the type inside: codegen wraps the number after that.
-static Type* float_of_context(Type* t) {
+Type* untyped_const_float_of_context(Type* t) {
     Type* inner = (t && t->kind == TYPE_NULLABLE) ? t->data.nullable.base_type : t;
     return (inner && type_is_float(inner)) ? inner : NULL;
 }
@@ -1842,9 +1835,9 @@ static Type* float_of_context(Type* t) {
 // predicates find a constant that has no value, for example `1e308 * 10`, so that
 // the adapters report it. They read the whole of `n`, and a long chain of
 // operands has one kind, so they run only when the kinds differ.
-static bool is_constant_for_float(TypeChecker* checker, ASTNode* n, const Type* type, const Type* other) {
+bool untyped_const_is_for_float(TypeChecker* checker, ASTNode* n, const Type* type, const Type* other) {
     if (goo_fold_untyped_const(checker, n, NULL) != GOO_UNTYPED_NONE) { return true; }
-    return type->kind != other->kind && (is_untyped_float_rooted(n) || is_untyped_int_rooted(checker, n, 1));
+    return type->kind != other->kind && (untyped_const_is_float_rooted(n) || untyped_const_is_int_rooted(checker, n, 1));
 }
 
 // Gives an untyped constant `value` the float type of its `context`: the type of
@@ -1858,8 +1851,8 @@ static bool is_constant_for_float(TypeChecker* checker, ASTNode* n, const Type* 
 // that, so the node gets the literal of its result (ast_constant_slot). A bare
 // literal needs none. The two adapters at the end take what the fold leaves,
 // for example a result that is not finite, and report it.
-static Type* adapt_constant_to_float(TypeChecker* checker, ASTNode* value, Type* type, Type* context) {
-    Type* target = float_of_context(context);
+Type* untyped_const_to_float(TypeChecker* checker, ASTNode* value, Type* type, Type* context) {
+    Type* target = untyped_const_float_of_context(context);
     if (!value || !target) { return type; }
     ASTNode** slot = ast_constant_slot(value);
     double folded = 0.0;
@@ -1868,20 +1861,15 @@ static Type* adapt_constant_to_float(TypeChecker* checker, ASTNode* value, Type*
         *slot = goo_float_literal_of(folded, value->pos);
     }
     ASTNode* constant = (slot && *slot) ? *slot : value;
-    if (is_untyped_float_rooted(constant)) {
-        if (!adapt_untyped_float_operand(checker, constant, target, 0)) { return NULL; }
-    } else if (is_untyped_int_rooted(checker, constant, 1)) {
-        if (!adapt_untyped_int_operand(checker, constant, target, 0, 1)) { return NULL; }
+    if (untyped_const_is_float_rooted(constant)) {
+        if (!untyped_const_adapt_float(checker, constant, target, 0)) { return NULL; }
+    } else if (untyped_const_is_int_rooted(checker, constant, 1)) {
+        if (!untyped_const_adapt_int(checker, constant, target, 0, 1)) { return NULL; }
     } else {
         return type;
     }
     value->node_type = target;
     return target;
-}
-
-// The same for the statements that type_checker.c checks (return, switch).
-Type* type_check_constant_to_float(TypeChecker* checker, ASTNode* value, Type* type, Type* target) {
-    return adapt_constant_to_float(checker, value, type, target);
 }
 
 // Task 3 bridge for type_checker.c's type_check_var_decl (:800) — a var-decl
@@ -1892,10 +1880,10 @@ Type* type_check_constant_to_float(TypeChecker* checker, ASTNode* value, Type* t
 // later width-coerce step to narrow it to the declared type — which
 // TRUNCATES/WRAPS instead of rejecting (`var b int8 = 300` -> 44, the
 // original task-3 bug). Mirrors adapt_field_init_value's int/float/
-// cross-kind dispatch shape (same is_untyped_int_rooted/is_untyped_float_
+// cross-kind dispatch shape (same untyped_const_is_int_rooted/is_untyped_float_
 // rooted gating), but for a var-decl's single initializer expression against
 // its declared type, and shares the exact SAME range-checking/stamping code
-// (adapt_untyped_int_operand/adapt_untyped_float_operand) rather than
+// (untyped_const_adapt_int/untyped_const_adapt_float) rather than
 // duplicating it.
 //
 // Declared non-static and NOT forward-declared at the top of this file
@@ -1921,17 +1909,17 @@ Type* type_check_constant_to_float(TypeChecker* checker, ASTNode* value, Type* t
 // (codegen_create_nullable_with_value) then receives an already-valid,
 // already-narrowed value and just inserts it into the { i1, T } struct's
 // slot 1 — it never needs to know a nullable declared type was involved.
-int adapt_var_decl_initializer(TypeChecker* checker, ASTNode* value, Type* declared) {
+int untyped_const_adapt_initializer(TypeChecker* checker, ASTNode* value, Type* declared) {
     if (!value || !declared) return 1;
     Type* target = (declared->kind == TYPE_NULLABLE) ? declared->data.nullable.base_type
                                                        : declared;
     if (!target || !type_is_numeric(target)) return 1;
     if (type_is_float(target)) {
-        return adapt_constant_to_float(checker, value, target, target) != NULL;
+        return untyped_const_to_float(checker, value, target, target) != NULL;
     }
     if (type_is_integer(target)) {
-        if (is_untyped_int_rooted(checker, value, 0))
-            return adapt_untyped_int_operand(checker, value, target, 0, 1);
+        if (untyped_const_is_int_rooted(checker, value, 0))
+            return untyped_const_adapt_int(checker, value, target, 0, 1);
         // Arc 5 (h) sibling: a CONST IDENTIFIER is not a literal leaf, so
         // ident-bearing constant initializers (`const a = 300; var v int8 =
         // a`, or `a + 1`) skipped the per-literal adapter above entirely and
@@ -1946,13 +1934,13 @@ int adapt_var_decl_initializer(TypeChecker* checker, ASTNode* value, Type* decla
         // adapter never handled gain a check. Not-applicable (0) — plain
         // variables, calls, comptime-param-tainted — stays accepted
         // unchanged (the v1 any-int laxness for non-constants).
-        if (check_const_int_expr_fits(checker, value, target) < 0)
+        if (untyped_const_check_int_fits(checker, value, target) < 0)
             return 0;
     }
     return 1;
 }
 
-int adapt_untyped_int_to_word(TypeChecker* checker, ASTNode* value) {
+int untyped_const_adapt_to_word(TypeChecker* checker, ASTNode* value) {
     if (untyped_int_shape(checker, value, 0) == 0U || !is_constant_int(checker, value)) { return 0; }
     GooConstInt folded;
     if (!goo_fold_const_int_signed(checker, value, &folded)) { return 0; }
@@ -1969,7 +1957,7 @@ int adapt_untyped_int_to_word(TypeChecker* checker, ASTNode* value) {
     }
     const bool is_unsigned = !negative && folded.bits > (uint64_t)INT32_MAX;
     Type* word = type_checker_get_builtin(checker, is_unsigned ? TYPE_UINT32 : TYPE_INT32);
-    (void)store_int_constant(checker, value, word);
+    (void)untyped_const_store_int(checker, value, word);
     value->node_type = word;
     return 1;
 }
@@ -1984,7 +1972,7 @@ int adapt_untyped_int_to_word(TypeChecker* checker, ASTNode* value) {
 // subtree to the tag's width so codegen emits an integer constant in place
 // of a float one.
 //
-// Tri-state, mirroring check_const_int_expr_fits's contract (this file's
+// Tri-state, mirroring untyped_const_check_int_fits's contract (this file's
 // other cross-TU bridge with the same "does this gate even apply" question):
 // 0 when `case_expr` is not float-rooted (gate doesn't apply — caller falls
 // back to its ordinary type_check_comparison_op path so a genuine kind
@@ -1994,39 +1982,39 @@ int adapt_untyped_int_to_word(TypeChecker* checker, ASTNode* value) {
 // range, e.g. "constant 2.5 truncated to integer").
 //
 // Declared non-static and NOT forward-declared at the top of this file —
-// same convention as adapt_var_decl_initializer just above: one external
+// same convention as untyped_const_adapt_initializer just above: one external
 // caller, in type_checker.c, which forward-declares its own `extern`
 // prototype rather than a header change.
-int adapt_switch_case_float_into_int(TypeChecker* checker, ASTNode* case_expr,
+int untyped_const_adapt_float_case(TypeChecker* checker, ASTNode* case_expr,
                                       Type* tag_type) {
-    if (!case_expr || !tag_type || !is_untyped_float_rooted(case_expr)) return 0;
+    if (!case_expr || !tag_type || !untyped_const_is_float_rooted(case_expr)) return 0;
     if (!const_range_check_conversion(checker, case_expr, tag_type, 0))
         return -1; // overflow or truncation — diagnostic already emitted
-    stamp_int_const_expr_type(checker, case_expr, tag_type);
+    untyped_const_stamp_int(checker, case_expr, tag_type);
     return 1;
 }
 
 // A bridge for a shift of a constant by a variable: in `return 1 << n` and
 // `uint8(1 << n)`, the constant takes the type of the context (issue #582). A
 // constant such as `1 << K` keeps the path of the caller, after a range check.
-int adapt_int_shift(TypeChecker* checker, ASTNode* value, Type* expected) {
+int untyped_const_adapt_shift(TypeChecker* checker, ASTNode* value, Type* expected) {
     uint64_t folded = 0;
-    if (!value || !expected || !type_is_integer(expected) || !is_untyped_int_rooted(checker, value, 0)
+    if (!value || !expected || !type_is_integer(expected) || !untyped_const_is_int_rooted(checker, value, 0)
         || goo_fold_const_int(value, &folded)) {
         return 0;
     }
     if (is_constant_int(checker, value)) {
-        return check_const_int_expr_fits(checker, value, expected) < 0 ? -1 : 0;
+        return untyped_const_check_int_fits(checker, value, expected) < 0 ? -1 : 0;
     }
-    return adapt_untyped_int_operand(checker, value, expected, 0, 1) ? 1 : -1;
+    return untyped_const_adapt_int(checker, value, expected, 0, 1) ? 1 : -1;
 }
 
-// adapt_int_shift for `k << n`, with the same results. A constant operand keeps
+// untyped_const_adapt_shift for `k << n`, with the same results. A constant operand keeps
 // its type here, and codegen converts it to the type of the operation.
-static int adapt_named_const_shift(TypeChecker* checker, ASTNode* value, Type* expected) {
+int untyped_const_adapt_named_shift(TypeChecker* checker, ASTNode* value, Type* expected) {
     const unsigned wanted = INT_SHAPE_NAMED | INT_SHAPE_VARIABLE;
     if ((untyped_int_shape(checker, value, 0) & wanted) != wanted) { return 0; }
-    return adapt_untyped_int_operand(checker, value, expected, 0, 1) ? 1 : -1;
+    return untyped_const_adapt_int(checker, value, expected, 0, 1) ? 1 : -1;
 }
 
 // type_compatible takes each pair of integers, and codegen extends a narrower
@@ -2039,10 +2027,10 @@ int int_width_mismatch(TypeChecker* checker, ASTNode* value, const Type* type, T
         return 0;
     }
     // `1 << n` and `k << n` take their type from the target (issue #582).
-    int shift = adapt_int_shift(checker, value, target);
-    if (shift == 0) { shift = adapt_named_const_shift(checker, value, target); }
+    int shift = untyped_const_adapt_shift(checker, value, target);
+    if (shift == 0) { shift = untyped_const_adapt_named_shift(checker, value, target); }
     if (shift != 0) { return shift < 0 ? -1 : 0; }
-    const int fit = check_const_int_expr_fits(checker, value, target);
+    const int fit = untyped_const_check_int_fits(checker, value, target);
     if (fit != 0) { return fit < 0 ? -1 : 0; }
     return 1;
 }
@@ -2065,7 +2053,7 @@ static int check_const_shift_count(TypeChecker* checker, ASTNode* count_expr,
     return 1;
 }
 
-static int is_const_zero(TypeChecker* checker, ASTNode* node) {
+int untyped_const_is_zero(TypeChecker* checker, ASTNode* node) {
     if (!node) {
         return 0;
     }
@@ -2085,7 +2073,7 @@ static int is_const_zero(TypeChecker* checker, ASTNode* node) {
     if (node->type == AST_UNARY_EXPR) {
         UnaryExprNode* u = (UnaryExprNode*)node;
         if (u->operator == TOKEN_PLUS || u->operator == TOKEN_MINUS) {
-            return is_const_zero(checker, u->operand);
+            return untyped_const_is_zero(checker, u->operand);
         }
     }
     return 0;
@@ -2208,16 +2196,16 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
         // literal, a shift through to one (`1<<32`), or an arithmetic binop
         // through to two (`(1+2)<<32`). for_float_context=0: this is an
         // all-integer context, so shifts and /,% are all safe to adapt (see
-        // is_untyped_int_rooted's doc comment). Adapt it to the other, sized
+        // untyped_const_is_int_rooted's doc comment). Adapt it to the other, sized
         // operand's type so both compute at the same width — this is what
         // stops `1<<32` in `x >= 1<<32` from overflowing an int32 shift to 0.
-        int left_adaptable  = is_untyped_int_rooted(checker, binary->left, 0);
-        int right_adaptable = is_untyped_int_rooted(checker, binary->right, 0);
+        int left_adaptable  = untyped_const_is_int_rooted(checker, binary->left, 0);
+        int right_adaptable = untyped_const_is_int_rooted(checker, binary->right, 0);
         if (right_adaptable && !left_adaptable) {
-            if (!adapt_untyped_int_operand(checker, binary->right, left_type, 0, 1)) return NULL;
+            if (!untyped_const_adapt_int(checker, binary->right, left_type, 0, 1)) return NULL;
             right_type = left_type;
         } else if (left_adaptable && !right_adaptable) {
-            if (!adapt_untyped_int_operand(checker, binary->left, right_type, 0, 1)) return NULL;
+            if (!untyped_const_adapt_int(checker, binary->left, right_type, 0, 1)) return NULL;
             left_type = right_type;
         }
     }
@@ -2230,15 +2218,15 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
     // This runs BEFORE the type of the result is computed, so that the checker and
     // codegen agree on it. An int VARIABLE that meets a float stays as it is, and
     // the check below refuses the mix.
-    const bool left_float = float_of_context(left_type) != NULL;
-    const bool right_float = float_of_context(right_type) != NULL;
+    const bool left_float = untyped_const_float_of_context(left_type) != NULL;
+    const bool right_float = untyped_const_float_of_context(right_type) != NULL;
     if (!is_shift && binary->operator != TOKEN_MODULO && (left_float || right_float)) {
-        const bool left_constant = is_constant_for_float(checker, binary->left, left_type, right_type);
-        const bool right_constant = is_constant_for_float(checker, binary->right, right_type, left_type);
+        const bool left_constant = untyped_const_is_for_float(checker, binary->left, left_type, right_type);
+        const bool right_constant = untyped_const_is_for_float(checker, binary->right, right_type, left_type);
         if (left_constant && right_float && (!right_constant || type_is_integer(left_type))) {
-            left_type = adapt_constant_to_float(checker, binary->left, left_type, right_type);
+            left_type = untyped_const_to_float(checker, binary->left, left_type, right_type);
         } else if (right_constant && left_float && (!left_constant || type_is_integer(right_type))) {
-            right_type = adapt_constant_to_float(checker, binary->right, right_type, left_type);
+            right_type = untyped_const_to_float(checker, binary->right, right_type, left_type);
         }
         if (!left_type || !right_type) { return NULL; }
     }
@@ -2281,7 +2269,7 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
             break;
         case TOKEN_DIVIDE:
         case TOKEN_MODULO:
-            if (is_const_zero(checker, binary->right)) {
+            if (untyped_const_is_zero(checker, binary->right)) {
                 type_error(checker, expr->pos, "division by zero");
                 return NULL;
             }
@@ -2346,7 +2334,7 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
         case TOKEN_RSHIFT_ASSIGN:
         case TOKEN_AND_NOT_ASSIGN:
             if ((binary->operator == TOKEN_DIV_ASSIGN || binary->operator == TOKEN_MOD_ASSIGN) &&
-                is_const_zero(checker, binary->right)) {
+                untyped_const_is_zero(checker, binary->right)) {
                 type_error(checker, expr->pos, "division by zero");
                 result_type = NULL;
                 break;
@@ -2363,7 +2351,7 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
             // `s.x = a` fell through to type_check_assignment_op's any-int
             // laxness and codegen truncated the store. Judge the FOLDED
             // value against the assignment target via the shared core
-            // (check_const_int_expr_fits) — left_type is the field/element
+            // (untyped_const_check_int_fits) — left_type is the field/element
             // type for selector/index targets, so those are covered by the
             // same call. Compound arithmetic assigns convert the constant
             // to the target's type first (Go semantics), so the same rule
@@ -2373,8 +2361,8 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
             // pre-switch adapter's path (disjoint, bit-for-bit unchanged).
             if (binary->operator != TOKEN_LSHIFT_ASSIGN &&
                 binary->operator != TOKEN_RSHIFT_ASSIGN &&
-                !is_untyped_int_rooted(checker, binary->right, 0) &&
-                check_const_int_expr_fits(checker, binary->right, left_type) < 0) {
+                !untyped_const_is_int_rooted(checker, binary->right, 0) &&
+                untyped_const_check_int_fits(checker, binary->right, left_type) < 0) {
                 result_type = NULL;
                 break;
             }
@@ -2998,7 +2986,7 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
             continue;
         }
 
-        at = adapt_constant_to_float(checker, a, at, pt);
+        at = untyped_const_to_float(checker, a, at, pt);
         if (!at) {
             free(bindings);
             return NULL;
@@ -3015,7 +3003,7 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
             // genuine conflict), but an explicit binding is independent of
             // every argument and legitimately wider than an untyped
             // literal's default width/kind. Adapt the literal node in
-            // place — the SAME is_untyped_int_rooted/adapt_untyped_int_
+            // place — the SAME untyped_const_is_int_rooted/adapt_untyped_int_
             // operand pair the ordinary fixed-arity call-arg loop uses
             // further down this file (type_check_call_expr) for a
             // non-generic parameter — so `at` reflects the adapted type
@@ -3027,14 +3015,14 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
             if (explicit_inst && idx >= 0 && (size_t)idx < n && bindings[idx] &&
                 !type_equals(bindings[idx], at)) {
                 Type* bt = bindings[idx];
-                if (type_is_integer(bt) && is_untyped_int_rooted(checker, a, 0)) {
-                    if (!adapt_untyped_int_operand(checker, a, bt, 0, 1)) {
+                if (type_is_integer(bt) && untyped_const_is_int_rooted(checker, a, 0)) {
+                    if (!untyped_const_adapt_int(checker, a, bt, 0, 1)) {
                         free(bindings);
                         return NULL;
                     }
                     at = bt;
                 } else {
-                    at = adapt_constant_to_float(checker, a, at, bt);
+                    at = untyped_const_to_float(checker, a, at, bt);
                     if (!at) {
                         free(bindings);
                         return NULL;
@@ -3232,8 +3220,8 @@ static Type* type_check_generic_call_explicit(TypeChecker* checker, ASTNode* exp
 // float, or string). The result type follows the SAME untyped-constant
 // rules as a chain of binary comparisons (type_check_binary_expr, above):
 // an untyped-constant-rooted argument (bare literal, unary -/+/^ through
-// to one, or a {+,-,*} subtree of those — is_untyped_int_rooted /
-// is_untyped_float_rooted) adapts to the single concrete (non-rooted) type
+// to one, or a {+,-,*} subtree of those — untyped_const_is_int_rooted /
+// untyped_const_is_float_rooted) adapts to the single concrete (non-rooted) type
 // present among the OTHER arguments; two different concrete types is a
 // hard reject ("mismatched types"), the same rule `int8var + int16var`
 // gets. Reuses type_check_binary_expr's own adapters rather than inventing
@@ -3303,7 +3291,7 @@ static Type* type_check_minmax_call(TypeChecker* checker, ASTNode* expr,
         if (t->kind == TYPE_STRING) { any_string = 1; continue; }
         if (type_is_float(t)) {
             any_numeric = 1;
-            if (is_untyped_float_rooted(nodes[i])) {
+            if (untyped_const_is_float_rooted(nodes[i])) {
                 any_rooted_float = 1;
             } else if (concrete_float && concrete_float->kind != t->kind) {
                 type_error(checker, expr->pos, "%s: mismatched types %s and %s",
@@ -3317,7 +3305,7 @@ static Type* type_check_minmax_call(TypeChecker* checker, ASTNode* expr,
         }
         if (type_is_integer(t)) {
             any_numeric = 1;
-            if (!is_untyped_int_rooted(checker, nodes[i], 0)) {
+            if (!untyped_const_is_int_rooted(checker, nodes[i], 0)) {
                 if (concrete_int && concrete_int->kind != t->kind) {
                     type_error(checker, expr->pos, "%s: mismatched types %s and %s",
                                name, type_to_string(concrete_int), type_to_string(t));
@@ -3363,7 +3351,7 @@ static Type* type_check_minmax_call(TypeChecker* checker, ASTNode* expr,
         // Every numeric argument is untyped-constant-rooted (e.g. `min(1,
         // 2)`, `max(1.0, 2.0)`, or a mix like `min(1, 2.5)`) — Go's default
         // type for an untyped constant: float64 if ANY argument is
-        // float-family (kind promotion, matching is_untyped_float_rooted's
+        // float-family (kind promotion, matching untyped_const_is_float_rooted's
         // own binop leg), else int (int64 here).
         target = any_rooted_float ? checker->builtin_types[TYPE_FLOAT64]
                                    : checker->builtin_types[TYPE_INT64];
@@ -3372,7 +3360,7 @@ static Type* type_check_minmax_call(TypeChecker* checker, ASTNode* expr,
     // Pass 2: adapt every rooted node to `target` (or reject a genuine,
     // non-adaptable mismatch pass 1's classification didn't already catch
     // — e.g. a shift-rooted int meeting a float target, which is rooted
-    // under is_untyped_int_rooted(_, 0) but NOT under the stricter
+    // under untyped_const_is_int_rooted(_, 0) but NOT under the stricter
     // for_float_context=1 shape type_check_binary_expr's own cross-kind
     // block requires).
     for (i = 0; i < n; i++) {
@@ -3381,23 +3369,23 @@ static Type* type_check_minmax_call(TypeChecker* checker, ASTNode* expr,
         if (t->kind == TYPE_STRING || t->kind == target->kind) continue;
 
         if (type_is_float(target)) {
-            if (type_is_float(t) && is_untyped_float_rooted(node)) {
-                if (!adapt_untyped_float_operand(checker, node, target, 0)) {
+            if (type_is_float(t) && untyped_const_is_float_rooted(node)) {
+                if (!untyped_const_adapt_float(checker, node, target, 0)) {
                     free(nodes); free(types);
                     return NULL;
                 }
                 continue;
             }
-            if (type_is_integer(t) && is_untyped_int_rooted(checker, node, 1)) {
-                if (!adapt_untyped_int_operand(checker, node, target, 0, 1)) {
+            if (type_is_integer(t) && untyped_const_is_int_rooted(checker, node, 1)) {
+                if (!untyped_const_adapt_int(checker, node, target, 0, 1)) {
                     free(nodes); free(types);
                     return NULL;
                 }
                 continue;
             }
         } else if (type_is_integer(target)) {
-            if (type_is_integer(t) && is_untyped_int_rooted(checker, node, 0)) {
-                if (!adapt_untyped_int_operand(checker, node, target, 0, 1)) {
+            if (type_is_integer(t) && untyped_const_is_int_rooted(checker, node, 0)) {
+                if (!untyped_const_adapt_int(checker, node, target, 0, 1)) {
                     free(nodes); free(types);
                     return NULL;
                 }
@@ -3675,7 +3663,7 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
                 // exact checked shapes and the `^`/binop exclusions.
                 if (!const_range_check_conversion(checker, call->args,
                                                     conv_target, false)
-                    || adapt_int_shift(checker, call->args, conv_target) < 0) {
+                    || untyped_const_adapt_shift(checker, call->args, conv_target) < 0) {
                     return NULL; // error already emitted
                 }
                 expr->node_type = conv_target;
@@ -3739,7 +3727,7 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
                 // rejected.
                 if (type_is_numeric(named) &&
                     (!const_range_check_conversion(checker, call->args, named, false)
-                     || adapt_int_shift(checker, call->args, named) < 0)) {
+                     || untyped_const_adapt_shift(checker, call->args, named) < 0)) {
                     return NULL; // error already emitted
                 }
                 expr->node_type = named;
@@ -4094,12 +4082,12 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
                 // i64 to the runtime and silently no-opped forever.
                 Type* want_key = map_t->data.map.key_type;
                 if (type_is_integer(want_key)) {
-                    if (is_untyped_int_rooted(checker, call->args->next, 0)) {
-                        if (!adapt_untyped_int_operand(checker, call->args->next,
+                    if (untyped_const_is_int_rooted(checker, call->args->next, 0)) {
+                        if (!untyped_const_adapt_int(checker, call->args->next,
                                                        want_key, 0, 1))
                             return NULL;
                         key_t = want_key;
-                    } else if (check_const_int_expr_fits(checker, call->args->next,
+                    } else if (untyped_const_check_int_fits(checker, call->args->next,
                                                          want_key) < 0) {
                         return NULL;
                     }
@@ -4612,7 +4600,7 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
         // ELEMENT type instead of indexing further into param_types (which
         // has no per-arg entries beyond the slice itself). This is what lets
         // `small(300)` into `func small(bs ...int8)` hit the same
-        // is_untyped_int_rooted/adapt_untyped_int_operand path below that
+        // untyped_const_is_int_rooted/untyped_const_adapt_int path below that
         // "constant 300 overflows int8" already comes from for non-variadic
         // narrow params.
         Type* param_type = NULL;
@@ -4672,11 +4660,11 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
             // then sees matching types. This is what lets `RotateLeft64(1, 4)`
             // pass `1` to a uint64 parameter.
             if (arg && param_type && type_is_integer(param_type) &&
-                is_untyped_int_rooted(checker, arg, 0)) { // for_float_context=0: integer param, shifts and /,% stay valid
-                if (!adapt_untyped_int_operand(checker, arg, param_type, 0, 1)) return NULL;
+                untyped_const_is_int_rooted(checker, arg, 0)) { // for_float_context=0: integer param, shifts and /,% stay valid
+                if (!untyped_const_adapt_int(checker, arg, param_type, 0, 1)) return NULL;
                 arg_type = param_type;
             } else {
-                arg_type = adapt_constant_to_float(checker, arg, arg_type, param_type);
+                arg_type = untyped_const_to_float(checker, arg, arg_type, param_type);
                 if (!arg_type) { return NULL; }
             }
 
@@ -4724,10 +4712,10 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
                     // diagnostic. Not applicable (0): plain variables keep
                     // this clean width mismatch.
                     int fit = type_is_integer(param_type)
-                              ? check_const_int_expr_fits(checker, arg, param_type)
+                              ? untyped_const_check_int_fits(checker, arg, param_type)
                               : 0;
                     if (fit == 0 && !same_width && type_is_integer(param_type)) {
-                        fit = adapt_named_const_shift(checker, arg, param_type);
+                        fit = untyped_const_adapt_named_shift(checker, arg, param_type);
                     }
                     if (fit < 0) return NULL;
                     if (fit > 0) {
@@ -4997,12 +4985,12 @@ Type* type_check_index_expr(TypeChecker* checker, ASTNode* expr) {
                 // check — a typed narrow variable is in-domain by
                 // construction.
                 if (type_is_integer(want_key)) {
-                    if (is_untyped_int_rooted(checker, index->index, 0)) {
-                        if (!adapt_untyped_int_operand(checker, index->index,
+                    if (untyped_const_is_int_rooted(checker, index->index, 0)) {
+                        if (!untyped_const_adapt_int(checker, index->index,
                                                        want_key, 0, 1))
                             return NULL;
                         index_type = want_key;
-                    } else if (check_const_int_expr_fits(checker, index->index,
+                    } else if (untyped_const_check_int_fits(checker, index->index,
                                                          want_key) < 0) {
                         return NULL;
                     }
@@ -5722,11 +5710,11 @@ Type* type_check_channel_send_op(TypeChecker* checker, Type* channel_type, Type*
     // check below, which treats any two integer kinds as compatible — so
     // codegen materialized the constant at its own width and the runtime
     // silently truncated on receive (300 -> 44). Gate through the shared
-    // representability helper (chan_send_const_int_gate, type_checker.c —
+    // representability helper (untyped_const_gate_send, type_checker.c —
     // see its doc comment for the case classes and the negated/bare_literal
     // reconstruction). Same-kind sends and non-constant values need no gate —
     // they flow through type_compatible below unchanged.
-    int gate = chan_send_const_int_gate(checker, value_expr, value_type, element_type);
+    int gate = untyped_const_gate_send(checker, value_expr, value_type, element_type);
     if (gate < 0) return NULL;
     if (gate > 0) return type_checker_get_builtin(checker, TYPE_VOID);
 
@@ -5890,7 +5878,7 @@ Type* type_check_assignment_op(TypeChecker* checker, ASTNode* target, Type* targ
 
     // Fix 2 (comptime-param functions are not first-class values): `f = fill`
     // (f a func-typed variable) would rebind f to a Variable with no
-    // func_decl_node — the SAME silent bypass adapt_var_decl_initializer's
+    // func_decl_node — the SAME silent bypass untyped_const_adapt_initializer's
     // sibling check guards against for `var f ... = fill`. Checked before the
     // ordinary compatibility logic below since a function type is never
     // numeric/interface and would otherwise just fall through the

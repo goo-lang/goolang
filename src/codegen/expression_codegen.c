@@ -837,7 +837,7 @@ ValueInfo* codegen_generate_literal(CodeGenerator* codegen, const TypeChecker* c
             // `value` is parsed by strtoull as unsigned, so it is always
             // non-negative here — a negative literal like `-1` never reaches
             // this arm as a negative number; it arrives as a unary MINUS
-            // node wrapping this literal (see is_untyped_int_rooted's
+            // node wrapping this literal (see untyped_const_is_int_rooted's
             // AST_UNARY_EXPR case), with the sign applied by the unary op's
             // own codegen above this literal. So casting the raw unsigned
             // `value` straight to double is exact for the full range of a
@@ -879,8 +879,8 @@ ValueInfo* codegen_generate_literal(CodeGenerator* codegen, const TypeChecker* c
             Type* nt = expr->node_type;
             // Arc 14 (f): an INTEGRAL float literal used as a switch case
             // against an integer tag (`case 2.0:` on an int tag) is stamped
-            // to the tag's INTEGER type by adapt_switch_case_float_into_int
-            // (expression_checker.c) via stamp_int_const_expr_type — the
+            // to the tag's INTEGER type by untyped_const_adapt_float_case
+            // (expression_checker.c) via untyped_const_stamp_int — the
             // exact mirror image of the TOKEN_INT arm's `nt && type_is_
             // float(nt)` case above (an int-literal case on a float tag).
             // const_range_check_conversion has already confirmed the
@@ -900,7 +900,7 @@ ValueInfo* codegen_generate_literal(CodeGenerator* codegen, const TypeChecker* c
             // Narrow float-literal adaptation (mirrors the TOKEN_INT arm
             // above): when type-checking retyped this literal to float32
             // (e.g. `g * 2.0` with g float32 — see
-            // is_untyped_float_rooted/adapt_untyped_float_operand in
+            // untyped_const_is_float_rooted/untyped_const_adapt_float in
             // expression_checker.c), emit the constant at THAT width so
             // codegen's computed type matches what the checker stamped.
             // Unadapted literals default to float64 (Go's untyped-float
