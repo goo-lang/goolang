@@ -39,7 +39,7 @@ void codegen_emit_bounds_check(CodeGenerator* codegen, LLVMValueRef index,
                                LLVMValueRef length, ASTNode* expr) {
     LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_bounds_fail");
     // Known footgun (arc-17 review): if goo_bounds_fail was never declared,
-    // indexing is silently UNGUARDED. codegen_declare_runtime_functions
+    // indexing is silently UNGUARDED. runtime_functions_declare
     // always declares it today; anyone changing that wiring must not rely
     // on this best-effort return.
     if (!fn) return;  // no symbol: index unguarded (best-effort)

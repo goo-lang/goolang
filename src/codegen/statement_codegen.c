@@ -4296,7 +4296,7 @@ int codegen_generate_arena_stmt(CodeGenerator* codegen, TypeChecker* checker, AS
     // get-or-declare goo_arena_new : i8* (i64) — same LLVMGetNamedFunction-
     // or-LLVMAddFunction pattern codegen_emit_alloc uses for goo_arena_alloc
     // (both are already declared into the module by
-    // codegen_declare_runtime_functions, so this normally just looks them
+    // runtime_functions_declare, so this normally just looks them
     // up; the fallback keeps this function safe to call standalone, e.g.
     // from a lightweight test harness that skips that declaration pass).
     LLVMTypeRef new_fn_ty = LLVMFunctionType(ptr_type, &size_type, 1, 0);

@@ -8,6 +8,7 @@
 #include "value_scope.h"
 #include "src/codegen/extern_symbols.h"
 #include "src/codegen/interfaces.h"
+#include "src/codegen/runtime_functions.h"
 #include "src/codegen/values.h"
 #include "src/codegen/wasm.h"
 #include <stdlib.h>
@@ -149,8 +150,7 @@ CodeGenerator* codegen_new(const char* module_name __attribute__((unused))) {
     codegen->active_comptime_values = NULL;
     codegen->active_comptime_value_n = 0;
 
-    // Declare runtime functions
-    codegen_declare_runtime_functions(codegen);
+    runtime_functions_declare(codegen);
     
     // Configure WebAssembly-specific features if targeting WASM
     if (codegen->target_triple && strstr(codegen->target_triple, "wasm32")) {

@@ -8,9 +8,9 @@ load("//tools:defs.bzl", "goo_cc_library")
 # and layering_check refuses the header of a target that deps does not name. Neither sees a call
 # to a function that codegen.h declares: nm on the archives shows those.
 #
-#   :codegen_context, :extern_symbols, :coerce, :wasm,
+#   :codegen_context, :extern_symbols, :coerce, :wasm, :runtime_functions,
 #   :alloc, :symbols, :values, :nil_check              the leaves
-#   :type_mapping, :cfctx, :runtime_integration        on :codegen_context
+#   :type_mapping, :cfctx                              on :codegen_context
 #   :equality                                          on :type_mapping
 #   :map_key                                           on :equality
 #   :binary_ops                                        the parts of a binary operation, on :equality
@@ -60,12 +60,17 @@ goo_cc_library(
     ],
 )
 
+# A leaf: the names and the types of the runtime library. runtime_functions.def is the table, and
+# the C compiler compares each row with the headers of the runtime.
 goo_cc_library(
-    name = "runtime_integration",
-    srcs = ["runtime_integration.c"],
+    name = "runtime_functions",
+    srcs = ["runtime_functions.c"],
+    hdrs = ["runtime_functions.h"],
+    textual_hdrs = ["runtime_functions.def"],
+    visibility = ["//visibility:private"],
     deps = [
-        ":codegen_context",
         "//include:codegen_h",
+        "//include:qsim_h",
         "//include:runtime_h",
         "//third_party/llvm:llvm_c",
     ],
@@ -388,7 +393,7 @@ goo_cc_library(
         ":map_slots",
         ":nil_check",
         ":nullable",
-        ":runtime_integration",
+        ":runtime_functions",
         ":symbols",
         ":type_mapping",
         ":value_scope",

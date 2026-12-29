@@ -956,14 +956,6 @@ LLVMValueRef codegen_error_union_is_error(CodeGenerator* codegen, LLVMValueRef e
 LLVMValueRef codegen_error_union_get_value(CodeGenerator* codegen, LLVMValueRef error_union);
 LLVMValueRef codegen_error_union_get_error(CodeGenerator* codegen, LLVMValueRef error_union);
 
-// Runtime function declarations
-#if LLVM_AVAILABLE
-LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen);
-
-#else
-int codegen_declare_runtime_functions(CodeGenerator* codegen);
-#endif
-
 // Channel operation helpers
 LLVMValueRef codegen_generate_channel_send_call(CodeGenerator* codegen, LLVMValueRef channel, LLVMValueRef value);
 LLVMValueRef codegen_generate_channel_recv_call(CodeGenerator* codegen, LLVMValueRef channel);
