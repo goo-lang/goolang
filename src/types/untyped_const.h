@@ -82,7 +82,7 @@ bool untyped_const_store_int(TypeChecker* checker, ASTNode* value, Type* target)
 // -1 = rejected (diagnostic already reported). See the definition
 // (untyped_const.c) for the negated/bare_literal reconstruction rules.
 int untyped_const_gate_send(TypeChecker* checker, ASTNode* value_expr,
-                             Type* value_type, Type* elem_type);
+                             const Type* value_type, Type* elem_type);
 
 // Arc 5 (h): the shared screen->fold->reconstruct->fit core behind every
 // ident-aware constant sink (the chan-send gate above; the typed-const and
@@ -93,7 +93,7 @@ int untyped_const_gate_send(TypeChecker* checker, ASTNode* value_expr,
 // position). See the definition (untyped_const.c) for the negated/
 // bare_literal reconstruction rules per shape class.
 int untyped_const_check_int_fits(TypeChecker* checker, ASTNode* expr,
-                              Type* target);
+                              const Type* target);
 
 // Is `node` a constant zero?
 int untyped_const_is_zero(TypeChecker* checker, ASTNode* node);

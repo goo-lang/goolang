@@ -84,7 +84,12 @@ static bool ci_fold(TypeChecker* checker, ASTNode* expr, GooConstInt* out) {
                 return false;
             }
             // A literal past 2^64 saturates to MaxUint64, as before.
-            *out = const_int_make(strtoull(lit->value, NULL, 0), GOO_CONST_NONNEG);
+            errno = 0;
+            uint64_t bits = strtoull(lit->value, NULL, 0);
+            if (errno == ERANGE) {
+                bits = UINT64_MAX;
+            }
+            *out = const_int_make(bits, GOO_CONST_NONNEG);
             return true;
         }
         case AST_IDENTIFIER: {
@@ -160,7 +165,7 @@ int goo_const_int_needs_uint64(const GooConstInt* c, ASTNode* expr) {
 // when type_from_ast (type_checker.c) became its third consumer — the
 // comptime_length stamping on array types.
 int goo_expr_references_comptime_param(TypeChecker* checker, ASTNode* expr) {
-    if (!expr) return 0;
+    if (!expr) { return 0; }
     switch (expr->type) {
         case AST_IDENTIFIER: {
             Variable* v = type_checker_lookup_variable(checker,
@@ -189,12 +194,12 @@ int goo_expr_references_comptime_param(TypeChecker* checker, ASTNode* expr) {
 // selector whose base variable coincidentally exists — returns NULL
 // because a struct-typed base Variable never carries ->package.
 Variable* goo_lookup_pkg_const(TypeChecker* checker, const ASTNode* expr) {
-    if (!checker || !expr || expr->type != AST_SELECTOR_EXPR) return NULL;
+    if (!checker || !expr || expr->type != AST_SELECTOR_EXPR) { return NULL; }
     const SelectorExprNode* sel = (const SelectorExprNode*)expr;
-    if (!sel->expr || sel->expr->type != AST_IDENTIFIER || !sel->selector) return NULL;
+    if (!sel->expr || sel->expr->type != AST_IDENTIFIER || !sel->selector) { return NULL; }
     Variable* marker = type_checker_lookup_variable(
         checker, ((const IdentifierNode*)sel->expr)->name);
-    if (!marker || !marker->package) return NULL;
+    if (!marker || !marker->package) { return NULL; }
     return scope_lookup_variable(marker->package->exports, sel->selector);
 }
 
@@ -556,7 +561,7 @@ static char* const_string_dup(const char* bytes, size_t len) {
 }
 
 int goo_fold_const_string_ctx(TypeChecker* checker, ASTNode* expr, char** out, size_t* out_len) {
-    if (!expr || !out || !out_len) return 0;
+    if (!expr || !out || !out_len) { return 0; }
     switch (expr->type) {
         case AST_IDENTIFIER:
         case AST_SELECTOR_EXPR: {
@@ -582,10 +587,10 @@ int goo_fold_const_string_ctx(TypeChecker* checker, ASTNode* expr, char** out, s
         }
         case AST_LITERAL: {
             LiteralNode* lit = (LiteralNode*)expr;
-            if (lit->literal_type != TOKEN_STRING) return 0;
-            char* buf = (char*)malloc(lit->length + 1);
-            if (!buf) return 0;
-            if (lit->length > 0) memcpy(buf, lit->value, lit->length);
+            if (lit->literal_type != TOKEN_STRING) { return 0; }
+            char* buf = (char*)malloc(lit->length + 1U);
+            if (!buf) { return 0; }
+            if (lit->length > 0U) { memcpy(buf, lit->value, lit->length); }
             buf[lit->length] = '\0';
             *out = buf;
             *out_len = lit->length;
@@ -593,15 +598,15 @@ int goo_fold_const_string_ctx(TypeChecker* checker, ASTNode* expr, char** out, s
         }
         case AST_BINARY_EXPR: {
             BinaryExprNode* b = (BinaryExprNode*)expr;
-            if (b->operator != TOKEN_PLUS) return 0; // only concatenation folds
+            if (b->operator != TOKEN_PLUS) { return 0; }  // only concatenation folds
             char *lbuf = NULL, *rbuf = NULL;
             size_t llen = 0, rlen = 0;
-            if (!goo_fold_const_string_ctx(checker, b->left, &lbuf, &llen)) return 0;
+            if (!goo_fold_const_string_ctx(checker, b->left, &lbuf, &llen)) { return 0; }
             if (!goo_fold_const_string_ctx(checker, b->right, &rbuf, &rlen)) { free(lbuf); return 0; }
-            char* buf = (char*)malloc(llen + rlen + 1);
+            char* buf = (char*)malloc(llen + rlen + 1U);
             if (!buf) { free(lbuf); free(rbuf); return 0; }
-            if (llen > 0) memcpy(buf, lbuf, llen);
-            if (rlen > 0) memcpy(buf + llen, rbuf, rlen);
+            if (llen > 0U) { memcpy(buf, lbuf, llen); }
+            if (rlen > 0U) { memcpy(buf + llen, rbuf, rlen); }
             buf[llen + rlen] = '\0';
             free(lbuf);
             free(rbuf);

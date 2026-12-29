@@ -331,7 +331,8 @@ static bool bind_results_as_arguments(TypeChecker* checker, CallExprNode* call, 
         char name[32];
         checker->result_name_count++;
         snprintf(name, sizeof name, "result.%u", checker->result_name_count);
-        decl->names[i] = xstrdup(name);
+        char* copy = xstrdup(name);
+        decl->names[i] = copy;
         *arg = (ASTNode*)ast_identifier_new(name, value->pos);
         arg = &(*arg)->next;
     }
@@ -2611,7 +2612,7 @@ static Type* type_check_minmax_call(TypeChecker* checker, ASTNode* expr,
     }
 
     size_t i = 0;
-    for (ASTNode* a = call->args; a; a = a->next, i++) {
+    for (ASTNode* a = call->args; a && i < n; a = a->next, i++) {
         Type* t = type_check_expression(checker, a);
         if (!t) { free(nodes); free(types); return NULL; }
         if (type_is_poison(t)) {
@@ -2623,6 +2624,8 @@ static Type* type_check_minmax_call(TypeChecker* checker, ASTNode* expr,
         nodes[i] = a;
         types[i] = t;
     }
+    // The check of an argument does not change the list, so each slot has a value.
+    GOO_ASSERT(i == n);
 
     // Pass 1: classify every argument and settle on the target type,
     // WITHOUT mutating any node yet (see the fold-order bug this avoids,
