@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
-#include <errno.h>   // literal_fits_type: ERANGE from strtoull (defensive branch)
+#include <errno.h>   // literal_strtoull: ERANGE from strtoull
 
 // strtoull on a literal's text, with the same errno handling as const_range_parse_float.
 static unsigned long long literal_strtoull(const char* text, bool* clamped) {
@@ -33,7 +33,7 @@ static unsigned long long literal_strtoull(const char* text, bool* clamped) {
 //
 // Task 3 (constant representability): the adapters now RANGE-CHECK a
 // literal against its stamp target before stamping it (see
-// literal_fits_type's doc comment below), so they can fail — return 0 (a
+// literal_fits_type's doc comment in const_range.c), so they can fail — return 0 (a
 // type_error was already emitted) instead of silently truncating/wrapping.
 // Every caller below must propagate that failure (return NULL/0) rather
 // than proceed to codegen with a partially-adapted tree. `negated` tracks

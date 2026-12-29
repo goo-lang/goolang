@@ -2509,7 +2509,7 @@ int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, A
         // the checker has already confirmed is representable at the target
         // width (Go representability rule) — a non-constant narrowing return,
         // or a constant that doesn't fit, is rejected before codegen (see the
-        // int_const_coerce gate and its int_const_fits_expected range check in
+        // int_const_coerce gate and its const_range_int_fits range check in
         // type_check_return_stmt) — so here we rebuild the constant at the
         // target width rather than emit a Trunc on a runtime value. Mirrors
         // var_decl's narrowing/widening const path.

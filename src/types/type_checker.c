@@ -4934,9 +4934,9 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
 // adapt_untyped_int_operand (that function is `static` to its own file and
 // wired only into binary-expr checking, so this is a same-shape companion
 // kept local rather than a header edit for this one call site — same
-// rationale as this file's pre-existing is_untyped_int_const_expr/
-// const_range_int_fits staying local instead of reaching into
-// expression_checker.c). Only ever called AFTER const_range_int_fits has
+// rationale as this file's pre-existing is_untyped_int_const_expr
+// staying local instead of reaching into expression_checker.c). Only ever
+// called AFTER const_range_int_fits has
 // confirmed representability (see type_check_switch_stmt below), so no
 // range check happens here — pure stamping. codegen_generate_literal reads
 // node_type off exactly the literal leaf to pick the emitted constant's

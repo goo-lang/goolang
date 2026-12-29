@@ -25,8 +25,8 @@ double const_range_parse_float(const char* text, bool* clamped) {
 // macro for a float, but implemented as a raw IEEE-754 bit test instead of
 // calling it: glibc's <math.h> declares isfinite's helper prototypes
 // (bits/mathcalls-helper-functions.h) with a `long double` overload
-// unconditionally, and CompCert (this project's second, verified-C build
-// target — see `make ccomp-link`) rejects `long double` outright, so merely
+// unconditionally, and CompCert (the verified C compiler, a build target
+// of this project until 2026-12-29) rejects `long double` outright, so merely
 // including <math.h> for isfinite broke the ccomp build. A float's exponent
 // field is all-ones (0xFF) iff it's +-inf or NaN; strtod followed by a
 // (float) narrowing cast never produces NaN from finite input, so in
@@ -63,7 +63,8 @@ bool const_range_is_finite(double d) {
 
 // Task 3 (constant representability): does literal `lit`'s value, under
 // `negated` (an odd number of enclosing unary MINUS — see
-// adapt_untyped_int_operand's doc comment), fit representably in `target`?
+// adapt_untyped_int_operand's doc comment in
+// expression_checker.c), fit representably in `target`?
 // Pure predicate — emits nothing; const_range_check_literal (below) is the sole
 // caller and owns the "constant %s overflows %s" diagnostic, so every
 // rejection is worded identically regardless of which call site triggered it.
@@ -337,9 +338,10 @@ int const_range_check_conversion(TypeChecker* checker, ASTNode* n,
 }
 
 // Genuinely negative-rooted, per the AST SHAPE, not the fold's sign: is
-// `node` a top-level unary MINUS? Sibling to is_untyped_int_const_expr just
-// above and to expression_checker.c's const_range_check_conversion /
-// adapt_untyped_int_operand `negated` convention, but deliberately shallower
+// `node` a top-level unary MINUS? Sibling to is_untyped_int_const_expr in
+// type_checker.c, to const_range_check_conversion above and to the `negated`
+// convention of expression_checker.c's adapt_untyped_int_operand,
+// but deliberately shallower
 // — it does NOT recurse through nested unary or binary structure the way
 // those adapters do, because it exists for exactly one purpose: telling
 // const_range_int_fits's uint64 arm apart from a same-bit-pattern
@@ -374,7 +376,7 @@ int const_range_is_bare_int(ASTNode* node) {
 // encoding — decoding it back through int64_t is well-defined on a C23
 // two's-complement target, which this project requires). Returns non-zero iff
 // that value fits `expected`'s [min,max] range: signed [-2^(w-1), 2^(w-1)-1]
-// or unsigned [0, 2^w-1]. Mirrors expression_checker.c's literal_fits_type
+// or unsigned [0, 2^w-1]. Mirrors literal_fits_type above
 // (same bounds, same Go-conformant "constant N overflows T" shape) but keyed
 // off an already-folded 64-bit value rather than a single literal's text, so
 // it also covers constant arithmetic (`1 + 200`) that is_untyped_int_const_expr

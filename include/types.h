@@ -1412,6 +1412,7 @@ Variable* goo_lookup_pkg_const(TypeChecker* checker, const ASTNode* expr);
 // reuse the identical gate instead of forking a copy — see that function's
 // call site and type_check_switch_stmt's doc comment (type_checker.c) for
 // the full case tables and the negated/bare_literal conjunction rationale.
+// The range test and its two shape tests are in src/types/const_range.h.
 int is_untyped_int_const_expr(ASTNode* node);
 
 // Gives an untyped constant that a variable shifts (`1 << n`) the integer type

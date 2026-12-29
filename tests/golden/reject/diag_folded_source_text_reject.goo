@@ -15,7 +15,7 @@
 //
 // The substring `overflows int8` is deliberately preserved so the many
 // sibling sidecars that match on `overflows` keep working, and the
-// single-literal path (`var x int8 = 200`, check_literal_range) is
+// single-literal path (`var x int8 = 200`, const_range_check_literal) is
 // deliberately NOT changed: there the rendered text and the folded value
 // are the same string, so naming both would only add noise.
 //

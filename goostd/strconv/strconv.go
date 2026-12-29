@@ -387,7 +387,7 @@ func Quote(s string) string {
 //    the case constant emitted as i64 while the tag stayed i32). Fixed in
 //    type_check_switch_stmt (src/types/type_checker.c): an untyped-constant
 //    case expression now unifies with the tag's type, representability-
-//    gated (same rule as `return`'s int_const_fits_expected). Pinned by
+//    gated (same rule as `return`'s const_range_int_fits). Pinned by
 //    examples/switch_rune_char_probe.goo. This function's tagless workaround
 //    (`switch { case r == '\n': ... }`, semantically identical, still
 //    compiles/runs correctly) is kept as-is — reverting it to a tagged

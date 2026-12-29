@@ -880,7 +880,7 @@ ValueInfo* codegen_generate_literal(CodeGenerator* codegen, const TypeChecker* c
             // (expression_checker.c) via stamp_int_const_expr_type — the
             // exact mirror image of the TOKEN_INT arm's `nt && type_is_
             // float(nt)` case above (an int-literal case on a float tag).
-            // check_conversion_operand_range has already confirmed the
+            // const_range_check_conversion has already confirmed the
             // value is both in-range for `nt` and integral (a non-integral
             // literal like `2.5` is rejected — "truncated to integer" —
             // before codegen ever runs), so the truncating cast below is

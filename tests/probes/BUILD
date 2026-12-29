@@ -3515,7 +3515,7 @@ goo_fixture(
 # truncation — that asymmetry is Go's, and conv_probe.goo's runtime-variable
 # SExt/Trunc lines lock the legal side. Go-conformant (go run rejects with
 # "constant 300 overflows int8"). See examples/constconv_reject.goo and
-# check_conversion_operand_range in expression_checker.c.
+# const_range_check_conversion in const_range.c.
 #
 # constconv-reject-probe: b := int8(300) constant conversion must reject (Go-conformant)
 goo_fixture(
@@ -3566,8 +3566,8 @@ goo_fixture(
 # float64 = 1e309` compiled and printed inf — the first task-3 commit's
 # errno-based float64 check was dead because the lexer/parser pipeline
 # hands the checker the TEXT "inf", which strtod parses without ERANGE; see
-# examples/constf64_reject.goo and float64_is_finite's doc comment in
-# expression_checker.c). Go-conformant (go run rejects with "... overflows
+# examples/constf64_reject.goo and const_range_is_finite's doc comment in
+# const_range.c). Go-conformant (go run rejects with "... overflows
 # float64" too).
 # Since audit item M7 the lexer refuses 1e309 itself ("floating-point constant
 # overflow"), before the checker can print "overflows float64". Go accepts
@@ -3588,7 +3588,7 @@ goo_fixture(
 # before this fix). Unlike constdiv/constmod/baremod above (deliberately
 # STRICTER than Go), this rejection is Go-CONFORMANT — go run rejects the
 # same program with "... overflows int8" too. See examples/constint8_reject.goo
-# and literal_fits_type's doc comment in expression_checker.c.
+# and literal_fits_type's doc comment in const_range.c.
 #
 # constint8-reject-probe: var b int8 = 300 must reject (Go-conformant)
 goo_fixture(
@@ -3654,10 +3654,10 @@ goo_fixture(
 # legal — that asymmetry is Go's, same shape as constconv-reject-probe's
 # overflow case above. Go-conformant: go run rejects (current toolchain
 # wording differs — "cannot convert 3.5 (untyped float constant) to type
-# int" — Goo's own diagnostic vocabulary continues check_literal_range's
+# int" — Goo's own diagnostic vocabulary continues const_range_check_literal's
 # "constant %s overflows %s" sibling wording instead; see task-2 report).
 # See examples/consttrunc_reject.goo and check_literal_integral /
-# check_conversion_operand_range in expression_checker.c.
+# const_range_check_conversion in const_range.c.
 #
 # consttrunc-reject-probe: a := int(3.5) constant conversion must reject (Go-conformant)
 goo_fixture(

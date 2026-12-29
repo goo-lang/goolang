@@ -5,7 +5,7 @@
 // locations, but left the expression and literal constructors on
 // get_current_position() — which returns the LIVE lexer cursor, i.e. the
 // LOOKAHEAD token bison has already read. "constant N overflows T" is
-// positioned by check_literal_range (expression_checker.c) from the LITERAL
+// positioned by const_range_check_literal (const_range.c) from the LITERAL
 // node, so it kept pointing one token past the literal: this fixture's error
 // was reported on line 21 (`_ = x`) instead of line 20.
 //
