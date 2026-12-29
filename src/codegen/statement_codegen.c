@@ -3813,13 +3813,10 @@ static LLVMValueRef defer_load_field(CodeGenerator* codegen, const DeferSnapshot
 
 // Unpack each env field into a fresh entry alloca inside the THUNK
 // (codegen_create_entry_alloca now targets the entry block of the thunk, since
-// codegen->current_function_info was just repointed at it), bind a
-// synthetic identifier to it exactly the way the static path's
-// codegen_generate_defer_stmt does for its own entry-alloca snapshots —
-// same naming scheme (`__goo_defer<N>_recv`/`_arg<M>`, plus `_fn` for a
-// snapshotted callee); safe to reuse verbatim because a function is
-// EITHER fully static or fully stack-mode, never mixed, so there is no
-// cross-mode collision risk. A snapshotted CALLEE binds as a func-typed
+// codegen->current_function_info was just repointed at it), and bind a
+// synthetic identifier to it: `__goo_defer<N>_recv`, `__goo_defer<N>_arg<M>`,
+// or `__goo_defer<N>_fn` for a snapshotted callee. <N> is the number of the
+// defer statement in its function. A snapshotted CALLEE binds as a func-typed
 // lvalue, which is precisely the shape call_codegen's indirect-funcval
 // arm expects — the spliced call of defer_thunk_call goes through the same
 // nil-check + env-first indirect call any `f()` on a func-typed local takes.
@@ -3901,10 +3898,8 @@ static void defer_thunk_call(CodeGenerator* codegen, TypeChecker* checker, CallE
 }
 
 // Synthesize the per-statement thunk `void @<fn>.defer<N>_thunk(ptr
-// env)` as its own LLVM function. `fi->deferred_count` is reused purely
-// as a per-function defer-statement counter here (stack mode never
-// touches any other per-defer array — the
-// path's own bookkeeping) so every thunk name is unique within this
+// env)` as its own LLVM function. `fi->deferred_count` counts the defer
+// statements of the function, so every thunk name is unique within this
 // function, and fi->name is already unique per instantiation (mangled
 // per monomorphized instance), so the full thunk symbol is unique
 // module-wide too.
