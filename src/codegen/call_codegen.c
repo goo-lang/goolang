@@ -1341,7 +1341,7 @@ static ValueInfo* lower_function_call(CodeGenerator* codegen, TypeChecker* check
 }
 
 static bool emit_method_receiver(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
-                                 const SelectorExprNode* msel, Type* recv_type, Type* recv_param,
+                                 const SelectorExprNode* msel, Type* recv_type, const Type* recv_param,
                                  int ptr_recv, int recv_is_ptr_value, const EmbedResult* promo,
                                  LLVMValueRef* recv_out) {
     LLVMValueRef recv_arg = NULL;
@@ -1365,6 +1365,8 @@ static bool emit_method_receiver(CodeGenerator* codegen, TypeChecker* checker, A
         // expression_codegen.c).
         LLVMValueRef recv_ptr = addr->llvm_value;
         Type* cur = recv_type;
+        // embedding_resolve found the method in a struct, so there is one.
+        GOO_ASSERT(cur != NULL);
         for (size_t h = 0; h < promo->len; h++) {
             unsigned fidx = 0;
             int found = 0;
@@ -1474,7 +1476,7 @@ static bool emit_method_receiver(CodeGenerator* codegen, TypeChecker* checker, A
 static ValueInfo* lower_direct_method_call(CodeGenerator* codegen, TypeChecker* checker,
                                            ASTNode* expr, CallExprNode* call,
                                            SelectorExprNode* msel, Type* recv_type,
-                                           Type* method_owner_type, LLVMValueRef fn, char* mangled,
+                                           const Type* method_owner_type, LLVMValueRef fn, char* mangled,
                                            EmbedResult promo) {
     // Receiver kind comes from the method's registered type: a pointer
     // receiver (`func (c *T) m()`) takes params[0] as a pointer. For an
@@ -1573,6 +1575,8 @@ static ValueInfo* lower_direct_method_call(CodeGenerator* codegen, TypeChecker* 
         // that first trailing node (or NULL if none were given),
         // exactly as the plain-call loop leaves its own `arg`.
         if (method_is_variadic && i >= mfixed_end) break;
+        // margc counts the same list, so this is a bound on margs only.
+        if (i >= margc) break;
         Type* param_type = (msig && i < msig_params)
                            ? msig->data.function.param_types[i] : NULL;
 
@@ -1612,7 +1616,7 @@ static ValueInfo* lower_direct_method_call(CodeGenerator* codegen, TypeChecker* 
 }
 
 static ValueInfo* lower_error_method(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
-                                     SelectorExprNode* msel, Type* recv_type) {
+                                     SelectorExprNode* msel, const Type* recv_type) {
     ValueInfo* rv = codegen_generate_expression(codegen, checker, msel->expr);
     if (!rv) return NULL;
     LLVMValueRef recv_val = rv->llvm_value;
@@ -1949,7 +1953,7 @@ static bool lower_method_call(CodeGenerator* codegen, TypeChecker* checker, ASTN
     return false;
 }
 
-static ValueInfo* lower_strings_join(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+static ValueInfo* lower_strings_join(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
                                      CallExprNode* call) {
     // goo_string_t goo_strings_join(const goo_slice_t* parts, sep, sep_len)
     // Spill the []string value to a slot and pass its address — a
@@ -2153,7 +2157,7 @@ static bool lower_fmt_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode
     return false;
 }
 
-static ValueInfo* lower_testing_run(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+static ValueInfo* lower_testing_run(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
                                     CallExprNode* call) {
     // testing.Run(name string, fn func(*T)). `fn` is a Goo function
     // VALUE — the universal fat pointer {fn_ptr, env_ptr}, called as
@@ -2446,7 +2450,7 @@ static bool lower_strconv_call(CodeGenerator* codegen, TypeChecker* checker, AST
     return false;
 }
 
-static ValueInfo* lower_errors_new(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+static ValueInfo* lower_errors_new(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
                                    CallExprNode* call) {
     // errors.New(string) -> error. Box the message into a heap goo_error and
     // store its pointer (as i8*) in the nullable error handle.
@@ -2478,7 +2482,7 @@ static ValueInfo* lower_errors_new(CodeGenerator* codegen, TypeChecker* checker,
     return value_info_new(NULL, err_val, err_type);
 }
 
-static ValueInfo* lower_errors_is(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+static ValueInfo* lower_errors_is(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
                                   CallExprNode* call) {
     // errors.Is(err, target) -> bool. An error value is
     // {i1 has_value, i8* handle}; the handle IS the identity, and a
@@ -2530,7 +2534,7 @@ static ValueInfo* lower_errors_is(CodeGenerator* codegen, TypeChecker* checker, 
     return value_info_new(NULL, res, bool_type);
 }
 
-static ValueInfo* lower_errors_unwrap(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+static ValueInfo* lower_errors_unwrap(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
                                       CallExprNode* call) {
     // errors.Unwrap(error) -> error: read goo_error.cause via the runtime
     // helper, rebuild the nullable {has_value = cause!=null, ptr = cause}.
@@ -2581,7 +2585,7 @@ static bool lower_errors_call(CodeGenerator* codegen, TypeChecker* checker, ASTN
     return false;
 }
 
-static ValueInfo* lower_time_sleep(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+static ValueInfo* lower_time_sleep(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
                                    CallExprNode* call) {
     // Duration IS int64 nanoseconds (Go parity), so the argument
     // needs only the usual lvalue-load, no conversion.
@@ -3051,7 +3055,7 @@ static bool lower_qir_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode
 // shortcut for M7-stdlib-expansion: no multi-file compilation yet,
 // so package method calls become direct runtime intrinsic emits.
 static bool lower_package_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
-                               CallExprNode* call, SelectorExprNode* sel, ValueInfo** result) {
+                               CallExprNode* call, const SelectorExprNode* sel, ValueInfo** result) {
     const char* dispatch_pkg = sel->package_path;
     // stdlib Phase 0 (Task 5): a call into a source-compiled package
     // (exports emitted as goo_pkg__<path>__<name>) routes here FIRST. If
@@ -3511,7 +3515,7 @@ static ValueInfo* lower_make(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     return value_info_new(NULL, m, made_type);
 }
 
-static ValueInfo* lower_panic(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+static ValueInfo* lower_panic(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
                               CallExprNode* call) {
     // panic(v) -> goo_panic(message); the runtime prints "panic: <msg>"
     // and abort()s. A string arg goes to goo_panic_n as (pointer,
@@ -3590,7 +3594,7 @@ static ValueInfo* lower_error_builtin(CodeGenerator* codegen, TypeChecker* check
     return value_info_new(NULL, error_val, result_type);
 }
 
-static ValueInfo* lower_len(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+static ValueInfo* lower_len(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
                             CallExprNode* call) {
     // len(arg) — extract field 1 (the length) from a slice or
     // string struct. Both share the `{ ptr, i64 }` layout, so
@@ -3637,7 +3641,7 @@ static ValueInfo* lower_len(CodeGenerator* codegen, TypeChecker* checker, ASTNod
     return value_info_new(NULL, len64, type_checker_get_builtin(checker, TYPE_INT64));
 }
 
-static ValueInfo* lower_clear(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+static ValueInfo* lower_clear(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
                               CallExprNode* call) {
     // clear(m) / clear(s) -> void (Go 1.21). Map: one
     // goo_map_clear_sv pass (its own dedicated runtime routine,
@@ -3665,6 +3669,7 @@ static ValueInfo* lower_clear(CodeGenerator* codegen, TypeChecker* checker, ASTN
         return value_info_new(NULL, NULL, type_checker_get_builtin(checker, TYPE_VOID));
     }
     // TYPE_SLICE — the only other kind the checker admits.
+    GOO_ASSERT(arg->goo_type != NULL);
     LLVMValueRef data = LLVMBuildExtractValue(codegen->builder, raw, 0, "clear_data");
     LLVMValueRef len  = LLVMBuildExtractValue(codegen->builder, raw, 1, "clear_len");
     LLVMTypeRef clear_elem_llvm = codegen_type_to_llvm(codegen, arg->goo_type->data.slice.element_type);
@@ -3701,7 +3706,7 @@ static ValueInfo* lower_cap(CodeGenerator* codegen, TypeChecker* checker, CallEx
     return value_info_new(NULL, cap64, type_checker_get_builtin(checker, TYPE_INT64));
 }
 
-static ValueInfo* lower_copy(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+static ValueInfo* lower_copy(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
                              CallExprNode* call) {
     // copy(dst, src) -> int (Go-exact: min(len(dst), len(src))
     // elements moved via memmove — overlap-safe). dst is always a
@@ -3792,7 +3797,7 @@ static ValueInfo* lower_close(CodeGenerator* codegen, TypeChecker* checker, Call
     return value_info_new(NULL, NULL, type_checker_get_builtin(checker, TYPE_VOID));
 }
 
-static ValueInfo* lower_delete(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+static ValueInfo* lower_delete(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
                                CallExprNode* call) {
     // delete(m, k) — unlink the entry for k from m via
     // goo_map_delete_sv. Map handling mirrors the len() arm above
