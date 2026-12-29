@@ -2127,6 +2127,85 @@ static void open_function(CodeGenerator* codegen, TypeChecker* checker, const Fu
     escape_prepass_compute(codegen, checker, func_decl->body, func_decl);
 }
 
+// Comptime value params Task 3: this instance's concrete value for a `comptime`
+// parameter — see codegen_generate_comptime_function_instance's doc comment
+// (monomorphize.c). Binds the SAME field set type_check_function_decl's template
+// pass binds to a placeholder (type_checker.c); this mirror Variable's binding is
+// what goo_fold_const_int_ctx actually resolves during THIS instance's codegen
+// (e.g. codegen_generate_var_decl's array-length re-fold).
+static void bind_comptime_value(Variable* pv, int64_t v) {
+    pv->has_const_int_value = 1;
+    pv->const_int_value = (uint64_t)v;
+    pv->const_int_sign = v < 0 ? GOO_CONST_NEG : GOO_CONST_NONNEG;
+    pv->comptime_value = comptime_value_new(COMPTIME_VALUE_INT);
+    if (pv->comptime_value) { pv->comptime_value->int_value = v; }
+}
+
+// `comptime_idx` is the number of comptime parameters before this one.
+static void mirror_parameter(const CodeGenerator* codegen, TypeChecker* checker, VarDeclNode* pd,
+                             size_t comptime_idx) {
+    Type* pt = pd->type ? type_from_ast(checker, pd->type)
+                        : type_checker_get_builtin(checker, TYPE_INT32);
+    // Task 2: mirror declare_function_signature's []T wrap for a
+    // variadic param so re-invoked type-check calls during codegen
+    // (e.g. `for _, n := range nums`) see the same slice type the
+    // signature and body-binding passes already agree on.
+    if (pd->is_variadic_param && pt) { pt = type_slice(pt); }
+    for (size_t i = 0; pt && i < pd->name_count; i++) {
+        Variable* pv = variable_new(pd->names[i], pt, pd->base.pos);
+        if (!pv) { continue; }
+        pv->is_initialized = 1;
+        // Closures Task 2: backref to the SAME VarDeclNode the
+        // original type-check pass used, so a captured-param
+        // re-resolution here (type_check_identifier) stamps the
+        // real AST node instead of tripping the "unsupported
+        // binding form" rejection against a mirror-only NULL.
+        pv->decl_node = (struct ASTNode*)pd;
+        // Guarded on the index staying in range — always true once a
+        // comptime-param function only ever reaches here via
+        // codegen_generate_comptime_function_instance (codegen.c's
+        // skip-guard keeps it off the ordinary single-emission path);
+        // out-of-range is a silent no-op rather than a crash if that
+        // invariant is ever violated.
+        if (pd->is_comptime_param && comptime_idx < codegen->active_comptime_value_n) {
+            bind_comptime_value(pv, codegen->active_comptime_values[comptime_idx]);
+        }
+        scope_add_variable(checker->current_scope, pv);
+    }
+}
+
+// Mirror the type-checker scope so re-invocations of type_check_*
+// from inside codegen (e.g. type_check_binary_expr at
+// expression_codegen.c:208) can resolve `a` and `b` inside the
+// function body. Without this the type-checker scope is whatever
+// was last left around (usually global) and any identifier lookup
+// from codegen fails. Mirror only the params; the body's nested
+// blocks will push their own scopes the same way the type-check
+// pass did. emit_function pops the scope.
+static void push_mirror_scope(const CodeGenerator* codegen, TypeChecker* checker, const FunctionEmission* emission) {
+    scope_push(checker);
+    // Closures Task 2: mark this mirror scope as a function boundary too —
+    // codegen's own re-invocations of type_check_identifier (e.g. via
+    // type_check_binary_expr) must see the SAME boundary shape the
+    // original type-check pass did, or a captured variable's re-resolution
+    // here would spuriously fail to find it / miscount crossings. See
+    // type_check_function_decl's identical marking (type_checker.c).
+    checker->current_scope->is_function_boundary = 1;
+    // Comptime value params Task 3: which comptime parameter (0-based,
+    // declaration order) the next is_comptime_param entry binds —
+    // matches CallExprNode.comptime_value_args' own compact ordering
+    // (ast.h) and codegen->active_comptime_values' indexing (codegen.h),
+    // both set up by codegen_generate_comptime_function_instance
+    // (monomorphize.c) before this function's body is walked.
+    size_t comptime_idx = 0;
+    for (ASTNode* p = emission->decl->params; p; p = p->next) {
+        if (p->type != AST_VAR_DECL) { continue; }
+        VarDeclNode* pd = (VarDeclNode*)p;
+        mirror_parameter(codegen, checker, pd, comptime_idx);
+        if (pd->is_comptime_param) { comptime_idx++; }
+    }
+}
+
 // Generates the function of `emission->decl`. 0 means that a step failed.
 static int emit_function(CodeGenerator* codegen, TypeChecker* checker, FunctionEmission* emission) {
     FuncDeclNode* func_decl = emission->decl;
@@ -2143,81 +2222,7 @@ static int emit_function(CodeGenerator* codegen, TypeChecker* checker, FunctionE
     const Type* func_type_info = emission->signature;
 
     open_function(codegen, checker, emission);
-
-    // Mirror the type-checker scope so re-invocations of type_check_*
-    // from inside codegen (e.g. type_check_binary_expr at
-    // expression_codegen.c:208) can resolve `a` and `b` inside the
-    // function body. Without this the type-checker scope is whatever
-    // was last left around (usually global) and any identifier lookup
-    // from codegen fails. Mirror only the params; the body's nested
-    // blocks will push their own scopes the same way the type-check
-    // pass did.
-    scope_push(checker);
-    // Closures Task 2: mark this mirror scope as a function boundary too —
-    // codegen's own re-invocations of type_check_identifier (e.g. via
-    // type_check_binary_expr, above) must see the SAME boundary shape the
-    // original type-check pass did, or a captured variable's re-resolution
-    // here would spuriously fail to find it / miscount crossings. See
-    // type_check_function_decl's identical marking (type_checker.c).
-    checker->current_scope->is_function_boundary = 1;
-    if (func_decl->params) {
-        // Comptime value params Task 3: which comptime parameter (0-based,
-        // declaration order) the next is_comptime_param entry below binds —
-        // matches CallExprNode.comptime_value_args' own compact ordering
-        // (ast.h) and codegen->active_comptime_values' indexing (codegen.h),
-        // both set up by codegen_generate_comptime_function_instance
-        // (monomorphize.c) before this function's body is walked.
-        size_t comptime_idx = 0;
-        for (ASTNode* p = func_decl->params; p; p = p->next) {
-            if (p->type != AST_VAR_DECL) { continue; }
-            VarDeclNode* pd = (VarDeclNode*)p;
-            Type* pt = pd->type ? type_from_ast(checker, pd->type)
-                                : type_checker_get_builtin(checker, TYPE_INT32);
-            // Task 2: mirror declare_function_signature's []T wrap for a
-            // variadic param so re-invoked type-check calls during codegen
-            // (e.g. `for _, n := range nums`) see the same slice type the
-            // signature and body-binding passes already agree on.
-            if (pd->is_variadic_param && pt) pt = type_slice(pt);
-            for (size_t i = 0; pt && i < pd->name_count; i++) {
-                Variable* pv = variable_new(pd->names[i], pt, pd->base.pos);
-                if (pv) {
-                    pv->is_initialized = 1;
-                    // Closures Task 2: backref to the SAME VarDeclNode the
-                    // original type-check pass used, so a captured-param
-                    // re-resolution here (type_check_identifier) stamps the
-                    // real AST node instead of tripping the "unsupported
-                    // binding form" rejection against a mirror-only NULL.
-                    pv->decl_node = (struct ASTNode*)pd;
-                    // Comptime value params Task 3: this instance's concrete
-                    // value for a `comptime` parameter — see
-                    // codegen_generate_comptime_function_instance's doc
-                    // comment (monomorphize.c). Binds the SAME field set
-                    // type_check_function_decl's template pass binds to a
-                    // placeholder (type_checker.c); this mirror Variable's
-                    // binding is what goo_fold_const_int_ctx actually
-                    // resolves during THIS instance's codegen (e.g.
-                    // codegen_generate_var_decl's array-length re-fold,
-                    // below). Guarded on the index staying in range — always
-                    // true once a comptime-param function only ever reaches
-                    // here via codegen_generate_comptime_function_instance
-                    // (codegen.c's skip-guard keeps it off the ordinary
-                    // single-emission path); out-of-range is a silent no-op
-                    // rather than a crash if that invariant is ever violated.
-                    if (pd->is_comptime_param &&
-                        comptime_idx < codegen->active_comptime_value_n) {
-                        int64_t v = codegen->active_comptime_values[comptime_idx];
-                        pv->has_const_int_value = 1;
-                        pv->const_int_value = (uint64_t)v;
-                        pv->const_int_sign = v < 0 ? GOO_CONST_NEG : GOO_CONST_NONNEG;
-                        pv->comptime_value = comptime_value_new(COMPTIME_VALUE_INT);
-                        if (pv->comptime_value) pv->comptime_value->int_value = v;
-                    }
-                    scope_add_variable(checker->current_scope, pv);
-                }
-            }
-            if (pd->is_comptime_param) comptime_idx++;
-        }
-    }
+    push_mirror_scope(codegen, checker, emission);
 
     // Generate function parameters as local variables. The parser builds
     // params as AST_VAR_DECL nodes (see parser.y::func_param creating
