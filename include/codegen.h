@@ -116,10 +116,6 @@ struct CodeGenerator {
     char* target_triple;
     char* target_cpu;
     char* target_features;
-    
-    // WebAssembly-specific configuration
-    int wasm_configured;
-    int is_wasm_target;
 
     // Deferred global initializers awaiting evaluation in goo.global_init()
     // (Task 2 / var-init cluster). Growable array; see DeferredGlobalInit.
@@ -955,20 +951,6 @@ LLVMValueRef codegen_create_error_union_error(CodeGenerator* codegen, LLVMTypeRe
 LLVMValueRef codegen_error_union_is_error(CodeGenerator* codegen, LLVMValueRef error_union);
 LLVMValueRef codegen_error_union_get_value(CodeGenerator* codegen, LLVMValueRef error_union);
 LLVMValueRef codegen_error_union_get_error(CodeGenerator* codegen, LLVMValueRef error_union);
-
-// Runtime function declarations
-#if LLVM_AVAILABLE
-LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen);
-LLVMValueRef codegen_get_runtime_function(CodeGenerator* codegen, const char* name);
-LLVMValueRef codegen_call_runtime_function(CodeGenerator* codegen, const char* name,
-                                          LLVMValueRef* args, unsigned arg_count);
-
-#else
-int codegen_declare_runtime_functions(CodeGenerator* codegen);
-int codegen_get_runtime_function(CodeGenerator* codegen, const char* name);
-int codegen_call_runtime_function(CodeGenerator* codegen, const char* name, 
-                                  void* args, unsigned arg_count);
-#endif
 
 // Channel operation helpers
 LLVMValueRef codegen_generate_channel_send_call(CodeGenerator* codegen, LLVMValueRef channel, LLVMValueRef value);

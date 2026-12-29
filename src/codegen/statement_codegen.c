@@ -12,7 +12,6 @@
 #include "src/codegen/nil_check.h"
 #include "src/codegen/nullable.h"
 #include "src/codegen/values.h"
-#include "src/codegen/wasm.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -1541,7 +1540,7 @@ static int codegen_generate_map_range_loop(CodeGenerator* codegen, TypeChecker* 
     // Declare the runtime externs this loop calls, if not already present
     // in the module — same fallback-declare pattern codegen_alloc_local
     // uses for goo_alloc (function_codegen.c): avoids adding these to
-    // runtime_integration.c's central table, which is out of scope for
+    // runtime_functions.def's central table, which is out of scope for
     // this change.
     LLVMValueRef init_fn = LLVMGetNamedFunction(codegen->module, "goo_map_iter_init_sv");
     if (!init_fn) {
@@ -2701,38 +2700,6 @@ int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     
     GoStmtNode* go_stmt = (GoStmtNode*)stmt;
     
-    // Handle WebAssembly-specific concurrency
-    if (codegen_is_wasm_target(codegen)) {
-        // In single-threaded WASM, transform goroutines to async/await
-        // Generate JavaScript Promise-based execution
-        
-        if (go_stmt->call->type != AST_CALL_EXPR) {
-            codegen_error(codegen, stmt->pos, "Go statement must contain a function call in WASM target");
-            return 0;
-        }
-        
-        CallExprNode* call = (CallExprNode*)go_stmt->call;
-        
-        // Create promise wrapper function
-        LLVMValueRef create_promise_func = codegen_get_runtime_function(codegen, "js_create_promise");
-        
-        if (create_promise_func) {
-            // Generate the function call as a promise
-            ValueInfo* func_val = codegen_generate_expression(codegen, checker, call->function);
-            if (!func_val) return 0;
-            
-            // Create promise with the function as executor
-            LLVMValueRef args[] = { func_val->llvm_value };
-            LLVMBuildCall2(codegen->builder, LLVMGetElementType(LLVMTypeOf(create_promise_func)),
-                          create_promise_func, args, 1, "async_call");
-            
-            value_info_free(func_val);
-            return 1;
-        }
-    }
-    
-    // Standard goroutine implementation for native targets.
-    //
     // `go f(a, b)` lowers to: heap-box the evaluated arguments into an anonymous
     // struct, generate a per-call-site thunk `void __goo_thunk_N(i8*)` that
     // unboxes the args, calls the real function, releases the references that the
@@ -4329,7 +4296,7 @@ int codegen_generate_arena_stmt(CodeGenerator* codegen, TypeChecker* checker, AS
     // get-or-declare goo_arena_new : i8* (i64) — same LLVMGetNamedFunction-
     // or-LLVMAddFunction pattern codegen_emit_alloc uses for goo_arena_alloc
     // (both are already declared into the module by
-    // codegen_declare_runtime_functions, so this normally just looks them
+    // runtime_functions_declare, so this normally just looks them
     // up; the fallback keeps this function safe to call standalone, e.g.
     // from a lightweight test harness that skips that declaration pass).
     LLVMTypeRef new_fn_ty = LLVMFunctionType(ptr_type, &size_type, 1, 0);

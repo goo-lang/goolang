@@ -2065,7 +2065,7 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
     // declaration is generated before this body) — main's
     // own prologue never creates it, only looks it up, so a program with no
     // such initializer emits no call and no goo.global_init at all. (goo_init
-    // in runtime_integration.c is a separate, still-unrelated symbol: it is
+    // in runtime_functions.def is a separate, still-unrelated symbol: it is
     // declared but never called from codegen.)
     if (is_entry_main) {
         LLVMValueRef global_init_fn = LLVMGetNamedFunction(codegen->module, "goo.global_init");
@@ -2937,7 +2937,7 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
                     return 0;
                 }
 
-                // Obtain goo_map_get_sv_ok; it is pre-declared by runtime_integration.c.
+                // Obtain goo_map_get_sv_ok; it is pre-declared by runtime_functions.def.
                 LLVMValueRef ok_fn = LLVMGetNamedFunction(codegen->module, "goo_map_get_sv_ok");
                 if (!ok_fn) {
                     codegen_error(codegen, decl->pos, "goo_map_get_sv_ok missing from module");

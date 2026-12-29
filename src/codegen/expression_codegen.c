@@ -327,7 +327,7 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
             LLVMValueRef str_len = LLVMBuildExtractValue(codegen->builder, sval, 1, "bytesconv_str_len");
             value_info_free(src);
 
-            // goo_bytes_from_string is not registered by runtime_integration.c
+            // goo_bytes_from_string is not registered by runtime_functions.def
             // (out of this task's file allowlist) — declare it lazily here on
             // first use, the same lazy-fallback pattern call_codegen.c's
             // string(x) arm uses for goo_string_from_rune.

@@ -1153,7 +1153,7 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
                 value_info_free(src);
 
                 // goo_cstr_from_bytes is not registered by
-                // runtime_integration.c (out of this task's file allowlist)
+                // runtime_functions.def (out of this task's file allowlist)
                 // — declare it lazily here on first use, the same
                 // lazy-fallback pattern this arm already uses below for
                 // goo_string_from_rune.
@@ -1186,14 +1186,14 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
             LLVMValueRef rune_val = codegen_numeric_convert(codegen, sval, src->goo_type, i32_type, i32_l);
             value_info_free(src);
 
-            // goo_string_from_rune is not registered by runtime_integration.c
+            // goo_string_from_rune is not registered by runtime_functions.def
             // (out of this task's file allowlist) — declare it lazily here
             // on first use, the same lazy-fallback pattern statement_codegen.c
             // uses for goo_string_new in the map-range lowering (its
             // goo_string_new comment explains why: avoids widening the
-            // central runtime_integration.c table for a single call site).
-            // The struct layout {i8*, i64} mirrors runtime_integration.c's
-            // string_type exactly (goo_string_t: {char* data; size_t length}).
+            // central runtime_functions.def table for a single call site).
+            // The struct layout {i8*, i64} mirrors runtime_functions.c's
+            // string type exactly (goo_string_t: {char* data; size_t length}).
             LLVMValueRef from_rune_fn = LLVMGetNamedFunction(codegen->module, "goo_string_from_rune");
             if (!from_rune_fn) {
                 LLVMTypeRef string_l = LLVMStructTypeInContext(codegen->context,

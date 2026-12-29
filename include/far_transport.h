@@ -19,7 +19,7 @@ typedef struct {
     void (*close_after_peer)(int64_t handle);
 } goo_far_transport_ops;
 
-// Shim entry points (declared to codegen in runtime_integration.c; rows in
+// Shim entry points (declared to codegen in runtime_functions.def; rows in
 // shim_signatures.c). ok-flag + out-param shape mirrors goo_os_read_file:
 // return 1 with *out_handle / *out_v filled, or 0 with *out_err filled.
 // Error spellings are API — lanes.go's recv pumps string-compare
