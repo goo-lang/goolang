@@ -410,6 +410,7 @@ test_suite(
         "//tests/probes:run_exit_probe",
         "//tests/probes:run_exit_selftest",
         "//tests/probes:run_fixture_test_selftest",
+        "//tests/probes:runtime_optimized_probe",
         "//tests/probes:runtime_seam_probe",
         "//tests/probes:runtime_seam_selftest",
         "//tests/probes:safety_baseline_check",

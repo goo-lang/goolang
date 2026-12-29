@@ -4835,6 +4835,22 @@ goo_script_probe(
     needs_compiler = False,
 )
 
+# The runtime library is in each compiled program, and the build mode adds no -O.
+goo_script_probe(
+    name = "runtime_optimized_probe",
+    size = "small",
+    script = "//:scripts/runtime_optimized_probe.sh",
+    args = [
+        "$(rootpath //src/runtime:goo_runtime_archive)",
+        "$(rootpath //src/runtime:goo_runtime_sim_archive)",
+    ],
+    data = [
+        "//src/runtime:goo_runtime_archive",
+        "//src/runtime:goo_runtime_sim_archive",
+    ],
+    needs_compiler = False,
+)
+
 # The Make recipe runs `--self-test`, then the main path. The self-test feeds
 # synthetic files and a synthetic tree. The main path builds the golden-family
 # fixtures twice, in two directories of different length, and compares the

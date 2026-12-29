@@ -226,6 +226,13 @@ checker's diagnostic strings live in `catalogue/diagnostics.tsv`, kept
 equal to the source by `//tests/probes:diagnostics_drift_probe`, because the Haskell
 front end matches reject fixtures on verbatim stderr text.
 
+## Optimisation of the runtime
+
+The build mode is `dbg`: `-g` and no `-O`. That is correct for the compiler, whose own code takes a
+few per cent of a compile. The runtime library is in each compiled program, so its targets add `-O2`
+(`RUNTIME_COPTS` in `tools/san/goo_san.bzl`). `//tests/probes:runtime_optimized_probe` reads the
+debug data of both archives and refuses an object with no optimisation.
+
 ## Module borders
 
 One Bazel target of `//src` is one module, and its `deps` name the modules that it calls. Three

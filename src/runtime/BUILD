@@ -1,8 +1,8 @@
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//tools:defs.bzl", "goo_cc_library")
-load("//tools/san:goo_san.bzl", "RUNTIME_SANITIZE_COPTS")
+load("//tools/san:goo_san.bzl", "RUNTIME_COPTS")
 
-# EVERY TARGET HERE TAKES RUNTIME_SANITIZE_COPTS. It leaves the sanitizer code
+# EVERY TARGET HERE TAKES RUNTIME_COPTS. It optimises the code. It leaves the sanitizer code
 # in under --config=asan and --config=ubsan, and takes it out (with
 # -fno-sanitize=all) under every other config, tsan included. A target without
 # it would be instrumented under tsan, and each compiled Goo program would then
@@ -88,7 +88,7 @@ goo_cc_library(
         "runtime.c",
         "sync.c",
     ],
-    copts = RUNTIME_SANITIZE_COPTS,
+    copts = RUNTIME_COPTS,
     linkopts = [
         "-lm",
         "-pthread",
@@ -103,7 +103,7 @@ goo_cc_library(
 goo_cc_library(
     name = "arena",
     srcs = ["arena.c"],
-    copts = RUNTIME_SANITIZE_COPTS,
+    copts = RUNTIME_COPTS,
     visibility = ["//tests/unit/runtime:__pkg__"],
     deps = [
         ":core",
@@ -114,7 +114,7 @@ goo_cc_library(
 goo_cc_library(
     name = "channels",
     srcs = ["channels.c"],
-    copts = RUNTIME_SANITIZE_COPTS,
+    copts = RUNTIME_COPTS,
     deps = [
         ":core",
         ":platform_h",
@@ -126,7 +126,7 @@ goo_cc_library(
 goo_cc_library(
     name = "sync_shim",
     srcs = ["sync_shim.c"],
-    copts = RUNTIME_SANITIZE_COPTS,
+    copts = RUNTIME_COPTS,
     visibility = ["//tests/unit/runtime:__pkg__"],
     deps = [
         ":core",
@@ -138,7 +138,7 @@ goo_cc_library(
 goo_cc_library(
     name = "testing",
     srcs = ["testing.c"],
-    copts = RUNTIME_SANITIZE_COPTS,
+    copts = RUNTIME_COPTS,
     visibility = ["//tests/unit/runtime:__pkg__"],
     deps = [
         ":core",
@@ -150,7 +150,7 @@ goo_cc_library(
 goo_cc_library(
     name = "time_shim",
     srcs = ["time_shim.c"],
-    copts = RUNTIME_SANITIZE_COPTS,
+    copts = RUNTIME_COPTS,
     visibility = ["//tests/unit/runtime:__pkg__"],
     deps = [
         ":channels",
@@ -167,7 +167,7 @@ goo_cc_library(
 goo_cc_library(
     name = "qsim",
     srcs = ["qsim.c"],
-    copts = RUNTIME_SANITIZE_COPTS,
+    copts = RUNTIME_COPTS,
     linkopts = ["-lm"],
     visibility = ["//tests/unit:__pkg__"],
     deps = [
@@ -181,7 +181,7 @@ goo_cc_library(
 goo_cc_library(
     name = "qir_sim",
     srcs = ["qir_sim.c"],
-    copts = RUNTIME_SANITIZE_COPTS,
+    copts = RUNTIME_COPTS,
     deps = [
         ":core",
         "//include:goo_os_h",
@@ -198,7 +198,7 @@ goo_cc_library(
     name = "qir_sim_sim",
     srcs = ["qir_sim.c"],
     local_defines = ["GOO_SIM_BUILD"],
-    copts = RUNTIME_SANITIZE_COPTS,
+    copts = RUNTIME_COPTS,
     deps = [
         "//include:goo_os_h",
         "//include:runtime_h",
@@ -214,7 +214,7 @@ goo_cc_library(
 goo_cc_library(
     name = "far_transport",
     srcs = ["far_transport.c"],
-    copts = RUNTIME_SANITIZE_COPTS,
+    copts = RUNTIME_COPTS,
     visibility = [
         "//tests/runtime:__pkg__",
         "//tests/unit/runtime:__pkg__",
@@ -237,7 +237,7 @@ goo_cc_library(
 goo_cc_library(
     name = "io",
     srcs = ["io.c"],
-    copts = RUNTIME_SANITIZE_COPTS,
+    copts = RUNTIME_COPTS,
     visibility = ["//tests/unit/runtime:__pkg__"],
     deps = [
         ":core",
