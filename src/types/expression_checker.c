@@ -572,6 +572,66 @@ static Type* type_check_map_lit(TypeChecker* checker, ASTNode* expr) {
     return mt;
 }
 
+// The Go form `[]T{...}`: the node holds the declared slice type. Each element
+// is checked against T, and the literal gets the declared type, also when it is
+// empty.
+static Type* type_check_typed_slice_lit(TypeChecker* checker, ASTNode* expr) {
+    SliceLitNode* lit = (SliceLitNode*)expr;
+    Type* declared = type_from_ast(checker, lit->elem_type);
+    if (!declared || declared->kind != TYPE_SLICE) {
+        return NULL;
+    }
+    Type* want = declared->data.slice.element_type;
+    if (!want) {
+        return NULL;
+    }
+    // codegen_generate_slice_lit coerces each element to the declared width
+    // (slice_coerce_elem). The compatibility of each element, with the refusal
+    // of float to int, is checked here.
+    if (!check_slice_elements(checker, lit->elements, want, expr->pos)) {
+        return NULL;
+    }
+    expr->node_type = declared;
+    return declared;
+}
+
+// A slice literal: `[]T{...}`, or the Goo form `[1, 2, 3]`, which takes the
+// element type from the first element.
+static Type* type_check_slice_lit(TypeChecker* checker, ASTNode* expr) {
+    SliceLitNode* lit = (SliceLitNode*)expr;
+    if (lit->elem_type) {
+        return type_check_typed_slice_lit(checker, expr);
+    }
+    if (!lit->elements) {
+        // No element to infer from: the element type is int (int64), Go's
+        // default integer type.
+        Type* def = type_checker_get_builtin(checker, TYPE_INT64);
+        Type* st = type_slice(def);
+        expr->node_type = st;
+        return st;
+    }
+    Type* elem_type = NULL;
+    size_t i = 0;
+    for (ASTNode* e = lit->elements; e; e = e->next, i++) {
+        Type* et = type_check_expression(checker, e);
+        if (!et) {
+            return NULL;
+        }
+        if (!elem_type) {
+            elem_type = et;
+        } else if (!type_compatible(et, elem_type)) {
+            type_error(checker, e->pos,
+                       "Slice literal element %zu type '%s' is not "
+                       "compatible with element type '%s'",
+                       i, type_to_string(et), type_to_string(elem_type));
+            return NULL;
+        }
+    }
+    Type* st = type_slice(elem_type);
+    expr->node_type = st;
+    return st;
+}
+
 static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
     
     switch (expr->type) {
@@ -600,62 +660,8 @@ static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
         // The parser gives a map literal the node type AST_PAREN_EXPR.
         case AST_PAREN_EXPR:
             return type_check_map_lit(checker, expr);
-        case AST_SLICE_EXPR: {
-            SliceLitNode* lit = (SliceLitNode*)expr;
-
-            // Go-standard typed literal `[]T{...}`: the declared slice type is
-            // stored on the node. Check every element against the declared
-            // element type T and stamp the literal with the declared type —
-            // this is the type-check the form is named for, and it makes the
-            // inferred type correct even for an empty `[]T{}` (which would
-            // otherwise default to []int32). (P3-1)
-            if (lit->elem_type) {
-                Type* declared = type_from_ast(checker, lit->elem_type);
-                if (!declared || declared->kind != TYPE_SLICE) return NULL;
-                Type* want = declared->data.slice.element_type;
-                if (!want) return NULL;
-
-                // The lowering (codegen_generate_slice_lit) now coerces each
-                // element to the declared element width (SExt/Trunc/SIToFP via
-                // slice_coerce_elem), so the general []T{} case lowers —
-                // int64/uint/float64/bool, not just the natural-width
-                // i32/string forms. Element compatibility is still enforced
-                // per-element (incl. the lossy float->int rejection).
-                if (!check_slice_elements(checker, lit->elements, want, expr->pos))
-                    return NULL;
-                expr->node_type = declared;
-                return declared;
-            }
-
-            // Goo-native untyped form `[1, 2, 3]`: element type inferred from
-            // the first element; subsequent elements must be compatible.
-            if (!lit->elements) {
-                // Empty untyped slice — element type defaults to int (int64,
-                // Go's default integer type) with no elements to infer from.
-                Type* def = type_checker_get_builtin(checker, TYPE_INT64);
-                Type* st = type_slice(def);
-                expr->node_type = st;
-                return st;
-            }
-            Type* elem_type = NULL;
-            size_t i = 0;
-            for (ASTNode* e = lit->elements; e; e = e->next, i++) {
-                Type* et = type_check_expression(checker, e);
-                if (!et) return NULL;
-                if (!elem_type) {
-                    elem_type = et;
-                } else if (!type_compatible(et, elem_type)) {
-                    type_error(checker, e->pos,
-                               "Slice literal element %zu type '%s' is not "
-                               "compatible with element type '%s'",
-                               i, type_to_string(et), type_to_string(elem_type));
-                    return NULL;
-                }
-            }
-            Type* st = type_slice(elem_type);
-            expr->node_type = st;
-            return st;
-        }
+        case AST_SLICE_EXPR:
+            return type_check_slice_lit(checker, expr);
         case AST_STRUCT_LITERAL:
             return type_check_struct_literal(checker, expr);
         case AST_ARRAY_LITERAL: {
