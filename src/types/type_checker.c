@@ -6078,8 +6078,8 @@ static bool lay_out_enum_variants(TypeChecker* checker, Type* result, ASTNode* v
     return true;
 }
 
-static Type* enum_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
-    const EnumTypeNode* en = (const EnumTypeNode*)type_node;
+static Type* enum_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    EnumTypeNode* en = (EnumTypeNode*)type_node;
     size_t vcount = 0;
     for (const ASTNode* v = en->variants; v; v = v->next) {
         if (v->type == AST_ENUM_VARIANT) {
