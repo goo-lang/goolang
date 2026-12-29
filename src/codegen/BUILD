@@ -13,6 +13,7 @@ load("//tools:defs.bzl", "goo_cc_library")
 #   :type_mapping, :cfctx, :runtime_integration        on :codegen_context
 #   :equality                                          on :type_mapping
 #   :map_key                                           on :equality
+#   :binary_ops                                        the parts of a binary operation, on :equality
 #   :interfaces                                        interface values, and the %v format
 #   :nullable                                          the value of a ?T, on :interfaces
 #   :map_slots                                         a key or a value of a map, on :nullable
@@ -323,6 +324,24 @@ goo_cc_library(
     ],
 )
 
+# The operands of a binary operation, and the operations that need more than one instruction.
+goo_cc_library(
+    name = "binary_ops",
+    srcs = ["binary_ops.c"],
+    hdrs = ["binary_ops.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":codegen_context",
+        ":coerce",
+        ":equality",
+        ":type_mapping",
+        "//include:codegen_h",
+        "//include:types_h",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
 # The scope of a local: the mark in the value table, and the note for its release.
 goo_cc_library(
     name = "value_scope",
@@ -358,6 +377,7 @@ goo_cc_library(
     deps = [
         ":alloc",
         ":arc_locals",
+        ":binary_ops",
         ":cfctx",
         ":codegen_context",
         ":coerce",

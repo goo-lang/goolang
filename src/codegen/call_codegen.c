@@ -471,7 +471,7 @@ ValueInfo* codegen_resolve_callee(CodeGenerator* codegen, TypeChecker* checker, 
 // NULL instruction pointer (raw SIGSEGV, no message). Go panics cleanly
 // ("invalid memory address or nil pointer dereference"); mirror that with
 // the SAME runtime-abort mechanism the divzero/bounds checks use
-// (codegen_emit_divzero_check, expression_codegen.c: icmp against null,
+// (binary_op_check_divisor, binary_ops.c: icmp against null,
 // conditional branch to a panic block that calls goo_panic(message) and
 // terminates with `unreachable`, else fall through). Fires ONLY on this
 // INDIRECT call site — a direct named-function call (LLVMIsAFunction
@@ -1846,7 +1846,7 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
                 if (result_t->kind == TYPE_STRING) {
                     // Lexicographic order via the same runtime comparator
                     // `<`/`>` on strings already lowers through
-                    // (expression_codegen.c's codegen_string_cmp_to_i1) —
+                    // (binary_ops.c's binary_op_string_cmp) —
                     // reimplemented inline here since that helper is
                     // file-static in a different translation unit.
                     LLVMValueRef cmp_fn = LLVMGetNamedFunction(codegen->module, "goo_string_cmp");
