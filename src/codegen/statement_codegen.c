@@ -3560,6 +3560,105 @@ static void defer_choose_snapshot(CodeGenerator* codegen, DeferSnapshot* snap) {
     }
 }
 
+// The value of an operand that a defer statement stores, loaded when the
+// operand is an lvalue of a known type. Frees `info`.
+static LLVMValueRef defer_take_value(CodeGenerator* codegen, ValueInfo* info, Type* type,
+                                     const char* name) {
+    LLVMValueRef value = info->llvm_value;
+    if (info->is_lvalue && type) {
+        LLVMTypeRef lt = codegen_type_to_llvm(codegen, type);
+        if (lt) {
+            value = LLVMBuildLoad2(codegen->builder, lt, value, name);
+        }
+    }
+    value_info_free(info);
+    return value;
+}
+
+// Evaluate the callee to its funcval pair (Go: the function value is evaluated
+// when the defer statement executes). A capturing literal builds its capture
+// env HERE, in the outer function, where the captured slots are legal to
+// reference.
+static bool defer_store_callee(CodeGenerator* codegen, TypeChecker* checker, DeferSnapshot* snap) {
+    ValueInfo* cvv = codegen_generate_expression(codegen, checker, snap->callee);
+    if (!cvv) {
+        codegen_error(codegen, snap->callee->pos, "failed to evaluate deferred callee");
+        return false;
+    }
+    Type* ct = cvv->goo_type ? cvv->goo_type : snap->callee->node_type;
+    LLVMValueRef cval = defer_take_value(codegen, cvv, ct, "sdefer_fn");
+    if (!ct || ct->kind != TYPE_FUNCTION) {
+        codegen_error(codegen, snap->callee->pos,
+                      "internal: deferred callee did not resolve to a function type");
+        return false;
+    }
+    snap->vals[0] = cval;
+    snap->types[0] = ct;
+    return true;
+}
+
+static bool defer_store_receiver(CodeGenerator* codegen, TypeChecker* checker,
+                                 DeferSnapshot* snap) {
+    ValueInfo* rv = codegen_generate_expression(codegen, checker, snap->recv);
+    if (!rv) {
+        codegen_error(codegen, snap->recv->pos, "failed to evaluate defer receiver");
+        return false;
+    }
+    Type* rt = rv->goo_type;
+    snap->vals[0] = defer_take_value(codegen, rv, rt, "sdefer_recv");
+    snap->types[0] = rt;
+    return true;
+}
+
+static bool defer_store_args(CodeGenerator* codegen, TypeChecker* checker, DeferSnapshot* snap) {
+    size_t idx = (snap->callee || snap->recv) ? 1 : 0;
+    for (ASTNode* a = snap->call->args; a; a = a->next) {
+        ValueInfo* av = codegen_generate_expression(codegen, checker, a);
+        if (!av) {
+            codegen_error(codegen, a->pos, "failed to evaluate defer argument");
+            return false;
+        }
+        Type* gt = av->goo_type;
+        LLVMValueRef val = defer_take_value(codegen, av, gt, "sdefer_arg");
+        GOO_ASSERT(idx < snap->total);
+        snap->vals[idx] = val;
+        snap->types[idx] = gt;
+        idx++;
+    }
+    return true;
+}
+
+// Evaluate every snapshot value now, in ORIGINAL-function context, at
+// the current (possibly loop-body) insert point. `pos` is that of the statement.
+static bool defer_store_values(CodeGenerator* codegen, TypeChecker* checker, Position pos,
+                               DeferSnapshot* snap) {
+    size_t argc = 0;
+    for (const ASTNode* a = snap->call->args; a; a = a->next) {
+        argc++;
+    }
+    snap->total = argc + (snap->recv ? 1 : 0) + (snap->callee ? 1 : 0);
+
+    snap->vals = snap->total ? calloc(snap->total, sizeof(LLVMValueRef)) : NULL;
+    snap->types = snap->total ? calloc(snap->total, sizeof(Type*)) : NULL;
+    if (snap->total && (!snap->vals || !snap->types)) {
+        codegen_error(codegen, pos, "out of memory snapshotting defer args");
+        return false;
+    }
+
+    if (!codegen_hold_calls(codegen, checker, snap->callee ? snap->callee : snap->recv) ||
+        !codegen_hold_args(codegen, checker, snap->call)) {
+        return false;
+    }
+
+    if (snap->callee && !defer_store_callee(codegen, checker, snap)) {
+        return false;
+    }
+    if (snap->recv && !defer_store_receiver(codegen, checker, snap)) {
+        return false;
+    }
+    return defer_store_args(codegen, checker, snap);
+}
+
 static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker* checker,
                                              ASTNode* stmt, FunctionInfo* fi,
                                              CallExprNode* call) {
@@ -3574,85 +3673,9 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
     DeferSnapshot snap = {.call = call};
     defer_choose_snapshot(codegen, &snap);
 
-    size_t argc = 0;
-    for (ASTNode* a = call->args; a; a = a->next) argc++;
-    snap.total = argc + (snap.recv ? 1 : 0) + (snap.callee ? 1 : 0);
-
-    // Evaluate every snapshot value now, in ORIGINAL-function context, at
-    // the current (possibly loop-body) insert point.
-    snap.vals = snap.total ? calloc(snap.total, sizeof(LLVMValueRef)) : NULL;
-    snap.types = snap.total ? calloc(snap.total, sizeof(Type*)) : NULL;
-    if (snap.total && (!snap.vals || !snap.types)) {
-        defer_snapshot_free(&snap);
-        codegen_error(codegen, stmt->pos, "out of memory snapshotting defer args");
-        return 0;
-    }
-
-    if (!codegen_hold_calls(codegen, checker, snap.callee ? snap.callee : snap.recv) ||
-        !codegen_hold_args(codegen, checker, call)) {
+    if (!defer_store_values(codegen, checker, stmt->pos, &snap)) {
         defer_snapshot_free(&snap);
         return 0;
-    }
-
-    size_t idx = 0;
-    if (snap.callee) {
-        // Evaluate the callee to its funcval pair (Go: the function value
-        // is evaluated when the defer statement executes). A capturing
-        // literal builds its capture env HERE, in the outer function, where
-        // the captured slots are legal to reference.
-        ValueInfo* cvv = codegen_generate_expression(codegen, checker, snap.callee);
-        if (!cvv) {
-            defer_snapshot_free(&snap);
-            codegen_error(codegen, snap.callee->pos, "failed to evaluate deferred callee");
-            return 0;
-        }
-        LLVMValueRef cval = cvv->llvm_value;
-        Type* ct = cvv->goo_type ? cvv->goo_type : snap.callee->node_type;
-        if (cvv->is_lvalue && ct) {
-            LLVMTypeRef lt = codegen_type_to_llvm(codegen, ct);
-            if (lt) cval = LLVMBuildLoad2(codegen->builder, lt, cval, "sdefer_fn");
-        }
-        value_info_free(cvv);
-        if (!ct || ct->kind != TYPE_FUNCTION) {
-            defer_snapshot_free(&snap);
-            codegen_error(codegen, snap.callee->pos,
-                          "internal: deferred callee did not resolve to a function type");
-            return 0;
-        }
-        snap.vals[idx] = cval; snap.types[idx] = ct; idx++;
-    }
-    if (snap.recv) {
-        ValueInfo* rv = codegen_generate_expression(codegen, checker, snap.recv);
-        if (!rv) {
-            defer_snapshot_free(&snap);
-            codegen_error(codegen, snap.recv->pos, "failed to evaluate defer receiver");
-            return 0;
-        }
-        LLVMValueRef rval = rv->llvm_value;
-        Type* rt = rv->goo_type;
-        if (rv->is_lvalue && rt) {
-            LLVMTypeRef lt = codegen_type_to_llvm(codegen, rt);
-            if (lt) rval = LLVMBuildLoad2(codegen->builder, lt, rval, "sdefer_recv");
-        }
-        value_info_free(rv);
-        snap.vals[idx] = rval; snap.types[idx] = rt; idx++;
-    }
-    for (ASTNode* a = call->args; a; a = a->next) {
-        ValueInfo* av = codegen_generate_expression(codegen, checker, a);
-        if (!av) {
-            defer_snapshot_free(&snap);
-            codegen_error(codegen, a->pos, "failed to evaluate defer argument");
-            return 0;
-        }
-        LLVMValueRef val = av->llvm_value;
-        Type* gt = av->goo_type;
-        if (av->is_lvalue && gt) {
-            LLVMTypeRef lt = codegen_type_to_llvm(codegen, gt);
-            if (lt) val = LLVMBuildLoad2(codegen->builder, lt, val, "sdefer_arg");
-        }
-        value_info_free(av);
-        GOO_ASSERT(idx < snap.total);
-        snap.vals[idx] = val; snap.types[idx] = gt; idx++;
     }
 
     // Build the env struct type (one field per snapshot, receiver first —
