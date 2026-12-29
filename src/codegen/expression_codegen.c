@@ -2646,6 +2646,57 @@ static bool codegen_apply_operator(CodeGenerator* codegen, TypeChecker* checker,
     return true;
 }
 
+// The value of a binary operation, or NULL after a message.
+static ValueInfo* codegen_binary_result(CodeGenerator* codegen, const ASTNode* expr,
+                                        LLVMValueRef result, Type* result_type) {
+    if (!result) {
+        codegen_error(codegen, expr->pos, "Failed to generate binary operation");
+        return NULL;
+    }
+
+    // CHANGE-TOGETHER (task 2, checker/codegen hygiene): this USED TO be a
+    // silent "composite cross-kind self-correction" that overwrote
+    // `result_type`'s CATEGORY (int vs float32 vs float64) from the actual
+    // LLVM value's type kind whenever they disagreed. It existed because the
+    // old `result_type` came from a REDUNDANT re-check of `expr` (see the
+    // comment at `result_type` in codegen_binary_op_on) that ran AFTER operands
+    // were already built — for a fully-int-rooted sub-expression like the `1+2`
+    // in `(1+2) * g` (g float32), that isolated re-check lost the outer
+    // cross-kind context and re-derived plain INT64 for a node the first,
+    // real checker pass had stamped FLOAT32, while `result` itself (built
+    // from operands read with the FLOAT32 stamp before the re-check ran)
+    // genuinely was a float register — a category-only mismatch between
+    // `result_type` and `result`.
+    //
+    // With that re-check gone, `result_type` IS `expr->node_type` —
+    // the SAME single-pass recording that drove codegen_generate_literal's
+    // operand emission — so this mismatch has no known
+    // mechanism left to produce it: verified empirically (temporarily
+    // reinstrumented, locally, not committed) that this branch fires ZERO
+    // times post-swap across the full 188-probe golden suite, including the
+    // exact #102 shapes (`(1+2)*g`, `(1+1)+0.5`) that used to trip it twice
+    // per binop_stamp_probe run under the old (re-check) mechanism. Demoted
+    // from a silent correction to a loud defensive check: reaching this
+    // branch now means the checker's recorded category and the LLVM value
+    // codegen actually built have diverged — an invariant violation (e.g. a
+    // future regression reintroducing a re-check, or a bug in the
+    // untyped-operand adapters) that deserves a compiler-bug error, not a
+    // silent second guess.
+    if (!type_is_float(result_type)) {
+        LLVMTypeKind result_kind = LLVMGetTypeKind(LLVMTypeOf(result));
+        if (result_kind == LLVMFloatTypeKind || result_kind == LLVMDoubleTypeKind) {
+            codegen_error(codegen, expr->pos,
+                          "internal: checker recorded a non-float result type "
+                          "(%s) but codegen built a %s value -- compiler bug",
+                          type_to_string(result_type),
+                          result_kind == LLVMFloatTypeKind ? "float32" : "float64");
+            return NULL;
+        }
+    }
+
+    return value_info_new(NULL, result, result_type);
+}
+
 // `left op right`, where `expr` is a BinaryExprNode, `left_val` is the loaded
 // value of its left operand, and the right operand is still to be evaluated.
 // `op` is the operator to apply: for a compound assignment `x op= e` that is
@@ -2708,52 +2759,7 @@ static ValueInfo* codegen_binary_op_on(CodeGenerator* codegen, TypeChecker* chec
     value_info_free(right_val);
     if (!applied) { return NULL; }
 
-    if (!result) {
-        codegen_error(codegen, expr->pos, "Failed to generate binary operation");
-        return NULL;
-    }
-
-    // CHANGE-TOGETHER (task 2, checker/codegen hygiene): this USED TO be a
-    // silent "composite cross-kind self-correction" that overwrote
-    // `result_type`'s CATEGORY (int vs float32 vs float64) from the actual
-    // LLVM value's type kind whenever they disagreed. It existed because the
-    // old `result_type` came from a REDUNDANT re-check of `expr` (see the
-    // block above, before the task-2 swap) that ran AFTER operands were
-    // already built — for a fully-int-rooted sub-expression like the `1+2`
-    // in `(1+2) * g` (g float32), that isolated re-check lost the outer
-    // cross-kind context and re-derived plain INT64 for a node the first,
-    // real checker pass had stamped FLOAT32, while `result` itself (built
-    // from operands read with the FLOAT32 stamp before the re-check ran)
-    // genuinely was a float register — a category-only mismatch between
-    // `result_type` and `result`.
-    //
-    // With that re-check gone, `result_type` above IS `expr->node_type` —
-    // the SAME single-pass recording that drove codegen_generate_literal's
-    // operand emission — so this mismatch has no known
-    // mechanism left to produce it: verified empirically (temporarily
-    // reinstrumented, locally, not committed) that this branch fires ZERO
-    // times post-swap across the full 188-probe golden suite, including the
-    // exact #102 shapes (`(1+2)*g`, `(1+1)+0.5`) that used to trip it twice
-    // per binop_stamp_probe run under the old (re-check) mechanism. Demoted
-    // from a silent correction to a loud defensive check: reaching this
-    // branch now means the checker's recorded category and the LLVM value
-    // codegen actually built have diverged — an invariant violation (e.g. a
-    // future regression reintroducing a re-check, or a bug in the
-    // untyped-operand adapters) that deserves a compiler-bug error, not a
-    // silent second guess.
-    if (!type_is_float(result_type)) {
-        LLVMTypeKind result_kind = LLVMGetTypeKind(LLVMTypeOf(result));
-        if (result_kind == LLVMFloatTypeKind || result_kind == LLVMDoubleTypeKind) {
-            codegen_error(codegen, expr->pos,
-                          "internal: checker recorded a non-float result type "
-                          "(%s) but codegen built a %s value -- compiler bug",
-                          type_to_string(result_type),
-                          result_kind == LLVMFloatTypeKind ? "float32" : "float64");
-            return NULL;
-        }
-    }
-
-    return value_info_new(NULL, result, result_type);
+    return codegen_binary_result(codegen, expr, result, result_type);
 }
 #endif
 
