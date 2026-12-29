@@ -4049,6 +4049,515 @@ static bool resolve_callee_signature(TypeChecker* checker, ASTNode* expr, const 
     return false;
 }
 
+// Task 3 (spread `f(s...)`): validated BEFORE the per-argument loop,
+// which would otherwise misread the spread's slice-typed final
+// argument against the variadic slot's UNWRAPPED element type (producing
+// a confusing "cannot use []int as int" instead of the precise
+// diagnostics here). Go spread rules: the callee must be variadic, and
+// the call must supply exactly the fixed arguments then one slice — no
+// extra/missing args. The final argument's element-type match (no
+// coercion) is checked by check_spread_argument, at the variadic slot
+// position, once we know that position is reached exactly once.
+//
+// Both checks are gated on `func_type->data.function.param_types`
+// (non-NULL), NOT on the signature's `check`. That flag exists to guard
+// the OLD per-arg diagnostics, whose name-based resolution (re-looking-up
+// the callee by mangled name/exports scope) can be unreliable for
+// non-identifier callees. These two spread checks don't need that: they
+// read param_count/param_types/is_variadic directly off func_type, the
+// callee EXPRESSION's own static type (already validated TYPE_FUNCTION),
+// which is reliable regardless of how the callee resolved — the
+// `is_variadic` check is exactly this pattern. Gating these on `check`
+// left a call through a function-valued struct field (e.g. `o.Sum(s...)`,
+// no name-based resolution match, `check` stays false) completely
+// unchecked: a width/arity mismatch reached call_codegen's spread branch,
+// which passes the raw {ptr,len,cap} through with no per-element coercion —
+// a latent heap-OOB read in the callee, and for a missing fixed arg, a
+// silent codegen failure with zero diagnostic output.
+static bool check_spread_shape(TypeChecker* checker, const CallExprNode* call, const ASTNode* expr,
+                               const Type* func_type, size_t recv_offset) {
+    if (!call->has_spread) {
+        return true;
+    }
+    if (!func_type->data.function.is_variadic) {
+        type_error(checker, expr->pos,
+                   "spread argument requires a variadic function");
+        return false;
+    }
+    if (!func_type->data.function.param_types) {
+        return true;
+    }
+    size_t arg_total = 0;
+    for (const ASTNode* a = call->args; a; a = a->next) {
+        arg_total++;
+    }
+    size_t declared_total = func_type->data.function.param_count - recv_offset;
+    if (arg_total != declared_total) {
+        type_error(checker, expr->pos,
+            "spread call must supply exactly the fixed arguments then one slice (want %zu args, got %zu)",
+            declared_total, arg_total);
+        return false;
+    }
+    return true;
+}
+
+// What the check of each argument reads: the call, the source of its signature,
+// and the parameter list of the callee's type.
+typedef struct {
+    CallExprNode* call;
+    const CalleeSignature* sig;
+    Type** param_types;
+    size_t param_count;
+    bool variadic;
+    bool first_visit; // the first full check of this call node
+} ArgumentContext;
+
+// Comptime value params Task 2: a `comptime name T` parameter demands
+// a compile-time-constant argument — evaluate it through the
+// comptime engine and require an int result. Independent of (and
+// checked before) the type-compatibility logic: this is a
+// constness requirement, not a type mismatch, so it gets its own
+// diagnostic rather than falling through to "cannot use T as U".
+// Only reachable when the callee's real FuncDeclNode is known
+// (identifier/struct-method/source-package calls); an interface
+// method call has no concrete Variable to resolve is_comptime_param
+// from and is not checked here.
+//
+// Gated on first_visit — on a codegen-phase RE-invocation of the call
+// check over the same node, the values were already validated and captured
+// by the first pass; re-appending would duplicate them, and re-EVALUATING
+// can even false-fail (defer's re-emission path rewrites argument nodes to
+// synthetic identifiers the comptime engine can't evaluate).
+static bool capture_comptime_argument(TypeChecker* checker, const ArgumentContext* ctx,
+                                      ASTNode* arg, size_t index) {
+    const Variable* callee = ctx->sig->callee;
+    if (!ctx->first_visit || !callee || !callee->func_decl_node ||
+        callee->func_decl_node->type != AST_FUNC_DECL) {
+        return true;
+    }
+    VarDeclNode* param_vd = func_decl_param_at((FuncDeclNode*)callee->func_decl_node,
+                                               index + ctx->sig->recv_offset);
+    if (!param_vd || !param_vd->is_comptime_param) {
+        return true;
+    }
+    // Extracted (sub-project 2) into type_check_capture_comptime_arg,
+    // shared with type_check_generic_call's per-arg loop — see its
+    // doc comment for the two-tier fold and the ownership/
+    // error-path contract: on failure the helper has already emitted the
+    // diagnostic and reset call->comptime_value_args to (NULL,0).
+    return type_check_capture_comptime_arg(checker, ctx->call, arg, param_vd);
+}
+
+// Whether the argument is the slice of `f(s...)`, at the variadic slot.
+static bool argument_is_spread_operand(const ArgumentContext* ctx, size_t index) {
+    return ctx->call->has_spread && ctx->param_types && ctx->variadic && ctx->param_count > 0 &&
+           (index + ctx->sig->recv_offset) >= ctx->param_count - 1;
+}
+
+// The element type of the variadic slot of a parameter list, or NULL.
+static Type* variadic_element_type(const ArgumentContext* ctx) {
+    const Type* slice_t = ctx->param_types[ctx->param_count - 1];
+    return (slice_t && slice_t->kind == TYPE_SLICE) ? slice_t->data.slice.element_type : NULL;
+}
+
+// The parameter type that an argument is checked against, or NULL for no check.
+// For methods, recv_offset=1 skips the spliced receiver in params[0].
+//
+// Task 2 (variadic): once the argument index reaches the variadic
+// param's position (param_count - 1 — the LAST entry, guaranteed by
+// declare_function_signature's "must be final" check), every
+// remaining trailing argument checks/adapts against that param's
+// ELEMENT type instead of indexing further into param_types (which
+// has no per-arg entries beyond the slice itself). This is what lets
+// `small(300)` into `func small(bs ...int8)` hit the same
+// untyped_const_is_int_rooted/untyped_const_adapt_int path that
+// "constant 300 overflows int8" already comes from for non-variadic
+// narrow params.
+//
+// A spread call reaches the variadic branch even when the signature is not
+// checked: see check_spread_shape for why that is safe to trust off the
+// callee's type alone. A fixed position still requires `check` before it
+// indexes param_types.
+static Type* argument_parameter_type(const ArgumentContext* ctx, size_t index) {
+    const CalleeSignature* sig = ctx->sig;
+    size_t slot = index + sig->recv_offset;
+    if ((sig->check || ctx->call->has_spread) && ctx->param_types && ctx->variadic &&
+        ctx->param_count > 0) {
+        if (slot < ctx->param_count - 1) {
+            return sig->check ? ctx->param_types[slot] : NULL;
+        }
+        return variadic_element_type(ctx);
+    }
+    if (sig->check && slot < ctx->param_count && ctx->param_types) {
+        return ctx->param_types[slot];
+    }
+    return NULL;
+}
+
+// Task 3: the variadic slot's sole argument IS the spread
+// operand ([]E), not a single element — compare the WHOLE
+// slice type's element against the variadic slot's element
+// with strict identity (type_equals, no coercion: Go
+// requires E to match exactly, unlike the per-element path's
+// type_compatible which would let []int32 slip into
+// ...int64). The arg-count check of check_spread_shape guarantees
+// this position is reached exactly once, by the final arg.
+static bool check_spread_argument(TypeChecker* checker, const ASTNode* arg, const Type* arg_type,
+                                  const Type* elem_want) {
+    if (arg_type->kind != TYPE_SLICE || !elem_want ||
+        !type_equals(arg_type->data.slice.element_type, elem_want)) {
+        type_error(checker, arg->pos,
+                   "cannot spread %s into variadic parameter ...%s",
+                   type_to_string(arg_type),
+                   elem_want ? type_to_string(elem_want) : "?");
+        return false;
+    }
+    return true;
+}
+
+// Narrow integer-literal adaptation: an untyped integer literal
+// adapts to an integer parameter's type (Go's untyped-constant rule,
+// restricted to literals). Retype the literal node so codegen emits
+// it at the parameter's width and signedness (see the node_type-
+// honoring path in codegen_generate_literal); the width guard of
+// check_numeric_argument then sees matching types. This is what lets
+// `RotateLeft64(1, 4)` pass `1` to a uint64 parameter.
+// Returns the type of the argument after it, or NULL after a message.
+static Type* adapt_constant_argument(TypeChecker* checker, ASTNode* arg, Type* arg_type,
+                                     Type* param_type) {
+    // for_float_context=0: integer param, shifts and /,% stay valid
+    if (type_is_integer(param_type) && untyped_const_is_int_rooted(checker, arg, 0)) {
+        if (!untyped_const_adapt_int(checker, arg, param_type, 0, 1)) {
+            return NULL;
+        }
+        return param_type;
+    }
+    return untyped_const_to_float(checker, arg, arg_type, param_type);
+}
+
+// type_compatible() no longer permits ANY numeric->numeric pair —
+// it now rejects float->int specifically (T3's asymmetric fix for
+// the silent bit-store), while still permitting int<->int width
+// mismatches and int->float. call_codegen's user-call arg loop
+// (T4) now coerces a numeric argument to the callee's declared
+// parameter width/signedness before the call, so a mismatch that
+// slips past this checker (signature not checked, e.g. a
+// call through a function-valued struct field) no longer crashes
+// the LLVM verifier. That codegen coercion doesn't relax THIS
+// diagnostic, though: for a call we CAN verify by signature
+// identity, a clean type error beats silently reinterpreting bits at a
+// different width. Reject those here, mirroring P2-1's return guard. (An
+// integer LITERAL is exempt — it was just adapted to the parameter type by
+// adapt_constant_argument, and codegen emits it at that width.)
+// Returns the type of the argument after it, or NULL after a message.
+static Type* check_numeric_argument(TypeChecker* checker, ASTNode* arg, Type* arg_type,
+                                    Type* param_type, size_t index) {
+    bool same_kind = (type_is_float(arg_type) == type_is_float(param_type));
+    bool same_width = (type_size(arg_type) == type_size(param_type));
+    // Arc 10 (o) rider: a SAME-width, differently-SIGNED pair
+    // (uint64 const into an int64 param) slid past this guard
+    // untouched and bit-reinterpreted — enter the gate for the
+    // sign mismatch too, so a foldable constant is judged by
+    // the shared core; a non-constant (fit == 0) sign-only
+    // mismatch keeps the pre-existing acceptance (the plain-var
+    // laxness wall) rather than becoming a new rejection.
+    bool sign_differs = type_is_integer(arg_type) &&
+                        type_is_integer(param_type) &&
+                        type_is_signed(arg_type) != type_is_signed(param_type);
+    if (same_kind && same_width && !sign_differs) {
+        return arg_type;
+    }
+    // Arc 10 (o): a const-IDENT-bearing constant argument is
+    // representable, not a width mismatch — `f(K)` with
+    // K = 5 into an int8 parameter must be accepted (Go),
+    // and K = 300 must reject as overflow, not as "cannot
+    // use int64 as int8". Literal-rooted shapes never reach
+    // here (adapted before, so same_kind/same_width hold);
+    // this leg sees only ident-bearing constants and
+    // non-constants. Fit (1): accept — call_codegen's arg
+    // loop (T4) coerces the value to the declared parameter
+    // width, exact for a representable constant. Reject
+    // (-1): the shared core already emitted the overflow
+    // diagnostic. Not applicable (0): plain variables keep
+    // this clean width mismatch.
+    int fit = type_is_integer(param_type)
+              ? untyped_const_check_int_fits(checker, arg, param_type)
+              : 0;
+    if (fit == 0 && !same_width && type_is_integer(param_type)) {
+        fit = untyped_const_adapt_named_shift(checker, arg, param_type);
+    }
+    if (fit < 0) {
+        return NULL;
+    }
+    if (fit > 0) {
+        return param_type;
+    }
+    if (!same_kind || !same_width) {
+        type_error(checker, arg->pos,
+                   "argument %zu: cannot use %s as %s",
+                   index + 1,
+                   type_to_string(arg_type), type_to_string(param_type));
+        return NULL;
+    }
+    // fit == 0 with same kind and width (sign-only
+    // mismatch, non-constant): pre-existing acceptance.
+    return arg_type;
+}
+
+// Interface parameter (P4-3/P4-5): a concrete implementer, or an
+// interface with the same methods or more, may be passed where an
+// interface is expected. Check satisfaction here so
+// `f(Sq{})` into `func f(s Shape)` is accepted; codegen boxes it.
+//
+// F3 fix: this call-arg site duplicates check_interface_assign's
+// logic inline (to keep the "argument %zu:" message prefix)
+// rather than calling it, so it needs its own copy of the same
+// bare-nil short-circuit: `take(nil)` must not be routed into
+// type_interface_satisfied as if nil were a concrete type.
+static bool check_interface_argument(TypeChecker* checker, const ASTNode* arg, Type* arg_type,
+                                     Type* param_type, size_t index) {
+    if (arg_type->kind == TYPE_UNKNOWN) {
+        // accepted: nil is Go's sixth nilable kind for interfaces —
+        // codegen_interface_box already boxes a TYPE_UNKNOWN concrete
+        // to the zero {NULL,NULL} interface value.
+        return true;
+    }
+    const char* method = NULL;
+    const char* reason = NULL;
+    if (type_interface_satisfied(checker, param_type, arg_type, &method, &reason)) {
+        return true;
+    }
+    if (reason && strcmp(reason, "comptime") == 0) {
+        report_comptime_method_not_satisfied(checker, arg->pos, method);
+        return false;
+    }
+    const char* iname = param_type->data.interface.name
+                            ? param_type->data.interface.name : "interface";
+    const char* cname = type_receiver_name(arg_type);
+    type_error(checker, arg->pos,
+               "argument %zu: %s does not implement %s (%s method %s)",
+               index + 1, cname ? cname : type_to_string(arg_type),
+               iname, reason ? reason : "missing", method ? method : "?");
+    return false;
+}
+
+// A parameter that is not an interface.
+static bool check_plain_argument(TypeChecker* checker, const ASTNode* arg, const Type* arg_type,
+                                 const Type* param_type, size_t index) {
+    if (type_compatible(arg_type, param_type)) {
+        return true;
+    }
+    // Fix round 6 (M-r5a): a comptime-length array ARGUMENT
+    // (`sum4(a)` with a: [n]int into a [4]int param) — the
+    // template-time length here is the placeholder, so the
+    // length comparison is meaningless until instance time.
+    // Same deferral as assignment (type_check_assignment_op,
+    // fix round 5): element types must still match now; the
+    // call codegen's argument loop enforces the real
+    // per-instance lengths (instance-named rejection on a
+    // genuine mismatch). Ordinary array arguments reject here
+    // exactly as before.
+    bool comptime_len_deferred =
+        arg_type->kind == TYPE_ARRAY &&
+        param_type->kind == TYPE_ARRAY &&
+        (arg_type->data.array.comptime_length ||
+         param_type->data.array.comptime_length) &&
+        type_equals(arg_type->data.array.element_type,
+                    param_type->data.array.element_type);
+    if (comptime_len_deferred) {
+        return true;
+    }
+    type_error(checker, arg->pos,
+               "argument %zu: cannot use %s as %s",
+               index + 1,
+               type_to_string(arg_type), type_to_string(param_type));
+    return false;
+}
+
+// Argument type compatibility: position-named so the diagnostic
+// points at the offending argument rather than the LLVM verifier.
+static bool check_argument_type(TypeChecker* checker, ASTNode* arg, Type* arg_type,
+                                Type* param_type, size_t index) {
+    arg_type = adapt_constant_argument(checker, arg, arg_type, param_type);
+    if (!arg_type) {
+        return false;
+    }
+    if (type_is_numeric(arg_type) && type_is_numeric(param_type)) {
+        arg_type = check_numeric_argument(checker, arg, arg_type, param_type, index);
+        if (!arg_type) {
+            return false;
+        }
+    }
+    if (param_type->kind == TYPE_INTERFACE) {
+        return check_interface_argument(checker, arg, arg_type, param_type, index);
+    }
+    return check_plain_argument(checker, arg, arg_type, param_type, index);
+}
+
+// One argument of the call, at position `index`. Returns false after a message.
+static bool check_call_argument(TypeChecker* checker, const ArgumentContext* ctx, ASTNode* arg,
+                                size_t index) {
+    Type* arg_type = type_check_expression(checker, arg);
+    if (!arg_type) {
+        return false;
+    }
+
+    if (arg_type->kind == TYPE_VOID) {
+        type_error(checker, arg->pos, "used as value");
+        return false;
+    }
+
+    // P2.8 FIX F1 (cascade-suppression completeness): an argument bound
+    // to a previously failed declaration (see
+    // register_declared_names_after_failure) must not spawn a SECOND
+    // diagnostic here. Mirrors the return-statement guard's placement
+    // (type_checker.c) and the binary-op choke point's (this file,
+    // type_check_binary_expr) — skip every check for this
+    // argument (comptime-function-value, comptime-param capture, and
+    // the type-compatibility comparisons that stringify arg_type).
+    if (type_is_poison(arg_type)) {
+        return true;
+    }
+
+    // Fix 2 (comptime-param functions are not first-class values):
+    // `takesFunc(fill)` would capture fill's VALUE into takesFunc's
+    // func-typed parameter — a Variable with no func_decl_node on the
+    // other side, the same bypass the var-decl/assignment/return guards
+    // close, for the argument-passing channel. `arg` here is a VALUE
+    // argument, never the callee itself (call->function is checked
+    // separately, by check_callee), so this cannot false-reject a direct
+    // call's callee.
+    if (!reject_comptime_function_value(checker, arg, arg_type, arg->pos,
+                                        "passed as an argument")) {
+        return false;
+    }
+    if (!capture_comptime_argument(checker, ctx, arg, index)) {
+        return false;
+    }
+    if (argument_is_spread_operand(ctx, index)) {
+        return check_spread_argument(checker, arg, arg_type, variadic_element_type(ctx));
+    }
+    Type* param_type = argument_parameter_type(ctx, index);
+    return !param_type || check_argument_type(checker, arg, arg_type, param_type, index);
+}
+
+// Each argument in order. `*arg_count` gets the number of arguments.
+static bool check_call_arguments(TypeChecker* checker, const ArgumentContext* ctx,
+                                 size_t* arg_count) {
+    for (ASTNode* arg = ctx->call->args; arg; arg = arg->next) {
+        if (!check_call_argument(checker, ctx, arg, *arg_count)) {
+            return false;
+        }
+        (*arg_count)++;
+    }
+    return true;
+}
+
+// Argument count against the declared parameter list (minus the spliced
+// receiver for methods: param_count >= 1 whenever recv_offset == 1, so the
+// subtraction never underflows).
+static bool check_argument_count(TypeChecker* checker, const ASTNode* expr, const Type* func_type,
+                                 const CalleeSignature* sig, size_t arg_count) {
+    if (!sig->check) {
+        return true;
+    }
+    size_t declared = func_type->data.function.param_count - sig->recv_offset;
+    if (func_type->data.function.is_variadic) {
+        // The variadic param itself (declared's last slot) has no fixed
+        // arity — zero or more trailing args pack into it (`sum()` is
+        // valid: an empty slice). Only the FIXED prefix before it is
+        // required. declared >= 1 normally holds (a variadic signature
+        // carries at least the slice param), but the shim table's
+        // zero-fixed-param variadic rows (fmt.Println family) encode
+        // param_types=NULL/param_count=0 and rely on the
+        // skip_variadic_builtin path never reaching here — an implicit
+        // coupling (P4.1 review). Guard the subtraction so a future
+        // table row that breaks that coupling degrades to min_args=0
+        // instead of a size_t underflow that requires SIZE_MAX args.
+        size_t min_args = declared > 0 ? declared - 1 : 0;
+        if (arg_count < min_args) {
+            type_error(checker, expr->pos,
+                       "call to %s: not enough arguments (have %zu, want at least %zu)",
+                       sig->name, arg_count, min_args);
+            return false;
+        }
+    } else if (arg_count != declared) {
+        type_error(checker, expr->pos,
+                   "call to %s: wrong number of arguments (have %zu, want %zu)",
+                   sig->name, arg_count, declared);
+        return false;
+    }
+    return true;
+}
+
+// The arguments of the call against the parameter list of the callee's type.
+static bool check_parameter_list(TypeChecker* checker, ASTNode* expr, const Type* func_type,
+                                 const CalleeSignature* sig, bool first_visit) {
+    CallExprNode* call = (CallExprNode*)expr;
+    if (!check_spread_shape(checker, call, expr, func_type, sig->recv_offset)) {
+        return false;
+    }
+    const ArgumentContext args = {
+        .call = call,
+        .sig = sig,
+        .param_types = func_type->data.function.param_types,
+        .param_count = func_type->data.function.param_count,
+        .variadic = func_type->data.function.is_variadic,
+        .first_visit = first_visit,
+    };
+    size_t arg_count = 0;
+    return check_call_arguments(checker, &args, &arg_count) &&
+           check_argument_count(checker, expr, func_type, sig, arg_count);
+}
+
+// Comptime value params Task 3: record this call site as a
+// monomorphization seed once every argument (including each comptime
+// one) has validated — mirrors type_check_record_instantiation's
+// generic-axis recording (type_check_generic_call) but keyed on int64_t
+// comptime VALUES instead of concrete Types. Two callee shapes reach here
+// with comptime values: a plain identifier callee (a local comptime-param
+// function) and — since the P6 M1 wall lift — a package-function SELECTOR
+// (`pkg.Fill(4, ...)`), whose sig->callee is the surviving export copy.
+// A struct-method selector never does (declare_function_signature rejects
+// comptime params on methods), and an interface-method call has a NULL
+// sig->callee — so gating on sig->callee alone (rather than the
+// callee's AST shape) is exact. The caller gates on the first visit so a
+// codegen-phase re-invocation doesn't append duplicate seeds after the
+// monomorphizer already ran (see reset_comptime_capture).
+static bool record_comptime_call(TypeChecker* checker, const CallExprNode* call, ASTNode* expr,
+                                 const CalleeSignature* sig) {
+    if (call->comptime_value_arg_count == 0 || !call->function || !sig->callee) {
+        return true;
+    }
+    // P6 M1 (comptime-wall lift, front (b)): reject a SAME-package INTERNAL
+    // comptime call. Its bare-name callee is the package's own Variable, which
+    // has no owner_pkg, so the instance would get the symbol and the names of
+    // a function of main. A cross-package `pkg.Fill(...)` call binds the EXPORT
+    // COPY (owner_pkg set), and a call of main has current_package == NULL.
+    if (checker->current_package && !sig->callee->owner_pkg) {
+        type_error(checker, expr->pos,
+            "comptime call to '%s' from within a package is not yet supported",
+            sig->name ? sig->name : "?");
+        return false;
+    }
+    int64_t* rec_values = malloc(call->comptime_value_arg_count * sizeof(int64_t));
+    if (!rec_values) {
+        // A silent skip here would surface much later as an
+        // undefined-symbol failure at the (never-stamped) instance's call
+        // site — fail loudly at the point of the actual problem instead,
+        // mirroring the capture-site realloc error.
+        type_error(checker, expr->pos,
+            "out of memory recording comptime instantiation of '%s'",
+            sig->name ? sig->name : "?");
+        return false;
+    }
+    memcpy(rec_values, call->comptime_value_args,
+           call->comptime_value_arg_count * sizeof(int64_t));
+    type_check_record_comptime_instantiation(checker, sig->callee,
+        rec_values, call->comptime_value_arg_count, expr);
+    return true;
+}
+
 Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
     if (!checker || !expr || expr->type != AST_CALL_EXPR) return NULL;
 
@@ -4103,414 +4612,11 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
     if (resolve_callee_signature(checker, expr, func_type, &sig, &result)) {
         return result;
     }
-    int callee_is_variadic = func_type->data.function.is_variadic;
-    int check_signature = sig.check;
-    size_t recv_offset = sig.recv_offset;
-    const char* callee_name = sig.name;
-    Variable* checked_callee = sig.callee;
-
-    // Task 3 (spread `f(s...)`): validated BEFORE the per-argument loop
-    // below, which would otherwise misread the spread's slice-typed final
-    // argument against the variadic slot's UNWRAPPED element type (producing
-    // a confusing "cannot use []int as int" instead of the precise
-    // diagnostics here). Go spread rules: the callee must be variadic, and
-    // the call must supply exactly the fixed arguments then one slice — no
-    // extra/missing args. The final argument's element-type match (no
-    // coercion) is checked inside the loop below, at the variadic slot
-    // position, once we know that position is reached exactly once.
-    //
-    // Both checks below are gated on `func_type->data.function.param_types`
-    // (non-NULL), NOT on `check_signature`. check_signature exists to guard
-    // the OLD per-arg diagnostics, whose name-based resolution (re-looking-up
-    // the callee by mangled name/exports scope) can be unreliable for
-    // non-identifier callees. These two spread checks don't need that: they
-    // read param_count/param_types/is_variadic directly off func_type, the
-    // callee EXPRESSION's own static type (already validated TYPE_FUNCTION
-    // above), which is reliable regardless of how the callee resolved — the
-    // unconditional `!callee_is_variadic` check just below is exactly this
-    // pattern. Gating these on check_signature left a call through a
-    // function-valued struct field (e.g. `o.Sum(s...)`, no name-based
-    // resolution match, check_signature stays 0) completely unchecked: a
-    // width/arity mismatch reached call_codegen's spread branch, which passes
-    // the raw {ptr,len,cap} through with no per-element coercion — a latent
-    // heap-OOB read in the callee, and for a missing fixed arg, a silent
-    // codegen failure with zero diagnostic output.
-    if (call->has_spread && !callee_is_variadic) {
-        type_error(checker, expr->pos,
-                   "spread argument requires a variadic function");
+    if (!check_parameter_list(checker, expr, func_type, &sig, comptime_first_check)) {
         return NULL;
     }
-    if (call->has_spread && func_type->data.function.param_types) {
-        size_t arg_total = 0;
-        for (ASTNode* a = call->args; a; a = a->next) arg_total++;
-        size_t declared_total = func_type->data.function.param_count - recv_offset;
-        if (arg_total != declared_total) {
-            type_error(checker, expr->pos,
-                "spread call must supply exactly the fixed arguments then one slice (want %zu args, got %zu)",
-                declared_total, arg_total);
-            return NULL;
-        }
-    }
-
-    // Check arguments
-    ASTNode* arg = call->args;
-    size_t arg_count = 0;
-    size_t param_count = func_type->data.function.param_count;
-    Type** param_types = func_type->data.function.param_types;
-    while (arg) {
-        Type* arg_type = type_check_expression(checker, arg);
-        if (!arg_type) return NULL;
-
-        if (arg_type->kind == TYPE_VOID) {
-            type_error(checker, arg->pos, "used as value");
-            return NULL;
-        }
-
-        // P2.8 FIX F1 (cascade-suppression completeness): an argument bound
-        // to a previously failed declaration (see
-        // register_declared_names_after_failure) must not spawn a SECOND
-        // diagnostic here. Mirrors the return-statement guard's placement
-        // (type_checker.c) and the binary-op choke point's (this file,
-        // type_check_binary_expr) — skip every check below for this
-        // argument (comptime-function-value, comptime-param capture, and
-        // the type-compatibility comparisons that stringify arg_type) and
-        // move on to the next one.
-        if (type_is_poison(arg_type)) {
-            arg_count++;
-            arg = arg->next;
-            continue;
-        }
-
-        // Fix 2 (comptime-param functions are not first-class values):
-        // `takesFunc(fill)` would capture fill's VALUE into takesFunc's
-        // func-typed parameter — a Variable with no func_decl_node on the
-        // other side, the same bypass the var-decl/assignment/return guards
-        // close, for the argument-passing channel. `arg` here is a VALUE
-        // argument, never the callee itself (call->function is checked
-        // separately, above this loop), so this cannot false-reject a direct
-        // call's callee.
-        if (!reject_comptime_function_value(checker, arg, arg_type, arg->pos,
-                                            "passed as an argument")) {
-            return NULL;
-        }
-
-        // Comptime value params Task 2: a `comptime name T` parameter demands
-        // a compile-time-constant argument — evaluate it through the
-        // comptime engine and require an int result. Independent of (and
-        // checked before) the type-compatibility logic below: this is a
-        // constness requirement, not a type mismatch, so it gets its own
-        // diagnostic rather than falling through to "cannot use T as U".
-        // Only reachable when checked_callee's real FuncDeclNode is known
-        // (identifier/struct-method/source-package calls); an interface
-        // method call has no concrete Variable to resolve is_comptime_param
-        // from and is not checked here.
-        //
-        // Fix round 1 (finding 4): gated on comptime_first_check — on a
-        // codegen-phase RE-invocation of this function over the same node,
-        // the values were already validated and captured by the first pass;
-        // re-appending would duplicate them, and re-EVALUATING can even
-        // false-fail (defer's re-emission path rewrites argument nodes to
-        // synthetic identifiers the comptime engine can't evaluate).
-        if (comptime_first_check &&
-            checked_callee && checked_callee->func_decl_node &&
-            checked_callee->func_decl_node->type == AST_FUNC_DECL) {
-            VarDeclNode* param_vd = func_decl_param_at(
-                (FuncDeclNode*)checked_callee->func_decl_node, arg_count + recv_offset);
-            if (param_vd && param_vd->is_comptime_param) {
-                // Extracted (sub-project 2) into type_check_capture_comptime_arg,
-                // shared with type_check_generic_call's per-arg loop — see its
-                // doc comment above for the two-tier fold and the ownership/
-                // error-path contract. Behavior here is unchanged: on failure
-                // the helper has already emitted the diagnostic and reset
-                // call->comptime_value_args to (NULL,0).
-                if (!type_check_capture_comptime_arg(checker, call, arg, param_vd))
-                    return NULL;
-            }
-        }
-
-        // Argument type compatibility: position-named so the diagnostic
-        // points at the offending argument rather than the LLVM verifier.
-        // For methods, recv_offset=1 skips the spliced receiver in params[0].
-        //
-        // Task 2 (variadic): once the argument index reaches the variadic
-        // param's position (param_count - 1 — the LAST entry, guaranteed by
-        // declare_function_signature's "must be final" check), every
-        // remaining trailing argument checks/adapts against that param's
-        // ELEMENT type instead of indexing further into param_types (which
-        // has no per-arg entries beyond the slice itself). This is what lets
-        // `small(300)` into `func small(bs ...int8)` hit the same
-        // untyped_const_is_int_rooted/untyped_const_adapt_int path below that
-        // "constant 300 overflows int8" already comes from for non-variadic
-        // narrow params.
-        Type* param_type = NULL;
-        // Reachable when check_signature is true (unchanged from before), OR
-        // when call->has_spread is true regardless of check_signature — the
-        // has_spread branch below (Task 3's strict element-identity check)
-        // must run for a spread call through an unresolved-name callee (e.g.
-        // a function-valued struct field) too; see the comment above the
-        // pre-loop spread checks for why that's safe to trust off func_type
-        // alone. The fixed-position sub-branch immediately below still
-        // requires check_signature itself before indexing param_types — it
-        // is the OLD per-arg diagnostic and stays exactly as reliable/
-        // unreliable as before.
-        if ((check_signature || call->has_spread) && param_types && callee_is_variadic && param_count > 0) {
-            size_t last_idx = param_count - 1;
-            if ((arg_count + recv_offset) < last_idx) {
-                if (check_signature) {
-                    param_type = param_types[arg_count + recv_offset];
-                }
-            } else if (call->has_spread) {
-                // Task 3: the variadic slot's sole argument IS the spread
-                // operand ([]E), not a single element — compare the WHOLE
-                // slice type's element against the variadic slot's element
-                // with strict identity (type_equals, no coercion: Go
-                // requires E to match exactly, unlike the per-element path's
-                // type_compatible below which would let []int32 slip into
-                // ...int64). The pre-loop arg-count check above guarantees
-                // this position is reached exactly once, by the final arg.
-                Type* slice_t = param_types[last_idx];
-                Type* elem_want = (slice_t && slice_t->kind == TYPE_SLICE)
-                    ? slice_t->data.slice.element_type : NULL;
-                if (arg_type->kind != TYPE_SLICE || !elem_want ||
-                    !type_equals(arg_type->data.slice.element_type, elem_want)) {
-                    type_error(checker, arg->pos,
-                               "cannot spread %s into variadic parameter ...%s",
-                               type_to_string(arg_type),
-                               elem_want ? type_to_string(elem_want) : "?");
-                    return NULL;
-                }
-                arg_count++;
-                arg = arg->next;
-                continue;
-            } else {
-                Type* slice_t = param_types[last_idx];
-                param_type = (slice_t && slice_t->kind == TYPE_SLICE)
-                    ? slice_t->data.slice.element_type : NULL;
-            }
-        } else if (check_signature && (arg_count + recv_offset) < param_count && param_types) {
-            param_type = param_types[arg_count + recv_offset];
-        }
-        if (param_type) {
-            // Narrow integer-literal adaptation: an untyped integer literal
-            // adapts to an integer parameter's type (Go's untyped-constant rule,
-            // restricted to literals). Retype the literal node so codegen emits
-            // it at the parameter's width and signedness (see the node_type-
-            // honoring path in codegen_generate_literal); the width guard below
-            // then sees matching types. This is what lets `RotateLeft64(1, 4)`
-            // pass `1` to a uint64 parameter.
-            if (arg && param_type && type_is_integer(param_type) &&
-                untyped_const_is_int_rooted(checker, arg, 0)) { // for_float_context=0: integer param, shifts and /,% stay valid
-                if (!untyped_const_adapt_int(checker, arg, param_type, 0, 1)) return NULL;
-                arg_type = param_type;
-            } else {
-                arg_type = untyped_const_to_float(checker, arg, arg_type, param_type);
-                if (!arg_type) { return NULL; }
-            }
-
-            // type_compatible() no longer permits ANY numeric->numeric pair —
-            // it now rejects float->int specifically (T3's asymmetric fix for
-            // the silent bit-store), while still permitting int<->int width
-            // mismatches and int->float. call_codegen's user-call arg loop
-            // (T4) now coerces a numeric argument to the callee's declared
-            // parameter width/signedness before the call, so a mismatch that
-            // slips past this checker (check_signature false above, e.g. a
-            // call through a function-valued struct field) no longer crashes
-            // the LLVM verifier. That codegen coercion doesn't relax THIS
-            // diagnostic, though: for a call we CAN verify by signature
-            // identity (check_signature true, this block), a clean type error
-            // beats silently reinterpreting bits at a different width. Reject
-            // those here, mirroring P2-1's return guard. (An integer LITERAL
-            // is exempt — it was just adapted to the parameter type above,
-            // and codegen emits it at that width.)
-            if (param_type && type_is_numeric(arg_type) && type_is_numeric(param_type)) {
-                int same_kind  = (type_is_float(arg_type) == type_is_float(param_type));
-                int same_width = (type_size(arg_type) == type_size(param_type));
-                // Arc 10 (o) rider: a SAME-width, differently-SIGNED pair
-                // (uint64 const into an int64 param) slid past this guard
-                // untouched and bit-reinterpreted — enter the gate for the
-                // sign mismatch too, so a foldable constant is judged by
-                // the shared core; a non-constant (fit == 0) sign-only
-                // mismatch keeps the pre-existing acceptance (the plain-var
-                // laxness wall) rather than becoming a new rejection.
-                int sign_differs = type_is_integer(arg_type) &&
-                                   type_is_integer(param_type) &&
-                                   type_is_signed(arg_type) !=
-                                       type_is_signed(param_type);
-                if (!same_kind || !same_width || sign_differs) {
-                    // Arc 10 (o): a const-IDENT-bearing constant argument is
-                    // representable, not a width mismatch — `f(K)` with
-                    // K = 5 into an int8 parameter must be accepted (Go),
-                    // and K = 300 must reject as overflow, not as "cannot
-                    // use int64 as int8". Literal-rooted shapes never reach
-                    // here (adapted above, so same_kind/same_width hold);
-                    // this leg sees only ident-bearing constants and
-                    // non-constants. Fit (1): accept — call_codegen's arg
-                    // loop (T4) coerces the value to the declared parameter
-                    // width, exact for a representable constant. Reject
-                    // (-1): the shared core already emitted the overflow
-                    // diagnostic. Not applicable (0): plain variables keep
-                    // this clean width mismatch.
-                    int fit = type_is_integer(param_type)
-                              ? untyped_const_check_int_fits(checker, arg, param_type)
-                              : 0;
-                    if (fit == 0 && !same_width && type_is_integer(param_type)) {
-                        fit = untyped_const_adapt_named_shift(checker, arg, param_type);
-                    }
-                    if (fit < 0) return NULL;
-                    if (fit > 0) {
-                        arg_type = param_type;
-                    } else if (!same_kind || !same_width) {
-                        type_error(checker, arg->pos,
-                                   "argument %zu: cannot use %s as %s",
-                                   arg_count + 1,
-                                   type_to_string(arg_type), type_to_string(param_type));
-                        return NULL;
-                    }
-                    // fit == 0 with same kind and width (sign-only
-                    // mismatch, non-constant): pre-existing acceptance.
-                }
-            }
-
-            // Interface parameter (P4-3/P4-5): a concrete implementer, or an
-            // interface with the same methods or more, may be passed where an
-            // interface is expected. Check satisfaction here so
-            // `f(Sq{})` into `func f(s Shape)` is accepted; codegen boxes it.
-            //
-            // F3 fix: this call-arg site duplicates check_interface_assign's
-            // logic inline (to keep the "argument %zu:" message prefix)
-            // rather than calling it, so it needs its own copy of the same
-            // bare-nil short-circuit: `take(nil)` must not be routed into
-            // type_interface_satisfied as if nil were a concrete type.
-            if (param_type && param_type->kind == TYPE_INTERFACE &&
-                arg_type && arg_type->kind == TYPE_UNKNOWN) {
-                // accepted: nil is Go's sixth nilable kind for interfaces —
-                // codegen_interface_box already boxes a TYPE_UNKNOWN concrete
-                // to the zero {NULL,NULL} interface value.
-            } else if (param_type && param_type->kind == TYPE_INTERFACE && arg_type) {
-                const char* method = NULL;
-                const char* reason = NULL;
-                if (!type_interface_satisfied(checker, param_type, arg_type,
-                                              &method, &reason)) {
-                    if (reason && strcmp(reason, "comptime") == 0) {
-                        report_comptime_method_not_satisfied(checker, arg->pos, method);
-                        return NULL;
-                    }
-                    const char* iname = param_type->data.interface.name
-                                            ? param_type->data.interface.name : "interface";
-                    const char* cname = type_receiver_name(arg_type);
-                    type_error(checker, arg->pos,
-                               "argument %zu: %s does not implement %s (%s method %s)",
-                               arg_count + 1, cname ? cname : type_to_string(arg_type),
-                               iname, reason ? reason : "missing", method ? method : "?");
-                    return NULL;
-                }
-            } else if (param_type && !type_compatible(arg_type, param_type)) {
-                // Fix round 6 (M-r5a): a comptime-length array ARGUMENT
-                // (`sum4(a)` with a: [n]int into a [4]int param) — the
-                // template-time length here is the placeholder, so the
-                // length comparison is meaningless until instance time.
-                // Same deferral as assignment (type_check_assignment_op,
-                // fix round 5): element types must still match now; the
-                // call codegen's argument loop enforces the real
-                // per-instance lengths (instance-named rejection on a
-                // genuine mismatch). Ordinary array arguments reject here
-                // exactly as before.
-                int comptime_len_deferred =
-                    arg_type && arg_type->kind == TYPE_ARRAY &&
-                    param_type->kind == TYPE_ARRAY &&
-                    (arg_type->data.array.comptime_length ||
-                     param_type->data.array.comptime_length) &&
-                    type_equals(arg_type->data.array.element_type,
-                                param_type->data.array.element_type);
-                if (!comptime_len_deferred) {
-                    type_error(checker, arg->pos,
-                               "argument %zu: cannot use %s as %s",
-                               arg_count + 1,
-                               type_to_string(arg_type), type_to_string(param_type));
-                    return NULL;
-                }
-            }
-        }
-
-        arg_count++;
-        arg = arg->next;
-    }
-
-    // Argument count against the declared parameter list (minus the spliced
-    // receiver for methods: param_count >= 1 whenever recv_offset == 1, so the
-    // subtraction never underflows).
-    if (check_signature) {
-        size_t declared = param_count - recv_offset;
-        if (callee_is_variadic) {
-            // The variadic param itself (declared's last slot) has no fixed
-            // arity — zero or more trailing args pack into it (`sum()` is
-            // valid: an empty slice). Only the FIXED prefix before it is
-            // required. declared >= 1 normally holds (a variadic signature
-            // carries at least the slice param), but the shim table's
-            // zero-fixed-param variadic rows (fmt.Println family) encode
-            // param_types=NULL/param_count=0 and rely on the
-            // skip_variadic_builtin path never reaching here — an implicit
-            // coupling (P4.1 review). Guard the subtraction so a future
-            // table row that breaks that coupling degrades to min_args=0
-            // instead of a size_t underflow that requires SIZE_MAX args.
-            size_t min_args = declared > 0 ? declared - 1 : 0;
-            if (arg_count < min_args) {
-                type_error(checker, expr->pos,
-                           "call to %s: not enough arguments (have %zu, want at least %zu)",
-                           callee_name, arg_count, min_args);
-                return NULL;
-            }
-        } else if (arg_count != declared) {
-            type_error(checker, expr->pos,
-                       "call to %s: wrong number of arguments (have %zu, want %zu)",
-                       callee_name, arg_count, declared);
-            return NULL;
-        }
-    }
-
-    // Comptime value params Task 3: record this call site as a
-    // monomorphization seed once every argument (including each comptime
-    // one, above) has validated — mirrors type_check_record_instantiation's
-    // generic-axis recording (type_check_generic_call) but keyed on int64_t
-    // comptime VALUES instead of concrete Types. Two callee shapes reach here
-    // with comptime values: a plain identifier callee (a local comptime-param
-    // function) and — since the P6 M1 wall lift — a package-function SELECTOR
-    // (`pkg.Fill(4, ...)`), whose checked_callee is the surviving export copy.
-    // A struct-method selector never does (declare_function_signature rejects
-    // comptime params on methods), and an interface-method call has a NULL
-    // checked_callee — so gating on checked_callee alone (rather than the
-    // callee's AST shape) is exact. Gated on comptime_first_check so a
-    // codegen-phase re-invocation doesn't append duplicate seeds after the
-    // monomorphizer already ran (see the entry-reset comment at the top of
-    // this function).
-    if (comptime_first_check &&
-        call->comptime_value_arg_count > 0 && call->function && checked_callee) {
-        // P6 M1 (comptime-wall lift, front (b)): reject a SAME-package INTERNAL
-        // comptime call. Its bare-name callee is the package's own Variable, which
-        // has no owner_pkg, so the instance would get the symbol and the names of
-        // a function of main. A cross-package `pkg.Fill(...)` call binds the EXPORT
-        // COPY (owner_pkg set), and a call of main has current_package == NULL.
-        if (checker->current_package && !checked_callee->owner_pkg) {
-            type_error(checker, expr->pos,
-                "comptime call to '%s' from within a package is not yet supported",
-                callee_name ? callee_name : "?");
-            return NULL;
-        }
-        int64_t* rec_values = malloc(call->comptime_value_arg_count * sizeof(int64_t));
-        if (!rec_values) {
-            // Fix round 1 (finding 5): a silent skip here would surface much
-            // later as an undefined-symbol failure at the (never-stamped)
-            // instance's call site — fail loudly at the point of the actual
-            // problem instead, mirroring the capture-site realloc error above.
-            type_error(checker, expr->pos,
-                "out of memory recording comptime instantiation of '%s'",
-                callee_name ? callee_name : "?");
-            return NULL;
-        }
-        memcpy(rec_values, call->comptime_value_args,
-               call->comptime_value_arg_count * sizeof(int64_t));
-        type_check_record_comptime_instantiation(checker, checked_callee,
-            rec_values, call->comptime_value_arg_count, expr);
+    if (comptime_first_check && !record_comptime_call(checker, call, expr, &sig)) {
+        return NULL;
     }
 
     expr->node_type = func_type->data.function.return_type;
