@@ -2578,16 +2578,15 @@ static int return_several(CodeGenerator* codegen, TypeChecker* checker, const AS
     return 1;
 }
 
-// Auto-load an lvalue result (e.g. `return p.x`): a selector/index
-// returns the field address, which must be dereferenced to the scalar
-// value before being returned, or the function emits `ret ptr`.
-static void load_returned_lvalue(CodeGenerator* codegen, ValueInfo* return_value) {
-    if (return_value->is_lvalue && return_value->goo_type) {
-        LLVMTypeRef rvt = codegen_type_to_llvm(codegen, return_value->goo_type);
-        if (rvt) {
-            return_value->llvm_value =
-                LLVMBuildLoad2(codegen->builder, rvt, return_value->llvm_value, "retval");
-            return_value->is_lvalue = 0;
+// Auto-load an lvalue: a selector/index returns the field address, which
+// must be dereferenced to the value before it is used as one.
+static void load_lvalue_in_place(CodeGenerator* codegen, ValueInfo* value, const char* name) {
+    if (value->is_lvalue && value->goo_type) {
+        LLVMTypeRef type = codegen_type_to_llvm(codegen, value->goo_type);
+        if (type) {
+            value->llvm_value =
+                LLVMBuildLoad2(codegen->builder, type, value->llvm_value, name);
+            value->is_lvalue = 0;
         }
     }
 }
@@ -2718,7 +2717,8 @@ static int return_one(CodeGenerator* codegen, TypeChecker* checker, ASTNode* val
     if (!return_value) {
         return 0;
     }
-    load_returned_lvalue(codegen, return_value);
+    // Without the load, `return p.x` emits `ret ptr`.
+    load_lvalue_in_place(codegen, return_value, "retval");
     LLVMValueRef final_return_value = adapt_returned_value(
         codegen, checker, function_return_type, return_value, value->pos);
     if (!final_return_value) {
@@ -4147,12 +4147,178 @@ LLVMValueRef codegen_get_select_function(CodeGenerator* codegen) {
 #endif
 
 #if LLVM_AVAILABLE
+// The channel operand of a select case, as the channel pointer. NULL on failure.
+static ValueInfo* select_channel_operand(CodeGenerator* codegen, TypeChecker* checker,
+                                         ASTNode* operand, const char* load_name) {
+    ValueInfo* channel_val = codegen_generate_expression(codegen, checker, operand);
+    if (!channel_val) {
+        return NULL;
+    }
+    // Task #9: auto-load an lvalue channel operand — a struct-field
+    // or index selector (`case b.ch <- v:`, `case v := <-b.ch:`) returns the
+    // channel's storage ADDRESS, not the pointer value goo_select expects.
+    // Same guard as the plain paths (codegen_generate_channel_send and
+    // codegen_generate_channel_recv, lowlevel_codegen.c).
+    load_lvalue_in_place(codegen, channel_val, load_name);
+    return channel_val;
+}
+
+// A send value that has no address: store it in a slot of the element type.
+static bool select_send_temp(CodeGenerator* codegen, TypeChecker* checker,
+                             const SelectCaseNode* select_case, const ValueInfo* channel_val,
+                             ValueInfo* value_val, LLVMValueRef* data_ptr) {
+    // Determine the alloca type from the channel's declared
+    // element type — same as the plain-send path
+    // (codegen_generate_channel_send in lowlevel_codegen.c).
+    // Using LLVMTypeOf(value_val->llvm_value) is wrong: a loaded
+    // int32 field (or a literal 42) may arrive as i32 while the
+    // channel's element type is i64. goo_select memcpys elem_size
+    // bytes from the pointer; if the alloca is narrower, that is
+    // a stack-overread (UB). Use the channel's element LLVM type
+    // instead and widen/truncate integer values to match.
+    Type* chan_goo_s = channel_val->goo_type;
+    Type* elem_goo_s = (chan_goo_s && chan_goo_s->kind == TYPE_CHANNEL)
+                       ? chan_goo_s->data.channel.element_type : NULL;
+    if (!codegen_coerce_arg_to_param(codegen, checker, elem_goo_s, value_val,
+                                     select_case->comm->pos)) {
+        return false;
+    }
+    LLVMTypeRef elem_llvm_s = elem_goo_s
+        ? codegen_type_to_llvm(codegen, elem_goo_s)
+        : LLVMTypeOf(value_val->llvm_value);  // fallback: keep value's own type
+
+    // Coerce the value to match the channel's element width —
+    // int<->int (SExt/ZExt/Trunc), int->float, and float<->float
+    // (FPExt/FPTrunc) — via the shared width-coercion helper
+    // (codegen_coerce_to_type). Signedness signal (matters for
+    // the int<->int arm only): the Goo type of the value being
+    // sent; fall back to the channel's element type when none is
+    // attached — same as the plain-send path
+    // (codegen_generate_channel_send in lowlevel_codegen.c).
+    Type* widen_ty = value_val->goo_type ? value_val->goo_type : elem_goo_s;
+    int use_sext = widen_ty ? type_is_signed(widen_ty) : 1;
+    LLVMValueRef send_value =
+        codegen_coerce_to_type(codegen, value_val->llvm_value, use_sext, elem_llvm_s);
+
+    // Store value temporarily
+    LLVMValueRef temp_alloca =
+        codegen_create_entry_alloca(codegen, elem_llvm_s, "temp_send_value");
+    LLVMBuildStore(codegen->builder, send_value, temp_alloca);
+    *data_ptr = temp_alloca;
+    return true;
+}
+
+// Channel send: ch <- value. False when an operand fails.
+static bool select_send_operand(CodeGenerator* codegen, TypeChecker* checker,
+                                const SelectCaseNode* select_case, LLVMValueRef* channel,
+                                LLVMValueRef* data_ptr) {
+    const BinaryExprNode* binary = (const BinaryExprNode*)select_case->comm;
+    if (binary->operator != TOKEN_ARROW) {
+        return true;
+    }
+
+    // Generate channel and value
+    ValueInfo* channel_val =
+        select_channel_operand(codegen, checker, binary->left, "select_send_chan_load");
+    if (!channel_val) {
+        return false;
+    }
+    *channel = channel_val->llvm_value;
+
+    ValueInfo* value_val = codegen_generate_expression(codegen, checker, binary->right);
+    if (!value_val) {
+        return false;
+    }
+
+    // Auto-load lvalue send values (a field selector returns the
+    // field's ADDRESS) — same as the plain-send path
+    // (codegen_generate_channel_send in lowlevel_codegen.c):
+    // loading here snapshots the value at evaluation time and
+    // avoids memcpy'ing extra bytes from adjacent memory when the
+    // field is narrower than the channel element.
+    load_lvalue_in_place(codegen, value_val, "send_load");
+
+    // Get pointer to the value
+    bool ok = true;
+    if (value_val->is_lvalue) {
+        *data_ptr = value_val->llvm_value;
+    } else {
+        ok = select_send_temp(codegen, checker, select_case, channel_val, value_val, data_ptr);
+    }
+
+    value_info_free(channel_val);
+    value_info_free(value_val);
+    return ok;
+}
+
+// Channel receive: <-ch. False when the channel operand fails.
+static bool select_recv_operand(CodeGenerator* codegen, TypeChecker* checker,
+                                const SelectCaseNode* select_case, LLVMValueRef* channel,
+                                LLVMValueRef* data_ptr) {
+    const UnaryExprNode* unary = (const UnaryExprNode*)select_case->comm;
+    if (unary->operator != TOKEN_ARROW) {
+        return true;
+    }
+
+    ValueInfo* channel_val =
+        select_channel_operand(codegen, checker, unary->operand, "select_recv_chan_load");
+    if (!channel_val) {
+        return false;
+    }
+    *channel = channel_val->llvm_value;
+
+    // Allocate space for the received value sized to the channel's
+    // element type (not a hardcoded i32, which truncates int64/structs).
+    LLVMTypeRef recv_ty = LLVMInt32TypeInContext(codegen->context);  // fallback
+    const Type* chan_goo = channel_val->goo_type;
+    if (chan_goo && chan_goo->kind == TYPE_CHANNEL && chan_goo->data.channel.element_type) {
+        LLVMTypeRef et = codegen_type_to_llvm(codegen, chan_goo->data.channel.element_type);
+        if (et) {
+            recv_ty = et;
+        }
+    }
+    *data_ptr = codegen_create_entry_alloca(codegen, recv_ty, "recv_space");
+
+    value_info_free(channel_val);
+    return true;
+}
+
+// Set the three fields of the goo_select_case_t at `case_ptr`.
+static void select_fill_slot(CodeGenerator* codegen, LLVMValueRef case_ptr, LLVMValueRef channel,
+                             LLVMValueRef data_ptr, int is_send) {
+    LLVMContextRef ctx = codegen->context;
+    LLVMTypeRef select_case_type = codegen_get_select_case_type(codegen);
+    // Cast pointers to void*
+    LLVMTypeRef void_ptr_type = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
+    channel = LLVMBuildBitCast(codegen->builder, channel, void_ptr_type, "channel_void_ptr");
+    data_ptr = LLVMBuildBitCast(codegen->builder, data_ptr, void_ptr_type, "data_void_ptr");
+
+    // case_ptr->channel = channel
+    LLVMValueRef channel_field_ptr = LLVMBuildStructGEP2(
+        codegen->builder, select_case_type, case_ptr, 0, "channel_field");
+    LLVMBuildStore(codegen->builder, channel, channel_field_ptr);
+
+    // case_ptr->data = data_ptr
+    LLVMValueRef data_field_ptr =
+        LLVMBuildStructGEP2(codegen->builder, select_case_type, case_ptr, 1, "data_field");
+    LLVMBuildStore(codegen->builder, data_ptr, data_field_ptr);
+
+    // case_ptr->is_send = is_send. The struct field is i32 (matching C `int`),
+    // so the constant must be i32 — storing an i1 here would write only one byte
+    // and leave the upper three bytes as uninitialized garbage, which the
+    // runtime would read as a nonzero (and wrong) is_send.
+    LLVMValueRef is_send_field_ptr = LLVMBuildStructGEP2(
+        codegen->builder, select_case_type, case_ptr, 2, "is_send_field");
+    LLVMValueRef is_send_val = LLVMConstInt(LLVMInt32TypeInContext(ctx), is_send, 0);
+    LLVMBuildStore(codegen->builder, is_send_val, is_send_field_ptr);
+}
+
 // Helper function to setup select case data
 //
 // gofmt-syntax-b Task 4 (P1.10): out_recv_space, when non-NULL, receives the
-// `recv_space` alloca built below for a RECEIVE case (untouched for a send
-// case or the default's inactive slot) — the dispatch loop in
-// codegen_generate_select_stmt reads it back to copy the already-received
+// `recv_space` alloca of a RECEIVE case (untouched for a send
+// case or the default's inactive slot) — select_bind_received
+// reads it back to copy the already-received
 // value into a select-case value binding, without ever calling
 // goo_chan_recv a second time.
 int codegen_setup_select_case(CodeGenerator* codegen, TypeChecker* checker,
@@ -4163,178 +4329,42 @@ int codegen_setup_select_case(CodeGenerator* codegen, TypeChecker* checker,
     // the first select_case_type element (from LLVMBuildArrayAlloca), so the
     // i-th case is a single-index GEP — NOT a two-index [0, i] which would
     // wrongly select field i of element 0.
-    LLVMContextRef ctx = codegen->context;
     LLVMTypeRef select_case_type = codegen_get_select_case_type(codegen);
-    LLVMValueRef elem_index = LLVMConstInt(LLVMInt64TypeInContext(ctx), case_index, 0);
+    LLVMValueRef elem_index =
+        LLVMConstInt(LLVMInt64TypeInContext(codegen->context), case_index, 0);
     LLVMValueRef case_ptr = LLVMBuildGEP2(codegen->builder, select_case_type, cases_array,
                                           &elem_index, 1, "case_ptr");
-    
+
     // Parse the communication operation
-    if (!select_case->comm) return 0;
-    
+    if (!select_case->comm) {
+        return 0;
+    }
+
     LLVMValueRef channel = NULL;
     LLVMValueRef data_ptr = NULL;
     int is_send = 0;
-    
+
     // Determine if this is a send or receive operation
     if (select_case->comm->type == AST_BINARY_EXPR) {
-        // Channel send: ch <- value
-        BinaryExprNode* binary = (BinaryExprNode*)select_case->comm;
-        if (binary->operator == TOKEN_ARROW) {
-            is_send = 1;
-            
-            // Generate channel and value
-            ValueInfo* channel_val = codegen_generate_expression(codegen, checker, binary->left);
-            if (!channel_val) return 0;
-
-            // Task #9: auto-load an lvalue channel operand — a struct-field
-            // or index selector (`case b.ch <- v:`) returns the channel's
-            // storage ADDRESS, not the pointer value goo_select expects.
-            // Same guard as the plain-send path (codegen_generate_channel_
-            // send, lowlevel_codegen.c).
-            if (channel_val->is_lvalue && channel_val->goo_type) {
-                LLVMTypeRef ct = codegen_type_to_llvm(codegen, channel_val->goo_type);
-                if (ct) {
-                    channel_val->llvm_value = LLVMBuildLoad2(codegen->builder, ct,
-                                                             channel_val->llvm_value, "select_send_chan_load");
-                    channel_val->is_lvalue = 0;
-                }
-            }
-            channel = channel_val->llvm_value;
-
-            ValueInfo* value_val = codegen_generate_expression(codegen, checker, binary->right);
-            if (!value_val) return 0;
-
-            // Auto-load lvalue send values (a field selector returns the
-            // field's ADDRESS) — same as the plain-send path
-            // (codegen_generate_channel_send in lowlevel_codegen.c):
-            // loading here snapshots the value at evaluation time and
-            // avoids memcpy'ing extra bytes from adjacent memory when the
-            // field is narrower than the channel element.
-            if (value_val->is_lvalue && value_val->goo_type) {
-                LLVMTypeRef vt = codegen_type_to_llvm(codegen, value_val->goo_type);
-                if (vt) {
-                    value_val->llvm_value = LLVMBuildLoad2(codegen->builder, vt,
-                                                           value_val->llvm_value, "send_load");
-                    value_val->is_lvalue = 0;
-                }
-            }
-
-            // Get pointer to the value
-            if (value_val->is_lvalue) {
-                data_ptr = value_val->llvm_value;
-            } else {
-                // Determine the alloca type from the channel's declared
-                // element type — same as the plain-send path
-                // (codegen_generate_channel_send in lowlevel_codegen.c).
-                // Using LLVMTypeOf(value_val->llvm_value) is wrong: a loaded
-                // int32 field (or a literal 42) may arrive as i32 while the
-                // channel's element type is i64. goo_select memcpys elem_size
-                // bytes from the pointer; if the alloca is narrower, that is
-                // a stack-overread (UB). Use the channel's element LLVM type
-                // instead and widen/truncate integer values to match.
-                Type* chan_goo_s = channel_val->goo_type;
-                Type* elem_goo_s = (chan_goo_s && chan_goo_s->kind == TYPE_CHANNEL)
-                                   ? chan_goo_s->data.channel.element_type : NULL;
-                if (!codegen_coerce_arg_to_param(codegen, checker, elem_goo_s, value_val,
-                                                 select_case->comm->pos)) {
-                    value_info_free(channel_val);
-                    value_info_free(value_val);
-                    return 0;
-                }
-                LLVMTypeRef elem_llvm_s = elem_goo_s
-                    ? codegen_type_to_llvm(codegen, elem_goo_s)
-                    : LLVMTypeOf(value_val->llvm_value);  // fallback: keep value's own type
-
-                // Coerce the value to match the channel's element width —
-                // int<->int (SExt/ZExt/Trunc), int->float, and float<->float
-                // (FPExt/FPTrunc) — via the shared width-coercion helper
-                // (codegen_coerce_to_type). Signedness signal (matters for
-                // the int<->int arm only): the Goo type of the value being
-                // sent; fall back to the channel's element type when none is
-                // attached — same as the plain-send path
-                // (codegen_generate_channel_send in lowlevel_codegen.c).
-                Type* widen_ty = value_val->goo_type ? value_val->goo_type : elem_goo_s;
-                int use_sext = widen_ty ? type_is_signed(widen_ty) : 1;
-                LLVMValueRef send_value = codegen_coerce_to_type(codegen, value_val->llvm_value,
-                                                                  use_sext, elem_llvm_s);
-
-                // Store value temporarily
-                LLVMValueRef temp_alloca = codegen_create_entry_alloca(codegen, elem_llvm_s, "temp_send_value");
-                LLVMBuildStore(codegen->builder, send_value, temp_alloca);
-                data_ptr = temp_alloca;
-            }
-            
-            value_info_free(channel_val);
-            value_info_free(value_val);
+        is_send = 1;
+        if (!select_send_operand(codegen, checker, select_case, &channel, &data_ptr)) {
+            return 0;
         }
     } else if (select_case->comm->type == AST_UNARY_EXPR) {
-        // Channel receive: <-ch
-        UnaryExprNode* unary = (UnaryExprNode*)select_case->comm;
-        if (unary->operator == TOKEN_ARROW) {
-            is_send = 0;
-            
-            // Generate channel
-            ValueInfo* channel_val = codegen_generate_expression(codegen, checker, unary->operand);
-            if (!channel_val) return 0;
-
-            // Task #9: same auto-load guard as the send arm above (and
-            // codegen_generate_channel_recv, lowlevel_codegen.c) — a
-            // struct-field or index channel operand (`case v := <-b.ch:`)
-            // is an lvalue (the field's address), not the channel pointer.
-            if (channel_val->is_lvalue && channel_val->goo_type) {
-                LLVMTypeRef ct = codegen_type_to_llvm(codegen, channel_val->goo_type);
-                if (ct) {
-                    channel_val->llvm_value = LLVMBuildLoad2(codegen->builder, ct,
-                                                             channel_val->llvm_value, "select_recv_chan_load");
-                    channel_val->is_lvalue = 0;
-                }
-            }
-            channel = channel_val->llvm_value;
-
-            // Allocate space for the received value sized to the channel's
-            // element type (not a hardcoded i32, which truncates int64/structs).
-            LLVMTypeRef recv_ty = LLVMInt32TypeInContext(ctx);  // fallback
-            Type* chan_goo = channel_val->goo_type;
-            if (chan_goo && chan_goo->kind == TYPE_CHANNEL &&
-                chan_goo->data.channel.element_type) {
-                LLVMTypeRef et = codegen_type_to_llvm(codegen, chan_goo->data.channel.element_type);
-                if (et) recv_ty = et;
-            }
-            data_ptr = codegen_create_entry_alloca(codegen, recv_ty, "recv_space");
-            if (out_recv_space) *out_recv_space = data_ptr;
-
-            value_info_free(channel_val);
+        if (!select_recv_operand(codegen, checker, select_case, &channel, &data_ptr)) {
+            return 0;
+        }
+        if (data_ptr && out_recv_space) {
+            *out_recv_space = data_ptr;
         }
     }
-    
+
     if (!channel || !data_ptr) {
         codegen_error(codegen, select_case->comm->pos, "Invalid channel operation in select case");
         return 0;
     }
-    
-    // Cast pointers to void*
-    LLVMTypeRef void_ptr_type = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
-    channel = LLVMBuildBitCast(codegen->builder, channel, void_ptr_type, "channel_void_ptr");
-    data_ptr = LLVMBuildBitCast(codegen->builder, data_ptr, void_ptr_type, "data_void_ptr");
-    
-    // Set the case fields
-    // case_ptr->channel = channel
-    LLVMValueRef channel_field_ptr = LLVMBuildStructGEP2(codegen->builder, select_case_type, case_ptr, 0, "channel_field");
-    LLVMBuildStore(codegen->builder, channel, channel_field_ptr);
-    
-    // case_ptr->data = data_ptr
-    LLVMValueRef data_field_ptr = LLVMBuildStructGEP2(codegen->builder, select_case_type, case_ptr, 1, "data_field");
-    LLVMBuildStore(codegen->builder, data_ptr, data_field_ptr);
-    
-    // case_ptr->is_send = is_send. The struct field is i32 (matching C `int`),
-    // so the constant must be i32 — storing an i1 here would write only one byte
-    // and leave the upper three bytes as uninitialized garbage, which the
-    // runtime would read as a nonzero (and wrong) is_send.
-    LLVMValueRef is_send_field_ptr = LLVMBuildStructGEP2(codegen->builder, select_case_type, case_ptr, 2, "is_send_field");
-    LLVMValueRef is_send_val = LLVMConstInt(LLVMInt32TypeInContext(ctx), is_send, 0);
-    LLVMBuildStore(codegen->builder, is_send_val, is_send_field_ptr);
-    
+
+    select_fill_slot(codegen, case_ptr, channel, data_ptr, is_send);
     return 1;
 }
 
