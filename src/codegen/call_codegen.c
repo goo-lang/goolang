@@ -3366,6 +3366,151 @@ static bool lower_named_conversion(CodeGenerator* codegen, TypeChecker* checker,
     return false;
 }
 
+static ValueInfo* lower_new(CodeGenerator* codegen, ASTNode* expr) {
+    // new(T) -> heap-allocated *T. The type checker stored the result
+    // type (*T) on the node; allocate sizeof(T) and return the raw
+    // pointer typed as *T. Neither goo_alloc (malloc) nor an arena
+    // block is cleared, so the zero value is stored here: without it
+    // new(T) handed back whatever the freed block last held, and a
+    // slice field came up with a garbage length and capacity (#533).
+    Type* ptr_type = expr->node_type;
+    if (!ptr_type || ptr_type->kind != TYPE_POINTER) {
+        codegen_error(codegen, expr->pos, "new: missing resolved pointer type");
+        return NULL;
+    }
+    LLVMTypeRef elem_llvm = codegen_type_to_llvm(codegen, ptr_type->data.pointer.pointee_type);
+    if (!elem_llvm) {
+        codegen_error(codegen, expr->pos, "new: cannot lower the element type");
+        return NULL;
+    }
+    // The size and the zero value below both need a complete type.
+    GOO_ASSERT(LLVMTypeIsSized(elem_llvm));
+    LLVMValueRef size = LLVMSizeOf(elem_llvm);
+    LLVMValueRef p = codegen_emit_alloc(codegen, size, ALLOC_KIND_DEFAULT, expr);
+    LLVMBuildStore(codegen->builder, LLVMConstNull(elem_llvm), p);
+    return value_info_new(NULL, p, ptr_type);
+}
+
+static ValueInfo* lower_make(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                             CallExprNode* call) {
+    // make(map[K]V[, hint]) -> GooMapSV* (map-literal codegen's
+    // path, minus the key/value inserts: src/codegen/
+    // expression_codegen.c's AST_PAREN_EXPR/MapLitNode case).
+    // make([]T, n[, cap]) -> {ptr,len,cap} slice header built in IR
+    // over a goo_slice_alloc'd zeroed backing store (calloc = Go
+    // zero values), same aggregate shape as the slice-literal path.
+    Type* made_type = expr->node_type;
+    if (made_type && made_type->kind == TYPE_SLICE) {
+        LLVMTypeRef elem_llvm = codegen_type_to_llvm(
+            codegen, made_type->data.slice.element_type);
+        if (!elem_llvm) {
+            codegen_error(codegen, expr->pos, "make: cannot lower slice element type");
+            return NULL;
+        }
+        // Length (2nd arg; the type checker guarantees it exists
+        // and is an integer). Load if lvalue, then widen to i64
+        // with signedness-correct extension.
+        ValueInfo* lv = codegen_generate_expression(codegen, checker, call->args->next);
+        if (!lv) return NULL;
+        if (lv->is_lvalue && lv->goo_type) {
+            LLVMTypeRef lt = codegen_type_to_llvm(codegen, lv->goo_type);
+            if (lt) {
+                lv->llvm_value = LLVMBuildLoad2(codegen->builder, lt,
+                                                lv->llvm_value, "make_len_load");
+                lv->is_lvalue = 0;
+            }
+        }
+        LLVMValueRef len64 = codegen_widen_index(codegen, lv);
+        value_info_free(lv);
+        // Capacity (optional 3rd arg) defaults to the length.
+        LLVMValueRef cap64 = len64;
+        if (call->args->next->next) {
+            ValueInfo* cv = codegen_generate_expression(codegen, checker,
+                                                        call->args->next->next);
+            if (!cv) return NULL;
+            if (cv->is_lvalue && cv->goo_type) {
+                LLVMTypeRef ct = codegen_type_to_llvm(codegen, cv->goo_type);
+                if (ct) {
+                    cv->llvm_value = LLVMBuildLoad2(codegen->builder, ct,
+                                                    cv->llvm_value, "make_cap_load");
+                    cv->is_lvalue = 0;
+                }
+            }
+            cap64 = codegen_widen_index(codegen, cv);
+            value_info_free(cv);
+        }
+        LLVMValueRef alloc_fn = LLVMGetNamedFunction(codegen->module, "goo_slice_alloc");
+        if (!alloc_fn) {
+            codegen_error(codegen, expr->pos, "make: goo_slice_alloc unavailable");
+            return NULL;
+        }
+        // Go's makeslice range checks: a negative len, a negative cap,
+        // or len > cap must panic. Unchecked, a negative len became a
+        // slice whose len passed every later bounds check, and
+        // len > cap wrote past the cap-sized backing store (C5).
+        // Signed compares on the widened i64 values.
+        LLVMValueRef zero64 = LLVMConstInt(LLVMInt64TypeInContext(codegen->context), 0, 1);
+        LLVMValueRef len_neg = LLVMBuildICmp(codegen->builder, LLVMIntSLT,
+                                             len64, zero64, "make_len_neg");
+        if (!make_emit_panic_branch(codegen, len_neg, "goo_panic_makeslice_len",
+                                    "make.len_bad", "make.len_ok", expr->pos)) {
+            return NULL;
+        }
+        LLVMValueRef cap_neg = LLVMBuildICmp(codegen->builder, LLVMIntSLT,
+                                             cap64, zero64, "make_cap_neg");
+        LLVMValueRef len_gt_cap = LLVMBuildICmp(codegen->builder, LLVMIntSGT,
+                                                len64, cap64, "make_len_gt_cap");
+        LLVMValueRef cap_bad = LLVMBuildOr(codegen->builder, cap_neg, len_gt_cap,
+                                           "make_cap_bad");
+        if (!make_emit_panic_branch(codegen, cap_bad, "goo_panic_makeslice_cap",
+                                    "make.cap_bad", "make.cap_ok", expr->pos)) {
+            return NULL;
+        }
+        // Allocate CAP elements (not len) so writes within capacity
+        // after a future reslice stay in bounds.
+        LLVMValueRef elem_size = LLVMSizeOf(elem_llvm);
+        LLVMValueRef alloc_args[2] = { cap64, elem_size };
+        LLVMValueRef data = LLVMBuildCall2(codegen->builder,
+                                           LLVMGlobalGetValueType(alloc_fn),
+                                           alloc_fn, alloc_args, 2, "make_slice_data");
+        LLVMTypeRef slice_llvm = codegen_type_to_llvm(codegen, made_type);
+        LLVMValueRef slice_val = LLVMGetUndef(slice_llvm);
+        slice_val = LLVMBuildInsertValue(codegen->builder, slice_val, data, 0, "slice_ptr");
+        slice_val = LLVMBuildInsertValue(codegen->builder, slice_val, len64, 1, "slice_len");
+        slice_val = LLVMBuildInsertValue(codegen->builder, slice_val, cap64, 2, "slice_cap");
+        return value_info_new(NULL, slice_val, made_type);
+    }
+    if (made_type && made_type->kind == TYPE_CHANNEL) {
+        // make(chan T[, capacity]) -> buffered/unbuffered channel.
+        // codegen_generate_make_chan_call reads expr->node_type
+        // (the resolved TYPE_CHANNEL, already stamped above) for
+        // the element size/ABI layout and call->args->next for the
+        // optional capacity expression — it never inspects
+        // call->args[0] itself, so it is agnostic to whether that
+        // node is a bare type-name identifier (make_chan(T, n)) or
+        // a chan_type AST node (make(chan T, n)). Reused as-is
+        // rather than duplicating the ABI-size/capacity plumbing.
+        return codegen_generate_make_chan_call(codegen, checker, expr);
+    }
+    if (!made_type || made_type->kind != TYPE_MAP) {
+        codegen_error(codegen, expr->pos, "make: missing resolved map or slice type");
+        return NULL;
+    }
+    // The optional size hint is evaluated for side effects (Go
+    // allows an arbitrary expression there) and discarded — the
+    // map runtime has no pre-sizing to apply it to.
+    if (call->args && call->args->next) {
+        ValueInfo* hint = codegen_generate_expression(codegen, checker, call->args->next);
+        if (!hint) return NULL;
+        value_info_free(hint);
+    }
+    LLVMValueRef m = codegen_emit_map_new(codegen, checker, made_type->data.map.key_type, expr->pos);
+    if (!m) {
+        return NULL;
+    }
+    return value_info_new(NULL, m, made_type);
+}
+
 static bool lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
                                   CallExprNode* call, ValueInfo** result) {
     IdentifierNode* func_name = (IdentifierNode*)call->function;
@@ -3385,157 +3530,11 @@ static bool lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker, 
     }
     if (lower_named_conversion(codegen, checker, expr, call, func_name, result)) return true;
     if (strcmp(func_name->name, "new") == 0) {
-        // new(T) -> heap-allocated *T. The type checker stored the result
-        // type (*T) on the node; allocate sizeof(T) and return the raw
-        // pointer typed as *T. Neither goo_alloc (malloc) nor an arena
-        // block is cleared, so the zero value is stored here: without it
-        // new(T) handed back whatever the freed block last held, and a
-        // slice field came up with a garbage length and capacity (#533).
-        Type* ptr_type = expr->node_type;
-        if (!ptr_type || ptr_type->kind != TYPE_POINTER) {
-            codegen_error(codegen, expr->pos, "new: missing resolved pointer type");
-            *result = NULL;
-            return true;
-        }
-        LLVMTypeRef elem_llvm = codegen_type_to_llvm(codegen, ptr_type->data.pointer.pointee_type);
-        if (!elem_llvm) {
-            codegen_error(codegen, expr->pos, "new: cannot lower the element type");
-            *result = NULL;
-            return true;
-        }
-        // The size and the zero value below both need a complete type.
-        GOO_ASSERT(LLVMTypeIsSized(elem_llvm));
-        LLVMValueRef size = LLVMSizeOf(elem_llvm);
-        LLVMValueRef p = codegen_emit_alloc(codegen, size, ALLOC_KIND_DEFAULT, expr);
-        LLVMBuildStore(codegen->builder, LLVMConstNull(elem_llvm), p);
-        *result = value_info_new(NULL, p, ptr_type);
+        *result = lower_new(codegen, expr);
         return true;
     }
     if (strcmp(func_name->name, "make") == 0) {
-        // make(map[K]V[, hint]) -> GooMapSV* (map-literal codegen's
-        // path, minus the key/value inserts: src/codegen/
-        // expression_codegen.c's AST_PAREN_EXPR/MapLitNode case).
-        // make([]T, n[, cap]) -> {ptr,len,cap} slice header built in IR
-        // over a goo_slice_alloc'd zeroed backing store (calloc = Go
-        // zero values), same aggregate shape as the slice-literal path.
-        Type* made_type = expr->node_type;
-        if (made_type && made_type->kind == TYPE_SLICE) {
-            LLVMTypeRef elem_llvm = codegen_type_to_llvm(
-                codegen, made_type->data.slice.element_type);
-            if (!elem_llvm) {
-                codegen_error(codegen, expr->pos, "make: cannot lower slice element type");
-                *result = NULL;
-                return true;
-            }
-            // Length (2nd arg; the type checker guarantees it exists
-            // and is an integer). Load if lvalue, then widen to i64
-            // with signedness-correct extension.
-            ValueInfo* lv = codegen_generate_expression(codegen, checker, call->args->next);
-            if (!lv) { *result = NULL; return true; }
-            if (lv->is_lvalue && lv->goo_type) {
-                LLVMTypeRef lt = codegen_type_to_llvm(codegen, lv->goo_type);
-                if (lt) {
-                    lv->llvm_value = LLVMBuildLoad2(codegen->builder, lt,
-                                                    lv->llvm_value, "make_len_load");
-                    lv->is_lvalue = 0;
-                }
-            }
-            LLVMValueRef len64 = codegen_widen_index(codegen, lv);
-            value_info_free(lv);
-            // Capacity (optional 3rd arg) defaults to the length.
-            LLVMValueRef cap64 = len64;
-            if (call->args->next->next) {
-                ValueInfo* cv = codegen_generate_expression(codegen, checker,
-                                                            call->args->next->next);
-                if (!cv) { *result = NULL; return true; }
-                if (cv->is_lvalue && cv->goo_type) {
-                    LLVMTypeRef ct = codegen_type_to_llvm(codegen, cv->goo_type);
-                    if (ct) {
-                        cv->llvm_value = LLVMBuildLoad2(codegen->builder, ct,
-                                                        cv->llvm_value, "make_cap_load");
-                        cv->is_lvalue = 0;
-                    }
-                }
-                cap64 = codegen_widen_index(codegen, cv);
-                value_info_free(cv);
-            }
-            LLVMValueRef alloc_fn = LLVMGetNamedFunction(codegen->module, "goo_slice_alloc");
-            if (!alloc_fn) {
-                codegen_error(codegen, expr->pos, "make: goo_slice_alloc unavailable");
-                *result = NULL;
-                return true;
-            }
-            // Go's makeslice range checks: a negative len, a negative cap,
-            // or len > cap must panic. Unchecked, a negative len became a
-            // slice whose len passed every later bounds check, and
-            // len > cap wrote past the cap-sized backing store (C5).
-            // Signed compares on the widened i64 values.
-            LLVMValueRef zero64 = LLVMConstInt(LLVMInt64TypeInContext(codegen->context), 0, 1);
-            LLVMValueRef len_neg = LLVMBuildICmp(codegen->builder, LLVMIntSLT,
-                                                 len64, zero64, "make_len_neg");
-            if (!make_emit_panic_branch(codegen, len_neg, "goo_panic_makeslice_len",
-                                        "make.len_bad", "make.len_ok", expr->pos)) {
-                *result = NULL;
-                return true;
-            }
-            LLVMValueRef cap_neg = LLVMBuildICmp(codegen->builder, LLVMIntSLT,
-                                                 cap64, zero64, "make_cap_neg");
-            LLVMValueRef len_gt_cap = LLVMBuildICmp(codegen->builder, LLVMIntSGT,
-                                                    len64, cap64, "make_len_gt_cap");
-            LLVMValueRef cap_bad = LLVMBuildOr(codegen->builder, cap_neg, len_gt_cap,
-                                               "make_cap_bad");
-            if (!make_emit_panic_branch(codegen, cap_bad, "goo_panic_makeslice_cap",
-                                        "make.cap_bad", "make.cap_ok", expr->pos)) {
-                *result = NULL;
-                return true;
-            }
-            // Allocate CAP elements (not len) so writes within capacity
-            // after a future reslice stay in bounds.
-            LLVMValueRef elem_size = LLVMSizeOf(elem_llvm);
-            LLVMValueRef alloc_args[2] = { cap64, elem_size };
-            LLVMValueRef data = LLVMBuildCall2(codegen->builder,
-                                               LLVMGlobalGetValueType(alloc_fn),
-                                               alloc_fn, alloc_args, 2, "make_slice_data");
-            LLVMTypeRef slice_llvm = codegen_type_to_llvm(codegen, made_type);
-            LLVMValueRef slice_val = LLVMGetUndef(slice_llvm);
-            slice_val = LLVMBuildInsertValue(codegen->builder, slice_val, data, 0, "slice_ptr");
-            slice_val = LLVMBuildInsertValue(codegen->builder, slice_val, len64, 1, "slice_len");
-            slice_val = LLVMBuildInsertValue(codegen->builder, slice_val, cap64, 2, "slice_cap");
-            *result = value_info_new(NULL, slice_val, made_type);
-            return true;
-        }
-        if (made_type && made_type->kind == TYPE_CHANNEL) {
-            // make(chan T[, capacity]) -> buffered/unbuffered channel.
-            // codegen_generate_make_chan_call reads expr->node_type
-            // (the resolved TYPE_CHANNEL, already stamped above) for
-            // the element size/ABI layout and call->args->next for the
-            // optional capacity expression — it never inspects
-            // call->args[0] itself, so it is agnostic to whether that
-            // node is a bare type-name identifier (make_chan(T, n)) or
-            // a chan_type AST node (make(chan T, n)). Reused as-is
-            // rather than duplicating the ABI-size/capacity plumbing.
-            *result = codegen_generate_make_chan_call(codegen, checker, expr);
-            return true;
-        }
-        if (!made_type || made_type->kind != TYPE_MAP) {
-            codegen_error(codegen, expr->pos, "make: missing resolved map or slice type");
-            *result = NULL;
-            return true;
-        }
-        // The optional size hint is evaluated for side effects (Go
-        // allows an arbitrary expression there) and discarded — the
-        // map runtime has no pre-sizing to apply it to.
-        if (call->args && call->args->next) {
-            ValueInfo* hint = codegen_generate_expression(codegen, checker, call->args->next);
-            if (!hint) { *result = NULL; return true; }
-            value_info_free(hint);
-        }
-        LLVMValueRef m = codegen_emit_map_new(codegen, checker, made_type->data.map.key_type, expr->pos);
-        if (!m) {
-            *result = NULL;
-            return true;
-        }
-        *result = value_info_new(NULL, m, made_type);
+        *result = lower_make(codegen, checker, expr, call);
         return true;
     }
     if (strcmp(func_name->name, "println") == 0) {
