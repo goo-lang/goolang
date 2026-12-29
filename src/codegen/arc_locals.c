@@ -774,7 +774,7 @@ void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info) {
 // labelled form passes target + 1, and end-of-body passes its own depth.
 //
 // NOT the function-exit path. `return` goes through codegen_emit_deferred_calls
-// (statement_codegen.c), which passes 0 and also runs the defers first. Calling this on a
+// (scope_exit.c), which passes 0 and also runs the defers first. Calling this on a
 // return would release before the defers, which is the ordering that wrapper
 // exists to prevent.
 void codegen_emit_loop_scope_releases(CodeGenerator* codegen, int min_loop_depth) {

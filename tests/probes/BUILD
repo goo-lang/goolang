@@ -749,7 +749,7 @@ goo_valgrind_probe(
 # for arena-valgrind-probe's UAF/double-free gate below — a regression
 # fence for "goto backward into an arena{} block double-frees" (a fixed
 # arena depth off-by-one in scope_exit_free_arenas_to_depth,
-# statement_codegen.c, would show up here as an invalid free/UAF even
+# scope_exit.c, would show up here as an invalid free/UAF even
 # though the probe's own output would still happen to look right). NOT a
 # meaningful addition to arena-rss-probe's PROBES list (scripts/
 # arena_rss_probe.sh) — see the probe file's own header comment: any

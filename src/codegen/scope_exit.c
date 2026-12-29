@@ -19,8 +19,8 @@
 // CORRECTED 2026-08-17: the sentence that stood here claimed `break`/`continue`
 // "still leak their arenas — a documented follow-up". That has not been true
 // since the loop-exit arms landed. They call this function directly with the
-// current loop_depth (AST_BREAK_STMT and AST_CONTINUE_STMT above, plus the
-// labelled-break/continue and goto arms), so a loop exit frees the arenas
+// current loop_depth (AST_BREAK_STMT and AST_CONTINUE_STMT in statement_codegen.c,
+// also with a label), so a loop exit frees the arenas
 // pushed inside the loop it leaves. The parameter contract below is the
 // accurate description.
 //
@@ -202,7 +202,7 @@ static int stmt_declares_label(const ASTNode* stmt, const char* name) {
 }
 
 // End the iterator of each map-range frame in [from_frame, loop_depth), innermost
-// first. See codegen.h. Every exit that leaves a map range must come through
+// first. See scope_exit.h. Every exit that leaves a map range must come through
 // here exactly once, or the map keeps its deleted entries (a leak) -- and an
 // exit that ends an iterator the loop still uses would free the entry its
 // cursor holds, which is why `continue` and a goto inside the loop pass over it.
