@@ -1540,7 +1540,7 @@ static int codegen_generate_map_range_loop(CodeGenerator* codegen, TypeChecker* 
     // Declare the runtime externs this loop calls, if not already present
     // in the module — same fallback-declare pattern codegen_alloc_local
     // uses for goo_alloc (function_codegen.c): avoids adding these to
-    // runtime_integration.c's central table, which is out of scope for
+    // runtime_functions.def's central table, which is out of scope for
     // this change.
     LLVMValueRef init_fn = LLVMGetNamedFunction(codegen->module, "goo_map_iter_init_sv");
     if (!init_fn) {

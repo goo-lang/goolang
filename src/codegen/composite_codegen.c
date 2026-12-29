@@ -29,7 +29,7 @@
 // (non-LTO'd) archive, so no attribute set on the always-executed call
 // could tell LLVM's O2 pipeline the common case was branch-free; this
 // shape makes the branch visible to the Goo module's own optimizer, and
-// the callee attributes (noreturn/cold/nounwind, runtime_integration.c)
+// the callee attributes (noreturn/cold/nounwind, runtime_functions.def)
 // mark the rare edge as unlikely and side-effect-terminal.
 //
 // Splits the current block: the builder is left positioned in the new
