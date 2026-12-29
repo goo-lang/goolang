@@ -83,8 +83,6 @@ src/codegen/monomorphize.c	10.4	15
 src/codegen/monomorphize.c	15.6	40
 src/codegen/nullable_codegen.c	15.6	15
 src/codegen/nullable_codegen.c	8.4	5
-src/codegen/runtime_integration.c	10.4	2
-src/codegen/runtime_integration.c	15.6	3
 src/codegen/statement_codegen.c	10.3	8
 src/codegen/statement_codegen.c	10.4	40
 src/codegen/statement_codegen.c	11.8	1

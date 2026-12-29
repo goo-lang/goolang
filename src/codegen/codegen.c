@@ -8,8 +8,8 @@
 #include "value_scope.h"
 #include "src/codegen/extern_symbols.h"
 #include "src/codegen/interfaces.h"
+#include "src/codegen/runtime_functions.h"
 #include "src/codegen/values.h"
-#include "src/codegen/wasm.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -89,6 +89,7 @@ CodeGenerator* codegen_new(const char* module_name __attribute__((unused))) {
     // program it's about to emit.
     codegen->block_escape = NULL;
     codegen->release_plan = NULL;
+    codegen->object_address_lives_on = codegen_object_address_lives_on;
     codegen->local_escape = NULL;
     codegen->local_escape_program = NULL;
     codegen->param_escape = NULL;
@@ -117,10 +118,6 @@ CodeGenerator* codegen_new(const char* module_name __attribute__((unused))) {
     codegen->link_flags = NULL;
     codegen->link_flag_count = 0;
 
-    // WebAssembly configuration
-    codegen->wasm_configured = 0;
-    codegen->is_wasm_target = 0;
-
     // Deferred global initializers (Task 2 / var-init cluster) — empty
     // until codegen_generate_var_decl's module-scope path defers one.
     codegen->deferred_global_inits = NULL;
@@ -148,16 +145,8 @@ CodeGenerator* codegen_new(const char* module_name __attribute__((unused))) {
     codegen->active_comptime_values = NULL;
     codegen->active_comptime_value_n = 0;
 
-    // Declare runtime functions
-    codegen_declare_runtime_functions(codegen);
-    
-    // Configure WebAssembly-specific features if targeting WASM
-    if (codegen->target_triple && strstr(codegen->target_triple, "wasm32")) {
-        codegen->is_wasm_target = 1;
-        codegen_declare_wasm_runtime_functions(codegen);
-        codegen_configure_wasm_concurrency(codegen);
-    }
-    
+    runtime_functions_declare(codegen);
+
     return codegen;
 #else
     // calloc as in the LLVM branch above, so the two branches agree: a field
@@ -610,11 +599,6 @@ FunctionInfo* function_info_new(const char* name, LLVMValueRef function, Type* g
     info->defer_frame = NULL;
 
     return info;
-}
-
-const char* codegen_plan_key(const CodeGenerator* codegen) {
-    const FunctionInfo* info = codegen->current_function_info;
-    return (info && info->is_planned) ? info->name : NULL;
 }
 
 void function_info_free(FunctionInfo* info) {

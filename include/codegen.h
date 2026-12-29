@@ -116,10 +116,6 @@ struct CodeGenerator {
     char* target_triple;
     char* target_cpu;
     char* target_features;
-    
-    // WebAssembly-specific configuration
-    int wasm_configured;
-    int is_wasm_target;
 
     // Deferred global initializers awaiting evaluation in goo.global_init()
     // (Task 2 / var-init cluster). Growable array; see DeferredGlobalInit.
@@ -232,6 +228,12 @@ struct CodeGenerator {
     // the safe default and what an allocation failure leaves behind — see
     // release_plan_should_release's conservative-on-miss contract.
     struct ReleasePlan* release_plan;
+
+    // May an address in the object behind the pointer or slice `name` be in use
+    // after the variable? codegen_new sets it to codegen_object_address_lives_on.
+    // It is a pointer because the answer comes from the escape pre-pass of
+    // function_codegen.c, which is above the ARC code that asks.
+    bool (*object_address_lives_on)(const CodeGenerator* codegen, const char* name);
 
     // Arena-regions early-exit free: arena_loop_depth[i] is
     // codegen->cfctx.loop_depth at the moment arena_stack[i] was pushed. A
@@ -680,49 +682,6 @@ void codegen_setup_defer_frame(CodeGenerator* codegen, FunctionInfo* func_info,
 // that label, because a goto inside the loop does not leave it.
 void codegen_emit_map_iter_ends(CodeGenerator* codegen, int from_frame, const char* goto_label);
 
-// T4: record `info`'s slot for release at function exit, if the release plan
-// approves it. Called from vscope_add, the single point every local binding
-// passes through. A no-op when there is no plan (GOO_ARC_RELEASE=0), when the
-// slot is not a pointer-typed alloca, or when the plan refuses the name.
-void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info);
-
-// The same point for a parameter or a named result, called from
-// vscope_add_param. It records nothing: the value belongs to the caller. It only
-// prints the refusal under GOO_ARC_DEBUG.
-void codegen_arc_note_param(const CodeGenerator* codegen, const ValueInfo* info);
-#if LLVM_AVAILABLE
-// T4, the rebound half: release what `slot` holds immediately BEFORE a store
-// overwrites it. This is the release site condition 4 used to say did not exist.
-//
-// A NO-OP unless the plan approved that exact slot -- the lookup is by identity
-// against arc_release_slots, which is filled only for locals whose verdict is
-// RELEASE_OK. Call it AFTER the right-hand side is evaluated and immediately
-// before the store; see the definition for why that order is the safe one.
-void codegen_arc_release_before_store(CodeGenerator* codegen, LLVMValueRef slot);
-
-// T4, the self-append half: at `L = append(L, ...)`, release the array the
-// append replaced, if it replaced one. goo_slice_append never frees the old
-// array, because other slices may share it; only an APPROVED slot proves that
-// none do (condition 7, release_decision.c). A NO-OP for any other slot, which
-// leaves the old array live. `new_value` is the append's result header and
-// `local` is L's name, for the GOO_ARC_DEBUG line only. Call it immediately
-// before the store, while the slot still holds the old header.
-void codegen_arc_release_replaced_buffer(CodeGenerator* codegen, LLVMValueRef slot,
-                                         LLVMValueRef new_value, const char* local);
-
-// T4 in two steps, for a statement with more than one store. `take` goes in the
-// place of the two functions above, immediately before the store, and copies the
-// old value; codegen_arc_release_replaced releases it after the last store.
-typedef struct {
-    ArcReleaseSite site;    // site.slot is NULL when there is nothing to release
-    LLVMValueRef appended;  // the result of a self-append, else NULL
-    const char* local;      // borrowed, for the GOO_ARC_DEBUG line only
-} ArcReplaced;
-ArcReplaced codegen_arc_take_replaced(CodeGenerator* codegen, LLVMValueRef slot);
-ArcReplaced codegen_arc_take_replaced_buffer(CodeGenerator* codegen, LLVMValueRef slot,
-                                             LLVMValueRef new_value, const char* local);
-void codegen_arc_release_replaced(CodeGenerator* codegen, ArcReplaced* taken);
-#endif
 int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 int codegen_generate_switch_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 // Type assertions branch, Task 3: `switch [v :=] x.(type) { case … }`.
@@ -873,8 +832,6 @@ LLVMTypeRef codegen_get_channel_type(CodeGenerator* codegen, const Type* type);
 
 // Function management
 FunctionInfo* function_info_new(const char* name, LLVMValueRef function, Type* goo_type);
-// The key of the current function in the release plan, or NULL if the plan does not have it.
-const char* codegen_plan_key(const CodeGenerator* codegen);
 void function_info_free(FunctionInfo* info);
 int codegen_enter_function(CodeGenerator* codegen, FunctionInfo* func_info);
 void codegen_exit_function(CodeGenerator* codegen);
@@ -994,20 +951,6 @@ LLVMValueRef codegen_create_error_union_error(CodeGenerator* codegen, LLVMTypeRe
 LLVMValueRef codegen_error_union_is_error(CodeGenerator* codegen, LLVMValueRef error_union);
 LLVMValueRef codegen_error_union_get_value(CodeGenerator* codegen, LLVMValueRef error_union);
 LLVMValueRef codegen_error_union_get_error(CodeGenerator* codegen, LLVMValueRef error_union);
-
-// Runtime function declarations
-#if LLVM_AVAILABLE
-LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen);
-LLVMValueRef codegen_get_runtime_function(CodeGenerator* codegen, const char* name);
-LLVMValueRef codegen_call_runtime_function(CodeGenerator* codegen, const char* name,
-                                          LLVMValueRef* args, unsigned arg_count);
-
-#else
-int codegen_declare_runtime_functions(CodeGenerator* codegen);
-int codegen_get_runtime_function(CodeGenerator* codegen, const char* name);
-int codegen_call_runtime_function(CodeGenerator* codegen, const char* name, 
-                                  void* args, unsigned arg_count);
-#endif
 
 // Channel operation helpers
 LLVMValueRef codegen_generate_channel_send_call(CodeGenerator* codegen, LLVMValueRef channel, LLVMValueRef value);

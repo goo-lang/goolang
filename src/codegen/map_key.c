@@ -18,7 +18,7 @@
 // Call the runtime function `name` with the hash so far as its first argument.
 static LLVMValueRef call_hash(CodeGenerator* codegen, const char* name, LLVMValueRef* args, unsigned count) {
     LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, name);
-    GOO_ASSERT(fn != NULL);   // codegen_declare_runtime_functions declares it
+    GOO_ASSERT(fn != NULL);   // runtime_functions_declare declares it
     return LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn, args, count, "hash");
 }
 
