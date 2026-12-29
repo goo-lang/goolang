@@ -19,6 +19,7 @@ load("//tools:defs.bzl", "goo_cc_library")
 #   :map_slots                                         a key or a value of a map, on :nullable
 #   :arc_locals                                        the release of the objects of locals
 #   :value_scope                                       the scope of a local, on :arc_locals
+#   :scope_exit                                        the cleanup before a jump, on :arc_locals
 #   :backend                                           module -> IR, object, executable
 #   :freestanding                                      --target
 #   :qasm3                                             --emit-qasm3, --emit-mlir, --emit-sv
@@ -329,6 +330,19 @@ goo_cc_library(
     ],
 )
 
+# The cleanup when control leaves a scope: arenas, map iterators, deferred calls and releases.
+goo_cc_library(
+    name = "scope_exit",
+    srcs = ["scope_exit.c"],
+    hdrs = ["scope_exit.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":arc_locals",
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
 # The operands of a binary operation, and the operations that need more than one instruction.
 goo_cc_library(
     name = "binary_ops",
@@ -394,6 +408,7 @@ goo_cc_library(
         ":nil_check",
         ":nullable",
         ":runtime_functions",
+        ":scope_exit",
         ":symbols",
         ":type_mapping",
         ":value_scope",
