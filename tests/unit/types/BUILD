@@ -223,3 +223,16 @@ goo_cc_test(
         "//tests/unit:goo_check",
     ],
 )
+
+# The arithmetic of integer constants. No parser and no type checker.
+goo_cc_test(
+    name = "const_int_test",
+    size = "small",
+    srcs = ["const_int_test.c"],
+    deps = [
+        "//include:token_h",
+        "//include:types_h",
+        "//src/types:const_int",
+        "//tests/unit:goo_check",
+    ],
+)
