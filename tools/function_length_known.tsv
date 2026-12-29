@@ -30,7 +30,6 @@ emit_node	360
 escape_walk	200
 escape_walk_stmt	200
 expr_taint_untyped	180
-fmt_emit_segments	480
 fpga_eval_expr	130
 fpga_exec_stmt	120
 generate_const_decl	210
