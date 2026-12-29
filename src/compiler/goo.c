@@ -860,12 +860,12 @@ static bool set_default_output(CompilerOptions* options) {
             options->delete_output_after_run = true;
             break;
         case GOO_MODE_LEGACY:
-        options->output_file = get_output_filename(options->input_file, NULL,
-                                                   options->emit_qasm3 ? ".qasm"
-                                                   : options->emit_mlir ? ".mlir"
-                                                   : options->emit_sv ? ".sv"
-                                                   : (options->emit_llvm_ir ? ".ll"
-                                                      : options->freestanding ? ".o" : ".out"));
+            options->output_file = get_output_filename(options->input_file, NULL,
+                                                       options->emit_qasm3 ? ".qasm"
+                                                       : options->emit_mlir ? ".mlir"
+                                                       : options->emit_sv ? ".sv"
+                                                       : (options->emit_llvm_ir ? ".ll"
+                                                          : options->freestanding ? ".o" : ".out"));
             break;
     }
     return true;
@@ -1599,9 +1599,9 @@ static bool read_entry_files(Compilation* c) {
     return true;
 }
 
-    // `goo test` on a package with no _test files: Go reports it and exits 0
-    // rather than treating it as an error, so a whole-tree run is not derailed
-    // by a package that simply has no tests yet.
+// `goo test` on a package with no _test files: Go reports it and exits 0
+// rather than treating it as an error, so a whole-tree run is not derailed
+// by a package that simply has no tests yet.
 static bool has_test_file(const CompilerOptions* options) {
     for (size_t fi = 0; fi < options->input_file_count; fi++) {
         if (is_test_source_name(options->input_files[fi])) {
