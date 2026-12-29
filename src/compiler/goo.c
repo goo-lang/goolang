@@ -87,7 +87,7 @@ typedef struct CompilerOptions {
     uint64_t sim_first_seed;  // --first-seed, `goo test` only (default 1)
     char* sim_trace_dir;      // --trace-dir; NULL is ./goo-sim-traces
     char** run_args;      // P5.3: program args after `--` (borrowed from main's argv)
-    // Which subcommand is running. compile_file branches on this for the
+    // Which subcommand is running. The phases of compile_file branch on this for the
     // test-only paths (test-file inclusion, the no-tests exit, _testmain
     // synthesis); it used to be a parse_arguments parameter only.
     GooMode mode;
@@ -355,6 +355,7 @@ static bool parse_sim_number(const char* flag, const char* text, uint64_t lo, ui
 
 // Free an options block that parse_arguments gives up on.
 static void goo_options_abort(CompilerOptions* options) {
+    free(options->output_file);
     free(options->sim_trace_dir);
     free(options->sim_faults);
     free(options);
@@ -423,234 +424,269 @@ static bool check_target_flags(const CompilerOptions* options, GooMode mode) {
     return true;
 }
 
-static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
-    CompilerOptions* options = xcalloc(1, sizeof(CompilerOptions));
-    if (!options) {
-        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "Out of memory");
-        return NULL;
+static const struct option kLongOptions[] = {
+    {"output", required_argument, 0, 'o'},
+    {"optimize", required_argument, 0, 'O'},
+    {"debug", no_argument, 0, 'g'},
+    {"verbose", no_argument, 0, 'v'},
+    {"run", no_argument, 0, 'r'},
+    {"link", required_argument, 0, 'l'},
+    {"linker", required_argument, 0, 0},
+    {"link-flag", required_argument, 0, 0},
+    {"target", required_argument, 0, 0},
+    {"target-cpu", required_argument, 0, 0},
+    {"sim", no_argument, 0, 0},
+    {"seed", required_argument, 0, 0},
+    {"seeds", required_argument, 0, 0},
+    {"first-seed", required_argument, 0, 0},
+    {"trace-dir", required_argument, 0, 0},
+    {"sim-workers", required_argument, 0, 0},
+    {"fault", required_argument, 0, 0},
+    {"expect", required_argument, 0, 0},
+    {"emit-llvm", no_argument, 0, 0},
+    {"emit-qir", no_argument, 0, 0},
+    {"emit-qasm3", no_argument, 0, 0},
+    {"emit-mlir", no_argument, 0, 0},
+    {"emit-sv", no_argument, 0, 0},
+    {"check-fpga", no_argument, 0, 0},
+    {"emit-ast", no_argument, 0, 0},
+    {"emit-tokens", no_argument, 0, 0},
+    {"emit-ast-json", no_argument, 0, 0},
+    {"emit-program", no_argument, 0, 0},
+    {"dump-packages", no_argument, 0, 0},
+    {"emit-testmain", no_argument, 0, 0},
+    {"help", no_argument, 0, 'h'},
+    {"version", no_argument, 0, 0},
+    {0, 0, 0, 0}
+};
+
+// Each take_*_option function handles one group of long options. It returns
+// true when `name` is in its group. Then *ok is false when it refused the
+// value and gave a message.
+
+// The options that select what the compiler writes.
+static bool take_output_option(CompilerOptions* options, const char* name) {
+    if (strcmp(name, "emit-llvm") == 0) {
+        options->emit_llvm_ir = true;
+    } else if (strcmp(name, "emit-qir") == 0) {
+        options->emit_llvm_ir = true;
+        options->emit_qir = true;
+    } else if (strcmp(name, "emit-qasm3") == 0) {
+        options->emit_qasm3 = true;
+    } else if (strcmp(name, "emit-mlir") == 0) {
+        options->emit_mlir = true;
+    } else if (strcmp(name, "emit-sv") == 0) {
+        options->emit_sv = true;
+    } else if (strcmp(name, "check-fpga") == 0) {
+        options->check_fpga = true;
+    } else if (strcmp(name, "emit-ast") == 0) {
+        options->emit_ast = true;
+    } else if (strcmp(name, "emit-tokens") == 0) {
+        options->emit_tokens = true;
+    } else if (strcmp(name, "emit-ast-json") == 0) {
+        options->emit_ast_json = true;
+    } else if (strcmp(name, "emit-program") == 0) {
+        options->emit_program = true;
+    } else if (strcmp(name, "dump-packages") == 0) {
+        options->dump_packages = true;
+    } else if (strcmp(name, "emit-testmain") == 0) {
+        options->emit_testmain = true;
+    } else {
+        return false;
     }
-    
-    // Default values
-    options->opt_level = 0;
-    options->sim_seed = 1;
-    options->sim_seeds = 1;
-    options->sim_first_seed = 1;
-    options->sim_workers = SIM_DEFAULT_WORKERS;
-    
-    static struct option long_options[] = {
-        {"output", required_argument, 0, 'o'},
-        {"optimize", required_argument, 0, 'O'},
-        {"debug", no_argument, 0, 'g'},
-        {"verbose", no_argument, 0, 'v'},
-        {"run", no_argument, 0, 'r'},
-        {"link", required_argument, 0, 'l'},
-        {"linker", required_argument, 0, 0},
-        {"link-flag", required_argument, 0, 0},
-        {"target", required_argument, 0, 0},
-        {"target-cpu", required_argument, 0, 0},
-        {"sim", no_argument, 0, 0},
-        {"seed", required_argument, 0, 0},
-        {"seeds", required_argument, 0, 0},
-        {"first-seed", required_argument, 0, 0},
-        {"trace-dir", required_argument, 0, 0},
-        {"sim-workers", required_argument, 0, 0},
-        {"fault", required_argument, 0, 0},
-        {"expect", required_argument, 0, 0},
-        {"emit-llvm", no_argument, 0, 0},
-        {"emit-qir", no_argument, 0, 0},
-        {"emit-qasm3", no_argument, 0, 0},
-        {"emit-mlir", no_argument, 0, 0},
-        {"emit-sv", no_argument, 0, 0},
-        {"check-fpga", no_argument, 0, 0},
-        {"emit-ast", no_argument, 0, 0},
-        {"emit-tokens", no_argument, 0, 0},
-        {"emit-ast-json", no_argument, 0, 0},
-        {"emit-program", no_argument, 0, 0},
-        {"dump-packages", no_argument, 0, 0},
-        {"emit-testmain", no_argument, 0, 0},
-        {"help", no_argument, 0, 'h'},
-        {"version", no_argument, 0, 0},
-        {0, 0, 0, 0}
-    };
-    
+    return true;
+}
+
+static bool take_link_option(CompilerOptions* options, const char* name, const char* arg, bool* ok) {
+    if (strcmp(name, "linker") == 0) {
+        // An empty value would become an empty argv[0] and fail
+        // inside execvp. Refuse it here, where the message can
+        // name the option.
+        if (arg[0] == '\0') {
+            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--linker needs a value");
+            *ok = false;
+            return true;
+        }
+        free(options->linker);   // a repeated --linker: last wins
+        options->linker = xstrdup(arg);
+    } else if (strcmp(name, "link-flag") == 0) {
+        // An empty value survives all the way to execvp as an
+        // empty argv element, which the linker reports as an
+        // unreadable file — and which the echoed link command
+        // cannot show, because joining on spaces hides it.
+        if (arg[0] == '\0') {
+            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--link-flag needs a value");
+            *ok = false;
+            return true;
+        }
+        size_t flag_slots = (size_t)options->link_flag_count + 1U;
+        options->link_flags = xrealloc(options->link_flags, flag_slots * sizeof(char*));
+        options->link_flags[options->link_flag_count++] = xstrdup(arg);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static bool take_target_option(CompilerOptions* options, const char* name, const char* arg, bool* ok) {
+    if (strcmp(name, "target") == 0) {
+        options->freestanding = freestanding_target_find(arg);
+        if (!options->freestanding) {
+            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--target=%s: not a known target (known: %s)",
+                      arg, freestanding_target_names());
+            *ok = false;
+        }
+    } else if (strcmp(name, "target-cpu") == 0) {
+        // An empty value would quietly mean the generic CPU, so a
+        // script whose variable came out empty would get a
+        // baseline build it never asked for.
+        if (arg[0] == '\0') {
+            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--target-cpu needs a value");
+            *ok = false;
+            return true;
+        }
+        free(options->target_cpu);   // a repeated --target-cpu: last wins
+        options->target_cpu = xstrdup(arg);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+// The --sim flags whose value is a number.
+static bool take_sim_number_option(CompilerOptions* options, const char* name, const char* arg, bool* ok) {
+    if (strcmp(name, "seed") == 0) {
+        *ok = parse_sim_number("--seed", arg, 0, UINT64_MAX, &options->sim_seed);
+        options->sim_seed_set = *ok;
+    } else if (strcmp(name, "seeds") == 0) {
+        *ok = parse_sim_number("--seeds", arg, 1, SIM_MAX_SEEDS, &options->sim_seeds);
+        options->sim_seeds_set = *ok;
+    } else if (strcmp(name, "first-seed") == 0) {
+        *ok = parse_sim_number("--first-seed", arg, 0, UINT64_MAX, &options->sim_first_seed);
+        options->sim_first_seed_set = *ok;
+    } else if (strcmp(name, "sim-workers") == 0) {
+        uint64_t workers = 0;
+        *ok = parse_sim_number("--sim-workers", arg, 1, SIM_MAX_WORKERS, &workers);
+        if (*ok) {
+            options->sim_workers = (int)workers;
+            options->sim_workers_set = true;
+        }
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static bool take_sim_option(CompilerOptions* options, const char* name, const char* arg, bool* ok) {
+    if (strcmp(name, "sim") == 0) {
+        options->sim = true;
+    } else if (strcmp(name, "fault") == 0) {
+        uint32_t set = 0;
+        if (!sim_faults_parse(arg, &set)) {
+            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
+                      "--fault takes a list of " SIM_FAULT_NAMES ", got '%s'", arg);
+            *ok = false;
+            return true;
+        }
+        free(options->sim_faults);   // a repeated --fault: last wins
+        options->sim_faults = xstrdup(arg);
+    } else if (strcmp(name, "expect") == 0) {
+        if (strcmp(arg, "deadlock") != 0) {
+            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
+                      "--expect takes one value, 'deadlock', got '%s'", arg);
+            *ok = false;
+            return true;
+        }
+        options->sim_expect_deadlock = true;
+    } else if (strcmp(name, "trace-dir") == 0) {
+        // sim_main.c refuses a directory of 256 bytes or more, and
+        // the trace file name adds to it. Refuse here, where the
+        // message can name the flag.
+        if (arg[0] == '\0' || strlen(arg) >= SIM_TRACE_DIR_MAX) {
+            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
+                      "--trace-dir needs a value shorter than %u bytes", SIM_TRACE_DIR_MAX);
+            *ok = false;
+            return true;
+        }
+        free(options->sim_trace_dir);   // a repeated --trace-dir: last wins
+        options->sim_trace_dir = xstrdup(arg);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static bool apply_long_option(CompilerOptions* options, const char* name, const char* arg) {
+    bool ok = true;
+    if (take_output_option(options, name)
+        || take_link_option(options, name, arg, &ok)
+        || take_target_option(options, name, arg, &ok)
+        || take_sim_number_option(options, name, arg, &ok)
+        || take_sim_option(options, name, arg, &ok)) {
+        return ok;
+    }
+    if (strcmp(name, "version") == 0) {
+        print_version();
+        free(options);
+        exit(0);
+    }
+    return true;
+}
+
+static bool apply_opt_level(CompilerOptions* options, const char* arg) {
+    options->opt_level = atoi(arg);
+    if (options->opt_level < 0 || options->opt_level > 3) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "Invalid optimization level: %s", arg);
+        return false;
+    }
+    options->optimize = (options->opt_level > 0);
+    return true;
+}
+
+// Reads all the options. getopt leaves optind at the first other argument.
+static bool read_options(CompilerOptions* options, int argc, char* argv[]) {
     int opt;
     int option_index = 0;
-    
-    while ((opt = getopt_long(argc, argv, "o:O:gvrl:h", long_options, &option_index)) != -1) {
+
+    while ((opt = getopt_long(argc, argv, "o:O:gvrl:h", kLongOptions, &option_index)) != -1) {
         // Read the getopt globals once, into locals. cppcheck cannot resolve
         // `struct option::name` or `optarg` (they come from a system header it
         // does not parse) and reports misra-config for every use, so each use
         // below would add a finding. Here it adds one per global.
         const char* arg = optarg;
-        const char* long_name = (opt == 0) ? long_options[option_index].name : NULL;
+        const char* long_name = (opt == 0) ? kLongOptions[option_index].name : NULL;
+        bool ok = true;
         switch (opt) {
             case 0:
-                // Long option
-                if (strcmp(long_name, "emit-llvm") == 0) {
-                    options->emit_llvm_ir = true;
-                } else if (strcmp(long_name, "emit-qir") == 0) {
-                    options->emit_llvm_ir = true;
-                    options->emit_qir = true;
-                } else if (strcmp(long_name, "emit-qasm3") == 0) {
-                    options->emit_qasm3 = true;
-                } else if (strcmp(long_name, "emit-mlir") == 0) {
-                    options->emit_mlir = true;
-                } else if (strcmp(long_name, "emit-sv") == 0) {
-                    options->emit_sv = true;
-                } else if (strcmp(long_name, "check-fpga") == 0) {
-                    options->check_fpga = true;
-                } else if (strcmp(long_name, "emit-ast") == 0) {
-                    options->emit_ast = true;
-                } else if (strcmp(long_name, "emit-tokens") == 0) {
-                    options->emit_tokens = true;
-                } else if (strcmp(long_name, "emit-ast-json") == 0) {
-                    options->emit_ast_json = true;
-                } else if (strcmp(long_name, "emit-program") == 0) {
-                    options->emit_program = true;
-                } else if (strcmp(long_name, "dump-packages") == 0) {
-                    options->dump_packages = true;
-                } else if (strcmp(long_name, "emit-testmain") == 0) {
-                    options->emit_testmain = true;
-                } else if (strcmp(long_name, "linker") == 0) {
-                    // An empty value would become an empty argv[0] and fail
-                    // inside execvp. Refuse it here, where the message can
-                    // name the option.
-                    if (arg[0] == '\0') {
-                        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--linker needs a value");
-                        free(options);
-                        return NULL;
-                    }
-                    free(options->linker);   // a repeated --linker: last wins
-                    options->linker = xstrdup(arg);
-                } else if (strcmp(long_name, "link-flag") == 0) {
-                    // An empty value survives all the way to execvp as an
-                    // empty argv element, which the linker reports as an
-                    // unreadable file — and which the echoed link command
-                    // cannot show, because joining on spaces hides it.
-                    if (arg[0] == '\0') {
-                        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--link-flag needs a value");
-                        free(options);
-                        return NULL;
-                    }
-                    size_t flag_slots = (size_t)options->link_flag_count + 1U;
-                    options->link_flags = xrealloc(options->link_flags, flag_slots * sizeof(char*));
-                    options->link_flags[options->link_flag_count++] = xstrdup(arg);
-                } else if (strcmp(long_name, "target") == 0) {
-                    options->freestanding = freestanding_target_find(arg);
-                    if (!options->freestanding) {
-                        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--target=%s: not a known target (known: %s)",
-                                  arg, freestanding_target_names());
-                        goo_options_abort(options);
-                        return NULL;
-                    }
-                } else if (strcmp(long_name, "target-cpu") == 0) {
-                    // An empty value would quietly mean the generic CPU, so a
-                    // script whose variable came out empty would get a
-                    // baseline build it never asked for.
-                    if (arg[0] == '\0') {
-                        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--target-cpu needs a value");
-                        free(options);
-                        return NULL;
-                    }
-                    free(options->target_cpu);   // a repeated --target-cpu: last wins
-                    options->target_cpu = xstrdup(arg);
-                } else if (strcmp(long_name, "sim") == 0) {
-                    options->sim = true;
-                } else if (strcmp(long_name, "seed") == 0) {
-                    if (!parse_sim_number("--seed", arg, 0, UINT64_MAX, &options->sim_seed)) {
-                        goo_options_abort(options);
-                        return NULL;
-                    }
-                    options->sim_seed_set = true;
-                } else if (strcmp(long_name, "seeds") == 0) {
-                    if (!parse_sim_number("--seeds", arg, 1, SIM_MAX_SEEDS, &options->sim_seeds)) {
-                        goo_options_abort(options);
-                        return NULL;
-                    }
-                    options->sim_seeds_set = true;
-                } else if (strcmp(long_name, "first-seed") == 0) {
-                    if (!parse_sim_number("--first-seed", arg, 0, UINT64_MAX, &options->sim_first_seed)) {
-                        goo_options_abort(options);
-                        return NULL;
-                    }
-                    options->sim_first_seed_set = true;
-                } else if (strcmp(long_name, "sim-workers") == 0) {
-                    uint64_t workers = 0;
-                    if (!parse_sim_number("--sim-workers", arg, 1, SIM_MAX_WORKERS, &workers)) {
-                        goo_options_abort(options);
-                        return NULL;
-                    }
-                    options->sim_workers = (int)workers;
-                    options->sim_workers_set = true;
-                } else if (strcmp(long_name, "fault") == 0) {
-                    uint32_t set = 0;
-                    if (!sim_faults_parse(arg, &set)) {
-                        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
-                                  "--fault takes a list of " SIM_FAULT_NAMES ", got '%s'", arg);
-                        goo_options_abort(options);
-                        return NULL;
-                    }
-                    free(options->sim_faults);   // a repeated --fault: last wins
-                    options->sim_faults = xstrdup(arg);
-                } else if (strcmp(long_name, "expect") == 0) {
-                    if (strcmp(arg, "deadlock") != 0) {
-                        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
-                                  "--expect takes one value, 'deadlock', got '%s'", arg);
-                        goo_options_abort(options);
-                        return NULL;
-                    }
-                    options->sim_expect_deadlock = true;
-                } else if (strcmp(long_name, "trace-dir") == 0) {
-                    // sim_main.c refuses a directory of 256 bytes or more, and
-                    // the trace file name adds to it. Refuse here, where the
-                    // message can name the flag.
-                    if (arg[0] == '\0' || strlen(arg) >= SIM_TRACE_DIR_MAX) {
-                        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
-                                  "--trace-dir needs a value shorter than %u bytes", SIM_TRACE_DIR_MAX);
-                        goo_options_abort(options);
-                        return NULL;
-                    }
-                    free(options->sim_trace_dir);   // a repeated --trace-dir: last wins
-                    options->sim_trace_dir = xstrdup(arg);
-                } else if (strcmp(long_name, "version") == 0) {
-                    print_version();
-                    free(options);
-                    exit(0);
-                }
+                ok = apply_long_option(options, long_name, arg);
                 break;
-                
+
             case 'o':
                 options->output_file = xstrdup(arg);
                 break;
-                
+
             case 'O':
-                options->opt_level = atoi(arg);
-                if (options->opt_level < 0 || options->opt_level > 3) {
-                    diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "Invalid optimization level: %s", arg);
-                    free(options);
-                    return NULL;
-                }
-                options->optimize = (options->opt_level > 0);
+                ok = apply_opt_level(options, arg);
                 break;
-                
+
             case 'g':
                 options->debug_info = true;
                 break;
-                
+
             case 'v':
                 options->verbose = true;
                 break;
-                
+
             case 'r':
                 options->run_after_compile = true;
                 break;
-                
+
             case 'l':
-                options->link_libs = xrealloc(options->link_libs, 
+                options->link_libs = xrealloc(options->link_libs,
                                            (options->link_lib_count + 1) * sizeof(char*));
                 options->link_libs[options->link_lib_count++] = xstrdup(arg);
                 break;
-                
+
             case 'h':
                 print_usage(stdout, argv[0]);
                 free(options);
@@ -658,70 +694,68 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
 
             default:
                 print_usage(stderr, argv[0]);
-                free(options);
-                return NULL;
+                ok = false;
+                break;
+        }
+        if (!ok) {
+            return false;
         }
     }
-    
-    options->mode = mode;
+    return true;
+}
 
-    // Check for input file. `goo test` with no argument means the current
-    // directory, matching `go test`; every other mode still requires one.
-    if (optind >= argc) {
-        if (mode != GOO_MODE_TEST) {
-            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "No input file specified");
-            print_usage(stderr, argv[0]);
-            free(options);
-            return NULL;
-        }
-        options->input_file = ".";
-    } else {
+// Check for input file. `goo test` with no argument means the current
+// directory, matching `go test`; every other mode still requires one.
+static bool set_input_file(CompilerOptions* options, int argc, char* argv[]) {
+    if (optind < argc) {
         options->input_file = argv[optind];
+        return true;
     }
+    if (options->mode != GOO_MODE_TEST) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "No input file specified");
+        print_usage(stderr, argv[0]);
+        return false;
+    }
+    options->input_file = ".";
+    return true;
+}
 
-    // A DIRECTORY argument makes the entry package multi-file (`goo build .`,
-    // `goo build ./cmd/tool`) — Go's unit of compilation. Expanded through the
-    // very same resolve_package_dir that `import "./p"` uses, so the entry
-    // package and an imported package can never disagree about which files
-    // belong to a package (see is_buildable_source, import_resolver.c).
-    {
-        struct stat st;
-        if (stat(options->input_file, &st) == 0 && S_ISDIR(st.st_mode)) {
-            PackageSource ps;
-            if (resolve_package_dir_path(options->input_file,
-                                         mode == GOO_MODE_TEST, &ps) != 0) {
-                diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "no buildable source files in directory '%s'",
-                        options->input_file);
-                free(options->output_file);
-                free(options);
-                return NULL;
-            }
-            options->input_files = ps.files;      // ownership moves to options
-            options->input_file_count = ps.file_count;
-            options->input_is_dir = true;
-            free(ps.name);
-            free(ps.import_path);
-        } else {
-            // File form: n == 1 through the identical path below.
-            options->input_files = &options->input_file;
-            options->input_file_count = 1;
-            options->input_is_dir = false;
+// A DIRECTORY argument makes the entry package multi-file (`goo build .`,
+// `goo build ./cmd/tool`) — Go's unit of compilation. Expanded through the
+// very same resolve_package_dir that `import "./p"` uses, so the entry
+// package and an imported package can never disagree about which files
+// belong to a package (see is_buildable_source, import_resolver.c).
+static bool set_input_files(CompilerOptions* options) {
+    struct stat st;
+    if (stat(options->input_file, &st) == 0 && S_ISDIR(st.st_mode)) {
+        PackageSource ps;
+        if (resolve_package_dir_path(options->input_file,
+                                     options->mode == GOO_MODE_TEST, &ps) != 0) {
+            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "no buildable source files in directory '%s'",
+                    options->input_file);
+            return false;
         }
+        options->input_files = ps.files;      // ownership moves to options
+        options->input_file_count = ps.file_count;
+        options->input_is_dir = true;
+        free(ps.name);
+        free(ps.import_path);
+    } else {
+        // File form: n == 1 through the path that N files take.
+        options->input_files = &options->input_file;
+        options->input_file_count = 1;
+        options->input_is_dir = false;
     }
+    return true;
+}
 
-    if (!check_sim_flags(options, mode) || !check_target_flags(options, mode)) {
-        goo_options_abort(options);
-        return NULL;
-    }
-
-    // P5.3: mode-specific argument handling.
-    switch (mode) {
+// P5.3: mode-specific argument handling.
+static bool apply_mode_arguments(CompilerOptions* options, int argc, char* argv[]) {
+    switch (options->mode) {
         case GOO_MODE_TEST:
             if (options->emit_llvm_ir || options->emit_qasm3) {
                 diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--emit-llvm/--emit-qasm3 cannot be combined with 'goo test'");
-                free(options->output_file);
-                free(options);
-                return NULL;
+                return false;
             }
             // The test binary takes no arguments of its own in this cut (no
             // -run, no -v), so run_args stays empty. Deliberately NOT
@@ -735,9 +769,7 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
         case GOO_MODE_RUN:
             if (options->emit_llvm_ir || options->emit_qasm3) {
                 diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--emit-llvm/--emit-qasm3 cannot be combined with 'goo run'");
-                free(options->output_file);
-                free(options);
-                return NULL;
+                return false;
             }
             // Everything after the input file is the program's argv (the
             // `--` that getopt consumed guards program flags). Borrowed
@@ -750,89 +782,120 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
             if (optind + 1 < argc) {
                 diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "unexpected argument '%s' after input file",
                         argv[optind + 1]);
-                free(options->output_file);
-                free(options);
-                return NULL;
+                return false;
             }
             break;
         case GOO_MODE_LEGACY:
             break;
     }
+    return true;
+}
 
-    // Generate default output filename if not specified. --emit-llvm writes
-    // IR only (P5.2), so its default is <stem>.ll, not the executable name.
-    // `goo build` is Go parity: bare <stem>, in the cwd (P5.3); `goo run`
-    // compiles to a temp binary that main() deletes after the run.
-    if (!options->output_file) {
-        switch (mode) {
-            case GOO_MODE_BUILD: {
-                // Go's rule for `go build .`: a DIRECTORY build is named after
-                // the directory, not after any file inside it. ".", "./" and a
-                // trailing slash all have to become the real directory name,
-                // which realpath resolves (resolve_package_dir_path,
-                // import_resolver.c) — the resolved package's short name is
-                // exactly that, so reuse it instead of re-deriving it here.
-                const char* stem;
-                char dir_stem[PATH_MAX];
-                if (options->input_is_dir) {
-                    char resolved[PATH_MAX];
-                    const char* src = realpath(options->input_file, resolved)
-                                          ? resolved : options->input_file;
-                    const char* s = strrchr(src, '/');
-                    snprintf(dir_stem, sizeof(dir_stem), "%s",
-                             (s && s[1]) ? s + 1 : src);
-                    stem = dir_stem;
-                } else {
-                    const char* slash = strrchr(options->input_file, '/');
-                    stem = slash ? slash + 1 : options->input_file;
-                }
-                options->output_file = get_output_filename(stem, NULL, options->freestanding ? ".o" : "");
-                // `goo build ./myapp` from the parent directory would name the
-                // output "myapp" in the cwd — which is the package directory
-                // itself. Go hits the identical collision and refuses with a
-                // clear message; without this the linker leaks "cannot open
-                // output file myapp: Is a directory" instead. Go's wording:
-                //   go: build output "myapp" already exists and is a directory
-                struct stat ost;
-                if (options->output_file &&
-                    stat(options->output_file, &ost) == 0 && S_ISDIR(ost.st_mode)) {
-                    diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
-                            "build output \"%s\" already exists and is a directory",
-                            options->output_file);
-                    free(options->output_file);
-                    if (options->input_is_dir) {
-                        for (size_t i = 0; i < options->input_file_count; i++)
-                            free(options->input_files[i]);
-                        free(options->input_files);
-                    }
-                    free(options);
-                    return NULL;
-                }
-                break;
+// The default output of `goo build`.
+static bool set_build_output(CompilerOptions* options) {
+    // Go's rule for `go build .`: a DIRECTORY build is named after
+    // the directory, not after any file inside it. ".", "./" and a
+    // trailing slash all have to become the real directory name,
+    // which realpath resolves (resolve_package_dir_path,
+    // import_resolver.c) — the resolved package's short name is
+    // exactly that, so reuse it instead of re-deriving it here.
+    const char* stem;
+    char dir_stem[PATH_MAX];
+    if (options->input_is_dir) {
+        char resolved[PATH_MAX];
+        const char* src = realpath(options->input_file, resolved)
+                              ? resolved : options->input_file;
+        const char* s = strrchr(src, '/');
+        snprintf(dir_stem, sizeof(dir_stem), "%s",
+                 (s && s[1]) ? s + 1 : src);
+        stem = dir_stem;
+    } else {
+        const char* slash = strrchr(options->input_file, '/');
+        stem = slash ? slash + 1 : options->input_file;
+    }
+    options->output_file = get_output_filename(stem, NULL, options->freestanding ? ".o" : "");
+    // `goo build ./myapp` from the parent directory would name the
+    // output "myapp" in the cwd — which is the package directory
+    // itself. Go hits the identical collision and refuses with a
+    // clear message; without this the linker leaks "cannot open
+    // output file myapp: Is a directory" instead. Go's wording:
+    //   go: build output "myapp" already exists and is a directory
+    struct stat ost;
+    if (options->output_file &&
+        stat(options->output_file, &ost) == 0 && S_ISDIR(ost.st_mode)) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
+                "build output \"%s\" already exists and is a directory",
+                options->output_file);
+        if (options->input_is_dir) {
+            for (size_t i = 0; i < options->input_file_count; i++) {
+                free(options->input_files[i]);
             }
-            case GOO_MODE_TEST:
-                // Same shape as `goo run`: compile to a temp binary, execute
-                // it, propagate its exit status, then remove it. The test
-                // binary is never an artifact the user asked for.
-            case GOO_MODE_RUN:
-                options->output_file = make_temp_output_path();
-                if (!options->output_file) {
-                    free(options);
-                    return NULL;
-                }
-                options->delete_output_after_run = true;
-                break;
-            case GOO_MODE_LEGACY:
-                options->output_file = get_output_filename(options->input_file, NULL,
-                                                           options->emit_qasm3 ? ".qasm"
-                                                           : options->emit_mlir ? ".mlir"
-                                                           : options->emit_sv ? ".sv"
-                                                           : (options->emit_llvm_ir ? ".ll"
-                                                              : options->freestanding ? ".o" : ".out"));
-                break;
+            free(options->input_files);
         }
+        return false;
+    }
+    return true;
+}
+
+// Generate default output filename if not specified. --emit-llvm writes
+// IR only (P5.2), so its default is <stem>.ll, not the executable name.
+// `goo build` is Go parity: bare <stem>, in the cwd (P5.3); `goo run`
+// compiles to a temp binary that main() deletes after the run.
+static bool set_default_output(CompilerOptions* options) {
+    if (options->output_file) {
+        return true;
+    }
+    switch (options->mode) {
+        case GOO_MODE_BUILD:
+            return set_build_output(options);
+        case GOO_MODE_TEST:
+            // Same shape as `goo run`: compile to a temp binary, execute
+            // it, propagate its exit status, then remove it. The test
+            // binary is never an artifact the user asked for.
+        case GOO_MODE_RUN:
+            options->output_file = make_temp_output_path();
+            if (!options->output_file) {
+                return false;
+            }
+            options->delete_output_after_run = true;
+            break;
+        case GOO_MODE_LEGACY:
+        options->output_file = get_output_filename(options->input_file, NULL,
+                                                   options->emit_qasm3 ? ".qasm"
+                                                   : options->emit_mlir ? ".mlir"
+                                                   : options->emit_sv ? ".sv"
+                                                   : (options->emit_llvm_ir ? ".ll"
+                                                      : options->freestanding ? ".o" : ".out"));
+            break;
+    }
+    return true;
+}
+
+static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
+    CompilerOptions* options = xcalloc(1, sizeof(CompilerOptions));
+    if (!options) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "Out of memory");
+        return NULL;
     }
 
+    // Default values
+    options->opt_level = 0;
+    options->sim_seed = 1;
+    options->sim_seeds = 1;
+    options->sim_first_seed = 1;
+    options->sim_workers = SIM_DEFAULT_WORKERS;
+    options->mode = mode;
+
+    if (!read_options(options, argc, argv)
+        || !set_input_file(options, argc, argv)
+        || !set_input_files(options)
+        || !check_sim_flags(options, mode)
+        || !check_target_flags(options, mode)
+        || !apply_mode_arguments(options, argc, argv)
+        || !set_default_output(options)) {
+        goo_options_abort(options);
+        return NULL;
+    }
     return options;
 }
 

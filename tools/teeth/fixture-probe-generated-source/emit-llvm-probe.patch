@@ -1,12 +1,13 @@
 diff --git a/src/compiler/goo.c b/src/compiler/goo.c
+index e2861c3c..01e27c59 100644
 --- a/src/compiler/goo.c
 +++ b/src/compiler/goo.c
-@@ -803,7 +803,7 @@
-                                                            options->emit_qasm3 ? ".qasm"
-                                                            : options->emit_mlir ? ".mlir"
-                                                            : options->emit_sv ? ".sv"
--                                                           : (options->emit_llvm_ir ? ".ll"
-+                                                           : (options->emit_llvm_ir ? ".ll.out" // CONTROL (emit-llvm-probe): wrong default IR name
-                                                               : options->freestanding ? ".o" : ".out"));
-                 break;
-         }
+@@ -864,7 +864,7 @@ static bool set_default_output(CompilerOptions* options) {
+                                                    options->emit_qasm3 ? ".qasm"
+                                                    : options->emit_mlir ? ".mlir"
+                                                    : options->emit_sv ? ".sv"
+-                                                   : (options->emit_llvm_ir ? ".ll"
++                                                   : (options->emit_llvm_ir ? ".ll.out" // CONTROL (emit-llvm-probe): wrong default IR name
+                                                       : options->freestanding ? ".o" : ".out"));
+             break;
+     }
