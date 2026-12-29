@@ -45,7 +45,6 @@ nil_deref_probe.sh
 package_toolchain.sh
 podman_build.sh
 podman_image_probe.sh
-proof_cache_shell_probe.sh
 record_toolchain.sh
 run_golden_reject.sh
 rust_compare_bench.sh

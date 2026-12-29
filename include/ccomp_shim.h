@@ -49,8 +49,9 @@
 // storage degrades to plain static.
 #define __thread
 
-// C23 enum-with-underlying-type. Used in contracts.h / error_handling.h
-// to pack enum values into a byte. CompCert is C99 + no C23 — under
+// C23 enum-with-underlying-type. Used in attic/include/contracts.h and
+// error_handling.h to pack enum values into a byte. CompCert is C99 + no
+// C23 — under
 // the shim the enum widens to int (C99's default), which is
 // semantically equivalent for value access but takes 4 bytes
 // per slot instead of 1. Acceptable for the V1 build (the binary

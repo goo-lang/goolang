@@ -19,10 +19,9 @@ load("@rules_cc//cc:defs.bzl", "cc_library")
 # separated, and the runtime trio is one unit. The deps below are each header's
 # own #include list, read from the file rather than assumed.
 #
-# NOT REPRESENTED HERE: contracts.h, dependent_types.h, panic_free.h and
-# runtime_optimization.h. Each is included only by a .c file that no Bazel
-# target compiles -- the probe-only set named in CLAUDE.md -- so none of them
-# constrains this graph. Nothing declares them, and nothing needs to.
+# NOT REPRESENTED HERE: the headers of retired modules that only a file under
+# tests/ includes. No Bazel target compiles those files, so none of the
+# headers constrains this graph. Nothing declares them, and nothing needs to.
 #
 # THERE IS NO BLOB. //include:headers was deleted once its last consumer was
 # migrated. Do not add one back: a dep that exports every header makes

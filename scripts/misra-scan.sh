@@ -13,11 +13,9 @@
 #   - Every file gets ITS OWN -I/-D flags, the exact ones gcc compiles it
 #     with, instead of one generic flag set assembled by hand in scan.sh.
 #   - Coverage narrows to GOO_OBJS: files linked into bin/goo. A file that is
-#     in src/ but not in GOO_OBJS (kept there under CLAUDE.md's "src/ contains
-#     what SHIPS, or what a GATE exercises" rule, such as the seven
-#     proof/dependent-types files scripts/proof_cache_shell_probe.sh and
-#     scripts/ast_free_leak_probe.sh compile by name) is no longer scanned
-#     here. See task 15's report for the full before/after file diff.
+#     in src/ but not in GOO_OBJS (allowed by CLAUDE.md's "src/ contains what
+#     ships, or what a gate exercises" rule) is not scanned here. See task
+#     15's report for the full before/after file diff.
 # build/compile_commands.json is regenerated on every run (same "just derive
 # it again" rule scripts/compile_commands_current_probe.sh already follows),
 # so this gate never reads a stale capture.

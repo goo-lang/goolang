@@ -1,10 +1,10 @@
-diff --git a/src/types/symbolic_expression.c b/src/types/symbolic_expression.c
-index cc9af20d..1d5de636 100644
---- a/src/types/symbolic_expression.c
-+++ b/src/types/symbolic_expression.c
+diff --git a/src/types/terminating_stmt.c b/src/types/terminating_stmt.c
+index 868bd88d..50efbda0 100644
+--- a/src/types/terminating_stmt.c
++++ b/src/types/terminating_stmt.c
 @@ -1,4 +1,4 @@
--// Leaf utilities for SymbolicExpression lifetime management.
-+// Leaf utilities for SymbolicExpression lifetime management. \
- //
- // Extracted from bounds_verifier.c so that consumers needing only the
- // symbolic-expression destructor (e.g. dependent_types.c's type_constraint_free)
+-// P2.4 (missing-return analysis): the terminating-statement predicate.
++// P2.4 (missing-return analysis): the terminating-statement predicate. \
+ // Binding spec: docs/superpowers/specs/2026-07-09-p2-typesystem-b-design.md,
+ // section T2. This is a pure, stateless AST walk (no TypeChecker/TcFunctionContext
+ // involvement) — termination is a structural property of the statement tree

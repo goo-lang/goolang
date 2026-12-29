@@ -1227,16 +1227,6 @@ $(HEALTH_DASHBOARD): tools/health_dashboard/main.c
 # Cryptographic Security System Test
 
 
-# Ergonomic error handling tests
-ERGONOMIC_ERROR_TEST = $(BINDIR)/test_ergonomic_errors
-
-test-ergonomic-errors: $(ERGONOMIC_ERROR_TEST)
-	./$(ERGONOMIC_ERROR_TEST)
-
-$(ERGONOMIC_ERROR_TEST): $(TEST_UNIT_DIR)/error/ergonomic_errors_test.c $(ERROR_SRCS)
-	@mkdir -p $(BINDIR)
-	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
-
 # Async Streams Test
 # async_streams.c calls into the structured-concurrency runtime (concurrent_block_*,
 # cancellation_token_*), which pulls in its transitive deps (transparent async,
@@ -1395,7 +1385,7 @@ coverage-clean:
 
 # Arena leg Task 7a: interprocedural param-escape summaries (table-driven,
 # 15-row test matrix — see docs/superpowers/specs/2026-07-07-arena-7a-param-
-# escape-summaries-design.md). Modeled on runtime_optimization_test above.
+# escape-summaries-design.md).
 # ARC step 1: the object header. Pins goo_alloc/goo_realloc/goo_free plus the
 # retain/release primitives BEFORE codegen emits any of them, so the allocator
 # change can be proven invisible on its own. Links the runtime only — no LLVM.
@@ -1870,24 +1860,9 @@ flip-probe:
 # targets //tests/probes:arc_daemon_blocks_probe, :arena_rss_probe and
 # :fpga_equiv_probe (in //:verify_core). Their Make recipes are deleted.
 
-runtime_optimization_test_simple: $(TEST_UNIT_DIR)/runtime/runtime_optimization_test_simple.c $(SRCDIR)/types/runtime_optimization_simple.c
-	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
-
-
-runtime_optimization_demo_simple: $(TEST_DEMOS_DIR)/runtime_optimization_demo_simple.c $(SRCDIR)/types/runtime_optimization_simple.c
-	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
-
-
-# All optimization system tests
-.PHONY: test-optimization-simple clean-tests
-
-test-optimization-simple: runtime_optimization_test_simple
-	@echo "Running simplified runtime optimization tests..."
-	./runtime_optimization_test_simple
-
-
+.PHONY: clean-tests
 clean-tests:
-	rm -f runtime_optimization_test runtime_optimization_demo contracts_test contract_proof_integration_test proof_generation_test param_escape_test block_escape_test arena_routing_test
+	rm -f param_escape_test block_escape_test arena_routing_test
 	rm -f comptime_test comptime_types_test optimization_test pgo_test advanced_optimization_test advanced_macro_test derive_macro_test template_macro_test
 
 

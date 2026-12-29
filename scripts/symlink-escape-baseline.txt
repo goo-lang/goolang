@@ -16,7 +16,6 @@ scripts/goo_assert_probe.sh	2
 scripts/goo_check_probe.sh	1
 scripts/goo_testcase_probe.sh	1
 scripts/no_skip_probe.sh	1
-scripts/proof_cache_shell_probe.sh	1
 scripts/pthread_return_probe.sh	1
 scripts/release_decision_teeth.sh	1
 scripts/release_package_probe.sh	1
