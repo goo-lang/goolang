@@ -450,7 +450,7 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
             }
             LLVMValueRef sval = value.llvm_value;
             // Coerce a mismatched-width RHS to the target's width before
-            // storing (mirrors the single-assign TOKEN_ASSIGN arm). An
+            // storing (mirrors codegen_assign_value). An
             // untyped-int rvalue is an i64; storing it raw into an i8/i16/i32
             // slot writes 8 bytes over a narrower alloca — clobbering
             // adjacent locals and the epilogue (correct prints, then
