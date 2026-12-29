@@ -2836,7 +2836,7 @@ static void mark_declared_callee(TypeChecker* checker, CallExprNode* call) {
 }
 
 // The operand check of string(x). Returns the result type, or NULL after a message.
-static Type* check_string_operand(TypeChecker* checker, const CallExprNode* call, ASTNode* expr) {
+static Type* check_string_operand(TypeChecker* checker, CallExprNode* call, ASTNode* expr) {
     if (!call->args || call->args->next) {
         type_error(checker, expr->pos,
                    "conversion string() expects exactly one argument");
@@ -2882,7 +2882,7 @@ static Type* check_string_operand(TypeChecker* checker, const CallExprNode* call
 // (builtin_conversion_target has no "string" case) and rejects with
 // "cannot convert to string ... only numeric conversions". This function
 // intercepts "string" first so that generic rejection never fires.
-static bool check_string_conversion(TypeChecker* checker, const CallExprNode* call, ASTNode* expr,
+static bool check_string_conversion(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
                                     const char* name, Type** result) {
     if (strcmp(name, "string") != 0 || name_is_user_shadowed(checker, name)) {
         return false;
@@ -2893,7 +2893,7 @@ static bool check_string_conversion(TypeChecker* checker, const CallExprNode* ca
 
 // The check of `T(x)` for a builtin conversion name `name`. Returns the target
 // type, or NULL after a message.
-static Type* check_basic_operand(TypeChecker* checker, const CallExprNode* call, ASTNode* expr,
+static Type* check_basic_operand(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
                                  const char* name) {
     Type* conv_target = builtin_conversion_target(checker, name);
     // Recognized-but-unsupported conversion target (`string`/`bool`):
@@ -2955,7 +2955,7 @@ static Type* check_basic_operand(TypeChecker* checker, const CallExprNode* call,
 // `var int` still calls/references through. Type names are not
 // registered in scope, so an unshadowed name takes the conversion path,
 // where numeric targets convert and `string`/`bool` are rejected cleanly.
-static bool check_basic_conversion(TypeChecker* checker, const CallExprNode* call, ASTNode* expr,
+static bool check_basic_conversion(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
                                    const char* name, Type** result) {
     if (!name_is_builtin_conv_name(name) || name_is_user_shadowed(checker, name)) {
         return false;
@@ -2966,7 +2966,7 @@ static bool check_basic_conversion(TypeChecker* checker, const CallExprNode* cal
 
 // The check of `T(x)` for the named type `named`, spelled `name`. Returns
 // `named`, or NULL after a message.
-static Type* check_named_operand(TypeChecker* checker, const CallExprNode* call, ASTNode* expr,
+static Type* check_named_operand(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
                                  const char* name, Type* named) {
     if (!call->args || call->args->next) {
         type_error(checker, expr->pos,
@@ -3025,7 +3025,7 @@ static Type* check_named_operand(TypeChecker* checker, const CallExprNode* call,
 // asking for it. A named INTERFACE is excluded for the same reason —
 // `I(x)` is not a conversion in Go, it is an assignment to an
 // interface, and admitting it here would bypass satisfaction checking.
-static bool check_named_conversion(TypeChecker* checker, const CallExprNode* call, ASTNode* expr,
+static bool check_named_conversion(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
                                    const char* name, Type** result) {
     if (name_is_user_shadowed(checker, name)) {
         return false;
@@ -3059,7 +3059,7 @@ static Type* check_new_call(TypeChecker* checker, CallExprNode* call, ASTNode* e
     return ptr;
 }
 
-static Type* check_make_map(TypeChecker* checker, const CallExprNode* call, ASTNode* expr,
+static Type* check_make_map(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
                             Type* made) {
     // type_from_ast() already rejects a non-comparable or
     // not-yet-supported map key type with its own clean error
@@ -3218,7 +3218,7 @@ static Type* check_make_call(TypeChecker* checker, CallExprNode* call, ASTNode* 
 // call argument (Task 3); append has its own dedicated path,
 // so it must read the flag itself rather than
 // relying on the generic variadic-pack path Task 3 modified.
-static Type* check_append_spread(TypeChecker* checker, const CallExprNode* call,
+static Type* check_append_spread(TypeChecker* checker, CallExprNode* call,
                                  ASTNode* expr, Type* slice_t) {
     Type* src_t = type_check_expression(checker, call->args->next);
     if (!src_t) {
@@ -3419,7 +3419,7 @@ static Type* check_recover_call(TypeChecker* checker, const ASTNode* expr) {
 
 // Interface-typed key (Task 2): accept any concrete implementer,
 // mirroring type_check_index_expr's TYPE_MAP arm.
-static bool check_delete_key(TypeChecker* checker, const CallExprNode* call, const ASTNode* expr,
+static bool check_delete_key(TypeChecker* checker, CallExprNode* call, const ASTNode* expr,
                              const Type* map_t) {
     Type* key_t = type_check_expression(checker, call->args->next);
     if (!key_t) {
@@ -3547,7 +3547,7 @@ static const BuiltinCall builtin_calls[] = {
 
 // The checks of a call of the builtin `error`. Returns the result type, or NULL
 // after a message.
-static Type* check_error_operand(TypeChecker* checker, const CallExprNode* call, ASTNode* expr) {
+static Type* check_error_operand(TypeChecker* checker, CallExprNode* call, ASTNode* expr) {
     if (!call->args || call->args->next) {
         type_error(checker, expr->pos, "error expects exactly one string argument");
         return NULL;
@@ -3581,7 +3581,7 @@ static Type* check_error_operand(TypeChecker* checker, const CallExprNode* call,
 // registration load-bearing and keeps `error` Go-faithfully shadowable: a
 // user-declared local `error` (is_builtin == 0, or absent from scope) falls
 // through to ordinary identifier resolution instead of being hijacked here.
-static bool check_error_constructor(TypeChecker* checker, const CallExprNode* call, ASTNode* expr,
+static bool check_error_constructor(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
                                     const char* name, Type** result) {
     const Variable* error_builtin = scope_lookup_variable(checker->current_scope, "error");
     if (strcmp(name, "error") != 0 || !error_builtin || !error_builtin->is_builtin) {
@@ -3653,7 +3653,7 @@ static bool check_explicit_instance(TypeChecker* checker, CallExprNode* call, AS
     if (!call->function || call->function->type != AST_INDEX_EXPR) {
         return false;
     }
-    const IndexExprNode* idx_expr = (const IndexExprNode*)call->function;
+    IndexExprNode* idx_expr = (IndexExprNode*)call->function;
     if (!idx_expr->expr || idx_expr->expr->type != AST_IDENTIFIER) {
         return false;
     }
@@ -3721,7 +3721,7 @@ static bool reject_type_argument(TypeChecker* checker, const CallExprNode* call,
 // (each argument is independently call-position-neutral: an argument that
 // is itself a method selector in non-call position, e.g. `f(c.get)`, must
 // also be stripped).
-static Type* check_callee(TypeChecker* checker, const CallExprNode* call) {
+static Type* check_callee(TypeChecker* checker, CallExprNode* call) {
     bool selector_callee = call->function && call->function->type == AST_SELECTOR_EXPR;
     if (selector_callee) {
         checker->selector_call_position = 1;
@@ -3808,7 +3808,7 @@ static bool check_writer_arguments(TypeChecker* checker, const CallExprNode* cal
 // reaches users.
 //
 // Returns true when the writer check ended the call: the result is then void.
-static bool check_print_writer(TypeChecker* checker, const CallExprNode* call,
+static bool check_print_writer(TypeChecker* checker, CallExprNode* call,
                                const ASTNode* expr, Type** result) {
     if (call->function->type != AST_SELECTOR_EXPR) {
         return false;
@@ -3961,7 +3961,7 @@ static void resolve_interface_callee(const SelectorExprNode* sel, const Type* st
 // recv_offset=0: package functions carry no spliced receiver.
 static void resolve_package_callee(TypeChecker* checker, SelectorExprNode* sel,
                                    const Type* func_type, CalleeSignature* sig) {
-    const Package* package = type_checker_selector_package(checker, sel);
+    Package* package = type_checker_selector_package(checker, sel);
     if (!package) {
         return;
     }
@@ -3989,7 +3989,7 @@ static void resolve_package_callee(TypeChecker* checker, SelectorExprNode* sel,
 
 // A callee that is a selector: a method, an interface method or a package
 // function.
-static void resolve_selector_callee(TypeChecker* checker, const CallExprNode* call,
+static void resolve_selector_callee(TypeChecker* checker, CallExprNode* call,
                                     const Type* func_type, CalleeSignature* sig) {
     SelectorExprNode* sel = (SelectorExprNode*)call->function;
     Type* st = sel->expr ? sel->expr->node_type : NULL;
@@ -4109,7 +4109,7 @@ static bool check_spread_shape(TypeChecker* checker, const CallExprNode* call, c
 // and the parameter list of the callee's type.
 typedef struct {
     CallExprNode* call;
-    const CalleeSignature* sig;
+    CalleeSignature* sig;
     Type** param_types;
     size_t param_count;
     bool variadic;
@@ -4132,9 +4132,9 @@ typedef struct {
 // by the first pass; re-appending would duplicate them, and re-EVALUATING
 // can even false-fail (defer's re-emission path rewrites argument nodes to
 // synthetic identifiers the comptime engine can't evaluate).
-static bool capture_comptime_argument(TypeChecker* checker, const ArgumentContext* ctx,
+static bool capture_comptime_argument(TypeChecker* checker, ArgumentContext* ctx,
                                       ASTNode* arg, size_t index) {
-    const Variable* callee = ctx->sig->callee;
+    Variable* callee = ctx->sig->callee;
     if (!ctx->first_visit || !callee || !callee->func_decl_node ||
         callee->func_decl_node->type != AST_FUNC_DECL) {
         return true;
@@ -4399,7 +4399,7 @@ static bool check_argument_type(TypeChecker* checker, ASTNode* arg, Type* arg_ty
 }
 
 // One argument of the call, at position `index`. Returns false after a message.
-static bool check_call_argument(TypeChecker* checker, const ArgumentContext* ctx, ASTNode* arg,
+static bool check_call_argument(TypeChecker* checker, ArgumentContext* ctx, ASTNode* arg,
                                 size_t index) {
     Type* arg_type = type_check_expression(checker, arg);
     if (!arg_type) {
@@ -4446,7 +4446,7 @@ static bool check_call_argument(TypeChecker* checker, const ArgumentContext* ctx
 }
 
 // Each argument in order. `*arg_count` gets the number of arguments.
-static bool check_call_arguments(TypeChecker* checker, const ArgumentContext* ctx,
+static bool check_call_arguments(TypeChecker* checker, ArgumentContext* ctx,
                                  size_t* arg_count) {
     for (ASTNode* arg = ctx->call->args; arg; arg = arg->next) {
         if (!check_call_argument(checker, ctx, arg, *arg_count)) {
@@ -4496,12 +4496,12 @@ static bool check_argument_count(TypeChecker* checker, const ASTNode* expr, cons
 
 // The arguments of the call against the parameter list of the callee's type.
 static bool check_parameter_list(TypeChecker* checker, ASTNode* expr, const Type* func_type,
-                                 const CalleeSignature* sig, bool first_visit) {
+                                 CalleeSignature* sig, bool first_visit) {
     CallExprNode* call = (CallExprNode*)expr;
     if (!check_spread_shape(checker, call, expr, func_type, sig->recv_offset)) {
         return false;
     }
-    const ArgumentContext args = {
+    ArgumentContext args = {
         .call = call,
         .sig = sig,
         .param_types = func_type->data.function.param_types,
@@ -4529,7 +4529,7 @@ static bool check_parameter_list(TypeChecker* checker, ASTNode* expr, const Type
 // codegen-phase re-invocation doesn't append duplicate seeds after the
 // monomorphizer already ran (see reset_comptime_capture).
 static bool record_comptime_call(TypeChecker* checker, const CallExprNode* call, ASTNode* expr,
-                                 const CalleeSignature* sig) {
+                                 CalleeSignature* sig) {
     if (call->comptime_value_arg_count == 0 || !call->function || !sig->callee) {
         return true;
     }
