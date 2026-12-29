@@ -2876,6 +2876,39 @@ static bool check_initializer_type(TypeChecker* checker, const VarDeclNode* var_
     return false;
 }
 
+// One name with an initializer whose type is still an error union has no `try`,
+// no `catch` and no second name, so nothing requires an unwrap at a later use.
+// `var x !int` has no initializer: it is a zero value, and it passes. `v, err :=`
+// keeps the union type here, so the name count must be part of the test. False
+// after a message; the caller then binds poison and not the union.
+static bool check_error_union_handled(TypeChecker* checker, VarDeclNode* var_decl,
+                                      const Type* final_type) {
+    if (var_decl->name_count != 1 || !var_decl->values ||
+        final_type->kind != TYPE_ERROR_UNION) {
+        return true;
+    }
+    // The help binds the user's own name and call text. It stays NULL when the
+    // call text cannot be copied, or at package level: no help beats a
+    // placeholder or code that does not compile. `:=` is illegal at package
+    // level, and the parser rejects `var x, err = f()` there.
+    const char* shown = NULL;
+    char call_text[160];
+    char help[256];
+    // `err` as the user's name gives `err, err := ...`, and an `err` already in
+    // this scope can have another type: no help.
+    if (decl_is_in_function(checker) &&
+        strcmp(var_decl->names[0], "err") != 0 &&
+        !type_name_in_current_scope(checker, "err") &&
+        type_call_help_text(var_decl->values, call_text, sizeof call_text) &&
+        type_help_format(help, sizeof help, "%s, err := %s",
+                         var_decl->names[0], call_text)) {
+        shown = help;
+    }
+    type_error_help(checker, var_decl->base.pos, shown,
+              "error union must be handled: use try, catch, or v, err := destructuring");
+    return false;
+}
+
 int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
     if (!checker || !decl || decl->type != AST_VAR_DECL) return 0;
 
@@ -2908,44 +2941,7 @@ int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
         return 0;
     }
 
-    // P2.8 T4.3 (unhandled error union at the binding): a single-name
-    // binding WITH AN INITIALIZER whose FINAL type is still the raw error
-    // union means the RHS was neither `try` nor `catch` (both unwrap to the
-    // value type before final_type is computed above) nor a 2-name
-    // destructure (that path is name_count==2, handled separately below, and
-    // never reassigns final_type away from TYPE_ERROR_UNION even on its OWN
-    // success — so this check must stay gated on name_count==1 or it would
-    // misfire on a perfectly legitimate `v, err := f()`). Gated on
-    // var_decl->values so a declare-only `var x !int` (no RHS at all — a
-    // zero-initialized union, the Go-style zero-value idiom, and not what
-    // the design doc's "RHS is not try/catch/destructure" phrasing targets)
-    // is left alone. Verified pre-fix: the WITH-initializer form bound
-    // SILENTLY, with no diagnostic at all — every later use of the name
-    // would need its own unwrap that never got enforced.
-    if (var_decl->name_count == 1 && var_decl->values &&
-        final_type->kind == TYPE_ERROR_UNION) {
-        // The help binds the user's own name and call text. It stays NULL when
-        // the call text cannot be copied, or at package level: no help beats
-        // a placeholder or code that does not compile. `:=` is illegal at
-        // package level, and the parser rejects `var x, err = f()` there.
-        const char* shown = NULL;
-        char call_text[160];
-        char help[256];
-        // `err` as the user's name gives `err, err := ...`, and an `err`
-        // already in this scope can have another type: no help.
-        if (decl_is_in_function(checker) &&
-            strcmp(var_decl->names[0], "err") != 0 &&
-            !type_name_in_current_scope(checker, "err") &&
-            type_call_help_text(var_decl->values, call_text, sizeof call_text) &&
-            type_help_format(help, sizeof help, "%s, err := %s",
-                             var_decl->names[0], call_text)) {
-            shown = help;
-        }
-        type_error_help(checker, var_decl->base.pos, shown,
-                  "error union must be handled: use try, catch, or v, err := destructuring");
-        // Poison rather than bind the raw union: a value the checker never
-        // required anyone to unwrap must not silently flow into later
-        // arithmetic/selector checks either (see TYPE_POISON's doc comment).
+    if (!check_error_union_handled(checker, var_decl, final_type)) {
         register_declared_names_after_failure(checker, var_decl, NULL);
         return 0;
     }
