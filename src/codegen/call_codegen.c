@@ -2431,6 +2431,21 @@ static bool lower_strings_call(CodeGenerator* codegen, TypeChecker* checker, AST
     return false;
 }
 
+static bool lower_strconv_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                               const SelectorExprNode* sel, const char* dispatch_pkg,
+                               ValueInfo** result) {
+    if (strcmp(dispatch_pkg, "strconv") == 0 && strcmp(sel->selector, "Itoa") == 0) {
+        *result = codegen_generate_stdlib_call(codegen, checker, expr,
+                                            "goo_int_to_string", TYPE_STRING, 0);
+        return true;
+    }
+    if (strcmp(dispatch_pkg, "strconv") == 0 && strcmp(sel->selector, "Atoi") == 0) {
+        *result = codegen_generate_atoi_call(codegen, checker, expr);
+        return true;
+    }
+    return false;
+}
+
     // Stdlib package calls. The type checker resolves these against a
     // hardcoded symbol table (see stdlib_package_lookup); codegen routes
     // each known call to its runtime backing. This is the deliberate
@@ -2455,15 +2470,7 @@ static bool lower_package_call(CodeGenerator* codegen, TypeChecker* checker, AST
     if (lower_far_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
     if (lower_math_or_qsim_call(codegen, checker, expr, sel, dispatch_pkg, result)) return true;
     if (lower_strings_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
-    if (strcmp(dispatch_pkg, "strconv") == 0 && strcmp(sel->selector, "Itoa") == 0) {
-        *result = codegen_generate_stdlib_call(codegen, checker, expr,
-                                            "goo_int_to_string", TYPE_STRING, 0);
-        return true;
-    }
-    if (strcmp(dispatch_pkg, "strconv") == 0 && strcmp(sel->selector, "Atoi") == 0) {
-        *result = codegen_generate_atoi_call(codegen, checker, expr);
-        return true;
-    }
+    if (lower_strconv_call(codegen, checker, expr, sel, dispatch_pkg, result)) return true;
     if (strcmp(dispatch_pkg, "errors") == 0 && strcmp(sel->selector, "New") == 0) {
         // errors.New(string) -> error. Box the message into a heap goo_error and
         // store its pointer (as i8*) in the nullable error handle.
