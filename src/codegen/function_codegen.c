@@ -3387,6 +3387,304 @@ static bool check_struct_destructure(CodeGenerator* codegen, TypeChecker* checke
 }
 #endif
 
+#if LLVM_AVAILABLE
+// The storage of one name of a declaration: its LLVM type and its alloca, or
+// its global for a package variable.
+typedef struct {
+    const char* name;
+    LLVMTypeRef llvm_type;
+    LLVMValueRef slot;
+} VarStorage;
+
+// Zero-initialize on alloca so `var p Point`
+// (no explicit initializer) behaves like Go's zero value
+// semantics. Without this, struct fields read as garbage
+// from the stack.
+static void store_local_zero(CodeGenerator* codegen, Type* var_type,
+                             LLVMTypeRef llvm_type, LLVMValueRef slot) {
+    if (!var_type || var_type->kind != TYPE_NULLABLE) {
+        codegen_build_store(codegen, LLVMConstNull(llvm_type), slot);
+        return;
+    }
+    // For a `?T` local with no initializer, the Go-style zero value
+    // must be nil ({has_value=0, zero}). That is all zero bits, the
+    // same as LLVMConstNull, but route to the shared null-nullable
+    // builder so the encoding stays in one place. Falls back to
+    // ConstNull if it cannot be built (defensive; should not
+    // happen for valid ?T).
+    LLVMValueRef null_init = codegen_create_nullable_null(
+        codegen, llvm_type, var_type->data.nullable.base_type);
+    if (null_init) {
+        LLVMBuildStore(codegen->builder, null_init, slot);
+    } else {
+        LLVMBuildStore(codegen->builder, LLVMConstNull(llvm_type), slot);
+    }
+}
+
+// Returns the alloca of a local variable, with its zero value when the
+// declaration has no initializer.
+static LLVMValueRef create_local_var(CodeGenerator* codegen, const VarDeclSite* site,
+                                     LLVMTypeRef llvm_type, const char* var_name) {
+    // Closures Task 2: promote to the heap if a nested func literal
+    // captures this declaration (checker-stamped is_captured) — its
+    // slot must outlive this frame.
+    LLVMValueRef slot = codegen_alloc_local_promoted(codegen, llvm_type, var_name,
+                                                     site->node->is_captured);
+    if (slot && !site->node->values) {
+        store_local_zero(codegen, site->type, llvm_type, slot);
+    }
+    return slot;
+}
+
+// Returns the global of a package variable, with its zero initializer.
+static LLVMValueRef create_global_var(CodeGenerator* codegen, TypeChecker* checker,
+                                      const VarDeclSite* site, LLVMTypeRef llvm_type,
+                                      const char* var_name) {
+    // The symbol of a package variable is its name, and C can read it (--target).
+    // A constant that LLVM named first ("str") gives way.
+    LLVMValueRef holder = LLVMGetNamedGlobal(codegen->module, var_name);
+    if (holder && (LLVMGetLinkage(holder) != LLVMExternalLinkage)) {
+        LLVMSetValueName2(holder, "", 0);
+    }
+    // The variables of an imported package get its prefix, as its functions do.
+    // Two packages can have the same name, and C must read the one of main.
+    char* symbol = codegen_symbol_name(codegen, checker, var_name);
+    LLVMValueRef global = LLVMAddGlobal(codegen->module, llvm_type, symbol ? symbol : var_name);
+    free(symbol);
+    Type* var_type = site->type;
+    if (!var_type || var_type->kind != TYPE_NULLABLE) {
+        LLVMSetInitializer(global, LLVMConstNull(llvm_type));
+        return global;
+    }
+    // Same nil-default rule as locals, but globals need a *constant*
+    // initializer, so build {has_value=0, zero_of_base} directly.
+    Type* base_type = var_type->data.nullable.base_type;
+    LLVMTypeRef base_llvm = base_type ? codegen_type_to_llvm(codegen, base_type) : NULL;
+    LLVMValueRef fields[2];
+    fields[0] = codegen_nullable_flag_const(codegen, 1);
+    fields[1] = base_llvm ? LLVMConstNull(base_llvm)
+                          : LLVMConstNull(LLVMInt32TypeInContext(codegen->context));
+    LLVMSetInitializer(global,
+                       LLVMConstStructInContext(codegen->context, fields, 2, 0));
+    return global;
+}
+
+// Queues a module-scope initializer for goo.global_init. Returns 0 after a
+// message.
+static int queue_global_initializer(CodeGenerator* codegen, TypeChecker* checker,
+                                    const VarDeclSite* site, const VarStorage* storage) {
+    if (checker->current_package) {
+        // Defensive boundary (see global_init_should_defer's
+        // header comment): deferral only works for a SINGLE
+        // program-wide goo.global_init, populated exclusively
+        // during main's codegen_generate_program pass. No
+        // current goostd package needs this (every package-
+        // level var is a constant composite literal, which is
+        // not deferred), but a future one might — fail
+        // cleanly here instead of silently colliding with (or
+        // reprocessing stale entries alongside) another
+        // package's goo.global_init.
+        codegen_error(codegen, site->decl->pos,
+            "Package-level variable '%s' in an imported package requires a "
+            "constant initializer (non-constant globals are supported in the "
+            "main package only; per-package init is not yet implemented)",
+            storage->name);
+        return 0;
+    }
+    if (codegen->freestanding) {
+        // Nothing would call goo.global_init, and the variable would
+        // stay zero with no message.
+        codegen_error(codegen, site->decl->pos,
+            "the initialiser of '%s' needs code at start, and a freestanding "
+            "object has no start code", storage->name);
+        return 0;
+    }
+    if (!codegen_defer_global_init(codegen, storage->slot, site->node->values,
+                                   site->type, site->decl->pos)) {
+        codegen_error(codegen, site->decl->pos,
+            "Failed to queue deferred initializer for global '%s'", storage->name);
+        return 0;
+    }
+    return 1;
+}
+
+// Returns the value of the initializer, or NULL.
+//
+// `var b ?T = nil` — intercept here so codegen_generate_null_literal
+// receives the declared ?T type and emits {has_value=0, zero_value}.
+// Without this intercept the generic nil fallback (a void* null pointer)
+// lands in the auto-wrap of the local pipeline and causes an LLVM type
+// mismatch.
+// P2.2 option A: same intercept, widened to a bare (non-?T)
+// pointer/slice/map/channel/function declared type — e.g.
+// `var p *Node = nil` — for the same reason (a slice/func's
+// aggregate representation mismatches the untyped fallback).
+static ValueInfo* generate_initial_value(CodeGenerator* codegen, TypeChecker* checker,
+                                         const VarDeclSite* site) {
+    Type* var_type = site->type;
+    ASTNode* values = site->node->values;
+    if (var_type &&
+        (var_type->kind == TYPE_NULLABLE || type_is_nilable_ref_kind(var_type)) &&
+        values->type == AST_LITERAL &&
+        ((LiteralNode*)values)->literal_type == TOKEN_NIL) {
+        return codegen_generate_null_literal(codegen, checker, var_type);
+    }
+    return codegen_generate_expression(codegen, checker, values);
+}
+
+// Fix round 6 (M-r5b): instance-time enforcement of the
+// array-length compatibility the checker DEFERRED for a
+// comptime-length array initializer (`var b [4]int = a` —
+// type_check_var_decl's comptime_len_deferred). Both types
+// here are instance-real; a genuine mismatch is a clean,
+// instance-named compile failure instead of an invalid-IR
+// store. Mirrors the assignment arm (expression_codegen.c)
+// and the call-argument arm (call_codegen.c) exactly.
+// Returns false after a message.
+static bool comptime_array_lengths_agree(CodeGenerator* codegen, const VarDeclSite* site,
+                                         const ValueInfo* init_value) {
+    const Type* var_type = site->type;
+    const Type* init_type = init_value->goo_type;
+    if (!var_type || !init_type ||
+        var_type->kind != TYPE_ARRAY || init_type->kind != TYPE_ARRAY ||
+        (!var_type->data.array.comptime_length && !init_type->data.array.comptime_length) ||
+        var_type->data.array.length == init_type->data.array.length) {
+        return true;
+    }
+    codegen_error(codegen, site->decl->pos,
+        "cannot initialize [%zu]-length array from [%zu]-length array in comptime instance '%s'",
+        var_type->data.array.length,
+        init_type->data.array.length,
+        codegen->symbol_override ? codegen->symbol_override : "?");
+    return false;
+}
+
+// Stores the initial value in a local, or makes it the initializer of a
+// global. Returns 0 after a message.
+static int store_initial_value(CodeGenerator* codegen, const VarDeclSite* site,
+                               const VarStorage* storage, const ValueInfo* init_value) {
+    if (codegen->current_function) {
+        codegen_build_store(codegen, init_value->llvm_value, storage->slot);
+        return 1;
+    }
+    if (!LLVMIsConstant(init_value->llvm_value)) {
+        codegen_error(codegen, site->decl->pos,
+                      "Global variable '%s' requires constant initializer", storage->name);
+        return 0;
+    }
+    LLVMSetInitializer(storage->slot, init_value->llvm_value);
+    return 1;
+}
+
+// Emits the initializer of one name now, or queues it for goo.global_init.
+// Returns 0 after a message.
+static int generate_var_initializer(CodeGenerator* codegen, TypeChecker* checker,
+                                    const VarDeclSite* site, const VarStorage* storage) {
+    // Task 2 / var-init cluster: a module-scope initializer that
+    // global_init_should_defer flags (anything but a bare
+    // literal/nil or an all-constant composite, plus any non-nil
+    // nullable init) cannot be safely generated now — see that
+    // function's header comment for the SIGSEGV root cause. Queue
+    // it and let codegen_generate_global_init_function evaluate it
+    // later, with a real positioned builder, in a synthesized
+    // goo.global_init() called before user main. The order in
+    // which the type checker finished the declarations becomes the
+    // evaluation order, so `var p = q` before `var q = f()` runs q
+    // first, as Go does. Deviation from Go: a dependency through a
+    // function BODY is not seen (examples/decl_order_probe.goo).
+    if (!codegen->current_function &&
+        global_init_should_defer(codegen, site->node->values, site->type)) {
+        return queue_global_initializer(codegen, checker, site, storage);
+    }
+
+    ValueInfo* init_value = generate_initial_value(codegen, checker, site);
+    if (!init_value) {
+        codegen_error(codegen, site->decl->pos,
+                      "Failed to generate initializer for variable '%s'", storage->name);
+        return 0;
+    }
+    if (!comptime_array_lengths_agree(codegen, site, init_value)) {
+        value_info_free(init_value);
+        return 0;
+    }
+    // Shared local-scope pipeline (lvalue auto-load, nullable
+    // auto-wrap, interface box, width-coerce) — see
+    // codegen_apply_local_init_pipeline. On failure it has already
+    // freed init_value.
+    if (!codegen_apply_local_init_pipeline(codegen, checker, site->type, storage->llvm_type,
+                                           init_value, site->decl->pos)) {
+        return 0;
+    }
+    int stored = store_initial_value(codegen, site, storage, init_value);
+    value_info_free(init_value);
+    return stored;
+}
+
+// Adds the name to the scope of codegen and to the scope of the type checker.
+// Returns 0 after a message.
+static int declare_var_name(CodeGenerator* codegen, TypeChecker* checker,
+                            const VarDeclSite* site, const VarStorage* storage) {
+    VarDeclNode* var_decl = site->node;
+    ValueInfo* value_info = value_info_new(storage->name, storage->slot, site->type);
+    if (!value_info) {
+        codegen_error(codegen, site->decl->pos,
+                      "Failed to create value info for variable '%s'", storage->name);
+        return 0;
+    }
+
+    value_info->is_lvalue = 1;
+    // Mirror the type-checker rule: a var with an explicit declared
+    // type is zero-initialized at codegen alloca time, so it counts
+    // as initialized even without an explicit `= …` initializer.
+    value_info->is_initialized = (var_decl->values != NULL) || (var_decl->type != NULL);
+
+    if (!vscope_add(codegen, value_info)) {
+        codegen_error(codegen, site->decl->pos,
+                      "Failed to add variable '%s' to symbol table", storage->name);
+        value_info_free(value_info);
+        return 0;
+    }
+
+    // Mirror to the type-checker scope so later expressions inside
+    // the function body that re-invoke type_check_* (e.g. via
+    // codegen_generate_binary_expr → type_check_binary_expr) can
+    // resolve this identifier. See function_codegen.c::function_decl
+    // for the broader story on why codegen and type-checker scopes
+    // need to stay in sync.
+    Variable* tv = variable_new(storage->name, site->type, site->decl->pos);
+    if (tv) {
+        tv->is_initialized = value_info->is_initialized;
+        tv->decl_node = (struct ASTNode*)var_decl;  // Closures Task 2
+        scope_add_variable(checker->current_scope, tv);
+    }
+    return 1;
+}
+
+// Emits one name of a normal declaration: its storage, its initial value and
+// its entries in the scopes. Returns 0 after a message.
+static int generate_named_var(CodeGenerator* codegen, TypeChecker* checker,
+                              const VarDeclSite* site, const char* var_name) {
+    VarStorage storage = { var_name, codegen_type_to_llvm(codegen, site->type), NULL };
+    if (!storage.llvm_type) {
+        codegen_error(codegen, site->decl->pos,
+                      "Failed to convert type for variable '%s'", var_name);
+        return 0;
+    }
+    storage.slot = codegen->current_function
+        ? create_local_var(codegen, site, storage.llvm_type, var_name)
+        : create_global_var(codegen, checker, site, storage.llvm_type, var_name);
+    if (!storage.slot) {
+        codegen_error(codegen, site->decl->pos,
+                      "Failed to create storage for variable '%s'", var_name);
+        return 0;
+    }
+    if (site->node->values && !generate_var_initializer(codegen, checker, site, &storage)) {
+        return 0;
+    }
+    return declare_var_name(codegen, checker, site, &storage);
+}
+#endif
+
 int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, decl->pos, "LLVM support not available");
@@ -3418,231 +3716,9 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
         return result;
     }
 
-    // Generate code for each variable (single-LHS path)
     for (size_t i = 0; i < var_decl->name_count; i++) {
-        const char* var_name = var_decl->names[i];
-        
-        // Convert type to LLVM type
-        LLVMTypeRef llvm_type = codegen_type_to_llvm(codegen, var_type);
-        if (!llvm_type) {
-            codegen_error(codegen, decl->pos, "Failed to convert type for variable '%s'", var_name);
+        if (!generate_named_var(codegen, checker, &site, var_decl->names[i])) {
             return 0;
-        }
-        
-        // Create alloca for the variable
-        LLVMValueRef alloca_inst;
-        if (codegen->current_function) {
-            // Local variable. Zero-initialize on alloca so `var p Point`
-            // (no explicit initializer) behaves like Go's zero value
-            // semantics. Without this, struct fields read as garbage
-            // from the stack.
-            // Closures Task 2: promote to the heap if a nested func literal
-            // captures this declaration (checker-stamped is_captured) — its
-            // slot must outlive this frame.
-            alloca_inst = codegen_alloc_local_promoted(codegen, llvm_type, var_name, var_decl->is_captured);
-            if (alloca_inst && !var_decl->values) {
-                // For a `?T` local with no initializer, the Go-style zero value
-                // must be nil ({has_value=0, zero}). That is all zero bits, the
-                // same as LLVMConstNull, but route to the shared null-nullable
-                // builder so the encoding stays in one place. Falls back to
-                // ConstNull if it cannot be built (defensive; should not
-                // happen for valid ?T).
-                if (var_type && var_type->kind == TYPE_NULLABLE) {
-                    LLVMValueRef null_init = codegen_create_nullable_null(
-                        codegen, llvm_type, var_type->data.nullable.base_type);
-                    if (null_init)
-                        LLVMBuildStore(codegen->builder, null_init, alloca_inst);
-                    else
-                        LLVMBuildStore(codegen->builder, LLVMConstNull(llvm_type), alloca_inst);
-                } else {
-                    codegen_build_store(codegen, LLVMConstNull(llvm_type), alloca_inst);
-                }
-            }
-        } else {
-            // The symbol of a package variable is its name, and C can read it (--target).
-            // A constant that LLVM named first ("str") gives way.
-            LLVMValueRef holder = LLVMGetNamedGlobal(codegen->module, var_name);
-            if (holder && (LLVMGetLinkage(holder) != LLVMExternalLinkage)) {
-                LLVMSetValueName2(holder, "", 0);
-            }
-            // The variables of an imported package get its prefix, as its functions do.
-            // Two packages can have the same name, and C must read the one of main.
-            char* symbol = codegen_symbol_name(codegen, checker, var_name);
-            alloca_inst = LLVMAddGlobal(codegen->module, llvm_type, symbol ? symbol : var_name);
-            free(symbol);
-            // Same nil-default rule as locals, but globals need a *constant*
-            // initializer, so build {has_value=0, zero_of_base} directly.
-            if (var_type && var_type->kind == TYPE_NULLABLE) {
-                Type* base_type = var_type->data.nullable.base_type;
-                LLVMTypeRef base_llvm = base_type ? codegen_type_to_llvm(codegen, base_type) : NULL;
-                LLVMValueRef fields[2];
-                fields[0] = codegen_nullable_flag_const(codegen, 1);
-                fields[1] = base_llvm ? LLVMConstNull(base_llvm)
-                                      : LLVMConstNull(LLVMInt32TypeInContext(codegen->context));
-                LLVMSetInitializer(alloca_inst,
-                                   LLVMConstStructInContext(codegen->context, fields, 2, 0));
-            } else {
-                LLVMSetInitializer(alloca_inst, LLVMConstNull(llvm_type));
-            }
-        }
-
-        if (!alloca_inst) {
-            codegen_error(codegen, decl->pos, "Failed to create storage for variable '%s'", var_name);
-            return 0;
-        }
-        
-        // Generate initializer if present
-        if (var_decl->values) {
-            // Task 2 / var-init cluster: a module-scope initializer that
-            // global_init_should_defer flags (anything but a bare
-            // literal/nil or an all-constant composite, plus any non-nil
-            // nullable init) cannot be safely generated now — see that
-            // function's header comment for the SIGSEGV root cause. Queue
-            // it and let codegen_generate_global_init_function evaluate it
-            // later, with a real positioned builder, in a synthesized
-            // goo.global_init() called before user main. The order in
-            // which the type checker finished the declarations becomes the
-            // evaluation order, so `var p = q` before `var q = f()` runs q
-            // first, as Go does. Deviation from Go: a dependency through a
-            // function BODY is not seen (examples/decl_order_probe.goo).
-            if (!codegen->current_function &&
-                global_init_should_defer(codegen, var_decl->values, var_type)) {
-                if (checker->current_package) {
-                    // Defensive boundary (see global_init_should_defer's
-                    // header comment): deferral only works for a SINGLE
-                    // program-wide goo.global_init, populated exclusively
-                    // during main's codegen_generate_program pass. No
-                    // current goostd package needs this (every package-
-                    // level var is a constant composite literal, kept on
-                    // today's path above), but a future one might — fail
-                    // cleanly here instead of silently colliding with (or
-                    // reprocessing stale entries alongside) another
-                    // package's goo.global_init.
-                    codegen_error(codegen, decl->pos,
-                        "Package-level variable '%s' in an imported package requires a "
-                        "constant initializer (non-constant globals are supported in the "
-                        "main package only; per-package init is not yet implemented)",
-                        var_name);
-                    return 0;
-                }
-                if (codegen->freestanding) {
-                    // Nothing would call goo.global_init, and the variable would
-                    // stay zero with no message.
-                    codegen_error(codegen, decl->pos,
-                        "the initialiser of '%s' needs code at start, and a freestanding "
-                        "object has no start code", var_name);
-                    return 0;
-                }
-                if (!codegen_defer_global_init(codegen, alloca_inst, var_decl->values,
-                                               var_type, decl->pos)) {
-                    codegen_error(codegen, decl->pos,
-                        "Failed to queue deferred initializer for global '%s'", var_name);
-                    return 0;
-                }
-            } else {
-                ValueInfo* init_value;
-
-                // `var b ?T = nil` — intercept here so codegen_generate_null_literal
-                // receives the declared ?T type and emits {has_value=0, zero_value}.
-                // Without this intercept the generic nil fallback (a void* null pointer)
-                // lands in the auto-wrap block below and causes an LLVM type mismatch.
-                // P2.2 option A: same intercept, widened to a bare (non-?T)
-                // pointer/slice/map/channel/function declared type — e.g.
-                // `var p *Node = nil` — for the same reason (a slice/func's
-                // aggregate representation mismatches the untyped fallback).
-                if (var_type &&
-                    (var_type->kind == TYPE_NULLABLE || type_is_nilable_ref_kind(var_type)) &&
-                    var_decl->values->type == AST_LITERAL &&
-                    ((LiteralNode*)var_decl->values)->literal_type == TOKEN_NIL) {
-                    init_value = codegen_generate_null_literal(codegen, checker, var_type);
-                } else {
-                    init_value = codegen_generate_expression(codegen, checker, var_decl->values);
-                }
-
-                if (!init_value) {
-                    codegen_error(codegen, decl->pos, "Failed to generate initializer for variable '%s'", var_name);
-                    return 0;
-                }
-
-                // Fix round 6 (M-r5b): instance-time enforcement of the
-                // array-length compatibility the checker DEFERRED for a
-                // comptime-length array initializer (`var b [4]int = a` —
-                // type_check_var_decl's comptime_len_deferred). Both types
-                // here are instance-real; a genuine mismatch is a clean,
-                // instance-named compile failure instead of an invalid-IR
-                // store. Mirrors the assignment arm (expression_codegen.c)
-                // and the call-argument arm (call_codegen.c) exactly.
-                if (var_type && init_value->goo_type &&
-                    var_type->kind == TYPE_ARRAY &&
-                    init_value->goo_type->kind == TYPE_ARRAY &&
-                    (var_type->data.array.comptime_length ||
-                     init_value->goo_type->data.array.comptime_length) &&
-                    var_type->data.array.length != init_value->goo_type->data.array.length) {
-                    codegen_error(codegen, decl->pos,
-                        "cannot initialize [%zu]-length array from [%zu]-length array in comptime instance '%s'",
-                        var_type->data.array.length,
-                        init_value->goo_type->data.array.length,
-                        codegen->symbol_override ? codegen->symbol_override : "?");
-                    value_info_free(init_value);
-                    return 0;
-                }
-
-                // Shared local-scope pipeline (lvalue auto-load, nullable
-                // auto-wrap, interface box, width-coerce) — see
-                // codegen_apply_local_init_pipeline. On failure it has already
-                // freed init_value.
-                if (!codegen_apply_local_init_pipeline(codegen, checker, var_type, llvm_type, init_value, decl->pos)) {
-                    return 0;
-                }
-
-                // Store the initial value
-                if (codegen->current_function) {
-                    codegen_build_store(codegen, init_value->llvm_value, alloca_inst);
-                } else {
-                    // Global initializer
-                    if (LLVMIsConstant(init_value->llvm_value)) {
-                        LLVMSetInitializer(alloca_inst, init_value->llvm_value);
-                    } else {
-                        codegen_error(codegen, decl->pos, "Global variable '%s' requires constant initializer", var_name);
-                        value_info_free(init_value);
-                        return 0;
-                    }
-                }
-
-                value_info_free(init_value);
-            }
-        }
-        
-        // Add to symbol table
-        ValueInfo* value_info = value_info_new(var_name, alloca_inst, var_type);
-        if (!value_info) {
-            codegen_error(codegen, decl->pos, "Failed to create value info for variable '%s'", var_name);
-            return 0;
-        }
-        
-        value_info->is_lvalue = 1;
-        // Mirror the type-checker rule: a var with an explicit declared
-        // type is zero-initialized at codegen alloca time, so it counts
-        // as initialized even without an explicit `= …` initializer.
-        value_info->is_initialized = (var_decl->values != NULL) || (var_decl->type != NULL);
-
-        if (!vscope_add(codegen, value_info)) {
-            codegen_error(codegen, decl->pos, "Failed to add variable '%s' to symbol table", var_name);
-            value_info_free(value_info);
-            return 0;
-        }
-
-        // Mirror to the type-checker scope so later expressions inside
-        // the function body that re-invoke type_check_* (e.g. via
-        // codegen_generate_binary_expr → type_check_binary_expr) can
-        // resolve this identifier. See function_codegen.c::function_decl
-        // for the broader story on why codegen and type-checker scopes
-        // need to stay in sync.
-        Variable* tv = variable_new(var_name, var_type, decl->pos);
-        if (tv) {
-            tv->is_initialized = value_info->is_initialized;
-            tv->decl_node = (struct ASTNode*)var_decl;  // Closures Task 2
-            scope_add_variable(checker->current_scope, tv);
         }
     }
 
