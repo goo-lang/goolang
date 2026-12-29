@@ -1564,8 +1564,8 @@ static void report_no_test_files(const CompilerOptions* options) {
 
 // Collect the TestXxx functions, and reject a Test-named function of
 // the wrong shape. Runs BEFORE type_checker_new() because Task 6's
-// synthesized _testmain.goo has to join `asts` before the marker-
-// seeding loop below walks it.
+// synthesized _testmain.goo has to join `asts` before a later phase
+// reads the imports of each file.
 //
 // Only the _test files are scanned, which is both Go's rule and a
 // consistency requirement: scanning an ordinary package file would
@@ -1760,92 +1760,39 @@ static bool make_test_program(Compilation* c) {
     return append_test_main(c, testmain_src);
 }
 
-static bool compile_file(const char* filename, CompilerOptions* options) {
-    if (options->verbose) {
-        printf("Compiling %s...\n", filename);
-    }
-
-    // P4.5: computed once, used by both the --dump-packages walk and the
-    // real package-compilation walk below.
-    // For a DIRECTORY argument the directory itself is the source dir, so a
-    // sibling `import "./p"` inside it resolves relative to the package, not to
-    // the cwd. For a file argument this is the file's directory, unchanged.
-    Compilation c = { .options = options };
-    if (options->input_is_dir) {
-        snprintf(c.source_dir, sizeof(c.source_dir), "%s", options->input_file);
-    } else {
-        compute_source_dir(filename, c.source_dir, sizeof(c.source_dir));
-    }
-
-    if (!read_entry_files(&c)) {
-        compilation_free(&c);
+// Program dump, parse stage: every file as parsed, no types, no plan.
+// The compilation stops here, as for --dump-packages; the differential gates
+// compare this output between front ends (scripts/frontend_diff.sh).
+static bool write_parse_dump(const Compilation* c) {
+    const CompilerOptions* options = c->options;
+    const char** dump_names = calloc(c->nfiles, sizeof(char*));
+    if (!dump_names) {
         return false;
     }
-
-    if (options->mode == GOO_MODE_TEST) {
-        const bool made = make_test_program(&c);
-        if (!made || c.finished) {
-            compilation_free(&c);
-            return made;
-        }
+    for (size_t fi = 0; fi < c->nfiles; fi++) {
+        dump_names[fi] = fi < options->input_file_count ? options->input_files[fi] : kTestMainName;
     }
-
-    // Program dump, parse stage: every file as parsed, no types, no plan.
-    // Short-circuits like --dump-packages below; the differential gates
-    // compare this output between front ends (scripts/frontend_diff.sh).
-    if (options->emit_ast_json) {
-        const char** dump_names = calloc(c.nfiles, sizeof(char*));
-        if (!dump_names) { compilation_free(&c); return false; }
-        for (size_t fi = 0; fi < c.nfiles; fi++) {
-            dump_names[fi] = fi < options->input_file_count ? options->input_files[fi] : kTestMainName;
-        }
-        int dump_rc = program_dump_write(stdout, c.asts, dump_names, c.nfiles, NULL, PROGRAM_DUMP_PARSE);
-        free(dump_names);
-        if (dump_rc != 0) {
-            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "%s", jw_error_message(dump_rc));
-            compilation_free(&c);
-            return false;
-        }
-        compilation_free(&c);
-        return true;
-    }
-    // Hidden debug flag: walk the import graph from main and print the
-    // resolved packages in topological order (leaves first), then "main".
-    // Short-circuits before type-checking/codegen — packages are not yet
-    // fed into later phases (Tasks 4/5). `ast` (main) was snapshotted above,
-    // so the walk clobbering global ast_root is harmless.
-    if (options->dump_packages) {
-        bool ok = dump_package_graph((ProgramNode*)c.asts[0], c.source_dir);
-        compilation_free(&c);
-        return ok;
-    }
-
-    // Phase 3: Type Checking
-    if (options->verbose) {
-        printf("Phase 3: Type checking...\n");
-    }
-    
-    c.checker = type_checker_new();
-    TypeChecker* type_checker = c.checker;
-    if (!type_checker) {
-        compilation_free(&c);
+    int dump_rc = program_dump_write(stdout, c->asts, dump_names, c->nfiles, NULL, PROGRAM_DUMP_PARSE);
+    free(dump_names);
+    if (dump_rc != 0) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "%s", jw_error_message(dump_rc));
         return false;
     }
-    
+    return true;
+}
+
 #if LLVM_AVAILABLE
-    // stdlib Phase 0 (Task 5): create the output module and compile the packages
-    // main imports BEFORE main is type-checked, so main can resolve cross-package
-    // selectors (e.g. mypkg.Double) against the real exported signatures that
-    // package compilation publishes into pkg->exports.
-    c.codegen = codegen_new(basename(options->output_file));
-    CodeGenerator* codegen = c.codegen;
+// Creates c->codegen and gives it the options that lowering and linking read.
+static bool make_code_generator(Compilation* c) {
+    const CompilerOptions* options = c->options;
+    c->codegen = codegen_new(basename(options->output_file));
+    CodeGenerator* codegen = c->codegen;
     if (!codegen) {
-        compilation_free(&c);
         return false;
     }
 
     // P3.10: opt_level travels on the codegen object itself (needed by both
-    // codegen_optimize below and the target-machine mapping inside
+    // codegen_optimize and the target-machine mapping inside
     // codegen_emit_executable) rather than being threaded through call sites.
     codegen->opt_level = options->opt_level;
     codegen->emit_qir = options->emit_qir ? 1 : 0;
@@ -1863,140 +1810,184 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
     codegen->link_flag_count = (size_t)options->link_flag_count;
     if ((options->target_cpu != NULL) &&
         !codegen_set_target_cpu(codegen, options->target_cpu)) {
-        compilation_free(&c);
         return false;
     }
     if (options->freestanding != NULL) {
         freestanding_select(codegen, options->freestanding);
     }
     // Before the first declaration, because lowering asks for the size of types.
-    if (!codegen_initialize_target(codegen)) {
-        compilation_free(&c);
-        return false;
-    }
+    return codegen_initialize_target(codegen);
+}
 
-    // stdlib Phase 0 (Task 4): if main imports non-shim packages, resolve+parse
-    // them (topological, leaves-first) and compile each INTO THIS module before
-    // main, so their exported functions exist under their mangled symbols. With
-    // no such imports the graph is empty, compile_resolved_packages' loop never
-    // runs, and main's codegen below is byte-identical to the no-import path.
-    // (`ast` — main — was snapshotted above, so the walk clobbering global
-    // ast_root while parsing sub-packages is harmless.)
-    {
-        PkgGraph pkg_graph;
-        memset(&pkg_graph, 0, sizeof(pkg_graph));
-        pkg_graph.source_dir = c.source_dir;
-        bool pkgs_ok = true;
-        for (size_t fi = 0; pkgs_ok && fi < c.nfiles; fi++) {
-            pkgs_ok = (walk_program_imports(&pkg_graph,
-                                            ((ProgramNode*)c.asts[fi])->imports) == 0);
-        }
-        pkgs_ok = pkgs_ok
-            && compile_resolved_packages(&pkg_graph, type_checker, codegen);
-        pkg_graph_free(&pkg_graph);
-        if (!pkgs_ok) {
-            compilation_free(&c);
-            return false;
-        }
+// stdlib Phase 0 (Task 4): if main imports non-shim packages, resolve+parse
+// them (topological, leaves-first) and compile each INTO THIS module before
+// main, so their exported functions exist under their mangled symbols. With
+// no such imports the graph is empty, compile_resolved_packages' loop never
+// runs, and main's codegen is byte-identical to the no-import path.
+// (The entry ASTs are already in c->asts, so the walk clobbering global
+// ast_root while parsing sub-packages is harmless.)
+static bool compile_imported_packages(const Compilation* c) {
+    PkgGraph pkg_graph;
+    memset(&pkg_graph, 0, sizeof(pkg_graph));
+    pkg_graph.source_dir = c->source_dir;
+    bool pkgs_ok = true;
+    for (size_t fi = 0; pkgs_ok && fi < c->nfiles; fi++) {
+        pkgs_ok = (walk_program_imports(&pkg_graph,
+                                        ((ProgramNode*)c->asts[fi])->imports) == 0);
     }
+    pkgs_ok = pkgs_ok
+        && compile_resolved_packages(&pkg_graph, c->checker, c->codegen);
+    pkg_graph_free(&pkg_graph);
+    return pkgs_ok;
+}
 #endif
 
-    // Phase 3: Type Checking (main). Runs AFTER package compilation so that a
-    // cross-package selector like `mypkg.Double(21)` resolves against the real
-    // exported signature published into pkg->exports above. With no non-shim
-    // imports the packages block is a no-op and this stays byte-identical.
-    if (!type_check_program_files(type_checker, c.asts, c.nfiles)) {
-        compilation_free(&c);
+// Phase 3, first part: the type checker, the output module and the packages
+// that the entry package imports.
+static bool make_checker(Compilation* c) {
+    if (c->options->verbose) {
+        printf("Phase 3: Type checking...\n");
+    }
+
+    c->checker = type_checker_new();
+    if (!c->checker) {
         return false;
     }
 
-    if (options->check_fpga) {
-        bool fpga_ok = true;
-        for (size_t fi = 0; fi < c.nfiles; fi++) {
-            if (!fpga_check_program(type_checker, c.asts[fi], 1)) {
+#if LLVM_AVAILABLE
+    // stdlib Phase 0 (Task 5): create the output module and compile the packages
+    // main imports BEFORE main is type-checked, so main can resolve cross-package
+    // selectors (e.g. mypkg.Double) against the real exported signatures that
+    // package compilation publishes into pkg->exports.
+    return make_code_generator(c) && compile_imported_packages(c);
+#else
+    return true;
+#endif
+}
+
+// Phase 3: Type Checking (main). Runs AFTER package compilation so that a
+// cross-package selector like `mypkg.Double(21)` resolves against the real
+// exported signature published into pkg->exports. With no non-shim
+// imports the package compilation is a no-op and this stays byte-identical.
+static bool check_program(const Compilation* c) {
+    if (!type_check_program_files(c->checker, c->asts, c->nfiles)) {
+        return false;
+    }
+
+    bool fpga_ok = true;
+    if (c->options->check_fpga) {
+        for (size_t fi = 0; fi < c->nfiles; fi++) {
+            if (!fpga_check_program(c->checker, c->asts[fi], 1)) {
                 fpga_ok = false;
             }
         }
-        if (!fpga_ok) {
-            compilation_free(&c);
-            return false;
-        }
     }
+    return fpga_ok;
+}
 
-    // Program dump, typed stage: every file as checked, type ids + one
-    // release plan per file. Short-circuits before codegen -- the dump needs
-    // no LLVM and no output file -- so it returns here.
-    if (options->emit_program) {
-        const char** dump_names = calloc(c.nfiles, sizeof(char*));
-        if (!dump_names) {
-            compilation_free(&c);
-            return false;
-        }
-        for (size_t fi = 0; fi < c.nfiles; fi++) {
-            dump_names[fi] = fi < options->input_file_count ? options->input_files[fi] : kTestMainName;
-        }
-        // Same plan codegen would build (codegen.c:378-384), built here so
-        // the dump needs no LLVM and no output file. GOO_ARC_RELEASE=0
-        // yields NULL plans, emitted as null -- the kill switch is visible
-        // in the dump.
-        ReleasePlan** plans = calloc(c.nfiles, sizeof(ReleasePlan*));
-        if (!plans) {
-            free(dump_names);
-            compilation_free(&c);
-            return false;
-        }
-        const char* arc_off = getenv("GOO_ARC_RELEASE");
-        if (!(arc_off && strcmp(arc_off, "0") == 0)) {
-            for (size_t fi = 0; fi < c.nfiles; fi++) plans[fi] = release_plan_analyze(c.asts[fi]);
-        }
-        int dump_rc = program_dump_write(stdout, c.asts, dump_names, c.nfiles, plans, PROGRAM_DUMP_TYPED);
-        for (size_t fi = 0; fi < c.nfiles; fi++) if (plans[fi]) release_plan_free(plans[fi]);
-        free(plans);
+// Program dump, typed stage: every file as checked, type ids + one
+// release plan per file. The compilation stops here -- the dump needs
+// no LLVM and no output file.
+static bool write_typed_dump(const Compilation* c) {
+    const CompilerOptions* options = c->options;
+    const char** dump_names = calloc(c->nfiles, sizeof(char*));
+    if (!dump_names) {
+        return false;
+    }
+    for (size_t fi = 0; fi < c->nfiles; fi++) {
+        dump_names[fi] = fi < options->input_file_count ? options->input_files[fi] : kTestMainName;
+    }
+    // Same plan codegen would build (codegen.c:378-384), built here so
+    // the dump needs no LLVM and no output file. GOO_ARC_RELEASE=0
+    // yields NULL plans, emitted as null -- the kill switch is visible
+    // in the dump.
+    ReleasePlan** plans = calloc(c->nfiles, sizeof(ReleasePlan*));
+    if (!plans) {
         free(dump_names);
-        if (dump_rc != 0) {
-            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "%s", jw_error_message(dump_rc));
-            compilation_free(&c);
-            return false;
-        }
-        compilation_free(&c);
-        return true;
+        return false;
     }
+    const char* arc_off = getenv("GOO_ARC_RELEASE");
+    if (!(arc_off && strcmp(arc_off, "0") == 0)) {
+        for (size_t fi = 0; fi < c->nfiles; fi++) {
+            plans[fi] = release_plan_analyze(c->asts[fi]);
+        }
+    }
+    int dump_rc = program_dump_write(stdout, c->asts, dump_names, c->nfiles, plans, PROGRAM_DUMP_TYPED);
+    for (size_t fi = 0; fi < c->nfiles; fi++) {
+        if (plans[fi]) {
+            release_plan_free(plans[fi]);
+        }
+    }
+    free(plans);
+    free(dump_names);
+    if (dump_rc != 0) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "%s", jw_error_message(dump_rc));
+        return false;
+    }
+    return true;
+}
 
-    // Phase 4: Code Generation
-    if (options->verbose) {
+// Phase 4: generates the code of the entry package into c->codegen.
+static bool generate_code(const Compilation* c) {
+    if (c->options->verbose) {
         printf("Phase 4: Code generation...\n");
     }
 
 #if LLVM_AVAILABLE
-    // Generate code for main
+    CodeGenerator* codegen = c->codegen;
+    TypeChecker* type_checker = c->checker;
     bool main_cg_ok = true;
-    for (size_t fi = 0; main_cg_ok && fi < c.nfiles; fi++) {
+    for (size_t fi = 0; main_cg_ok && fi < c->nfiles; fi++) {
         main_cg_ok = codegen_predeclare_functions(codegen, type_checker,
-                                                  ((ProgramNode*)c.asts[fi])->decls);
+                                                  ((ProgramNode*)c->asts[fi])->decls);
     }
     // Const and var declarations of every file before any function body, in
-    // dependency order, for the reason given at the package loop above.
+    // dependency order, for the reason that compile_resolved_packages gives.
     if (main_cg_ok) {
-        main_cg_ok = codegen_generate_unit_value_decls(codegen, type_checker, c.asts, c.nfiles);
+        main_cg_ok = codegen_generate_unit_value_decls(codegen, type_checker, c->asts, c->nfiles);
     }
-    for (size_t fi = 0; main_cg_ok && fi < c.nfiles; fi++) {
-        main_cg_ok = codegen_generate_program(codegen, type_checker, c.asts[fi]);
+    for (size_t fi = 0; main_cg_ok && fi < c->nfiles; fi++) {
+        main_cg_ok = codegen_generate_program(codegen, type_checker, c->asts[fi]);
     }
     main_cg_ok = main_cg_ok && codegen_fill_interface_rows(codegen, type_checker);
-    if (options->freestanding != NULL) {
-        main_cg_ok = main_cg_ok && freestanding_prepare(codegen, type_checker, c.asts, c.nfiles);
+    if (c->options->freestanding != NULL) {
+        main_cg_ok = main_cg_ok && freestanding_prepare(codegen, type_checker, c->asts, c->nfiles);
     }
-    if (!main_cg_ok) {
-        compilation_free(&c);
+    return main_cg_ok;
+#else
+    return true;
+#endif
+}
+
+#if LLVM_AVAILABLE
+static bool write_executable(const Compilation* c) {
+    const CompilerOptions* options = c->options;
+    if (!codegen_emit_executable(c->codegen, options->output_file)) {
         return false;
     }
+
+    // Make executable
+    chmod(options->output_file, 0755);
+
+    if (options->verbose) {
+        printf("Executable written to: %s\n", options->output_file);
+    }
+    return true;
+}
+#endif
+
+// The optimiser, then the one output that the options select.
+static bool write_output(const Compilation* c) {
+#if LLVM_AVAILABLE
+    const CompilerOptions* options = c->options;
+    CodeGenerator* codegen = c->codegen;
+    TypeChecker* type_checker = c->checker;
 
     // P3.10: run the new-PM optimization pipeline (no-op at opt_level 0 —
     // byte-identical contract) BEFORE either emit path, so --emit-llvm shows
     // the optimized IR too — that's how the differential (-O0 vs -O2 IR)
     // gate observes optimization actually happening.
     if (!codegen_optimize(codegen, options->opt_level)) {
-        compilation_free(&c);
         return false;
     }
 
@@ -2004,24 +1995,21 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
     // produces NO executable (pre-fix, an always-true conditional wrote the
     // ELF to the -o path and the IR to <path>.ll).
     if (options->emit_qasm3) {
-        if (!codegen_emit_qasm3(codegen, type_checker, c.asts[0], options->output_file)) {
-            compilation_free(&c);
+        if (!codegen_emit_qasm3(codegen, type_checker, c->asts[0], options->output_file)) {
             return false;
         }
         if (options->verbose) {
             printf("OpenQASM 3.0 written to: %s\n", options->output_file);
         }
     } else if (options->emit_mlir) {
-        if (!codegen_emit_mlir(codegen, type_checker, c.asts[0], options->output_file)) {
-            compilation_free(&c);
+        if (!codegen_emit_mlir(codegen, type_checker, c->asts[0], options->output_file)) {
             return false;
         }
         if (options->verbose) {
             printf("CIRCT MLIR written to: %s\n", options->output_file);
         }
     } else if (options->emit_sv) {
-        if (!codegen_emit_sv(codegen, type_checker, c.asts[0], options->output_file)) {
-            compilation_free(&c);
+        if (!codegen_emit_sv(codegen, type_checker, c->asts[0], options->output_file)) {
             return false;
         }
         if (options->verbose) {
@@ -2029,7 +2017,6 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
         }
     } else if (options->emit_llvm_ir) {
         if (!codegen_emit_llvm_ir(codegen, options->output_file)) {
-            compilation_free(&c);
             return false;
         }
         if (options->verbose) {
@@ -2037,39 +2024,80 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
         }
     } else if (options->freestanding != NULL) {
         if (!codegen_emit_object_file(codegen, options->output_file)) {
-            compilation_free(&c);
             return false;
         }
         if (options->verbose) {
             printf("Object written to: %s\n", options->output_file);
         }
     } else {
-        if (!codegen_emit_executable(codegen, options->output_file)) {
-            compilation_free(&c);
-            return false;
-        }
-
-        // Make executable
-        chmod(options->output_file, 0755);
-
-        if (options->verbose) {
-            printf("Executable written to: %s\n", options->output_file);
-        }
+        return write_executable(c);
     }
-
 #else
     // Fallback: interpreter mode
     diag_emit(DIAG_WARNING, kNoPos, NULL, "Install LLVM to enable code generation",
               "LLVM not available, cannot generate native code");
-    
+
     // For now, just validate the program
-    if (options->verbose) {
+    if (c->options->verbose) {
         printf("Program validated successfully (interpreter mode)\n");
     }
 #endif
-    
-    compilation_free(&c);
     return true;
+}
+
+// The phases of one compilation, in order. A phase that returns false gave its
+// message.
+static bool run_phases(Compilation* c) {
+    const CompilerOptions* options = c->options;
+    if (!read_entry_files(c)) {
+        return false;
+    }
+    if (options->mode == GOO_MODE_TEST) {
+        const bool made = make_test_program(c);
+        if (!made || c->finished) {
+            return made;
+        }
+    }
+    if (options->emit_ast_json) {
+        return write_parse_dump(c);
+    }
+    // Hidden debug flag: walk the import graph from main and print the
+    // resolved packages in topological order (leaves first), then "main".
+    // It stops before type-checking/codegen — packages are not yet
+    // fed into later phases (Tasks 4/5). The entry ASTs are already in
+    // c->asts, so the walk clobbering global ast_root is harmless.
+    if (options->dump_packages) {
+        return dump_package_graph((ProgramNode*)c->asts[0], c->source_dir);
+    }
+    if (!make_checker(c) || !check_program(c)) {
+        return false;
+    }
+    if (options->emit_program) {
+        return write_typed_dump(c);
+    }
+    return generate_code(c) && write_output(c);
+}
+
+static bool compile_file(const char* filename, CompilerOptions* options) {
+    if (options->verbose) {
+        printf("Compiling %s...\n", filename);
+    }
+
+    // P4.5: computed once, used by both the --dump-packages walk and the
+    // real package-compilation walk below.
+    // For a DIRECTORY argument the directory itself is the source dir, so a
+    // sibling `import "./p"` inside it resolves relative to the package, not to
+    // the cwd. For a file argument this is the file's directory, unchanged.
+    Compilation c = { .options = options };
+    if (options->input_is_dir) {
+        snprintf(c.source_dir, sizeof(c.source_dir), "%s", options->input_file);
+    } else {
+        compute_source_dir(filename, c.source_dir, sizeof(c.source_dir));
+    }
+
+    const bool ok = run_phases(&c);
+    compilation_free(&c);
+    return ok;
 }
 
 // P5.1: run the compiled program via fork/execv — no shell, so paths with
