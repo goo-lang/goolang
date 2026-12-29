@@ -458,6 +458,114 @@ static void lexer_close_bracket(Lexer* lexer) {
     }
 }
 
+// One operator or punctuation mark.
+typedef struct {
+    const char* text;
+    TokenType type;
+} LexerOperator;
+
+// The lexer takes the longest operator at its position, so a longer text must
+// come before each text that is its prefix.
+static const LexerOperator lexer_operators[] = {
+    {"<<=", TOKEN_LSHIFT_ASSIGN},
+    {">>=", TOKEN_RSHIFT_ASSIGN},
+    // Go's bit-clear operator `&^` (AND NOT) and its assignment. One token each,
+    // so `&^` does not split into `&` then unary `^`.
+    {"&^=", TOKEN_AND_NOT_ASSIGN},
+    {"...", TOKEN_ELLIPSIS},
+    // Two dots without a third are an error. The text is the error message.
+    {"..", TOKEN_ERROR},
+    {":=", TOKEN_SHORT_ASSIGN},
+    {"++", TOKEN_INCREMENT},
+    {"+=", TOKEN_PLUS_ASSIGN},
+    {"--", TOKEN_DECREMENT},
+    {"-=", TOKEN_MINUS_ASSIGN},
+    {"*=", TOKEN_MUL_ASSIGN},
+    {"/=", TOKEN_DIV_ASSIGN},
+    {"%=", TOKEN_MOD_ASSIGN},
+    {"==", TOKEN_EQ},
+    // `=>` (fat arrow): the value-yielding catch fallback form, `f() catch => -1`
+    // (P2.9). One token, so `catch =` followed by `>` can never split into
+    // ASSIGN then GT.
+    {"=>", TOKEN_FAT_ARROW},
+    {"!=", TOKEN_NE},
+    {"<=", TOKEN_LE},
+    {"<<", TOKEN_LSHIFT},
+    {"<-", TOKEN_ARROW},
+    {">=", TOKEN_GE},
+    {">>", TOKEN_RSHIFT},
+    {"&&", TOKEN_AND},
+    {"&^", TOKEN_AND_NOT},
+    {"&=", TOKEN_AND_ASSIGN},
+    {"||", TOKEN_OR},
+    {"|=", TOKEN_OR_ASSIGN},
+    {"^=", TOKEN_XOR_ASSIGN},
+    {"(", TOKEN_LPAREN},
+    {")", TOKEN_RPAREN},
+    {"{", TOKEN_LBRACE},
+    {"}", TOKEN_RBRACE},
+    {"[", TOKEN_LBRACKET},
+    {"]", TOKEN_RBRACKET},
+    {";", TOKEN_SEMICOLON},
+    {",", TOKEN_COMMA},
+    {":", TOKEN_COLON},
+    {"~", TOKEN_BIT_NOT},
+    {"?", TOKEN_QUESTION},
+    {"@", TOKEN_DEREF},
+    {"+", TOKEN_PLUS},
+    {"-", TOKEN_MINUS},
+    {"*", TOKEN_MULTIPLY},
+    {"/", TOKEN_DIVIDE},
+    {"%", TOKEN_MODULO},
+    {"=", TOKEN_ASSIGN},
+    {"!", TOKEN_BANG},
+    {"<", TOKEN_LT},
+    {">", TOKEN_GT},
+    {"&", TOKEN_BIT_AND},
+    {"|", TOKEN_BIT_OR},
+    {"^", TOKEN_BIT_XOR},
+    {".", TOKEN_DOT},
+};
+
+// The first entry of the table that the input at the lexer starts with, or NULL.
+// strncmp stops at the zero byte that ends the input, so it reads nothing after
+// that byte.
+static const LexerOperator* lexer_find_operator(const Lexer* lexer) {
+    const size_t count = sizeof(lexer_operators) / sizeof(lexer_operators[0]);
+    for (size_t i = 0; i < count; i++) {
+        const char* text = lexer_operators[i].text;
+        // The first byte rejects most entries without a call.
+        if (text[0] == lexer->ch &&
+            strncmp(&lexer->input[lexer->position], text, strlen(text)) == 0) {
+            return &lexer_operators[i];
+        }
+    }
+    return NULL;
+}
+
+// Keeps the ASI stack. Call it before prev_token_type changes to the bracket.
+static void lexer_track_bracket(Lexer* lexer, TokenType type) {
+    if (type == TOKEN_LPAREN) {
+        lexer_open_bracket(lexer, lexer->prev_token_type == TOKEN_VAR);
+    } else if (type == TOKEN_LBRACE) {
+        lexer_open_bracket(lexer, lexer->prev_token_type == TOKEN_STRUCT ||
+                                  lexer->prev_token_type == TOKEN_INTERFACE);
+    } else if (type == TOKEN_RPAREN || type == TOKEN_RBRACE) {
+        lexer_close_bracket(lexer);
+    } else {
+        // The other marks do not change the stack.
+    }
+}
+
+static Token* lexer_operator_token(Lexer* lexer, const LexerOperator* op, Position pos) {
+    const size_t length = strlen(op->text);
+    lexer_track_bracket(lexer, op->type);
+    for (size_t i = 0; i < length; i++) {
+        lexer_read_char(lexer);
+    }
+    return token_new(op->type, op->text, length, pos);
+}
+
 Token* lexer_next_token(Lexer* lexer) {
     // A loop and not recursion: a long run of blank lines or of comments
     // overflowed the stack.
@@ -487,281 +595,6 @@ Token* lexer_next_token(Lexer* lexer) {
                 }
                 continue;
             }
-
-            // Single character tokens
-            case '(':
-                token = token_new(TOKEN_LPAREN, "(", 1, current_pos);
-                lexer_open_bracket(lexer, lexer->prev_token_type == TOKEN_VAR);
-                lexer_read_char(lexer);
-                break;
-            case ')':
-                token = token_new(TOKEN_RPAREN, ")", 1, current_pos);
-                lexer_close_bracket(lexer);
-                lexer_read_char(lexer);
-                break;
-            case '{':
-                token = token_new(TOKEN_LBRACE, "{", 1, current_pos);
-                lexer_open_bracket(lexer, lexer->prev_token_type == TOKEN_STRUCT ||
-                                          lexer->prev_token_type == TOKEN_INTERFACE);
-                lexer_read_char(lexer);
-                break;
-            case '}':
-                token = token_new(TOKEN_RBRACE, "}", 1, current_pos);
-                lexer_close_bracket(lexer);
-                lexer_read_char(lexer);
-                break;
-            case '[':
-                token = token_new(TOKEN_LBRACKET, "[", 1, current_pos);
-                lexer_read_char(lexer);
-                break;
-            case ']':
-                token = token_new(TOKEN_RBRACKET, "]", 1, current_pos);
-                lexer_read_char(lexer);
-                break;
-            case ';':
-                token = token_new(TOKEN_SEMICOLON, ";", 1, current_pos);
-                lexer_read_char(lexer);
-                break;
-            case ',':
-                token = token_new(TOKEN_COMMA, ",", 1, current_pos);
-                lexer_read_char(lexer);
-                break;
-            case ':':
-                if (lexer_peek_char(lexer) == '=') {
-                    lexer_read_char(lexer);
-                    lexer_read_char(lexer);
-                    token = token_new(TOKEN_SHORT_ASSIGN, ":=", 2, current_pos);
-                } else {
-                    token = token_new(TOKEN_COLON, ":", 1, current_pos);
-                    lexer_read_char(lexer);
-                }
-                break;
-            case '~':
-                token = token_new(TOKEN_BIT_NOT, "~", 1, current_pos);
-                lexer_read_char(lexer);
-                break;
-            case '?':
-                token = token_new(TOKEN_QUESTION, "?", 1, current_pos);
-                lexer_read_char(lexer);
-                break;
-            case '@':
-                token = token_new(TOKEN_DEREF, "@", 1, current_pos);
-                lexer_read_char(lexer);
-                break;
-
-            // Multi-character operators
-            case '+':
-                if (lexer_peek_char(lexer) == '+') {
-                    lexer_read_char(lexer);
-                    lexer_read_char(lexer);
-                    token = token_new(TOKEN_INCREMENT, "++", 2, current_pos);
-                } else if (lexer_peek_char(lexer) == '=') {
-                    lexer_read_char(lexer);
-                    lexer_read_char(lexer);
-                    token = token_new(TOKEN_PLUS_ASSIGN, "+=", 2, current_pos);
-                } else {
-                    token = token_new(TOKEN_PLUS, "+", 1, current_pos);
-                    lexer_read_char(lexer);
-                }
-                break;
-
-            case '-':
-                if (lexer_peek_char(lexer) == '-') {
-                    lexer_read_char(lexer);
-                    lexer_read_char(lexer);
-                    token = token_new(TOKEN_DECREMENT, "--", 2, current_pos);
-                } else if (lexer_peek_char(lexer) == '=') {
-                    lexer_read_char(lexer);
-                    lexer_read_char(lexer);
-                    token = token_new(TOKEN_MINUS_ASSIGN, "-=", 2, current_pos);
-                } else {
-                    token = token_new(TOKEN_MINUS, "-", 1, current_pos);
-                    lexer_read_char(lexer);
-                }
-                break;
-
-            case '*':
-                if (lexer_peek_char(lexer) == '=') {
-                    lexer_read_char(lexer);
-                    lexer_read_char(lexer);
-                    token = token_new(TOKEN_MUL_ASSIGN, "*=", 2, current_pos);
-                } else {
-                    token = token_new(TOKEN_MULTIPLY, "*", 1, current_pos);
-                    lexer_read_char(lexer);
-                }
-                break;
-
-            case '/':
-                if (lexer_peek_char(lexer) == '=') {
-                    lexer_read_char(lexer);
-                    lexer_read_char(lexer);
-                    token = token_new(TOKEN_DIV_ASSIGN, "/=", 2, current_pos);
-                } else {
-                    token = token_new(TOKEN_DIVIDE, "/", 1, current_pos);
-                    lexer_read_char(lexer);
-                }
-                break;
-
-            case '%':
-                if (lexer_peek_char(lexer) == '=') {
-                    lexer_read_char(lexer);
-                    lexer_read_char(lexer);
-                    token = token_new(TOKEN_MOD_ASSIGN, "%=", 2, current_pos);
-                } else {
-                    token = token_new(TOKEN_MODULO, "%", 1, current_pos);
-                    lexer_read_char(lexer);
-                }
-                break;
-
-            case '=':
-                if (lexer_peek_char(lexer) == '=') {
-                    lexer_read_char(lexer);
-                    lexer_read_char(lexer);
-                    token = token_new(TOKEN_EQ, "==", 2, current_pos);
-                } else if (lexer_peek_char(lexer) == '>') {
-                    // `=>` (fat arrow): the value-yielding catch fallback form,
-                    // `f() catch => -1` (P2.9). Lexed as one token so `catch =`
-                    // followed by `>` can never split into ASSIGN then GT.
-                    lexer_read_char(lexer);
-                    lexer_read_char(lexer);
-                    token = token_new(TOKEN_FAT_ARROW, "=>", 2, current_pos);
-                } else {
-                    token = token_new(TOKEN_ASSIGN, "=", 1, current_pos);
-                    lexer_read_char(lexer);
-                }
-                break;
-
-            case '!':
-                if (lexer_peek_char(lexer) == '=') {
-                    lexer_read_char(lexer);
-                    lexer_read_char(lexer);
-                    token = token_new(TOKEN_NE, "!=", 2, current_pos);
-                } else {
-                    token = token_new(TOKEN_BANG, "!", 1, current_pos);
-                    lexer_read_char(lexer);
-                }
-                break;
-
-            case '<':
-                if (lexer_peek_char(lexer) == '=') {
-                    lexer_read_char(lexer);
-                    lexer_read_char(lexer);
-                    token = token_new(TOKEN_LE, "<=", 2, current_pos);
-                } else if (lexer_peek_char(lexer) == '<') {
-                    lexer_read_char(lexer);
-                    if (lexer_peek_char(lexer) == '=') {
-                        lexer_read_char(lexer);
-                        lexer_read_char(lexer);
-                        token = token_new(TOKEN_LSHIFT_ASSIGN, "<<=", 3, current_pos);
-                    } else {
-                        lexer_read_char(lexer);
-                        token = token_new(TOKEN_LSHIFT, "<<", 2, current_pos);
-                    }
-                } else if (lexer_peek_char(lexer) == '-') {
-                    lexer_read_char(lexer);
-                    lexer_read_char(lexer);
-                    token = token_new(TOKEN_ARROW, "<-", 2, current_pos);
-                } else {
-                    token = token_new(TOKEN_LT, "<", 1, current_pos);
-                    lexer_read_char(lexer);
-                }
-                break;
-
-            case '>':
-                if (lexer_peek_char(lexer) == '=') {
-                    lexer_read_char(lexer);
-                    lexer_read_char(lexer);
-                    token = token_new(TOKEN_GE, ">=", 2, current_pos);
-                } else if (lexer_peek_char(lexer) == '>') {
-                    lexer_read_char(lexer);
-                    if (lexer_peek_char(lexer) == '=') {
-                        lexer_read_char(lexer);
-                        lexer_read_char(lexer);
-                        token = token_new(TOKEN_RSHIFT_ASSIGN, ">>=", 3, current_pos);
-                    } else {
-                        lexer_read_char(lexer);
-                        token = token_new(TOKEN_RSHIFT, ">>", 2, current_pos);
-                    }
-                } else {
-                    token = token_new(TOKEN_GT, ">", 1, current_pos);
-                    lexer_read_char(lexer);
-                }
-                break;
-
-            case '&':
-                switch (lexer_peek_char(lexer)) {
-                    case '&':
-                        lexer_read_char(lexer);
-                        lexer_read_char(lexer);
-                        token = token_new(TOKEN_AND, "&&", 2, current_pos);
-                        break;
-                    case '^':
-                        // Go's bit-clear operator `&^` (AND NOT). Lexed as one token so
-                        // it does not split into `&` then unary `^`.
-                        lexer_read_char(lexer);
-                        lexer_read_char(lexer);
-                        if (lexer->ch == '=') {
-                            lexer_read_char(lexer);
-                            token = token_new(TOKEN_AND_NOT_ASSIGN, "&^=", 3, current_pos);
-                        } else {
-                            token = token_new(TOKEN_AND_NOT, "&^", 2, current_pos);
-                        }
-                        break;
-                    case '=':
-                        lexer_read_char(lexer);
-                        lexer_read_char(lexer);
-                        token = token_new(TOKEN_AND_ASSIGN, "&=", 2, current_pos);
-                        break;
-                    default:
-                        token = token_new(TOKEN_BIT_AND, "&", 1, current_pos);
-                        lexer_read_char(lexer);
-                        break;
-                }
-                break;
-
-            case '|':
-                if (lexer_peek_char(lexer) == '|') {
-                    lexer_read_char(lexer);
-                    lexer_read_char(lexer);
-                    token = token_new(TOKEN_OR, "||", 2, current_pos);
-                } else if (lexer_peek_char(lexer) == '=') {
-                    lexer_read_char(lexer);
-                    lexer_read_char(lexer);
-                    token = token_new(TOKEN_OR_ASSIGN, "|=", 2, current_pos);
-                } else {
-                    token = token_new(TOKEN_BIT_OR, "|", 1, current_pos);
-                    lexer_read_char(lexer);
-                }
-                break;
-
-            case '^':
-                if (lexer_peek_char(lexer) == '=') {
-                    lexer_read_char(lexer);
-                    lexer_read_char(lexer);
-                    token = token_new(TOKEN_XOR_ASSIGN, "^=", 2, current_pos);
-                } else {
-                    token = token_new(TOKEN_BIT_XOR, "^", 1, current_pos);
-                    lexer_read_char(lexer);
-                }
-                break;
-
-            case '.':
-                if (lexer_peek_char(lexer) == '.') {
-                    lexer_read_char(lexer);
-                    if (lexer_peek_char(lexer) == '.') {
-                        lexer_read_char(lexer);
-                        lexer_read_char(lexer);
-                        token = token_new(TOKEN_ELLIPSIS, "...", 3, current_pos);
-                    } else {
-                        // This is an error - two dots without a third
-                        token = token_new(TOKEN_ERROR, "..", 2, current_pos);
-                        lexer_read_char(lexer);
-                    }
-                } else {
-                    token = token_new(TOKEN_DOT, ".", 1, current_pos);
-                    lexer_read_char(lexer);
-                }
-                break;
 
             case '"':
                 {
@@ -828,7 +661,8 @@ Token* lexer_next_token(Lexer* lexer) {
                 }
                 break;
 
-            default:
+            default: {
+                const LexerOperator* op = lexer_find_operator(lexer);
                 if (lexer_is_letter(lexer->ch)) {
                     size_t length;
                     char* identifier = lexer_read_identifier(lexer, &length);
@@ -855,6 +689,8 @@ Token* lexer_next_token(Lexer* lexer) {
                     } else {
                         token = token_new(TOKEN_ERROR, "invalid number", 14, current_pos);
                     }
+                } else if (op) {
+                    token = lexer_operator_token(lexer, op, current_pos);
                 } else {
                     // Capture the offending byte as the token's literal (instead of
                     // NULL) so the P0.4 gate below can name it in the diagnostic —
@@ -864,6 +700,7 @@ Token* lexer_next_token(Lexer* lexer) {
                     lexer_read_char(lexer);
                 }
                 break;
+            }
         }
 
         // Surface lexical errors so the Bison bridge's silent skip of TOKEN_ERROR /
