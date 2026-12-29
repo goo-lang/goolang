@@ -1519,7 +1519,7 @@ int codegen_generate_type_switch_stmt(CodeGenerator* codegen, TypeChecker* check
         return 0;
     }
 
-    const TypeSwitchNode* tsw = (const TypeSwitchNode*)stmt;
+    TypeSwitchNode* tsw = (TypeSwitchNode*)stmt;
     TypeSwitch sw = {.iface_type = tsw->expr->node_type};
     if (!sw.iface_type) {
         codegen_error(codegen, stmt->pos,
@@ -2103,7 +2103,7 @@ static void array_range_seq(CodeGenerator* codegen, const ForStmtNode* for_stmt,
 
 // Extract data pointer (field 0) and length (field 1) — both
 // slices and strings share this layout.
-static void slice_range_seq(CodeGenerator* codegen, TypeChecker* checker, const Type* range_type,
+static void slice_range_seq(CodeGenerator* codegen, const TypeChecker* checker, const Type* range_type,
                             LLVMValueRef raw, RangeSeq* seq) {
     seq->data = LLVMBuildExtractValue(codegen->builder, raw, 0, "range_data");
     seq->len = LLVMBuildExtractValue(codegen->builder, raw, 1, "range_len");
@@ -2118,7 +2118,7 @@ static void slice_range_seq(CodeGenerator* codegen, TypeChecker* checker, const 
 }
 
 // The counter of the loop, and for a string the two slots of the decoder.
-static void alloc_range_slots(CodeGenerator* codegen, TypeChecker* checker, bool is_string,
+static void alloc_range_slots(CodeGenerator* codegen, const TypeChecker* checker, bool is_string,
                               RangeLoop* loop) {
     // The key is Go's `int` (64-bit): i64, matching TYPE_INT64 in the
     // checker. The rune value and its width stay i32.
@@ -2213,7 +2213,7 @@ static bool decode_range_rune(CodeGenerator* codegen, const RangeSeq* seq, const
 }
 
 // The start of an iteration: makes the key and value variables and fills them.
-static bool bind_range_iteration(CodeGenerator* codegen, TypeChecker* checker,
+static bool bind_range_iteration(CodeGenerator* codegen, const TypeChecker* checker,
                                  const ASTNode* stmt, const RangeSeq* seq, const RangeLoop* loop,
                                  LLVMValueRef i_loaded) {
     const ForStmtNode* for_stmt = (const ForStmtNode*)stmt;
@@ -3380,12 +3380,12 @@ int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     // uniform void(*)(void*) entry, so the thunk adapts the user function's
     // arbitrary signature. All LLVM types are built in codegen->context (the
     // same context fix M7 applied to channels) so the module verifies.
-    const GoStmtNode* go_stmt = (const GoStmtNode*)stmt;
+    GoStmtNode* go_stmt = (GoStmtNode*)stmt;
     if (go_stmt->call->type != AST_CALL_EXPR) {
         codegen_error(codegen, stmt->pos, "Go statement must contain a function call");
         return 0;
     }
-    const CallExprNode* call = (const CallExprNode*)go_stmt->call;
+    CallExprNode* call = (CallExprNode*)go_stmt->call;
 
     ValueInfo* func_val = NULL;
     if (!go_resolve_instance(codegen, checker, call, &func_val)) {
@@ -4219,8 +4219,9 @@ int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, A
     }
 
     // Count the number of cases
+    SelectStmtNode* select_stmt = (SelectStmtNode*)stmt;
     size_t case_count = 0;
-    const ASTNode* case_node = ((const SelectStmtNode*)stmt)->cases;
+    const ASTNode* case_node = select_stmt->cases;
     while (case_node) {
         case_count++;
         case_node = case_node->next;
@@ -4300,7 +4301,7 @@ static ValueInfo* select_channel_operand(CodeGenerator* codegen, TypeChecker* ch
 
 // A send value that has no address: store it in a slot of the element type.
 static bool select_send_temp(CodeGenerator* codegen, TypeChecker* checker,
-                             const SelectCaseNode* select_case, const ValueInfo* channel_val,
+                             Position pos, const ValueInfo* channel_val,
                              ValueInfo* value_val, LLVMValueRef* data_ptr) {
     // Determine the alloca type from the channel's declared
     // element type — same as the plain-send path
@@ -4314,8 +4315,7 @@ static bool select_send_temp(CodeGenerator* codegen, TypeChecker* checker,
     Type* chan_goo_s = channel_val->goo_type;
     Type* elem_goo_s = (chan_goo_s && chan_goo_s->kind == TYPE_CHANNEL)
                        ? chan_goo_s->data.channel.element_type : NULL;
-    if (!codegen_coerce_arg_to_param(codegen, checker, elem_goo_s, value_val,
-                                     select_case->comm->pos)) {
+    if (!codegen_coerce_arg_to_param(codegen, checker, elem_goo_s, value_val, pos)) {
         return false;
     }
     LLVMTypeRef elem_llvm_s = elem_goo_s
@@ -4345,9 +4345,8 @@ static bool select_send_temp(CodeGenerator* codegen, TypeChecker* checker,
 
 // Channel send: ch <- value. False when an operand fails.
 static bool select_send_operand(CodeGenerator* codegen, TypeChecker* checker,
-                                const SelectCaseNode* select_case, LLVMValueRef* channel,
-                                LLVMValueRef* data_ptr) {
-    const BinaryExprNode* binary = (const BinaryExprNode*)select_case->comm;
+                                ASTNode* comm, LLVMValueRef* channel, LLVMValueRef* data_ptr) {
+    BinaryExprNode* binary = (BinaryExprNode*)comm;
     if (binary->operator != TOKEN_ARROW) {
         return true;
     }
@@ -4378,7 +4377,7 @@ static bool select_send_operand(CodeGenerator* codegen, TypeChecker* checker,
     if (value_val->is_lvalue) {
         *data_ptr = value_val->llvm_value;
     } else {
-        ok = select_send_temp(codegen, checker, select_case, channel_val, value_val, data_ptr);
+        ok = select_send_temp(codegen, checker, comm->pos, channel_val, value_val, data_ptr);
     }
 
     value_info_free(channel_val);
@@ -4388,9 +4387,8 @@ static bool select_send_operand(CodeGenerator* codegen, TypeChecker* checker,
 
 // Channel receive: <-ch. False when the channel operand fails.
 static bool select_recv_operand(CodeGenerator* codegen, TypeChecker* checker,
-                                const SelectCaseNode* select_case, LLVMValueRef* channel,
-                                LLVMValueRef* data_ptr) {
-    const UnaryExprNode* unary = (const UnaryExprNode*)select_case->comm;
+                                ASTNode* comm, LLVMValueRef* channel, LLVMValueRef* data_ptr) {
+    UnaryExprNode* unary = (UnaryExprNode*)comm;
     if (unary->operator != TOKEN_ARROW) {
         return true;
     }
@@ -4482,11 +4480,11 @@ int codegen_setup_select_case(CodeGenerator* codegen, TypeChecker* checker,
     // Determine if this is a send or receive operation
     if (select_case->comm->type == AST_BINARY_EXPR) {
         is_send = 1;
-        if (!select_send_operand(codegen, checker, select_case, &channel, &data_ptr)) {
+        if (!select_send_operand(codegen, checker, select_case->comm, &channel, &data_ptr)) {
             return 0;
         }
     } else if (select_case->comm->type == AST_UNARY_EXPR) {
-        if (!select_recv_operand(codegen, checker, select_case, &channel, &data_ptr)) {
+        if (!select_recv_operand(codegen, checker, select_case->comm, &channel, &data_ptr)) {
             return 0;
         }
         if (data_ptr && out_recv_space) {
