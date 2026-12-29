@@ -91,6 +91,7 @@ _GOLDEN_PKG_DIRS = {
     "goopkg_probe": ["goopkg"],
     "iface_target_pkg": ["ifacepkg"],
     "iface_target_wide": ["ifacewide"],
+    "import_alias_parameter": ["aliasparam"],
     "math_alias_probe": ["mathuser"],
     "method_two_files": ["methodfiles"],
     "method_value_arena": ["methodvaluefiles"],

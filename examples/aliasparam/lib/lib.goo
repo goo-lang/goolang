@@ -1,0 +1,23 @@
+// The package of examples/import_alias_parameter.goo. The program imports it as `h`,
+// and two functions here have a parameter with the same name.
+package lib
+
+type T struct{}
+
+func (t T) Get() int { return 1 }
+
+func Get() int { return 2 }
+
+func Use(h T) int { return h.Get() }
+
+type Sized interface {
+	Len() int
+}
+
+type S struct{}
+
+func (s S) Len() int { return 3 }
+
+func Len() int { return 4 }
+
+func Measure(h Sized) int { return h.Len() }
