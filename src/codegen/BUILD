@@ -13,6 +13,7 @@ load("//tools:defs.bzl", "goo_cc_library")
 #   :type_mapping, :cfctx, :runtime_integration        on :codegen_context
 #   :equality                                          on :type_mapping
 #   :map_key                                           on :equality
+#   :package_values                                    the value table of each package, on :values
 #   :interfaces                                        interface values, and the %v format
 #   :nullable                                          the value of a ?T, on :interfaces
 #   :map_slots                                         a key or a value of a map, on :nullable
@@ -213,6 +214,20 @@ goo_cc_library(
     ],
 )
 
+# The value table of each package, and the change from one package to another.
+goo_cc_library(
+    name = "package_values",
+    srcs = ["package_values.c"],
+    hdrs = ["package_values.h"],
+    visibility = ["//src/compiler:__pkg__"],
+    deps = [
+        ":values",
+        "//include:codegen_h",
+        "//src/types:package_scope",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
 goo_cc_library(
     name = "nil_check",
     srcs = ["nil_check.c"],
@@ -368,6 +383,7 @@ goo_cc_library(
         ":map_slots",
         ":nil_check",
         ":nullable",
+        ":package_values",
         ":runtime_integration",
         ":symbols",
         ":type_mapping",

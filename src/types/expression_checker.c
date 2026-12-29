@@ -5228,15 +5228,10 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
     if (comptime_first_check &&
         call->comptime_value_arg_count > 0 && call->function && checked_callee) {
         // P6 M1 (comptime-wall lift, front (b)): reject a SAME-package INTERNAL
-        // comptime call. Its bare-name callee is the package's own inner-scope
-        // Variable (owner_pkg NULL), which scope_pop frees right after the
-        // package is codegen'd — before the main-pass monomorphizer consumes
-        // the seed, a use-after-free. A cross-package `pkg.Fill(...)` call
-        // instead binds the surviving EXPORT COPY (owner_pkg set); a top-level
-        // (main) call runs with current_package == NULL. Only the intersection
-        // (inside a package body AND callee has no owning package) is the
-        // dangling case — rejected precisely here rather than by banning every
-        // package-level comptime declaration.
+        // comptime call. Its bare-name callee is the package's own Variable, which
+        // has no owner_pkg, so the instance would get the symbol and the names of
+        // a function of main. A cross-package `pkg.Fill(...)` call binds the EXPORT
+        // COPY (owner_pkg set), and a call of main has current_package == NULL.
         if (checker->current_package && !checked_callee->owner_pkg) {
             type_error(checker, expr->pos,
                 "comptime call to '%s' from within a package is not yet supported",
@@ -5711,10 +5706,8 @@ Type* type_check_selector_expr(TypeChecker* checker, ASTNode* expr) {
         if (tn) {
             char* mangled = type_method_mangled_name(tn, selector->selector);
             // P4.3: struct_type may be a package-owned receiver type (e.g.
-            // shapes.Point) — its method Variable only lives in that
-            // package's exports scope, never in main's own scope chain (the
-            // package's body scope is torn down right after codegen; see
-            // type_checker_lookup_method's doc comment).
+            // shapes.Point) — its method Variable is never in main's own
+            // scope chain; see type_checker_lookup_method's doc comment.
             Variable* m = mangled
                 ? type_checker_lookup_method(checker, struct_type, selector->selector, mangled)
                 : NULL;

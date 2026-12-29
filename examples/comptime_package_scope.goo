@@ -1,6 +1,7 @@
 // A comptime function of an imported package uses the names of its own package (#672).
-// The compiler made the instance in the scope of main, so a constant, a variable, a
-// function or a type of main with the same name was used, with no message.
+// The compiler made the instance in the scope of main. So a constant, a variable or a
+// function of main with the same name was used, with no message, and a type of the
+// package was not found. A builtin that main declares again was wrong too.
 //
 // Go has no comptime. Each expected value is the value of the same function without
 // the comptime parameter.
@@ -31,7 +32,11 @@ func help(x int) int { return -1 }
 
 func other(x int) int { return -2 }
 
-func sq(x int) int { return 0 }
+type word string
+
+func max(a, b int) int { return -3 }
+
+func len(s string) int { return -4 }
 
 func Local(comptime n int, x int) int { return n*x + K }
 
@@ -42,6 +47,7 @@ func main() {
 	fmt.Println(scale.Var(1), scale.Var(2), offset)
 	fmt.Println(scale.Type(1), pair{"main"}.sum())
 	fmt.Println(scale.Array(2), scale.Closure(1), scale.Value(1), scale.Deferred(1))
-	fmt.Println(scale.Evaluated(1), sq(5))
+	fmt.Println(scale.Builtins(1), max(1, 2), len("abc"))
+	fmt.Println(scale.Convert(8), word("main"), scale.LocalConst(2))
 	fmt.Println(scale.OtherFile(25), other(1), K2)
 }

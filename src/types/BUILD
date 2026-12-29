@@ -267,6 +267,24 @@ goo_cc_library(
     ],
 )
 
+# The package whose code is checked or compiled, and the names that this code sees.
+goo_cc_library(
+    name = "package_scope",
+    srcs = ["package_scope.c"],
+    hdrs = ["package_scope.h"],
+    visibility = [
+        "//src/codegen:__pkg__",
+        "//src/compiler:__pkg__",
+        "//tests/unit/types:__pkg__",
+    ],
+    deps = [
+        ":types",
+        "//include:comptime_h",
+        "//include:types_h",
+        "//src/comptime",
+    ],
+)
+
 # The full front-end type checker: Makefile:119 GOO_TYPES_SRCS, minus the five
 # units already declared above as their own libraries, which are picked up as
 # deps instead. Splitting them out is deliberate -- it is the fine-grained

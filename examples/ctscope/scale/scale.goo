@@ -6,6 +6,8 @@ const Unit = "scale"
 
 var offset = 3
 
+type word int
+
 type pair struct {
 	a int
 	b int
@@ -14,8 +16,6 @@ type pair struct {
 func (p pair) sum() int { return p.a + p.b }
 
 func help(x int) int { return x + 1 }
-
-func sq(x int) int { return x * x }
 
 func Plain(n int, x int) int { return n*x + K }
 
@@ -58,7 +58,11 @@ func Deferred(comptime n int) (r int) {
 	return n
 }
 
-func Evaluated(comptime n int) int {
-	comptime const c int = sq(5)
-	return c + n
+func Builtins(comptime n int) int { return max(n, 3)*100 + len(Unit) }
+
+func Convert(comptime n int) int { return int(word(n)) }
+
+func LocalConst(comptime n int) int {
+	const c = K + 1
+	return c * n
 }

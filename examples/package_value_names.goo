@@ -1,0 +1,26 @@
+// A function of main can have the name of a variable of an imported package. The
+// compiler found the variable of the package at the call and refused the program with an
+// internal error, because all packages had one table of values (#672).
+package main
+
+import (
+	"fmt"
+	"strings"
+
+	"./ctscope/scale"
+)
+
+// utf8, which strings imports, has a variable `first`. scale has a variable `offset`.
+func first() int { return 42 }
+
+func offset() string { return "main" }
+
+func main() {
+	f := offset
+	fmt.Println(first(), strings.ToUpper("a"), offset(), f(), scale.Var(1))
+	{
+		offset := 5
+		add := func() int { offset = offset + 1; return offset }
+		fmt.Println(add(), scale.Var(1), offset)
+	}
+}
