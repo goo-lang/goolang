@@ -1692,7 +1692,7 @@ static bool collect_tests(Compilation* c, TestList* tests) {
 // expects. Verified against a plain `goo build` with no test mode
 // involved — a pre-existing defect this rename neither causes nor
 // worsens. Ledgered separately.
-static bool rename_program_main(Compilation* c) {
+static bool rename_program_main(const Compilation* c) {
     for (size_t fi = 0; fi < c->nfiles; fi++) {
         if (!c->asts[fi] || c->asts[fi]->type != AST_PROGRAM) {
             continue;
