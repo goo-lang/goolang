@@ -1133,6 +1133,315 @@ int codegen_generate_switch_stmt(CodeGenerator* codegen, TypeChecker* checker, A
 #endif
 }
 
+#if LLVM_AVAILABLE
+// The values of one type switch.
+typedef struct {
+    Type* iface_type;              // of the operand
+    LLVMValueRef iface_val;        // the operand, evaluated once
+    LLVMValueRef data;             // field 1 of iface_val, extracted once
+    LLVMValueRef zero_iface;       // for `case nil:`; NULL if the type cannot be lowered
+    LLVMBasicBlockRef* body_blocks;
+    // Interface-target RTTI, Task 3: for a single-type clause whose case
+    // type is itself an interface (`case Speaker:`), the match-building loop
+    // builds the bound `v` value (codegen_interface_target_match's
+    // `built` {vtable,data} out-param) at the SAME time it builds the match
+    // bit — there is no separate unbox step the way a concrete case has one.
+    // That `built` value must survive from the match loop into the second
+    // (body-emitting) loop, so it's stashed here per-clause. Only
+    // populated for single-type interface clauses; NULL (unused) for every
+    // concrete/nil/multi-type clause.
+    LLVMValueRef* built_vals;
+    LLVMBasicBlockRef default_body; // NULL when there is no default clause
+    LLVMBasicBlockRef merge_block;
+} TypeSwitch;
+
+// Evaluate the operand of the type switch.
+static bool type_switch_operand(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                const Type* iface_type, LLVMValueRef* out) {
+    ValueInfo* iv = codegen_generate_expression(codegen, checker, expr);
+    if (!iv) {
+        return false;
+    }
+    LLVMValueRef iface_val = iv->llvm_value;
+    // Same is_lvalue-load idiom as AST_TYPE_ASSERT's operand handling
+    // (expression_codegen.c) and codegen_interface_dispatch's call site.
+    if (iv->is_lvalue) {
+        LLVMTypeRef ity = codegen_type_to_llvm(codegen, iface_type);
+        if (ity) {
+            iface_val = LLVMBuildLoad2(codegen->builder, ity, iface_val, "tsw.operand");
+        }
+    }
+    value_info_free(iv);
+    *out = iface_val;
+    return true;
+}
+
+// The match bit of `case nil:`. A nil interface compares the WHOLE value
+// (vtable AND data both null), not just data, since a non-nil interface could
+// (in principle) box a value whose heap data pointer coincides with NULL only
+// if the vtable were also NULL, which never happens for a real boxed value.
+static LLVMValueRef type_switch_nil_match(CodeGenerator* codegen, const TypeSwitch* sw,
+                                          Position pos) {
+    if (!sw->zero_iface) {
+        codegen_error(codegen, pos, "internal: cannot lower nil interface compare");
+        return NULL;
+    }
+    LLVMValueRef vt_have =
+        LLVMBuildExtractValue(codegen->builder, sw->iface_val, 0, "tsw.vt");
+    LLVMValueRef zero_vt =
+        LLVMBuildExtractValue(codegen->builder, sw->zero_iface, 0, "tsw.zvt");
+    LLVMValueRef zero_data =
+        LLVMBuildExtractValue(codegen->builder, sw->zero_iface, 1, "tsw.zdata");
+    LLVMValueRef vt_eq =
+        LLVMBuildICmp(codegen->builder, LLVMIntEQ, vt_have, zero_vt, "tsw.vteq");
+    LLVMValueRef data_eq =
+        LLVMBuildICmp(codegen->builder, LLVMIntEQ, sw->data, zero_data, "tsw.deq");
+    return LLVMBuildAnd(codegen->builder, vt_eq, data_eq, "tsw.nileq");
+}
+
+// The match bit of the case type `t` of clause number `index`. NULL after a
+// diagnostic.
+static LLVMValueRef type_switch_match(CodeGenerator* codegen, TypeChecker* checker,
+                                      const TypeSwitch* sw, const ASTNode* clause_node,
+                                      size_t index, const ASTNode* t) {
+    if (t->type == AST_LITERAL && ((const LiteralNode*)t)->literal_type == TOKEN_NIL) {
+        return type_switch_nil_match(codegen, sw, t->pos);
+    }
+    Type* case_type = codegen_instance_type(codegen, t->node_type);
+    if (!case_type) {
+        codegen_error(codegen, t->pos, "internal: type switch case missing resolved type");
+        return NULL;
+    }
+    if (case_type->kind != TYPE_INTERFACE) {
+        LLVMValueRef match = codegen_interface_assert_match(
+            codegen, checker, sw->iface_val, sw->iface_type, case_type, NULL, t->pos);
+        if (!match) {
+            codegen_error(codegen, t->pos, "internal: cannot build type switch vtable compare");
+        }
+        return match;
+    }
+    // Interface-target RTTI, Task 3: `case Speaker:` routes
+    // through the conversion table (interface_convert.c)
+    // instead of the concrete-target vtable-pointer compare —
+    // it also hands back the built (T,Speaker) interface
+    // value that IS `v` on a match, so stash it for the
+    // body-emitting loop (only meaningful when this is
+    // the clause's sole case type — see single_type_case in
+    // type_switch_bind).
+    LLVMValueRef built = NULL;
+    LLVMValueRef match =
+        codegen_interface_target_match(codegen, sw->iface_val, case_type, &built);
+    if (!match) {
+        codegen_error(codegen, t->pos,
+            "internal: cannot build type switch interface-target match");
+        return NULL;
+    }
+    const TypeCaseNode* clause = (const TypeCaseNode*)clause_node;
+    if (clause->types == t && t->next == NULL) {
+        sw->built_vals[index] = built;
+    }
+    return match;
+}
+
+// The ordered chain of tests. The default clause is tested last.
+static bool type_switch_tests(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* cases,
+                              const TypeSwitch* sw) {
+    size_t i = 0;
+    for (const ASTNode* c = cases; c; c = c->next, i++) {
+        const TypeCaseNode* clause = (const TypeCaseNode*)c;
+        if (!clause->types) {
+            continue;  // default tested last
+        }
+        for (const ASTNode* t = clause->types; t; t = t->next) {
+            LLVMValueRef match = type_switch_match(codegen, checker, sw, c, i, t);
+            if (!match) {
+                return false;
+            }
+            LLVMBasicBlockRef next_test = codegen_create_block(codegen, "tsw.test");
+            LLVMBuildCondBr(codegen->builder, match, sw->body_blocks[i], next_test);
+            codegen_set_insert_point(codegen, next_test);
+        }
+    }
+    // Fell through every test: go to default body, else merge.
+    LLVMBuildBr(codegen->builder, sw->default_body ? sw->default_body : sw->merge_block);
+    return true;
+}
+
+// What `v` holds in clause number `index`. NULL after a diagnostic.
+static LLVMValueRef type_switch_bound_value(CodeGenerator* codegen, const TypeSwitch* sw,
+                                            const ASTNode* c, size_t index, int single_type_case,
+                                            Type* bind_type) {
+    if (single_type_case && bind_type->kind == TYPE_INTERFACE) {
+        if (!sw->built_vals[index]) {
+            codegen_error(codegen, c->pos,
+                "internal: missing built interface-target value for type switch case");
+        }
+        return sw->built_vals[index];
+    }
+    if (single_type_case) {
+        LLVMValueRef unboxed = codegen_interface_assert_unbox(codegen, bind_type, sw->data);
+        if (!unboxed) {
+            codegen_error(codegen, c->pos, "internal: cannot unbox type switch case value");
+        }
+        return unboxed;
+    }
+    return sw->iface_val;  // multi-type/default/nil: v stays the interface value
+}
+
+// Declare `v` of `switch v := x.(type)` for the clause `c`.
+//
+// Mirror `v` to the type-checker's OWN scope (parallels the
+// for-range loops above) — NOT just codegen's value
+// table. codegen_generate_call_expr re-invokes type_check_call_expr
+// during method-call codegen (to re-derive recv_offset etc., which
+// isn't persisted between passes), and that re-check resolves the
+// receiver via checker->current_scope, independent of codegen's own
+// value table. Without this, `v.Method()` inside a case body fails
+// typecheck's identifier resolution ("Undefined variable 'v'")
+// even though `v.Field` (which never re-invokes the checker) works
+// fine — verified live: the first version of the type switch only
+// registered `v` in codegen's value table and broke exactly this
+// way on a method-call probe.
+static bool type_switch_bind(CodeGenerator* codegen, TypeChecker* checker, const char* vname,
+                             const ASTNode* c, const TypeSwitch* sw, size_t index) {
+    const TypeCaseNode* clause = (const TypeCaseNode*)c;
+    size_t case_type_count = 0;
+    for (const ASTNode* t = clause->types; t; t = t->next) {
+        case_type_count++;
+    }
+    // Single-type case (and not `case nil:`, which has no Type* to
+    // bind) narrows `v` to that case's own type — unboxed to the
+    // concrete value for a concrete case, or (Task 3) the ALREADY-
+    // BUILT target-interface value stashed in built_vals[index] for an
+    // interface case, since codegen_interface_target_match built
+    // that value as part of the match test itself (no separate
+    // unbox step exists for an interface target). Multi-type/
+    // default/nil keeps `v` at the operand's interface type —
+    // mirrors type_check_type_switch_stmt's identical rule exactly.
+    int single_type_case = (case_type_count == 1 && clause->types &&
+                            clause->types->type != AST_LITERAL);
+    Type* bind_type = single_type_case
+        ? codegen_instance_type(codegen, clause->types->node_type) : sw->iface_type;
+    LLVMTypeRef bind_llvm = codegen_type_to_llvm(codegen, bind_type);
+    if (!bind_llvm) {
+        codegen_error(codegen, c->pos, "internal: cannot lower type switch bind type");
+        return false;
+    }
+    LLVMValueRef bound_val =
+        type_switch_bound_value(codegen, sw, c, index, single_type_case, bind_type);
+    if (!bound_val) {
+        return false;
+    }
+    LLVMValueRef slot = codegen_alloc_local(codegen, bind_llvm, vname);
+    LLVMBuildStore(codegen->builder, bound_val, slot);
+    ValueInfo* vi = value_info_new(vname, slot, bind_type);
+    if (vi) {
+        vi->is_lvalue = 1;
+        vi->is_initialized = 1;
+        vscope_add(codegen, vi);
+    }
+    Variable* cv = variable_new(vname, bind_type, c->pos);
+    if (cv) {
+        cv->is_initialized = 1;
+        scope_add_variable(checker->current_scope, cv);
+    }
+    return true;
+}
+
+// Generate one clause body. After a failure the value table keeps its entries.
+static bool type_switch_body(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* stmt,
+                             const ASTNode* c, const TypeSwitch* sw, size_t index) {
+    const TypeSwitchNode* tsw = (const TypeSwitchNode*)stmt;
+    codegen_set_insert_point(codegen, sw->body_blocks[index]);
+
+    scope_push(checker);
+    const size_t clause_mark = vscope_enter(codegen);
+    if (tsw->bind_name) {
+        const char* vname = ((const IdentifierNode*)tsw->bind_name)->name;
+        if (!type_switch_bind(codegen, checker, vname, c, sw, index)) {
+            scope_pop(checker);
+            return false;
+        }
+    }
+
+    if (!generate_scoped_statements(codegen, checker, ((const TypeCaseNode*)c)->body)) {
+        scope_pop(checker);
+        return false;
+    }
+    if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
+        LLVMBuildBr(codegen->builder, sw->merge_block);
+    }
+    vscope_exit(codegen, clause_mark);
+    scope_pop(checker);
+    return true;
+}
+
+static bool type_switch_bodies(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* stmt,
+                               const TypeSwitch* sw) {
+    // `break` inside a case must terminate the SWITCH (Go semantics), matching
+    // the plain switch's break-scope convention above.
+    if (!cfctx_push_break_scope(&codegen->cfctx, sw->merge_block)) {
+        codegen_error(codegen, stmt->pos, "type switch nested too deeply for break handling");
+        return false;
+    }
+
+    size_t i = 0;
+    for (const ASTNode* c = ((const TypeSwitchNode*)stmt)->cases; c; c = c->next, i++) {
+        if (!type_switch_body(codegen, checker, stmt, c, sw, i)) {
+            cfctx_pop(&codegen->cfctx);
+            return false;
+        }
+    }
+    cfctx_pop(&codegen->cfctx);
+    return true;
+}
+
+// Make the block of each clause, then the values that the tests share.
+static void type_switch_prepare(CodeGenerator* codegen, const ASTNode* cases, TypeSwitch* sw) {
+    size_t i = 0;
+    for (const ASTNode* c = cases; c; c = c->next, i++) {
+        sw->body_blocks[i] = codegen_create_block(codegen, "tsw.case");
+        if (((const TypeCaseNode*)c)->types == NULL) {
+            sw->default_body = sw->body_blocks[i];
+        }
+    }
+
+    // Extracted once (see the comment of codegen_generate_type_switch_stmt);
+    // reused for every case's unbox.
+    sw->data = LLVMBuildExtractValue(codegen->builder, sw->iface_val, 1, "tsw.data");
+
+    // Zero interface value {NULL,NULL} for `case nil:`.
+    LLVMTypeRef iface_llvm = codegen_type_to_llvm(codegen, sw->iface_type);
+    sw->zero_iface = iface_llvm ? LLVMConstNull(iface_llvm) : NULL;
+}
+
+// A type switch with at least one clause. Owns the two arrays of `sw`.
+static int type_switch_with_clauses(CodeGenerator* codegen, TypeChecker* checker,
+                                    const ASTNode* stmt, size_t clause_count, TypeSwitch* sw) {
+    const ASTNode* cases = ((const TypeSwitchNode*)stmt)->cases;
+    sw->body_blocks = malloc(sizeof(LLVMBasicBlockRef) * clause_count);
+    if (!sw->body_blocks) {
+        return 0;
+    }
+    sw->built_vals = calloc(clause_count, sizeof(LLVMValueRef));
+    if (!sw->built_vals) {
+        free(sw->body_blocks);
+        return 0;
+    }
+    type_switch_prepare(codegen, cases, sw);
+
+    int ok = 0;
+    if (type_switch_tests(codegen, checker, cases, sw) &&
+        type_switch_bodies(codegen, checker, stmt, sw)) {
+        codegen_set_insert_point(codegen, sw->merge_block);
+        ok = 1;
+    }
+    free(sw->body_blocks);
+    free(sw->built_vals);
+    return ok;
+}
+#endif
+
 // Type switch lowering (Task 3 of type assertions): `switch [v :=] x.(type)
 // { case T1: … case Tn, Tm: … default: … }` desugars to an ordered chain of
 // vtable-pointer-identity compares, exactly mirroring
@@ -1148,7 +1457,7 @@ int codegen_generate_switch_stmt(CodeGenerator* codegen, TypeChecker* checker, A
 // 1) is ALSO extracted exactly once here and reused for every case's
 // unbox — it is the SAME raw pointer regardless of which case ends up
 // matching (only the unbox TARGET type differs per case), so every call
-// below passes `data_out = NULL` to codegen_interface_assert_match and
+// passes `data_out = NULL` to codegen_interface_assert_match and
 // unboxes through this cached `data` instead of letting the helper
 // re-derive it per case. What is NOT hoisted: assert_match's internal
 // `vt_have` (interface field 0) extraction — avoiding that would mean
@@ -1163,249 +1472,32 @@ int codegen_generate_type_switch_stmt(CodeGenerator* codegen, TypeChecker* check
     codegen_error(codegen, stmt->pos, "LLVM support not available for type switch statements");
     return 0;
 #else
-    if (!codegen || !checker || !stmt || stmt->type != AST_TYPE_SWITCH) return 0;
+    if (!codegen || !checker || !stmt || stmt->type != AST_TYPE_SWITCH) {
+        return 0;
+    }
 
-    TypeSwitchNode* tsw = (TypeSwitchNode*)stmt;
-    Type* iface_type = tsw->expr->node_type;
-    if (!iface_type) {
+    const TypeSwitchNode* tsw = (const TypeSwitchNode*)stmt;
+    TypeSwitch sw = {.iface_type = tsw->expr->node_type};
+    if (!sw.iface_type) {
         codegen_error(codegen, stmt->pos,
                       "internal: type switch operand missing resolved type");
         return 0;
     }
-
-    ValueInfo* iv = codegen_generate_expression(codegen, checker, tsw->expr);
-    if (!iv) return 0;
-    LLVMValueRef iface_val = iv->llvm_value;
-    // Same is_lvalue-load idiom as AST_TYPE_ASSERT's operand handling
-    // (expression_codegen.c) and codegen_interface_dispatch's call site.
-    if (iv->is_lvalue) {
-        LLVMTypeRef ity = codegen_type_to_llvm(codegen, iface_type);
-        if (ity) iface_val = LLVMBuildLoad2(codegen->builder, ity, iface_val, "tsw.operand");
-    }
-    value_info_free(iv);
-
-    LLVMBasicBlockRef merge_block = codegen_create_block(codegen, "tsw.merge");
-
-    size_t clause_count = 0;
-    for (ASTNode* c = tsw->cases; c; c = c->next) clause_count++;
-    if (clause_count == 0) {
-        LLVMBuildBr(codegen->builder, merge_block);
-        codegen_set_insert_point(codegen, merge_block);
-        return 1;
-    }
-
-    LLVMBasicBlockRef* body_blocks = malloc(sizeof(LLVMBasicBlockRef) * clause_count);
-    if (!body_blocks) return 0;
-    // Interface-target RTTI, Task 3: for a single-type clause whose case
-    // type is itself an interface (`case Speaker:`), the match-building loop
-    // below builds the bound `v` value (codegen_interface_target_match's
-    // `built` {vtable,data} out-param) at the SAME time it builds the match
-    // bit — there is no separate unbox step the way a concrete case has one.
-    // That `built` value must survive from the match loop into the second
-    // (body-emitting) loop below, so it's stashed here per-clause. Only
-    // populated for single-type interface clauses; NULL (unused) for every
-    // concrete/nil/multi-type clause.
-    LLVMValueRef* built_vals = calloc(clause_count, sizeof(LLVMValueRef));
-    if (!built_vals) { free(body_blocks); return 0; }
-    LLVMBasicBlockRef default_body = NULL;
-    size_t i = 0;
-    for (ASTNode* c = tsw->cases; c; c = c->next, i++) {
-        body_blocks[i] = codegen_create_block(codegen, "tsw.case");
-        if (((TypeCaseNode*)c)->types == NULL) default_body = body_blocks[i];
-    }
-
-    // Extracted once (see header comment); reused for every case's unbox.
-    LLVMValueRef data = LLVMBuildExtractValue(codegen->builder, iface_val, 1, "tsw.data");
-
-    // Zero interface value {NULL,NULL} for `case nil:` — a nil interface
-    // compares the WHOLE value (vtable AND data both null), not just data,
-    // since a non-nil interface could (in principle) box a value whose
-    // heap data pointer coincides with NULL only if the vtable were also
-    // NULL, which never happens for a real boxed value.
-    LLVMTypeRef iface_llvm = codegen_type_to_llvm(codegen, iface_type);
-    LLVMValueRef zero_iface = iface_llvm ? LLVMConstNull(iface_llvm) : NULL;
-
-    i = 0;
-    for (ASTNode* c = tsw->cases; c; c = c->next, i++) {
-        TypeCaseNode* clause = (TypeCaseNode*)c;
-        if (!clause->types) continue;  // default tested last
-        for (ASTNode* t = clause->types; t; t = t->next) {
-            LLVMValueRef match;
-            int is_nil = (t->type == AST_LITERAL && ((LiteralNode*)t)->literal_type == TOKEN_NIL);
-            if (is_nil) {
-                if (!zero_iface) {
-                    codegen_error(codegen, t->pos, "internal: cannot lower nil interface compare");
-                    free(body_blocks);
-                    free(built_vals);
-                    return 0;
-                }
-                LLVMValueRef vt_have = LLVMBuildExtractValue(codegen->builder, iface_val, 0, "tsw.vt");
-                LLVMValueRef zero_vt = LLVMBuildExtractValue(codegen->builder, zero_iface, 0, "tsw.zvt");
-                LLVMValueRef zero_data = LLVMBuildExtractValue(codegen->builder, zero_iface, 1, "tsw.zdata");
-                LLVMValueRef vt_eq = LLVMBuildICmp(codegen->builder, LLVMIntEQ, vt_have, zero_vt, "tsw.vteq");
-                LLVMValueRef data_eq = LLVMBuildICmp(codegen->builder, LLVMIntEQ, data, zero_data, "tsw.deq");
-                match = LLVMBuildAnd(codegen->builder, vt_eq, data_eq, "tsw.nileq");
-            } else {
-                Type* case_type = codegen_instance_type(codegen, t->node_type);
-                if (!case_type) {
-                    codegen_error(codegen, t->pos, "internal: type switch case missing resolved type");
-                    free(body_blocks);
-                    free(built_vals);
-                    return 0;
-                }
-                if (case_type->kind == TYPE_INTERFACE) {
-                    // Interface-target RTTI, Task 3: `case Speaker:` routes
-                    // through the conversion table (interface_convert.c)
-                    // instead of the concrete-target vtable-pointer compare —
-                    // it also hands back the built (T,Speaker) interface
-                    // value that IS `v` on a match, so stash it for the
-                    // body-emitting loop below (only meaningful when this is
-                    // the clause's sole case type — see that loop's
-                    // single_concrete check).
-                    LLVMValueRef built = NULL;
-                    match = codegen_interface_target_match(codegen, iface_val, case_type, &built);
-                    if (!match) {
-                        codegen_error(codegen, t->pos,
-                            "internal: cannot build type switch interface-target match");
-                        free(body_blocks);
-                        free(built_vals);
-                        return 0;
-                    }
-                    if (clause->types == t && t->next == NULL) {
-                        built_vals[i] = built;
-                    }
-                } else {
-                    match = codegen_interface_assert_match(codegen, checker, iface_val,
-                                                           iface_type, case_type, NULL, t->pos);
-                    if (!match) {
-                        codegen_error(codegen, t->pos, "internal: cannot build type switch vtable compare");
-                        free(body_blocks);
-                        free(built_vals);
-                        return 0;
-                    }
-                }
-            }
-            LLVMBasicBlockRef next_test = codegen_create_block(codegen, "tsw.test");
-            LLVMBuildCondBr(codegen->builder, match, body_blocks[i], next_test);
-            codegen_set_insert_point(codegen, next_test);
-        }
-    }
-    // Fell through every test: go to default body, else merge.
-    LLVMBuildBr(codegen->builder, default_body ? default_body : merge_block);
-
-    // `break` inside a case must terminate the SWITCH (Go semantics), matching
-    // the plain switch's break-scope convention above.
-    if (!cfctx_push_break_scope(&codegen->cfctx, merge_block)) {
-        codegen_error(codegen, stmt->pos, "type switch nested too deeply for break handling");
-        free(body_blocks);
-        free(built_vals);
+    if (!type_switch_operand(codegen, checker, tsw->expr, sw.iface_type, &sw.iface_val)) {
         return 0;
     }
+    sw.merge_block = codegen_create_block(codegen, "tsw.merge");
 
-    i = 0;
-    for (ASTNode* c = tsw->cases; c; c = c->next, i++) {
-        TypeCaseNode* clause = (TypeCaseNode*)c;
-        codegen_set_insert_point(codegen, body_blocks[i]);
-
-        // Mirror `v` to the type-checker's OWN scope (parallels the
-        // for-range arms above, e.g. ~line 922) — NOT just codegen's value
-        // table. codegen_generate_call_expr re-invokes type_check_call_expr
-        // during method-call codegen (to re-derive recv_offset etc., which
-        // isn't persisted between passes), and that re-check resolves the
-        // receiver via checker->current_scope, independent of codegen's own
-        // value table. Without this, `v.Method()` inside a case body fails
-        // typecheck's identifier resolution ("Undefined variable 'v'")
-        // even though `v.Field` (which never re-invokes the checker) works
-        // fine — verified live: the first version of this function only
-        // registered `v` in codegen's value table and broke exactly this
-        // way on a method-call probe.
-        scope_push(checker);
-        const size_t clause_mark = vscope_enter(codegen);
-        if (tsw->bind_name) {
-            const char* vname = ((IdentifierNode*)tsw->bind_name)->name;
-            size_t case_type_count = 0;
-            for (ASTNode* t = clause->types; t; t = t->next) case_type_count++;
-            // Single-type case (and not `case nil:`, which has no Type* to
-            // bind) narrows `v` to that case's own type — unboxed to the
-            // concrete value for a concrete case, or (Task 3) the ALREADY-
-            // BUILT target-interface value stashed in built_vals[i] for an
-            // interface case, since codegen_interface_target_match built
-            // that value as part of the match test itself (no separate
-            // unbox step exists for an interface target). Multi-type/
-            // default/nil keeps `v` at the operand's interface type —
-            // mirrors type_check_type_switch_stmt's identical rule exactly.
-            int single_type_case = (case_type_count == 1 && clause->types &&
-                                    clause->types->type != AST_LITERAL);
-            Type* bind_type = single_type_case
-                ? codegen_instance_type(codegen, clause->types->node_type) : iface_type;
-            LLVMTypeRef bind_llvm = codegen_type_to_llvm(codegen, bind_type);
-            if (!bind_llvm) {
-                codegen_error(codegen, c->pos, "internal: cannot lower type switch bind type");
-                scope_pop(checker);
-                cfctx_pop(&codegen->cfctx);
-                free(body_blocks);
-                free(built_vals);
-                return 0;
-            }
-            LLVMValueRef bound_val;
-            if (single_type_case && bind_type->kind == TYPE_INTERFACE) {
-                bound_val = built_vals[i];
-                if (!bound_val) {
-                    codegen_error(codegen, c->pos,
-                        "internal: missing built interface-target value for type switch case");
-                    scope_pop(checker);
-                    cfctx_pop(&codegen->cfctx);
-                    free(body_blocks);
-                    free(built_vals);
-                    return 0;
-                }
-            } else if (single_type_case) {
-                bound_val = codegen_interface_assert_unbox(codegen, bind_type, data);
-                if (!bound_val) {
-                    codegen_error(codegen, c->pos, "internal: cannot unbox type switch case value");
-                    scope_pop(checker);
-                    cfctx_pop(&codegen->cfctx);
-                    free(body_blocks);
-                    free(built_vals);
-                    return 0;
-                }
-            } else {
-                bound_val = iface_val;  // multi-type/default/nil: v stays the interface value
-            }
-            LLVMValueRef slot = codegen_alloc_local(codegen, bind_llvm, vname);
-            LLVMBuildStore(codegen->builder, bound_val, slot);
-            ValueInfo* vi = value_info_new(vname, slot, bind_type);
-            if (vi) {
-                vi->is_lvalue = 1;
-                vi->is_initialized = 1;
-                vscope_add(codegen, vi);
-            }
-            Variable* cv = variable_new(vname, bind_type, c->pos);
-            if (cv) {
-                cv->is_initialized = 1;
-                scope_add_variable(checker->current_scope, cv);
-            }
-        }
-
-        if (!generate_scoped_statements(codegen, checker, clause->body)) {
-            scope_pop(checker);
-            cfctx_pop(&codegen->cfctx);
-            free(body_blocks);
-            free(built_vals);
-            return 0;
-        }
-        if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
-            LLVMBuildBr(codegen->builder, merge_block);
-        }
-        vscope_exit(codegen, clause_mark);
-        scope_pop(checker);
+    size_t clause_count = 0;
+    for (const ASTNode* c = tsw->cases; c; c = c->next) {
+        clause_count++;
     }
-    cfctx_pop(&codegen->cfctx);
-
-    codegen_set_insert_point(codegen, merge_block);
-    free(body_blocks);
-    free(built_vals);
-    return 1;
+    if (clause_count == 0) {
+        LLVMBuildBr(codegen->builder, sw.merge_block);
+        codegen_set_insert_point(codegen, sw.merge_block);
+        return 1;
+    }
+    return type_switch_with_clauses(codegen, checker, stmt, clause_count, &sw);
 #endif
 }
 
