@@ -132,7 +132,7 @@ LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen) {
     // Arena allocator (bump allocator; src/runtime/arena.c). Registered up
     // front like every other runtime extern in this file, even though
     // codegen doesn't emit calls to goo_arena_new/goo_arena_free yet — the
-    // arena-region routing task (codegen_emit_alloc, codegen.c) needs
+    // arena-region routing task (codegen_emit_alloc, alloc.c) needs
     // goo_arena_alloc declared into the module now, and goo_arena_new/
     // goo_arena_free are declared alongside it for consistency ahead of the
     // `arena{}` block-lowering follow-up that will call them.
@@ -155,15 +155,15 @@ LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen) {
     // File I/O backing for os.ReadByte / os.FileSize.
     // Scalar signatures only (char*/int) so they cross the Goo<->C ABI cleanly.
     // The path is a (char*, length) pair: a substring has no NUL after it (#529).
-    // int goo_sys_read_byte(const char* path, int64_t path_len, int offset)
+    // int goo_sys_read_byte(const char* path, int64_t path_len, int64_t offset)
     {
-        LLVMTypeRef params[] = { ptr_type, LLVMInt64TypeInContext(codegen->context), i32_type };
+        LLVMTypeRef params[] = { ptr_type, LLVMInt64TypeInContext(codegen->context), LLVMInt64TypeInContext(codegen->context) };
         add_runtime_function(codegen, "goo_sys_read_byte", i32_type, params, 3);
     }
-    // int goo_sys_file_size(const char* path, int64_t path_len)
+    // int64_t goo_sys_file_size(const char* path, int64_t path_len)
     {
         LLVMTypeRef params[] = { ptr_type, LLVMInt64TypeInContext(codegen->context) };
-        add_runtime_function(codegen, "goo_sys_file_size", i32_type, params, 2);
+        add_runtime_function(codegen, "goo_sys_file_size", LLVMInt64TypeInContext(codegen->context), params, 2);
     }
     
     // void goo_free(void* ptr)
@@ -470,8 +470,6 @@ LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen) {
         add_runtime_function(codegen, "goo_math_sin", dbl, unary, 1);
         add_runtime_function(codegen, "goo_math_cos", dbl, unary, 1);
         add_runtime_function(codegen, "goo_math_pow", dbl, binary, 2);
-        add_runtime_function(codegen, "goo_math_min", dbl, binary, 2);
-        add_runtime_function(codegen, "goo_math_max", dbl, binary, 2);
     }
 
     // The qsim shim (include/qsim.h). Every Goo `int` is an i64 here, and

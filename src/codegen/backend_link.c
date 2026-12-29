@@ -1,0 +1,432 @@
+// The executable: the object file, the runtime archive and the call of the linker.
+#include "src/codegen/backend.h"
+#include "src/codegen/backend_internal.h"
+
+#include "diagnostic.h"
+#include "goo_assert.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+// Write <dir><rel> into buf. False, with a warning, when the path does not
+// fit: a path cut short could name another file, so it is never used.
+static bool archive_path_in(char* buf, size_t size, const char* dir, const char* rel) {
+    int w = snprintf(buf, size, "%s%s", dir, rel);
+    if (w < 0 || (size_t)w >= size) {
+        diag_emit(DIAG_WARNING, (Position){0}, NULL, NULL,
+                  "the runtime archive path is too long; trying the next location (set GOO_RUNTIME to override)");
+        return false;
+    }
+    return true;
+}
+
+// Resolve an archive path independent of cwd so the compiler works when
+// invoked from any directory. Order: $<env_name> -> <exe-dir>/../lib/<file> ->
+// $GOOROOT/lib/<file> -> cwd-relative fallback. Returns a pointer into a static
+// buffer (single-threaded codegen; not reentrant — acceptable here).
+static const char* goo_archive_path(const char* env_name, const char* file_name) {
+    static char buf[4096];
+    char rel[256];
+    const char* env = getenv(env_name);
+    if (env && env[0] != '\0') { snprintf(buf, sizeof(buf), "%s", env); return buf; }
+#ifdef __linux__
+    // A path that does not fit is reported and falls back to the cwd-relative
+    // archive; it is never used cut short (a wrong path could name another file).
+    char exe[4096];
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+    if (n >= (ssize_t)sizeof(exe) - 1) {
+        diag_emit(DIAG_WARNING, (Position){0}, NULL, NULL,
+                  "the executable path is too long to locate lib/%s; trying the working directory (set %s to override)",
+                  file_name, env_name);
+    } else if (n > 0) {
+        exe[n] = '\0';
+        char* slash = strrchr(exe, '/');        // dir-of-exe
+        snprintf(rel, sizeof(rel), "/../lib/%s", file_name);
+        if (slash) {
+            *slash = '\0';
+            if (archive_path_in(buf, sizeof(buf), exe, rel)) {
+                struct stat st;
+                if (stat(buf, &st) == 0) return buf; // exists relative to the binary
+            }
+        }
+    }
+#endif
+    // GOOROOT comes after the executable's own directory: the archive must
+    // match the compiler that is running, and GOOROOT can name an older
+    // checkout. It serves a compiler that was copied away from its lib/.
+    const char* root = getenv("GOOROOT");
+    if (root && root[0] != '\0') {
+        snprintf(rel, sizeof(rel), "/lib/%s", file_name);
+        if (archive_path_in(buf, sizeof(buf), root, rel)) {
+            struct stat st;
+            if (stat(buf, &st) == 0) {
+                return buf;
+            }
+        }
+    }
+    snprintf(buf, sizeof(buf), "lib/%s", file_name);  // fallback (repo-root cwd)
+    return buf;
+}
+
+static const char* goo_runtime_archive_path(void) {
+    return goo_archive_path("GOO_RUNTIME", "libgoo_runtime.a");
+}
+
+// The archive the program links: the simulator's under --sim, else the runtime.
+static const char* goo_link_archive_path(const CodeGenerator* codegen) {
+    return codegen->sim_link ? goo_archive_path("GOO_RUNTIME_SIM", "libgoo_runtime_sim.a")
+                             : goo_runtime_archive_path();
+}
+
+// Join an argv vector with spaces for a human-readable link-failure message
+// ONLY — the real link invocation below never goes through a shell (that's
+// the whole point of fork+execvp over system()), so this has no
+// quoting/injection exposure; it exists purely to keep the diagnostic as
+// informative as the old system()-command string was. Returns NULL on
+// allocation failure (caller degrades to a generic message).
+static char* codegen_join_argv(char* const argv[]) {
+    size_t len = 0;
+    for (int i = 0; argv[i]; i++) len += strlen(argv[i]) + 1;
+    if (len == 0) return NULL;
+    char* out = malloc(len);
+    if (!out) return NULL;
+    out[0] = '\0';
+    for (int i = 0; argv[i]; i++) {
+        strcat(out, argv[i]);
+        if (argv[i + 1]) strcat(out, " ");
+    }
+    return out;
+}
+
+int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
+#if LLVM_AVAILABLE
+    if (!codegen || !filename) return 0;
+    backend_apply_sim_rename(codegen);
+    
+    // Verify module first
+    if (!codegen_verify_module(codegen)) {
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Module verification failed");
+        return 0;
+    }
+    
+    if (!codegen->target_machine) {
+        codegen->target_machine = backend_create_target_machine(codegen, backend_level(codegen->opt_level));
+        if (!codegen->target_machine) {
+            return 0;
+        }
+    }
+
+    // Generate object file first
+    char* object_filename = malloc(strlen(filename) + 3); // +2 for ".o", +1 for null terminator
+    if (!object_filename) {
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Memory allocation failed");
+        return 0;
+    }
+    sprintf(object_filename, "%s.o", filename);
+
+    // Defensive backstop, not a live gate today: the verify at this
+    // function's entry already rejects any verifier-visible IR, and nothing
+    // mutates the module between there and here, so this second check can only
+    // fire if a future refactor removes/reorders the entry check or adds IR
+    // mutation in between. Know its limits either way: LLVMVerifyModule accepts some
+    // shapes that still crash SelectionDAG — the error-union-of-nullable
+    // (!?T) module SIGILLs in llvm::EVT::getExtendedSizeInBits despite
+    // verifying clean. That class is closed upstream by the type checker's
+    // !?T rejection, not here.
+    char* verify_error_message = NULL;
+    if (LLVMVerifyModule(codegen->module, LLVMReturnStatusAction, &verify_error_message)) {
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"},
+                     "internal compiler error: generated invalid IR (please report): %s",
+                     verify_error_message);
+        LLVMDisposeMessage(verify_error_message);
+        free(object_filename);
+        return 0;
+    }
+    if (verify_error_message) {
+        LLVMDisposeMessage(verify_error_message);
+    }
+
+    char* error_message = NULL;
+    if (LLVMTargetMachineEmitToFile(codegen->target_machine, codegen->module,
+                                   object_filename, LLVMObjectFile, &error_message)) {
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Failed to emit object file: %s", error_message);
+        LLVMDisposeMessage(error_message);
+        free(object_filename);
+        return 0;
+    }
+    
+    // Link object file to create executable.
+    //
+    // fork()+execvp() on an argv vector instead of system(link_command):
+    // system() shells the whole command through /bin/sh, which (a) forced a
+    // fixed 2048-byte buffer here and (b) word-splits any unquoted path
+    // component — an output path containing a space silently broke (e.g.
+    // `-o "build/dir with space/hello"` linked into three garbage argv
+    // words). execvp takes argv entries directly: no shell, no buffer
+    // limit, no quoting to get right. (P3.11)
+#ifdef _WIN32
+    // No POSIX fork()/execvp() on Windows, and Windows is out of the v1 test
+    // surface (no CI runs it) — keep the original shell-based path here.
+    char link_command[2048];
+    snprintf(link_command, sizeof(link_command),
+             "link.exe /OUT:%s %s %s /ENTRY:main /SUBSYSTEM:CONSOLE",
+             filename, object_filename, goo_link_archive_path(codegen));
+    int link_result = system(link_command);
+    if (link_result != 0) {
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"},
+                     "Linking failed with command: %s", link_command);
+        remove(object_filename);   // don't leave a stray object behind
+        free(object_filename);
+        return 0;
+    }
+#else
+#ifdef __APPLE__
+    const char* linker_name = "clang";
+#else
+    const char* linker_name = "gcc"; // Linux and generic Unix
+#endif
+    // --linker overrides the platform default. An instrumented
+    // libgoo_runtime.a must be linked by the driver that owns the sanitizer
+    // runtimes, and the gcc above cannot link them at all on some hosts
+    // (.bazelrc records the measurement).
+    if (codegen->linker) {
+        linker_name = codegen->linker;
+    }
+
+#ifdef __APPLE__
+    char* link_triple = codegen->target_triple;
+    int owns_link_triple = 0;
+    if (!link_triple) {
+        link_triple = LLVMGetDefaultTargetTriple();
+        owns_link_triple = 1;
+    }
+#endif
+
+    // argv layout: <linker> [-target <triple> | -no-pie] [<link-flag>]*
+    // -o <exe> <obj> <archive> [-l<userlib>]* -lm -lpthread NULL. 9 fixed
+    // non-NULL slots covers the larger (__APPLE__) branch with room to spare
+    // on Linux; + one slot per user lib, + one per --link-flag, + the NULL
+    // terminator. Both counts must be added here: this sizes the execvp
+    // argv, so an omission is an overflow rather than a dropped flag.
+    size_t fixed_slots = 9;
+    size_t max_argv = fixed_slots + (size_t)codegen->link_lib_count
+                    + (size_t)codegen->link_flag_count + 1U;
+    char** argv = malloc(max_argv * sizeof(char*));
+    // One spare slot, so lib_flags is never NULL after this check, even with
+    // no -l flag: the cleanup loops index it, and gcc -fanalyzer cannot tie a
+    // NULL lib_flags to a zero link_lib_count read through codegen.
+    char** lib_flags = calloc((size_t)codegen->link_lib_count + 1U, sizeof(char*));
+    if (!argv || !lib_flags) {
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Memory allocation failed");
+        free(argv);
+        free(lib_flags);
+#ifdef __APPLE__
+        if (owns_link_triple) LLVMDisposeMessage(link_triple);
+#endif
+        remove(object_filename);
+        free(object_filename);
+        return 0;
+    }
+
+    size_t argn = 0;
+    argv[argn++] = (char*)linker_name;
+#ifdef __APPLE__
+    argv[argn++] = "-target";
+    argv[argn++] = link_triple;
+#else
+    // -no-pie: see the ordering/relocation comment preserved below.
+    argv[argn++] = "-no-pie";
+#endif
+    // User link flags precede -o, so a later flag beats the default set
+    // above (--link-flag=-pie against -no-pie, for one). These are borrowed
+    // strings, so unlike lib_flags below there is nothing here to free.
+    for (size_t i = 0; i < codegen->link_flag_count; i++) {
+        argv[argn++] = codegen->link_flags[i];
+    }
+    argv[argn++] = "-o";
+    argv[argn++] = (char*)filename;
+    argv[argn++] = object_filename;
+    argv[argn++] = (char*)goo_link_archive_path(codegen);
+
+    // User-requested libs (-l flags collected by the driver) land AFTER the
+    // runtime archive and BEFORE -lm/-lpthread: user libs may depend on
+    // nothing of ours, and this preserves the archive-before-defaults
+    // ordering the -lm/-lpthread comment below documents (newer binutils
+    // enforces it).
+    int lib_alloc_failed = 0;
+    for (size_t i = 0; i < codegen->link_lib_count; i++) {
+        size_t need = strlen("-l") + strlen(codegen->link_libs[i]) + 1;
+        lib_flags[i] = malloc(need);
+        if (!lib_flags[i]) { lib_alloc_failed = 1; break; }
+        snprintf(lib_flags[i], need, "-l%s", codegen->link_libs[i]);
+        argv[argn++] = lib_flags[i];
+    }
+    if (lib_alloc_failed) {
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Memory allocation failed");
+        for (size_t i = 0; i < codegen->link_lib_count; i++) free(lib_flags[i]);
+        free(lib_flags);
+        free(argv);
+#ifdef __APPLE__
+        if (owns_link_triple) LLVMDisposeMessage(link_triple);
+#endif
+        remove(object_filename);
+        free(object_filename);
+        return 0;
+    }
+
+    // -lm/-lpthread must follow the archive (the runtime uses libm and
+    // pthreads); newer binutils enforces this ordering and otherwise fails
+    // with undefined references.
+    argv[argn++] = "-lm";
+    argv[argn++] = "-lpthread";
+    // max_argv above is counted by hand; a slot it missed would write past
+    // the allocation here.
+    GOO_ASSERT(argn < max_argv);
+    argv[argn] = NULL;
+
+    // A close-on-exec pipe tells an exec failure apart from a linker that
+    // ran and failed: a successful execvp closes it unwritten, a failed one
+    // writes errno. Without it a missing gcc reads as "Linking failed with
+    // command: ...", which never says what is missing. If the pipe cannot be
+    // made, the link still runs and only that distinction is lost.
+    // Every use below is guarded by have_exec_pipe, not by the descriptors'
+    // values: gcc's analyzer follows the flag, but cannot tell that a
+    // successful pipe() leaves both descriptors non-negative.
+    int exec_fds[2] = {-1, -1};
+    bool have_exec_pipe = (pipe(exec_fds) == 0);
+    GOO_ASSERT(!have_exec_pipe || ((exec_fds[0] >= 0) && (exec_fds[1] >= 0)));
+    if (have_exec_pipe) {
+        (void)fcntl(exec_fds[1], F_SETFD, FD_CLOEXEC);
+    }
+
+    pid_t link_pid = fork();
+    if (link_pid < 0) {
+        int fork_errno = errno;
+        if (have_exec_pipe) {
+            (void)close(exec_fds[0]);
+            (void)close(exec_fds[1]);
+        }
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"},
+                     "Failed to fork for linking: %s", strerror(fork_errno));
+        for (size_t i = 0; i < codegen->link_lib_count; i++) free(lib_flags[i]);
+        free(lib_flags);
+        free(argv);
+#ifdef __APPLE__
+        if (owns_link_triple) LLVMDisposeMessage(link_triple);
+#endif
+        remove(object_filename);
+        free(object_filename);
+        return 0;
+    }
+
+    if (link_pid == 0) {
+        // Child: replace this process image with the linker. -no-pie: the
+        // LLVM backend emits non-PIC objects (R_X86_64_32S relocs), but
+        // distros like Ubuntu default gcc to -pie, which rejects them with
+        // "relocation ... can not be used when making a PIE object". execvp
+        // only returns on failure (e.g. linker not on PATH).
+        if (have_exec_pipe) {
+            (void)close(exec_fds[0]);
+        }
+        execvp(argv[0], argv);
+        if (have_exec_pipe) {
+            // Report errno, then close the pipe before leaving. A report that
+            // did not go through exits 126, so the parent falls back to the
+            // generic message rather than a guessed cause.
+            int exec_errno = errno;
+            ssize_t sent = write(exec_fds[1], &exec_errno, sizeof exec_errno);
+            (void)close(exec_fds[1]);
+            _exit((sent == (ssize_t)sizeof exec_errno) ? 127 : 126);
+        }
+        _exit(127);
+    }
+
+    // Both other branches left: a failed fork returned, and the child execs
+    // or _exits. Waiting on anything but a real child pid would be a bug.
+    GOO_ASSERT(link_pid > 0);
+
+    // The parent's read end sees either EOF (the linker started) or the
+    // child's errno (it never did).
+    int exec_errno = 0;
+    if (have_exec_pipe) {
+        (void)close(exec_fds[1]);
+        ssize_t got = read(exec_fds[0], &exec_errno, sizeof exec_errno);
+        while ((got < 0) && backend_interrupted_by_signal()) {
+            got = read(exec_fds[0], &exec_errno, sizeof exec_errno);
+        }
+        if (got != (ssize_t)sizeof exec_errno) {
+            exec_errno = 0;
+        }
+        (void)close(exec_fds[0]);
+    }
+
+    int link_status = 0;
+    int link_failed;
+    pid_t waited;
+    // EINTR retry: a caught signal interrupting waitpid must not be
+    // misread as a failed link.
+    do {
+        waited = waitpid(link_pid, &link_status, 0);
+    } while ((waited < 0) && backend_interrupted_by_signal());
+    if (waited < 0) {
+        link_failed = 1;
+    } else {
+        link_failed = !(WIFEXITED(link_status) && WEXITSTATUS(link_status) == 0);
+    }
+
+    // One ENOENT test for both branches below: cppcheck reports each use of
+    // the macro as a misra-config gap.
+    bool exec_not_found = (exec_errno == ENOENT);
+    if (link_failed && exec_not_found && (strchr(argv[0], '/') != NULL)
+        && (access(argv[0], F_OK) == 0)) {
+        // execvp also says ENOENT when the file exists but its #! interpreter
+        // does not; for a path we can tell the two apart. A bare name found
+        // on PATH with a missing interpreter still reads as not found.
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"},
+                     "cannot run linker '%s': its #! interpreter was not found", argv[0]);
+    } else if (link_failed && exec_not_found) {
+        // ADR 0006: the C toolchain is a named prerequisite, so name it.
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"},
+                     "linker '%s' not found%s; install a C toolchain, or name one with --linker",
+                     argv[0], (strchr(argv[0], '/') == NULL) ? " on PATH" : "");
+    } else if (link_failed && (exec_errno != 0)) {
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"},
+                     "cannot run linker '%s': %s", argv[0], strerror(exec_errno));
+    } else if (link_failed) {
+        char* joined = codegen_join_argv(argv);
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"},
+                     "Linking failed with command: %s", joined ? joined : "(link command)");
+        free(joined);
+    } else {
+        // linked
+    }
+
+    for (size_t i = 0; i < codegen->link_lib_count; i++) free(lib_flags[i]);
+    free(lib_flags);
+    free(argv);
+#ifdef __APPLE__
+    if (owns_link_triple) LLVMDisposeMessage(link_triple);
+#endif
+
+    if (link_failed) {
+        remove(object_filename);   // don't leave a stray object behind
+        free(object_filename);
+        return 0;
+    }
+#endif // _WIN32 / POSIX
+
+    // Clean up object file
+    remove(object_filename);
+    free(object_filename);
+
+    return 1;
+#else
+    return 0;
+#endif
+}

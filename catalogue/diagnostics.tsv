@@ -13,6 +13,8 @@ f8906dfa	expression_checker.c	%s is marked generic but has no function signature
 04326273	expression_checker.c	'%s' is not a variant of enum '%s'
 cd910274	expression_checker.c	Array index must be integer, got %s
 dd33eb60	expression_checker.c	Bitwise not requires integer type, got %s
+d38ad429	expression_checker.c	Cannot %s a receive-only channel (%s)
+854b1602	expression_checker.c	Cannot %s a send-only channel (%s)
 9396c435	expression_checker.c	Cannot assign %s to %s
 d07b2217	expression_checker.c	Cannot borrow moved variable '%s'
 1c4e9f3c	expression_checker.c	Cannot call non-function type %s
@@ -197,7 +199,6 @@ a0501768	extern_check.c	extern \"C\": a variadic C function has ...any, and no o
 740ecab6	extern_check.c	extern \"C\": a variadic C function needs a parameter before ...any
 9310e3b8	extern_check.c	extern \"C\": argument %zu contains a NUL byte, so C would see a shorter string
 cc3f5ef0	extern_check.c	extern \"C\": argument %zu has type %s or %s, which are one type. Write %s(x) for 32 bits or %s(x) for 64 bits.
-bc80e382	extern_check.c	extern \"C\": argument %zu has type %s, and a float cannot cross a C call. Use int32 or int64.
 d5d47419	extern_check.c	extern \"C\": argument %zu has type %s, and the parameter has type %s
 47de85ff	extern_check.c	extern \"C\": argument %zu has type %s, and the parameter has type string
 d848ec5c	extern_check.c	extern \"C\": argument %zu has type %s, which cannot cross a C call

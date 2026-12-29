@@ -1,0 +1,5 @@
+target 7
+targetInLoop 12
+targetOfSlice 8
+besideGo 9
+argument 6

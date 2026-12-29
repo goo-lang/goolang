@@ -1,0 +1,19 @@
+[arc?] read: q -> RELEASE_NO_NO_BINDING
+[arc?] readBox: b -> RELEASE_NO_NO_BINDING
+[arc?] readBoth: q -> RELEASE_NO_NO_BINDING
+[arc?] readBoth: r -> RELEASE_NO_NO_BINDING
+[arc?] direct: p -> RELEASE_OK
+[arc?] named: p -> RELEASE_OK
+[arc?] named: q -> RELEASE_NO_NOT_OWNED
+[arc?] boxed: p -> RELEASE_OK
+[arc?] both: p -> RELEASE_OK
+[arc?] rebound: p -> RELEASE_OK
+[arc?] loop: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] loop: p -> RELEASE_OK
+[arc?] churn: sum -> RELEASE_OK
+[arc?] churn: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] churn: p -> RELEASE_OK
+[arc] churn: will release p at scope exit (field=-1, dtor=none)
+[arc?] finish: n -> RELEASE_NO_NO_BINDING
+[arc?] finish: sum -> RELEASE_OK
+[arc?] finish: i -> RELEASE_NO_LOOP_SCOPE

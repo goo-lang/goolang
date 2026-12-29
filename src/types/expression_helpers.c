@@ -1185,7 +1185,7 @@ Type* type_check_comparison_op(TypeChecker* checker, Type* left_type, Type* righ
     if ((op == TOKEN_EQ || op == TOKEN_NE) &&
         left_type->kind == right_type->kind &&
         (left_type->kind == TYPE_POINTER || left_type->kind == TYPE_CHANNEL) &&
-        type_compatible(left_type, right_type)) {
+        (type_compatible(left_type, right_type) || type_compatible(right_type, left_type))) {
         return bool_type;
     }
 

@@ -1,24 +1,33 @@
 #!/usr/bin/env python3
 """Random programs that must print the same with Goo and with Go.
 
-    python3 tools/go_compare.py search [--first SEED] [--count N] [--goo-flag=-O2]
-                                       [--valgrind] [--jobs N]
-    python3 tools/go_compare.py add SEED...
+    python3 tools/go_compare.py search [--grammar NAME] [--first SEED] [--count N]
+                                       [--goo-flag=-O2] [--valgrind] [--jobs N] [--out DIR]
+    python3 tools/go_compare.py add [--grammar NAME] SEED...
+
+There are two grammars:
+
+    state   A program changes its variables in calls, and it uses these calls inside
+            assignments and prints. So the output shows the order in which the
+            operands were read. Goo follows the Go compiler where the Go specification
+            leaves this open. The tables are in this file.
+    slices  A program fills slices with elements that other names own too. So it finds
+            memory that the compiler frees too early (go_compare_slices.py).
 
 The regression test is a set of stored programs, examples/random_NNN.goo. They
 are ordinary golden fixtures, so the gates of examples/ compile and run them, and
 those gates need no Go: the expected output, which Go printed, is stored too.
 
 `search` looks for new defects. It makes COUNT programs, runs each one with Go and
-with bin/goo, and names the seeds that differ. It keeps their sources. `add`
-stores the program of a seed. Do this for a seed that found a defect, after the
-repair. `add` refuses a program that still differs at -O0 or at -O2.
+with bin/goo, and names the seeds that differ. It keeps their sources in DIR. A
+program that takes too long differs too. For the first programs that differ, it also
+keeps a smaller program that differs in the same way (go_compare_shrink.py).
 
-A program changes its variables in calls, and it uses these calls inside
-assignments and prints. So the output shows the order in which the operands were
-read. Goo follows the Go compiler where the Go specification leaves this open.
+`add` stores the program of a seed. Do this for a seed that found a defect, after the
+repair. `add` refuses a program that still differs at -O0 or at -O2. nightly.yml runs
+`search` with new seeds each night.
 
-A seed gives the same program only while the tables below stay the same. That is
+A seed gives the same program only while the tables of its grammar stay the same. That is
 why the set holds programs and not seeds.
 """
 import argparse
@@ -31,8 +40,16 @@ import subprocess
 import sys
 import tempfile
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import go_compare_shrink  # noqa: E402  pylint: disable=wrong-import-position
+import go_compare_slices  # noqa: E402  pylint: disable=wrong-import-position
+
+REPO = os.path.dirname(HERE)
 TIMEOUT_S = 60
+# A defect can make many programs differ, and each candidate needs two compilers.
+SHRINK_PROGRAMS = 3
+SHRINK_S = 120
 
 PRELUDE = """package main
 
@@ -52,6 +69,12 @@ type node struct {
 	s    string
 }
 
+// bag has a field that takes any value.
+type bag struct {
+	a any
+	n int
+}
+
 func (n node) get(v int) int { return n.f*2 + v }
 
 func (n *node) bump(v int) int {
@@ -66,6 +89,7 @@ func (n *node) self(v int) *node {
 
 var out = os.Stdout
 var trace int
+var ch = make(chan int, 1)
 
 // note shows when an operand runs.
 func note(v int) int {
@@ -92,6 +116,8 @@ func many(vs ...int) int {
 	}
 	return t
 }
+
+func text(a any, v int) string { return fmt.Sprintf("%v;%d", a, v) }
 
 // at gives an index in 0..n-1.
 func at(v int, n int) int {
@@ -183,7 +209,7 @@ RULES = {
         "<call>", "<call>", "<call>", "<place>", "<place>",
         "(<int> + <int>)", "(<int> - <int>)", "(<int> * 3)", "(-<int>)", "note(<int>)",
         "min(<int>, <int>)", "int(int32(<int>))", "len(<string>)", "len(append(xs, <int>))",
-        "len(xs[at(<int>, len(xs)):])", "node{f: <int>, in: inner{v: <int>}}.f",
+        "len(xs[at(<int>, len(xs)):])", "(node{f: <int>, in: inner{v: <int>}}).f",
         "<node>.get(<int>)", "p.bump(<int>)", "node_at().self(<int>).bump(<int>)",
         "p.self(<int>).self(<int>).f", "pick(<int>)(<int>)", "fs[at(<int>, 2)](<int>)",
         "sum(<int>, <int>, <int>)", "sum(<call>, <int>, <call>)", "many(<int>, <int>)",
@@ -192,6 +218,7 @@ RULES = {
     "node": ["n", "s[at(<int>, len(s))]", "node_at()"],
     "string": [
         "(<string> + <string>)", "word(<int>)", "word(<int>)", "s[at(<int>, len(s))].s",
+        "text(<arg>, <int>)",
     ],
     "bool": [
         "(<int> == <int>)", "(<int> < <int>)", "(<string> == <string>)", "(p != nil)",
@@ -225,6 +252,22 @@ RULES = {
         'fmt.Print(<args>, "\\n")', 'fmt.Printf("%v %v %v\\n", <arg>, <arg>, <arg>)',
         "fmt.Println(fmt.Sprintln(<args>))", 'fmt.Println(fmt.Errorf("%v %v", <arg>, <arg>))',
         "fmt.Fprintln(out, <args>)",
+        # A read and a call in a statement that is not an assignment (#686).
+        "if v := <int>; v != 0 {\nfmt.Println(v)\n}",
+        "if v, w := <int>, <int>; v != w {\nfmt.Println(v, w)\n}",
+        "if <bool> {\nnote(1)\n} else {\nnote(2)\n}",
+        "for x := 0; x < 2 && <bool>; x++ {\nnote(x)\n}",
+        "switch <int> {\ncase <place>, <call>:\nnote(3)\ndefault:\nnote(4)\n}",
+        "fmt.Println(func() int { return <int> }())",
+        "if v, w := func() (int, string) { return <int>, <string> }(); v != 0 {\nfmt.Println(w)\n}",
+        "ch <- <int>\nfmt.Println(<-ch + <int>)",
+        "func() {\ndefer note(<int>)\nnote(<int>)\n}()",
+        # A value that goes into an interface, or a map key, before a call.
+        "if b := (bag{<arg>, <int>}); b.n != 0 {\nfmt.Println(b.a)\n}",
+        "if l := []any{<arg>, <int>, <arg>}; len(l) > 0 {\nfmt.Println(l[0], l[1], l[2])\n}",
+        "for x, y := range map[bool]int{<bool>: <int>} {\nfmt.Println(x, y)\n}",
+        "for x, y := range map[inner]int{inner{v: <int>}: <int>} {\nfmt.Println(x.v, y)\n}",
+        "for x, y := range map[any]int{<int>: <int>} {\nfmt.Println(x, y)\n}",
     ],
 }
 
@@ -236,16 +279,15 @@ def expand(rng, name, depth):
     return re.sub(r"<(\w+)>", lambda m: expand(rng, m[1], left), rng.choice(templates))
 
 
-def generate(seed):
-    """The Go source of the program for `seed`. In half of the programs the state is
-    global. In the other half it is local, and the functions are closures over it."""
-    rng = random.Random(seed)
-    local = rng.random() < 0.5
+def generate(rng):
+    """The Go source of one program. In half of the programs the state is global. In the
+    other half it is local, and the functions are closures over it."""
+    local = rng.random() >= 0.5
     state = "".join(f"{name} := {value}\n" if local else f"var {name} {kind} = {value}\n"
                     for name, kind, value in VARIABLES)
     functions = []
     for name, signature, result in CALLS:
-        changes = "".join(f"{change}\n" for change in rng.sample(CHANGES, rng.randint(1, 4)))
+        changes = "".join(f"{rng.choice(CHANGES)}\n" for _ in rng.repeat(1, 4, 0.25))
         functions.append((name, signature, f"{changes}return {result}\n"))
     functions.append(("show", "()", SHOW))
     functions = "".join(
@@ -254,12 +296,20 @@ def generate(seed):
         for name, signature, body in functions)
     depth = rng.randint(1, 3)
     statements = "".join(f"{expand(rng, 'statement', depth)}\nshow()\n"
-                         for _ in range(rng.randint(4, 8)))
+                         for _ in rng.repeat(1, 8, 0.1))
     if not local:
         return f"{PRELUDE}\n{state}\n{functions}func main() {{\n{statements}}}\n"
     # Go refuses a local that nothing uses.
     used = "".join(f"_ = {name}\n" for name, _, _ in CALLS + VARIABLES)
     return f"{PRELUDE}\nfunc main() {{\n{state}\n{functions}{used}{statements}}}\n"
+
+
+GRAMMARS = {"state": generate, "slices": go_compare_slices.generate}
+
+
+def program(grammar, seed):
+    """The Go source of the program for `seed`."""
+    return GRAMMARS[grammar](go_compare_shrink.Draws(seed))
 
 
 Run = collections.namedtuple("Run", "status stdout stderr")
@@ -283,7 +333,31 @@ def panic_text(go):
     return f"index {index[1]} >= length {index[2]}" if index else None
 
 
-def verdict(go, goo):
+def is_tuple_assignment(statement):
+    """True for `a, b[i] = x, y`, but not for `a, b := x, y`."""
+    statement = " " + re.sub(r'"(\\.|[^"\\])*"', '""', statement) + " "
+    depth, targets = 0, 1
+    for before, char, after in zip(statement, statement[1:], statement[2:]):
+        depth += (char in "([{") - (char in ")]}")
+        if depth == 0 and char == ",":
+            targets += 1
+        if depth == 0 and char == "=":
+            return targets > 1 and before == after == " "
+    return False
+
+
+def stop_in_one_tuple(source, go, goo):
+    """True when both runs stop at a bad index in one tuple assignment. The statement can
+    have more than one bad index. Which one Go names depends on its escape analysis, so
+    Goo does not follow it (docs/reference/language-features.md)."""
+    lines = [re.search(pattern, text) for pattern, text in (
+        (r"\.go:(\d+)", go.stderr), (r"\.goo:(\d+): index \d+ >= length", goo.stderr))]
+    if panic_text(go) is None or None in lines or lines[0][1] != lines[1][1]:
+        return False
+    return is_tuple_assignment(source.splitlines()[int(lines[0][1]) - 1])
+
+
+def verdict(go, goo, source=""):
     """"same", or how the run of the Goo program differs from the run with Go. A panic
     is a result too: the output before it and its cause must be the same."""
     if go.status is None or goo.status is None:
@@ -292,7 +366,7 @@ def verdict(go, goo):
         return f"exit status {goo.status}, with Go {go.status}"
     if go.stdout != goo.stdout:
         return "output"
-    if go.status == 0:
+    if go.status == 0 or stop_in_one_tuple(source, go, goo):
         return "same"
     text = panic_text(go)
     if text is None:
@@ -311,47 +385,77 @@ def compare(source, goo_flags=(), valgrind=False):
                 file.write(source)
         build = run(["go", "build", "-o", base + ".go.bin", base + ".go"])
         if build.status != 0:
-            return f"Go refuses it, so the grammar is wrong: {build.stderr.strip()[:300]}", None
+            text = build.stderr.removeprefix("# command-line-arguments\n").strip()[:300]
+            return f"Go refuses it, so the grammar is wrong: {text}", None
         go = run([base + ".go.bin"])
         build = run([os.path.join(REPO, "bin/goo"), *goo_flags, "-o", base + ".goo.bin",
                      base + ".goo"], env=dict(os.environ, GOOROOT=REPO))
         if build.status != 0:
-            return f"Goo refuses it: {build.stderr.strip()[:300]}", go
-        result = verdict(go, run([base + ".goo.bin"]))
+            # A crash of the compiler has no text, but its status names the signal.
+            return f"Goo refuses it, status {build.status}: {build.stderr.strip()[:300]}", go
+        result = verdict(go, run([base + ".goo.bin"]), source)
         if result == "same" and valgrind:
             # The status 99 is never the status of the run with Go.
-            result = verdict(go, run(["valgrind", "-q", "--error-exitcode=99", base + ".goo.bin"]))
+            result = verdict(go, run(["valgrind", "-q", "--error-exitcode=99",
+                                      base + ".goo.bin"]), source)
             result = result if result == "same" else f"with valgrind: {result}"
         return result, go
+
+
+def kind_of(result):
+    """What a smaller program must have in common: the verdict without its places and
+    numbers."""
+    return re.sub(r"\S*/program\.go\w*:\d+:\d+|index \d+ >= length \d+", "",
+                  result).splitlines()[0]
 
 
 def search(options):
     """Compares many programs. Returns 1 when one of them differs."""
     seeds = range(options.first, options.first + options.count)
+
+    def result_of(source):
+        return compare(source, options.goo_flag, options.valgrind)[0]
+
+    def smaller(item):
+        seed, result = item
+        return go_compare_shrink.shrink(
+            GRAMMARS[options.grammar], seed,
+            lambda source: kind_of(result_of(source)) == kind_of(result), SHRINK_S)
+
+    def store(name, source):
+        path = os.path.join(folder, f"{options.grammar}_{name}.goo")
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(source)
+        print(f"    {path}: {len(source.splitlines())} lines")
+
     with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
-        results = list(pool.map(
-            lambda seed: compare(generate(seed), options.goo_flag, options.valgrind)[0], seeds))
-    different = [(seed, result) for seed, result in zip(seeds, results) if result != "same"]
-    if different:
-        folder = tempfile.mkdtemp(prefix="go_compare.")
+        results = pool.map(lambda seed: result_of(program(options.grammar, seed)), seeds)
+        different = [item for item in zip(seeds, results) if item[1] != "same"]
+        if different:
+            folder = options.out or tempfile.mkdtemp(prefix="go_compare.")
+            os.makedirs(folder, exist_ok=True)
         for seed, result in different:
-            path = os.path.join(folder, f"{seed}.goo")
-            with open(path, "w", encoding="utf-8") as file:
-                file.write(generate(seed))
-            print(f"seed {seed}: {result}\n    {path}")
+            print(f"{options.grammar} seed {seed}: {result}")
+            store(seed, program(options.grammar, seed))
+        first = different[:SHRINK_PROGRAMS]
+        for (seed, _), source in zip(first, pool.map(smaller, first)):
+            store(f"{seed}.small", source)
     same = len(seeds) - len(different)
-    print(f"{same} of {len(seeds)} programs do the same with Goo and with Go")
+    print(f"{options.grammar}: {same} of {len(seeds)} programs from seed {options.first} "
+          "do the same with Goo and with Go")
     return 1 if different else 0
 
 
 def add(options):
     """Stores programs as fixtures in examples/."""
+    # The first stored programs came from `state`, and their names do not hold it.
+    kind = "" if options.grammar == "state" else f"{options.grammar}_"
     for seed in options.seed:
-        header = (f"// Made by tools/go_compare.py, seed {seed}. Do not edit. The expected output "
-                  "is\n// the output of Go.\n")
-        source = subprocess.run(["gofmt"], input=header + generate(seed), capture_output=True,
-                                text=True, check=True).stdout
-        base = os.path.join(REPO, "examples", f"random_{seed:03}")
+        header = (f"// Made by tools/go_compare.py, {kind}seed {seed}. Do not edit. The expected "
+                  "output is\n// the output of Go.\n")
+        source = subprocess.run(["gofmt"], input=header + program(options.grammar, seed),
+                                capture_output=True, text=True, check=True).stdout
+        base = os.path.join(REPO, "examples", f"random_{kind}{seed:03}")
         if os.path.exists(base + ".goo"):
             with open(base + ".goo", encoding="utf-8") as file:
                 if file.read() != source:
@@ -377,13 +481,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n", maxsplit=1)[0])
     commands = parser.add_subparsers(required=True)
     command = commands.add_parser("search", help="look for programs that differ")
+    command.add_argument("--grammar", choices=GRAMMARS, default="state")
     command.add_argument("--first", type=int, default=random.randrange(10**6), help="first seed")
     command.add_argument("--count", type=int, default=100)
     command.add_argument("--jobs", type=int, default=4)
     command.add_argument("--goo-flag", action="append", default=[], help="for example -O2")
     command.add_argument("--valgrind", action="store_true")
+    command.add_argument("--out", help="folder for the programs that differ")
     command.set_defaults(run=search)
     command = commands.add_parser("add", help="store programs as fixtures")
+    command.add_argument("--grammar", choices=GRAMMARS, default="state")
     command.add_argument("seed", type=int, nargs="+")
     command.set_defaults(run=add)
     options = parser.parse_args()

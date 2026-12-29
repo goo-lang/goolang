@@ -208,7 +208,8 @@ static char* type_key(Type* t) {
             sb_appendf(&sb, ":%lld:%lld", type_id(t->data.map.key_type), type_id(t->data.map.value_type));
             break;
         case TYPE_CHANNEL:
-            sb_appendf(&sb, ":%lld:%d:", type_id(t->data.channel.element_type), (int)t->data.channel.pattern);
+            sb_appendf(&sb, ":%lld:%d:%d:", type_id(t->data.channel.element_type), (int)t->data.channel.pattern,
+                       (int)t->data.channel.direction);
             sb_append(&sb, t->data.channel.endpoint ? t->data.channel.endpoint : "");
             break;
         case TYPE_FUNCTION:
@@ -420,6 +421,13 @@ static const char* pattern_name(PatternType p) {
         case PATTERN_OR: return "PATTERN_OR";
     }
     die_kind("pattern", p); return NULL;
+}
+
+// Writes nothing for a channel with both directions.
+static void emit_chan_direction(JsonW* w, ChannelDirection direction) {
+    if (direction != CHANNEL_BOTH) {
+        emit_str(w, "direction", (direction == CHANNEL_SEND_ONLY) ? "CHANNEL_SEND_ONLY" : "CHANNEL_RECEIVE_ONLY");
+    }
 }
 
 static const char* chan_pattern_name(ChannelPattern p) {
@@ -769,6 +777,7 @@ static void emit_node(JsonW* w, ASTNode* n) {
             ChanTypeNode* t = (ChanTypeNode*)n;
             begin_node(w, n, "CHAN_TYPE"); emit_child(w, "element_type", t->element_type);
             emit_str(w, "pattern", chan_pattern_name(t->pattern)); emit_str(w, "endpoint", t->endpoint);
+            emit_chan_direction(w, t->direction);
             jw_end_object(w); break;
         }
         case AST_FUNC_TYPE: {
@@ -884,7 +893,8 @@ static void emit_type_entry(JsonW* w, size_t id, Type* t) {
         case TYPE_CHANNEL:
             emit_type_ref(w, "element", t->data.channel.element_type);
             emit_str(w, "pattern", chan_pattern_name(t->data.channel.pattern));
-            emit_str(w, "endpoint", t->data.channel.endpoint); break;
+            emit_str(w, "endpoint", t->data.channel.endpoint);
+            emit_chan_direction(w, t->data.channel.direction); break;
         case TYPE_FUNCTION:
             jw_key(w, "params"); jw_begin_array(w);
             for (size_t i = 0; i < t->data.function.param_count; i++) jw_int(w, type_id(t->data.function.param_types[i]));

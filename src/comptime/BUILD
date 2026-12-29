@@ -14,9 +14,10 @@ load("//tools:defs.bzl", "goo_cc_library")
 #                                  type_* constructors, plus
 #                                  type_check_expression and type_check_statement
 #
-# So this target cannot declare //src/types:types, which supplies type_new and
-# the constructors it plainly uses. The final link resolves them. That is a
-# dishonest graph, and writing the reason down is the least that is owed.
+# So :comptime_value cannot declare //src/types:types, which supplies type_new,
+# and :comptime_types cannot declare //src/types:frontend, which supplies the
+# checker. The final link resolves both. tools/module_borders_known.tsv lists
+# the two pairs, and //tools:module_borders_test refuses a third one.
 #
 # TWO SITES CLOSE IT, and each needs an ownership decision rather than a move:
 #
@@ -44,8 +45,8 @@ load("//tools:defs.bzl", "goo_cc_library")
 #   comptime_types   calls comptime and comptime_value, and nothing calls it
 #                    back.
 #
-# No source changed. The cross-package edges above stay undeclared, because
-# they are the cycle this file's header describes.
+# No source changed. The two pairs that this file's header names stay
+# undeclared, because they are the cycle.
 
 goo_cc_library(
     name = "comptime_value",
@@ -53,6 +54,7 @@ goo_cc_library(
         "comptime_numeric.c",
         "comptime_value.c",
     ],
+    visibility = ["//src/types:__pkg__"],
     deps = [
         "//include:ast_h",
         "//include:comptime_h",
@@ -93,6 +95,7 @@ goo_cc_library(
         "//include:ast_h",
         "//include:comptime_h",
         "//include:types_h",
+        "//src/types",
     ],
 )
 

@@ -1,0 +1,58 @@
+// A name of the program can equal a name that the compiler makes (#723): the symbol
+// of a method, of a generic instance and of a function literal. The release plan finds
+// a function by its name, so an instance must not get the plan of such a function.
+package main
+
+import "fmt"
+
+type goo_main struct{ n int }
+
+func (g goo_main) show() { fmt.Println("method", g.n) }
+
+func show(g goo_main) { fmt.Println("function", g.n) }
+
+func (g goo_main) exp(x int) int { return x + 1000 }
+
+func exp(x int) int { return x + 1 }
+
+var kept []string
+
+func hold[X any](a X, b string) {
+	s := b + "-generic-local-string!!"
+	kept = append(kept, s)
+}
+
+func hold__int64(a string) {
+	s := a + "-function-local-string"
+	fmt.Println(len(s))
+}
+
+func __goo_lit_0(a string) {
+	s := a + "-function-local-string"
+	fmt.Println(len(s))
+}
+
+func main() {
+	literal := func(b string) {
+		s := b + "-literal-local-string!!"
+		kept = append(kept, s)
+	}
+	g := goo_main{1}
+	g.show()
+	show(g)
+	fmt.Println(exp(1), g.exp(1))
+	hold__int64("x")
+	__goo_lit_0("x")
+	hold(1, "first")
+	hold(2, "second")
+	literal("third")
+	literal("fourth")
+	x := "zzzzz"
+	for i := 0; i < 5; i++ {
+		y := x + "-overwrite-overwrite-ov"
+		fmt.Println(len(y))
+	}
+	for _, s := range kept {
+		fmt.Println(s)
+	}
+}

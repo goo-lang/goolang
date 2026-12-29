@@ -12,7 +12,7 @@
 # demos (45s) and verify-core (3m45s). An empty rollup on a PR is now a sign
 # that something is broken, not the design.
 #
-# Both workflows trigger on `pull_request`, and on `push` to main only:
+# Both workflows trigger on `pull_request`, and tests.yml in the merge queue too:
 #
 #   - a pull request gets tests.yml (`make verify-core`) and demos.yml
 #   - a push to a branch with no PR open gets NOTHING

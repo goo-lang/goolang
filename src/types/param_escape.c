@@ -423,6 +423,10 @@ ParamEscapeResult* param_escape_analyze(ASTNode* program) {
             return NULL;
         }
     }
+    const char* package_name = (program && program->type == AST_PROGRAM)
+                                   ? ((const ProgramNode*)program)->package_name
+                                   : NULL;
+    result->package_name = package_name ? xstrdup(package_name) : NULL;
 
     for (size_t i = 0; i < reg.count; i++) {
         ParamEscapeSummary* s = &result->summaries[i];
@@ -462,6 +466,7 @@ void param_escape_result_free(ParamEscapeResult* result) {
         free(result->summaries[i].escapes);
     }
     free(result->summaries);
+    free(result->package_name);
     free(result);
 }
 
@@ -500,6 +505,28 @@ bool param_escape_param_escapes(const ParamEscapeResult* result, const char* fn,
     if (!s) return true;              // unknown function: conservative miss
     if (param_idx >= s->param_count) return true; // out of range: conservative miss
     return s->escapes[param_idx];
+}
+
+bool param_escape_method_keeps_receiver(const ParamEscapeResult* result, const Type* recv,
+                                        const char* name) {
+    if (!result || !result->package_name || !recv || !name) { return true; }
+    // The method of a type argument can come from any package.
+    if (recv->kind == TYPE_PARAM || recv->kind == TYPE_INTERFACE) { return true; }
+    const Package* owner = type_receiver_owner_package(recv);
+    // A NULL owner means the type is declared in main.
+    const char* owner_name = owner ? owner->name : "main";
+    if (!owner_name || strcmp(result->package_name, owner_name) != 0) { return true; }
+    bool found = false;
+    for (size_t i = 0; i < result->count; i++) {
+        const ParamEscapeSummary* s = &result->summaries[i];
+        if (!s->is_method || !s->function_name || strcmp(s->function_name, name) != 0) {
+            continue;
+        }
+        // Parameter 0 is the receiver, and return_escapes covers `return t`.
+        if (s->param_count == 0U || s->escapes[0] || s->return_escapes) { return true; }
+        found = true;
+    }
+    return !found;
 }
 
 // Every summary a bare call `fn()` could mean must pass `want_owned`'s test.

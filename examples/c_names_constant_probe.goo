@@ -1,0 +1,90 @@
+// The names of C functions and C variables are ordinary names in Goo (#723). A
+// constant of the program must not replace the C symbol.
+package main
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+)
+
+type flag uint8
+
+const (
+	write flag = 1 << iota
+	read
+)
+
+const (
+	open = 1
+	send = 2
+	recv = 3
+	poll = 4
+	strlen = 5
+	strcmp = 6
+	memcpy = 7
+	memmove = 8
+	memset = 9
+	memcmp = 10
+	malloc = 11
+	calloc = 12
+	realloc = 13
+	free = 14
+	printf = 15
+	puts = 16
+	fwrite = 17
+	exit = 18
+	abort = 19
+	getenv = 20
+	qsort = 21
+	signal = 22
+	time = 23
+	nanosleep = 24
+	pthread_create = 25
+	sqrt = 26
+	exp = 27
+	log = 28
+	sin = 29
+	cos = 30
+	pow = 31
+	floor = 32
+	fabs = 33
+	abs = 34
+	stdout = 35
+	stderr = 36
+	stdin = 37
+	environ = 38
+	errno = 39
+)
+
+const puts2 = "text"
+
+// work uses the runtime: text, slices, maps, strings, conversions and math.
+func work() {
+	s := "a"
+	for i := 0; i < 3; i++ {
+		s += "b"
+	}
+	x := []int{3, 1, 2}
+	x = append(x, len(s))
+	m := map[string]int{s: 7}
+	n, err := strconv.Atoi("12")
+	big := [40]int{1, 2}
+	copied := big
+	fmt.Println(s, s == "abbb", x, m["abbb"], n, err == nil, strings.ToUpper(s), copied[1])
+	fmt.Println(math.Sqrt(16), math.Pow(2, 3), math.Exp(0), math.Log(1), math.Sin(0), math.Cos(0))
+	fmt.Printf("%d %s\n", 5, s)
+}
+
+func main() {
+	work()
+	fmt.Println(write, read)
+	fmt.Println(open, send, recv, poll, strlen, strcmp, memcpy)
+	fmt.Println(memmove, memset, memcmp, malloc, calloc, realloc, free)
+	fmt.Println(printf, puts, fwrite, exit, abort, getenv, qsort)
+	fmt.Println(signal, time, nanosleep, pthread_create, sqrt, exp, log)
+	fmt.Println(sin, cos, pow, floor, fabs, abs, stdout)
+	fmt.Println(stderr, stdin, environ, errno)
+	fmt.Println(puts2)
+}

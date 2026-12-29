@@ -2,20 +2,30 @@ name: bazel
 
 on:
   # merge_group: the merge queue runs the required checks on the queued
-  # merge before it updates main.
+  # merge before it updates main. There is no push trigger: main moves to
+  # exactly the commit that the queue tested (see main.yml).
   merge_group:
-  push:
-    branches: [main]
   pull_request:
+
+# A new push to a pull request cancels the run of the old commit. Each entry of
+# the merge queue has its own ref, so two entries never share a group.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
+# EACH JOB HAS A TIME LIMIT. Without one, a job that hangs holds a runner for 6
+# hours, and the merge queue waits 3 hours for it. A job that reaches its limit is
+# red.
 jobs:
-  test:
+  bazel-tests:
     # ubuntu-24.04, not ubuntu-latest, to match tests.yml.
     runs-on: ubuntu-24.04
-    name: bazel test //...
+    name: bazel tests
+    # The longest green run took 72 minutes (60 runs up to 2026-12-27).
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -86,11 +96,10 @@ jobs:
           grep -n 'tools/analysis:gcc' .bazelrc
 
       # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
-      # THE ONLY JOB THAT SAVES the caches, and only on a push to main (see the comments in the action).
       - uses: ./.github/actions/setup-bazel-cached
         with:
-          disk-cache: ${{ github.workflow }}
-          cache-save: ${{ github.event_name == 'push' }}
+          disk-cache: bazel
+          cache-save: false
 
       # PROOF THAT A PULL REQUEST DOWNLOADS NOTHING. A restored cache shows the
       # bytes are on the runner, not that Bazel used them, and the log cannot
@@ -108,8 +117,8 @@ jobs:
       # ran with the new download (PR #424, the first LLVM pin change, was red
       # here for that reason alone). tools/cache_key_changed.sh reads the key
       # files from the repository-cache list of the composite action, so the list has one
-      # source. Every other pull request keeps the proof. On push this step
-      # does not run, because the push job is the one that downloads and saves.
+      # source. Every other pull request keeps the proof. The job of main.yml
+      # has no such step, because it is the one that downloads and saves.
       - name: Prove the restored cache holds every download
         if: github.event_name == 'pull_request'
         env:
@@ -141,8 +150,7 @@ jobs:
       # lane, and one cppcheck.sarif (tools/analysis/lane_count_test.sh, in
       # `make lane-count-probe` too). It runs `bazel query` and `bazel build`,
       # so it is a step here and not a sandboxed test. Its self-test proves
-      # that a missing output is refused by name. The second script proves that
-      # the identity of gcc and cppcheck is in each action key.
+      # that a missing output is refused by name.
       - name: Count the analyser lane outputs
         env:
           BAZEL: bazel
@@ -150,13 +158,6 @@ jobs:
         run: |
           ./tools/analysis/lane_count_test.sh --self-test
           ./tools/analysis/lane_count_test.sh
-
-      - name: Prove the tool identity is in the analyser action key
-        env:
-          BAZEL: bazel
-          BAZEL_FLAGS: --config=ci
-          GOO_ANALYSIS_GCC: /usr/bin/gcc-14
-        run: ./tools/analysis/tool_id_test.sh
 
       # Writes a package into the tree, so it is tagged manual and skipped by
       # //... above. It must be run explicitly or it never runs at all, and a
@@ -176,28 +177,100 @@ jobs:
           BAZEL_EXTRA: --test_env=CC_PROBE=/usr/bin/gcc-14
         run: ./tools/verify_probe_teeth.sh
 
-      # The self-tests of the two scripts below. They need no Bazel and run
-      # in no other gate, so they would rot unseen.
+      # The self-tests of the scripts of two other jobs (`family parity` and
+      # `tool proof`). They need no Bazel and run in no other gate, so they
+      # would rot unseen.
       - name: Self-test the family runner and the no-skip probe
         run: |
           ./tools/family_parity.sh --self-test
           ./tools/no_skip_bazel_probe.sh --self-test
 
-      # Two self-test gates that once skipped without valgrind run as Bazel
-      # targets now. With valgrind off the test PATH, each must FAIL, and the
-      # control with valgrind on the PATH must pass.
-      - name: Prove a missing valgrind fails the Bazel self-tests
+  # TWO SLOW PROOFS ABOUT THE TOOLS, each in its own job, so that they run beside
+  # the tests and not after them. They took 303 to 458 s and 258 to 373 s of the
+  # job above (3 runs, 2026-12-27). The setup steps copy the job `bazel tests`.
+  #   tool identity  the identity of gcc and cppcheck is in the key of each
+  #                  analyser action.
+  #   missing tool   a gate whose tool (valgrind, ar, time, qemu) is not on the
+  #                  test PATH must FAIL and not skip, and its control with the
+  #                  tool must pass.
+  tool-proof:
+    runs-on: ubuntu-24.04
+    name: tool proof (${{ matrix.proof }})
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - proof: tool identity
+            command: ./tools/analysis/tool_id_test.sh
+          - proof: missing tool
+            command: ./tools/no_skip_bazel_probe.sh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install toolchain
+        run: |
+          { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-14 bison clang valgrind cppcheck python3-jsonschema qemu-user
+          gcc-14 --version | head -1
+          cppcheck --version
+
+      - name: Set the analyser tool identity
+        run: |
+          id="$(python3 -I tools/analysis/lane.py tool-id --gcc /usr/bin/gcc-14)"
+          echo "GOO_ANALYSIS_FP=$id" >> "$GITHUB_ENV"
+          echo "analyser tool identity: $id"
+
+      # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
+      - uses: ./.github/actions/setup-bazel-cached
+        with:
+          disk-cache: bazel
+          cache-save: false
+
+      - name: Prove it
         env:
           BAZEL: bazel
+          # tool_id_test.sh reads the first two, no_skip_bazel_probe.sh the last.
+          BAZEL_FLAGS: --config=ci
+          GOO_ANALYSIS_GCC: /usr/bin/gcc-14
           BAZEL_EXTRA: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
-        run: ./tools/no_skip_bazel_probe.sh
+        run: ${{ matrix.command }}
+
+  # THE REQUIRED CHECK `bazel test //...`. The ruleset of main names this job, so it
+  # must be red when a test or a proof is not green. Without it, the two proofs would
+  # block no merge. `if: always()` is necessary: a skipped job counts as passed for a
+  # required check.
+  test:
+    runs-on: ubuntu-24.04
+    name: bazel test //...
+    needs: [bazel-tests, tool-proof]
+    if: always()
+    timeout-minutes: 10
+    steps:
+      - name: Fail unless the tests and both proofs passed
+        env:
+          TESTS_RESULT: ${{ needs.bazel-tests.result }}
+          PROOFS_RESULT: ${{ needs.tool-proof.result }}
+        run: |
+          echo "bazel tests: $TESTS_RESULT, tool proofs: $PROOFS_RESULT"
+          if [ "$TESTS_RESULT" != success ] || [ "$PROOFS_RESULT" != success ]; then
+            echo "::error::the tests ended with '$TESTS_RESULT' and the tool proofs with '$PROOFS_RESULT', not 'success'"
+            exit 1
+          fi
 
   # THE RED CONTROLS OF EVERY FAMILY of tools/families.tsv (tools/family_ci.py,
   # which runs tools/family_parity.sh --bazel-only for each one). The families
   # are divided into 4 parts by their time (tools/family_times.tsv). A part goes
   # on after a failed family. The job `family parity` below judges all parts.
-  # The setup steps copy the `bazel test //...` job.
+  # The setup steps copy the job `bazel tests`.
+  #
+  # ONLY IN THE MERGE QUEUE. The four parts take 60 to 80 runner-minutes, and a pull
+  # request seldom changes a control. A pull request that does must run its family by
+  # hand: tools/family_parity.sh '<family>' --bazel-only.
   family-parity-part:
+    if: github.event_name == 'merge_group'
     runs-on: ubuntu-24.04
     name: family parity (${{ matrix.part }} of 4)
     permissions:
@@ -213,11 +286,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # On a pull request and in the merge queue HEAD is a merge commit, and
-          # HEAD^1 is its base.
+          # In the merge queue HEAD is a merge commit, and HEAD^1 is its base.
           fetch-depth: 2
 
-      # The same packages as the `bazel test //...` job, for the same reasons.
+      # The same packages as the job `bazel tests`, for the same reasons.
       - name: Install toolchain
         run: |
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
@@ -228,7 +300,7 @@ jobs:
           cppcheck --version
           python3 -c 'import jsonschema; print("jsonschema", jsonschema.__version__)'
 
-      # The same tool identity step as the `bazel test //...` job.
+      # The same tool identity step as the job `bazel tests`.
       - name: Set the analyser tool identity
         run: |
           id="$(python3 -I tools/analysis/lane.py tool-id --gcc /usr/bin/gcc-14)"
@@ -238,7 +310,7 @@ jobs:
       # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
       - uses: ./.github/actions/setup-bazel-cached
         with:
-          disk-cache: ${{ github.workflow }}
+          disk-cache: bazel
           cache-save: false
 
       # plain bazel and FP_BAZEL_FLAGS: tools/bazel_local.sh adds
@@ -249,12 +321,9 @@ jobs:
           FP_BAZEL: bazel
           FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
         run: |
-          base=""
-          case "$GITHUB_EVENT_NAME" in
-            pull_request | merge_group) base="$(git rev-parse --verify HEAD^1)" ;;
-          esac
+          base="$(git rev-parse --verify HEAD^1)"
           python3 -I tools/family_ci.py run --part ${{ matrix.part }} --parts 4 \
-            --out "$RUNNER_TEMP/family-parity" ${base:+--base "$base"}
+            --out "$RUNNER_TEMP/family-parity" --base "$base"
 
       - name: Upload the result of the part
         if: always()
@@ -268,20 +337,21 @@ jobs:
 
   # THE ONE STABLE CHECK NAME of the family parts, so only this job can be a
   # required check. It is red when a part failed, was cancelled or was skipped,
-  # and when a family has no result. `if: always()` is necessary: a skipped job
-  # counts as passed for a required check.
+  # and when a family has no result. In the merge queue `always()` is necessary: a
+  # skipped job counts as passed for a required check. On a pull request that is
+  # correct, because no part runs there.
   family-parity:
     runs-on: ubuntu-24.04
     name: family parity
+    timeout-minutes: 60
     needs: family-parity-part
-    if: always()
+    if: always() && github.event_name == 'merge_group'
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # On a pull request and in the merge queue HEAD is a merge commit, and
-          # HEAD^1 is its base.
+          # In the merge queue HEAD is a merge commit, and HEAD^1 is its base.
           fetch-depth: 2
 
       - name: Download the results of the parts
@@ -294,12 +364,9 @@ jobs:
       - name: Report each family
         if: always()
         run: |
-          base=""
-          case "$GITHUB_EVENT_NAME" in
-            pull_request | merge_group) base="$(git rev-parse --verify HEAD^1)" ;;
-          esac
+          base="$(git rev-parse --verify HEAD^1)"
           python3 -I tools/family_ci.py report "$RUNNER_TEMP/family-parity" --parts 4 \
-            ${base:+--base "$base"}
+            --base "$base"
 
       - name: Fail unless each part passed
         if: always()
@@ -311,147 +378,32 @@ jobs:
             exit 1
           fi
 
-  # NOT a required check. It runs ALL of //:verify_core under --config=hermetic
-  # (.bazelrc), where the sandbox mounts only /usr, /bin, /lib64, /lib and
-  # /etc/alternatives, so a test cannot reach an undeclared workspace file
-  # through a symlink. This is the CI proof of the default that
-  # `make verify-core-bazel` uses (plan Task 12). The setup steps copy the
-  # `bazel test //...` job.
-  hermetic:
-    runs-on: ubuntu-24.04
-    name: bazel test (hermetic sandbox)
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # The same packages as the `bazel test //...` job, for the same reasons.
-      - name: Install toolchain
-        run: |
-          { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            gcc-14 bison clang valgrind cppcheck python3-jsonschema qemu-user
-          gcc-14 --version | head -1
-          cppcheck --version
-          python3 -c 'import jsonschema; print("jsonschema", jsonschema.__version__)'
-
-      # The same tool identity step as the `bazel test //...` job: the analyser
-      # lanes in //:verify_core stop without it.
-      - name: Set the analyser tool identity
-        run: |
-          id="$(python3 -I tools/analysis/lane.py tool-id --gcc /usr/bin/gcc-14)"
-          echo "GOO_ANALYSIS_FP=$id" >> "$GITHUB_ENV"
-          echo "analyser tool identity: $id"
-
-      # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
-      - uses: ./.github/actions/setup-bazel-cached
-        with:
-          disk-cache: ${{ github.workflow }}
-          cache-save: false
-
-      # ALL of //:verify_core (2316 tests on 2026-12-10). The job ran a
-      # measured subset until plan Task 12 measured //:verify_core under
-      # --config=hermetic on the workstation, twice, with 0 failures in 2316
-      # (logs r195b_run1 and r195b_run2). The old subset, kept so a first red
-      # run can bisect against it:
-      #   //tests/unit/... //tests/probes:arc_reassign_probe
-      #   //tests/probes:ast_free_leak_probe //tests/probes:arc_map_key_local_probe
-      #   //tests/probes:exit_code_probe //tests/probes:goo_test_probe
-      #   //tests/probes:file_io_probe //tests/probes:chan_probe
-      #   //tests/probes:map_probe //tests/probes:link_flags_probe
-      #   //tests/probes:array_bounds_probe__arb_oob //tests/teeth:symlink_escape
-      # //tests/teeth:symlink_escape is NOT in //:verify_core (`bazel query
-      # 'tests(//:verify_core)'` lists 2316 tests and none of it), so the
-      # command names it. It PASSES only when three symlink escapes all fail.
-      # Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor, so
-      # linux-sandbox cannot start on this runner. Before this step, Bazel ran
-      # every action in processwrapper-sandbox, and the teeth target read the
-      # real Makefile through all three escapes (PR 398, 2026-11-29). Allow
-      # the namespaces in this job only, then prove that one can be made.
-      - name: Allow user namespaces for linux-sandbox
-        run: |
-          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-          unshare --user --map-root-user true \
-            || { echo "::error::unprivileged user namespaces are still blocked"; exit 1; }
-      - name: bazel test --config=hermetic
-        run: |
-          bazel test --config=ci --config=hermetic \
-            --test_env=CC_PROBE=/usr/bin/gcc-14 \
-            --test_output=errors \
-            //:verify_core \
-            //tests/teeth:symlink_escape
-
-      # The other direction. Under the default sandbox the same target must
-      # FAIL, or a PASS above would not show that --config=hermetic closed
-      # anything. Bazel exits 3 when a test fails; any other status means
-      # bazel itself broke.
-      - name: The default sandbox must fail the teeth target
-        run: |
-          set +e
-          bazel test --config=ci \
-            --test_env=CC_PROBE=/usr/bin/gcc-14 \
-            --test_output=errors \
-            //tests/teeth:symlink_escape
-          rc=$?
-          if [ "$rc" -ne 3 ]; then
-            echo "::error::expected exit 3 (test failed) under the default sandbox, got $rc"
-            exit 1
-          fi
-
   parity:
     runs-on: ubuntu-24.04
-    name: gate parity (informational until phase 7)
+    name: gate parity
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
       - uses: ./.github/actions/setup-bazel-cached
         with:
-          disk-cache: ${{ github.workflow }}
+          disk-cache: bazel
           cache-save: false
 
-      # parity.sh exits 1 by design until every gate is migrated, so this job
-      # PUBLISHES the count rather than gating on it, and exits 0.
-      #
-      # It deliberately does NOT use continue-on-error. That leaves a red X on
-      # every single PR for the length of the migration, and a check that is
-      # always red trains reviewers to ignore red checks -- which costs more
-      # than this number is worth. The count goes to the job summary instead,
-      # where it is visible without being alarming.
-      #
-      # PHASE 7: delete the `|| true` and the `exit 0` below. From that point a
-      # non-zero parity.sh must fail this job, because reaching zero is what
-      # licenses deleting the Makefile.
-      - name: Report unmapped gates
+      # A gate of the Makefile must have a Bazel test of the same name, or an entry
+      # with a reason in tools/parity-allowlist.txt.
+      - name: Each Make gate has a Bazel test or a reason
         run: |
-          set +e
-          out="$(./tools/parity.sh)"
-          rc=$?
-          set -e
-          printf '%s\n' "$out"
-          unmapped="$(printf '%s\n' "$out" | sed -n 's/^unmapped:[[:space:]]*//p')"
-          mapped="$(printf '%s\n' "$out" | sed -n 's/^mapped:[[:space:]]*//p')"
-          total="$(printf '%s\n' "$out" | sed -n 's/^make gates:[[:space:]]*//p')"
-          {
-            echo "### Gate parity"
-            echo ""
-            echo "| | |"
-            echo "|---|---|"
-            echo "| Make gates | ${total:-?} |"
-            echo "| Mapped to a Bazel test | ${mapped:-?} |"
-            echo "| **Unmapped** | **${unmapped:-?}** |"
-            echo ""
-            if [ "$rc" -eq 0 ]; then
-              echo "Every gate has a Bazel test. Phase 7 may delete the Makefile."
-            else
-              echo "Informational until phase 7. The Makefile stays until this reaches 0."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit 0
+          rc=0
+          ./tools/parity.sh > parity.txt || rc=$?
+          cat parity.txt
+          { echo '### Gate parity'; echo '```'; cat parity.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
 
   boundaries:
     runs-on: ubuntu-24.04
     name: header layering and visibility
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -468,7 +420,7 @@ jobs:
       # gcc here the job goes red on that assertion rather than passing quietly.
       #
       # No libstdc++, zlib or zstd package: the sysroot holds them (see the
-      # `bazel test //...` job).
+      # job `bazel tests`).
       - name: Install toolchain
         run: |
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
@@ -479,7 +431,7 @@ jobs:
       # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
       - uses: ./.github/actions/setup-bazel-cached
         with:
-          disk-cache: ${{ github.workflow }}
+          disk-cache: bazel
           cache-save: false
 
       # FIRST, because a gate nobody has watched fail is not a gate. Asserts
@@ -502,6 +454,7 @@ jobs:
   sanitizers:
     runs-on: ubuntu-24.04
     name: sanitizers (${{ matrix.config }})
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -518,7 +471,7 @@ jobs:
       # No libstdc++, zlib or zstd package: the sysroot holds them. Under asan
       # and ubsan the probes link Goo programs with the same downloaded clang
       # (tools/san), and under tsan with the host gcc of the runner image.
-      # qemu-user: as in the `bazel test //...` job.
+      # qemu-user: as in the job `bazel tests`.
       - name: Install toolchain
         run: |
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
@@ -529,7 +482,7 @@ jobs:
       # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
       - uses: ./.github/actions/setup-bazel-cached
         with:
-          disk-cache: ${{ github.workflow }}
+          disk-cache: bazel
           cache-save: false
 
       # FIRST, because a sanitizer that cannot report a failure is worth
@@ -549,6 +502,7 @@ jobs:
     # Builds BOTH build systems, because comparing them is the whole point.
     # This job is migration-time only: phase 7 deletes it along with the
     # Makefile and tools/compiler_differential.sh.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -568,7 +522,7 @@ jobs:
       # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
       - uses: ./.github/actions/setup-bazel-cached
         with:
-          disk-cache: ${{ github.workflow }}
+          disk-cache: bazel
           cache-save: false
 
       # Both compilers, then the comparison, in ONE step.

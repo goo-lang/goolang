@@ -1,0 +1,11 @@
+// Only a sender can close a channel. The rule holds for a deferred call too.
+// Go 1.27.5: cannot close receive-only channel in.
+package main
+
+func use(in <-chan int) {
+	defer close(in)
+}
+
+func main() {
+	use(make(chan int, 1))
+}

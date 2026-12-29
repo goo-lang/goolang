@@ -1,0 +1,13 @@
+--- a/goostd/math/modf.go
++++ b/goostd/math/modf.go
+@@ -12,7 +12,9 @@
+ //	Modf(±Inf) = ±Inf, NaN
+ //	Modf(NaN) = NaN, NaN
+ func Modf(f float64) (integer float64, fractional float64) {
+-	integer = Trunc(f)
++	whole := new(float64) // mutation: a block for each call
++	*whole = Trunc(f)
++	integer = *whole
+ 	fractional = Copysign(f-integer, f)
+ 	return
+ }

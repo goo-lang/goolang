@@ -1,0 +1,185 @@
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+type inner struct{ v int }
+
+type node struct {
+	f    int
+	in   inner
+	xs   []int
+	ar   [3]int
+	next *node
+	s    string
+}
+
+func (n node) get(v int) int { return n.f*2 + v }
+
+func (n *node) bump(v int) int {
+	n.f += v
+	return n.f
+}
+
+func (n *node) self(v int) *node {
+	n.f += v
+	return n
+}
+
+var out = os.Stdout
+var trace int
+
+// note shows when an operand runs.
+func note(v int) int {
+	trace = trace*31 + v
+	fmt.Println("note", v)
+	return v
+}
+
+func twice(v int) int { return v * 2 }
+
+func pick(v int) func(int) int {
+	if note(v)%2 == 0 {
+		return twice
+	}
+	return note
+}
+
+func sum(a int, b int, c int) int { return a*7 + b*3 + c }
+
+func many(vs ...int) int {
+	t := 0
+	for _, v := range vs {
+		t = t*3 + v
+	}
+	return t
+}
+
+// at gives an index in 0..n-1.
+func at(v int, n int) int {
+	if v < 0 {
+		v = -v
+	}
+	if n == 0 {
+		return 0
+	}
+	return v % n
+}
+
+func main() {
+i := 1
+j := 2
+k := 4
+ok := true
+t := "c"
+xs := []int{10, 11}
+xss := [][]int{[]int{5}}
+ar := [3]int{1, 2, 3}
+n := node{f: 9, xs: []int{3}, s: "d"}
+p := &node{f: 7}
+s := []node{node{f: 1, xs: []int{1}, next: &node{f: 2}, s: "a"}, node{f: 3, xs: []int{2}, next: &node{f: 4}, s: "b"}}
+ps := []*node{&node{f: 1}, &node{f: 2}}
+m := map[string]int{"a": 1}
+fs := []func(int) int{twice, note}
+q := &k
+
+g0 := func() int {
+i = i + 1
+xs = []int{xs[0], 9}
+return note(10)
+}
+
+g1 := func() int {
+s = append(s, node{f: 5, xs: []int{6}, next: &node{f: 8}, s: "z"})
+return note(21)
+}
+
+g2 := func() int {
+xss = [][]int{[]int{xss[0][0] + 1}}
+xs = append(xs, len(xs))
+n.f = n.f + 4
+j = j - 1
+return note(32)
+}
+
+g3 := func() int {
+*q = *q + 2
+j = j - 1
+i = i + 1
+return note(43)
+}
+
+word := func(v int) string {
+n.f = n.f + 4
+m = map[string]int{"a": m["a"] + 3}
+ar[1] = ar[1] + 1
+s = []node{s[0]}
+return fmt.Sprint("h", note(v))
+}
+
+two := func() (int, int) {
+s = append(s, node{f: 5, xs: []int{6}, next: &node{f: 8}, s: "z"})
+p = &node{f: p.f + 1}
+return note(51), note(52)
+}
+
+node_at := func() *node {
+ps = append(ps, &node{f: 3})
+n = node{f: n.f + 1, xs: []int{4, 5}, s: "y"}
+s[0].f = s[0].f + 2
+n.f = n.f + 4
+return p
+}
+
+show := func() {
+	fmt.Println("i", i, j, k, ok, t, xs, xss, ar, *q, m["a"], m["b"], len(m), trace)
+	fmt.Println("n", n.f, n.xs, n.ar, n.s, "p", p.f)
+	for x := range s {
+		fmt.Println("s", x, s[x].f, s[x].in, s[x].xs, s[x].ar, s[x].next.f, s[x].s)
+	}
+	for x := range ps {
+		fmt.Println("ps", ps[x].f)
+	}
+}
+
+_ = g0
+_ = g1
+_ = g2
+_ = g3
+_ = word
+_ = two
+_ = node_at
+_ = i
+_ = j
+_ = k
+_ = ok
+_ = t
+_ = xs
+_ = xss
+_ = ar
+_ = n
+_ = p
+_ = s
+_ = ps
+_ = m
+_ = fs
+_ = q
+ps[at(len(s[at(node_at().get(m["a"]), len(s))].s), len(ps))].f -= len(append(xs, sum(g3(), n.get(xs[0]), g2())))
+show()
+xs[at(m["a"], len(xs))] = fs[at(many(p.bump(j), *q), 2)](n.ar[at(sum(len(t), len(t), p.f), 3)])
+show()
+p.f, s[at(node{f: g1(), in: inner{v: note(note(m["a"]))}}.f, len(s))].s = min(node_at().get((xs[0] * 3)), s[at(node_at().self(p.f).bump(m["a"]), len(s))].ar[at(node{f: 8, in: inner{v: len(s)}}.f, 3)]), word(node_at().self(fs[at(3, 2)](len(s))).bump(pick(m["a"])(s[0].f)))
+show()
+(*p).f, s[at(len(xs[at(sum(len(xs[at(xs[0], len(xs)):]), g3(), len(append(xs, s[0].f))), len(xs)):]), len(s))].ar[at(node_at().self(min(p.bump(len(xs)), g1())).bump((-n.xs[0])), 3)], (*p).f = len(append(xs, min(s[at(n.f, len(s))].next.f, p.self(m["a"]).self(len(t)).f))), s[at(p.self(node{f: 8, in: inner{v: *q}}.f).self(pick(j)(xs[0])).f, len(s))].xs[0], s[at(sum(g0(), node{f: 3, in: inner{v: p.f}}.f, g0()), len(s))].ar[at(sum((*q + len(t)), g2(), (3 - j)), 3)]
+show()
+s[at(g3(), len(s))].s = (s[at(sum(g2(), j, g1()), len(s))].s + (word(ar[1]) + word(m["a"])))
+show()
+i, p.f, xs[at(len(word(g1())), len(xs))] = node{f: ((s[0].f + *q) + sum(g2(), m["a"], g0())), in: inner{v: node{f: g0(), in: inner{v: (-len(t))}}.f}}.f, node_at().self(p.self(len(append(xs, 3))).self(n.get(ar[1])).f).bump((s[at(len(xs), len(s))].xs[0] - many(len(xs), 3))), pick(xs[at(g2(), len(xs))])((many(j, i) - fs[at(len(s), 2)](len(xs))))
+show()
+n.ar[at(int(int32(sum(p.self(s[0].f).self(len(xs)).f, g3(), sum(len(s), ar[1], xs[0])))), 3)], xss[0][0], n.xs[0] = s[at(g0(), len(s))].get(g2()), sum((p.bump(3) + (i * 3)), len(xs[at(xs[at(n.f, len(xs))], len(xs)):]), pick((len(t) * 3))(many(3, *q))), fs[at(n.get(fs[at(p.f, 2)](m["a"])), 2)](sum(g1(), (len(s) + xs[0]), g0()))
+show()
+n.ar[at(i, 3)] -= m[word(g1())]
+show()
+}

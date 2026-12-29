@@ -1,0 +1,11 @@
+--- a/scripts/heap_growth_probe.sh
++++ b/scripts/heap_growth_probe.sh
+@@ -155,7 +155,7 @@ echo "=== heap-growth-probe: $SRC ==="
+ fail=0
+ if ! measure control allocated; then
+     fail=1
+-elif [ "$GROWTH" -lt "$CALLS" ]; then
++elif [ "$GROWTH" -lt 0 ]; then # mutation: the control never fails
+     echo "  FAIL: the control does not allocate in each call, so this probe measures nothing"
+     fail=1
+ fi

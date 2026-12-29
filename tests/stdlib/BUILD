@@ -19,3 +19,11 @@ filegroup(
     ],
     visibility = ["//visibility:public"],
 )
+
+# The external tests of the library packages, copied from Go. The gate
+# package_test_probe runs them.
+filegroup(
+    name = "package_tests",
+    srcs = glob(["**/*_test.goo"]),
+    visibility = ["//visibility:public"],
+)

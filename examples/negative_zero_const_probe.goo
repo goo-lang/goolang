@@ -1,0 +1,112 @@
+// A constant is an exact number, so it has no negative zero: `x := -0.0` is 0 and `1/x` is
+// plus infinity (issue #696). The negative of a variable keeps its sign. Go printed the
+// expected output.
+package main
+
+import "fmt"
+
+type P struct{ X float64 }
+type F float64
+
+const negated = -0.0
+const typed float64 = -0.0
+const converted = float64(-0.0)
+const named F = -0.0
+const product = 0 * -2.5
+const underflow = 1e-200 * 1e-200 * -1.0
+const small = -1e-50 // it is 0 in a float32
+const narrow float32 = -1e-50
+
+var global = -0.0
+var globalNarrow float32 = -1e-50
+var globalSlice = []float32{-1e-50, small}
+var globalArray = [2]float32{-1e-50, small}
+
+func zero() float64                   { return 0.0 }
+func result() (float64, float32)      { return -0.0, -1e-50 }
+func sign(x float64) string           { return sign32(float32(1 / x)) }
+func variadic(xs ...float64) string   { return sign(xs[0]) }
+func boxed(x interface{}) interface{} { return x }
+
+func sign32(inverse float32) string {
+	if inverse > 0 {
+		return "+"
+	}
+	return "-"
+}
+
+func main() {
+	fmt.Println(-0.0, negated, typed, converted, named, product, underflow, float32(small), narrow)
+
+	a := -0.0
+	var b = -0.0
+	c, d := -0.0, 0*-1.0
+	e := 0 / -2.5
+	f := negated
+	g := typed
+	h := -typed
+	i := underflow
+	j := -(-0.0)
+	fmt.Println("default type", sign(a), sign(b), sign(c), sign(d), sign(e), sign(f), sign(g), sign(h), sign(i), sign(j))
+
+	k := float64(-0.0)
+	l := -float64(0)
+	m := -float64(1 - 1)
+	n := -float64(len("abc") - 3)
+	o := float64(-float32(0))
+	p := -F(0)
+	q := F(-0.0) * 1
+	r := converted
+	s := named
+	fmt.Println("conversion", sign(k), sign(l), sign(m), sign(n), sign(o), sign(float64(p)), sign(float64(q)), sign(r), sign(float64(s)))
+
+	var n1 float32 = -1e-50
+	n2 := float32(-1e-50)
+	n3 := []float32{-1e-50}
+	n4 := [2]float32{small, -1e-50}
+	n5 := narrow
+	_, n6 := result()
+	fmt.Println("float32", sign32(1/n1), sign32(1/n2), sign32(1/n3[0]), sign32(1/n4[0]), sign32(1/n4[1]), sign32(1/n5), sign32(1/n6))
+	// These take the type of the target after the value is computed.
+	var o1, o2 float32
+	o1, o2 = -1e-50, small
+	o3 := append([]float32{}, -1e-50)
+	o4 := make(chan float32, 2)
+	o4 <- -1e-50
+	select {
+	case o4 <- small:
+	}
+	var o5 [2]float32
+	o5[0], o5[1] = -1e-50, small
+	fmt.Println("late float32", sign32(1/o1), sign32(1/o2), sign32(1/o3[0]), sign32(1/<-o4), sign32(1/<-o4), sign32(1/o5[0]), sign32(1/o5[1]))
+	fmt.Println("global", sign(global), sign32(1/globalNarrow), sign32(1/globalSlice[0]), sign32(1/globalSlice[1]), sign32(1/globalArray[0]), sign32(1/globalArray[1]))
+
+	xs := append([]float64{1}, -0.0)
+	ch := make(chan float64, 1)
+	ch <- -0.0
+	fmt.Println("context", sign(xs[1]), sign(<-ch), sign(-0.0), sign(P{-0.0}.X), variadic(-0.0), boxed(-0.0), fmt.Sprint(-0.0))
+	if v := -0.0; 1/v > 0 {
+		fmt.Println("if +")
+	}
+	switch v := -0.0; {
+	case 1/v > 0:
+		fmt.Println("switch +")
+	}
+	func() {
+		const local = -0.0
+		v := local
+		fmt.Println("closure", sign(v))
+	}()
+
+	fmt.Println("builtin", sign(-min(0.0, 1.0)), sign(-max(0.0, -1.0)), sign(-float64(len([3]int{})-3)))
+
+	// No constants: each keeps its sign.
+	z := 0.0
+	iz := 0
+	negated := 0.0
+	w := z
+	w *= -1
+	fmt.Println("variable", sign(-z), sign(z*-1), sign(-float64(z)), sign(-float64(iz)), sign(-negated), sign(z/-3), sign(w), sign(-min(z, 1.0)), sign32(1/float32(-1e-50*(z+1))), -z)
+	fmt.Println("value", sign(-P{0.0}.X), sign(-[]float64{0.0}[0]), sign(-[1]float64{0.0}[0]), sign(-zero()), sign(-float64(len([]int{}))))
+	fmt.Println("value", sign(-map[string]float64{"a": 0.0}["a"]), sign(-P{}.X), sign(-func() float64 { return 0.0 }()), sign(-*new(float64)))
+}
