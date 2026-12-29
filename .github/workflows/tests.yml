@@ -3,8 +3,8 @@ name: tests
 # THE authoritative gate, run on every pull request and in the merge queue.
 #
 # It calls ONE target: `make verify-core`. The Makefile defines that as the
-# full probe net minus the CompCert bootstrap pilot, and CLAUDE.md designates
-# it "the authoritative ccomp-free gate; safe for pre-push on any machine".
+# full probe net minus the gates that need podman or much time, and CLAUDE.md
+# designates it the authoritative gate, safe for pre-push.
 #
 # WHY ONE TARGET AND NOT A LIST. This workflow used to name its probes by hand.
 # The gate set grew to 190 targets and the list still named 43, so 147 gates —

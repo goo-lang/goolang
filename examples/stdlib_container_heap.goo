@@ -1,0 +1,112 @@
+package main
+
+import (
+	"container/heap"
+	"fmt"
+)
+
+// The integer heap of Go's example_intheap_test.go.
+type IntHeap []int
+
+func (h IntHeap) Len() int           { return len(h) }
+func (h IntHeap) Less(i, j int) bool { return h[i] < h[j] }
+func (h IntHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+
+func (h *IntHeap) Push(x any) {
+	*h = append(*h, x.(int))
+}
+
+func (h *IntHeap) Pop() any {
+	old := *h
+	n := len(old)
+	x := old[n-1]
+	*h = old[0 : n-1]
+	return x
+}
+
+// The priority queue of Go's example_pq_test.go.
+type Item struct {
+	value    string
+	priority int
+	index    int
+}
+
+type PriorityQueue []*Item
+
+func (pq PriorityQueue) Len() int { return len(pq) }
+
+func (pq PriorityQueue) Less(i, j int) bool {
+	return pq[i].priority > pq[j].priority
+}
+
+func (pq PriorityQueue) Swap(i, j int) {
+	pq[i], pq[j] = pq[j], pq[i]
+	pq[i].index = i
+	pq[j].index = j
+}
+
+func (pq *PriorityQueue) Push(x any) {
+	n := len(*pq)
+	item := x.(*Item)
+	item.index = n
+	*pq = append(*pq, item)
+}
+
+func (pq *PriorityQueue) Pop() any {
+	old := *pq
+	n := len(old)
+	item := old[n-1]
+	old[n-1] = nil
+	item.index = -1
+	*pq = old[0 : n-1]
+	return item
+}
+
+func (pq *PriorityQueue) update(item *Item, value string, priority int) {
+	item.value = value
+	item.priority = priority
+	heap.Fix(pq, item.index)
+}
+
+func intHeap() {
+	// Go's example writes &IntHeap{2, 1, 5}. Goo takes the address of a struct literal only.
+	first := IntHeap{2, 1, 5}
+	h := &first
+	heap.Init(h)
+	heap.Push(h, 3)
+	fmt.Printf("minimum: %d\n", (*h)[0])
+	fmt.Println("removed:", heap.Remove(h, 2), "len", h.Len())
+	for h.Len() > 0 {
+		fmt.Print(heap.Pop(h), " ")
+	}
+	fmt.Println()
+}
+
+func priorityQueue() {
+	// Go's example fills the queue from a map, in a random order. A slice
+	// keeps the order of this program fixed.
+	values := []string{"banana", "apple", "pear"}
+	priorities := []int{3, 2, 4}
+	pq := make(PriorityQueue, len(values))
+	for i, value := range values {
+		pq[i] = &Item{value: value, priority: priorities[i], index: i}
+	}
+	heap.Init(&pq)
+
+	item := &Item{value: "orange", priority: 1}
+	heap.Push(&pq, item)
+	pq.update(item, item.value, 5)
+
+	for pq.Len() > 0 {
+		item := heap.Pop(&pq).(*Item)
+		// Go's example uses %.2d. Goo refuses a flag and a precision. Each priority here is
+		// below 10, so a literal 0 gives the same bytes.
+		fmt.Printf("0%d:%s ", item.priority, item.value)
+	}
+	fmt.Println()
+}
+
+func main() {
+	intHeap()
+	priorityQueue()
+}

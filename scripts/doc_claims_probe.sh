@@ -84,11 +84,11 @@ if [ "${1:-}" = "--self-test" ]; then
 	inject "an unclassified goostd package" \
 		'mkdir -p goostd/newpkg && printf "package newpkg\nfunc F() int { return 1 }\n" > goostd/newpkg/newpkg.go'
 	inject "an unlisted package nested under a listed tree" \
-		'mkdir -p goostd/container/heap && printf "package heap\nfunc F() int { return 1 }\n" > goostd/container/heap/heap.go'
+		'mkdir -p goostd/container/absent && printf "package absent\nfunc F() int { return 1 }\n" > goostd/container/absent/absent.go'
 	inject "a vendored package with a pristine copy and no unshipped row" \
 		'mkdir -p goostd/newvend third_party/go1.27.4-src/newvend && printf "package newvend\nfunc F() int { return 1 }\n" > goostd/newvend/n.go && cp goostd/newvend/n.go third_party/go1.27.4-src/newvend/n.go'
 	inject "an unshipped row for the parent path only" \
-		'mkdir -p goostd/container/heap && printf "package heap\nfunc F() int { return 1 }\n" > goostd/container/heap/heap.go && printf "container\t-\tunshipped\tparent only\n" >> goostd/VENDOR.tsv'
+		'mkdir -p goostd/container/absent && printf "package absent\nfunc F() int { return 1 }\n" > goostd/container/absent/absent.go && printf "container\t-\tunshipped\tparent only\n" >> goostd/VENDOR.tsv'
 	inject "the unshipped row of cmp deleted" \
 		'sed -i "/^cmp\t-\tunshipped\t/d" goostd/VENDOR.tsv'
 	# An empty ship list must be red for its OWN reason. Every package turns
@@ -134,7 +134,7 @@ else
 	shipped=0; fixture=0; unshipped=0; unclassified=0
 	# A PACKAGE directory is one that directly holds a .go or .goo file.
 	# Walking only the top-level directories let one entry classify a whole
-	# tree, so a new goostd/container/heap passed. -L follows the symlinks of
+	# tree, so a new goostd/container/absent passed. -L follows the symlinks of
 	# a Bazel runfiles tree, where a plain -type f would skip every file.
 	PKG_DIRS="$(find -L "$ROOT/goostd" -type f \( -name '*.go' -o -name '*.goo' \) -exec dirname {} + | sort -u)"
 	if [ -z "$PKG_DIRS" ]; then
@@ -145,7 +145,7 @@ else
 		# The path relative to goostd/, such as container/list or strings.
 		rel="${pkgdir#"$ROOT"/goostd/}"
 		# Exact match on the whole path: an entry for container/list does not
-		# classify container/heap, and no entry classifies the container tree.
+		# classify container/absent, and no entry classifies the container tree.
 		if printf '%s' "$PKGS" | tr ' ' '\n' | grep -Eq "^[^:]+:goostd/${rel}\$"; then
 			shipped=$((shipped+1)); continue
 		fi

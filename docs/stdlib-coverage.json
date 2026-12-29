@@ -4,22 +4,37 @@
   "api_coverage": {
     "note": "symbols a golden fixture or goostd test calls, per scripts/check_stdlib_coverage.sh (gate T-4)",
     "linux_amd64": {
-      "covered": 193,
+      "covered": 198,
       "total": 8433
     },
     "application": {
-      "covered": 193,
+      "covered": 198,
       "total": 3516
     }
   },
   "overall": {
-    "supported_symbols": 165,
+    "supported_symbols": 171,
     "total_symbols": 8433,
-    "pct": 1.96,
-    "packages_touched": 17,
+    "pct": 2.03,
+    "packages_touched": 18,
     "packages_total": 177
   },
   "packages": [
+    {
+      "package": "container/heap",
+      "status": "complete",
+      "supported": 6,
+      "total": 6,
+      "pct": 100.0,
+      "symbols": [
+        "Fix",
+        "Init",
+        "Interface",
+        "Pop",
+        "Push",
+        "Remove"
+      ]
+    },
     {
       "package": "container/list",
       "status": "complete",
