@@ -1487,7 +1487,8 @@ static ValueInfo* codegen_assign_nullable(CodeGenerator* codegen, TypeChecker* c
 // but is the WRONG shape for slice ({ptr,len,cap}) and func
 // ({fn,env}) — an aggregate store target fed a scalar fails LLVM
 // verification. Mirrors the ?T intercept in codegen_assign_nullable.
-static ValueInfo* codegen_assign_nil_reference(CodeGenerator* codegen, TypeChecker* checker,
+static ValueInfo* codegen_assign_nil_reference(CodeGenerator* codegen,
+                                               const TypeChecker* checker,
                                                const ValueInfo* target) {
     ValueInfo* nil_val = codegen_generate_null_literal(codegen, checker, target->goo_type);
     if (!nil_val) { return NULL; }
@@ -1647,7 +1648,7 @@ static ValueInfo* codegen_generate_assign(CodeGenerator* codegen, TypeChecker* c
     //   - index a[i]  -> an element GEP (codegen_generate_index_expr)
     // The selector/index read paths already compute and return these GEPs
     // unloaded, so assignment reuses them directly.
-    ValueInfo* target = codegen_emit_lvalue_address(codegen, checker, binary->left);
+    const ValueInfo* target = codegen_emit_lvalue_address(codegen, checker, binary->left);
     if (!target || !target->is_lvalue) {
         codegen_error(codegen, expr->pos,
                       "Assignment target must be an addressable lvalue "
@@ -2403,8 +2404,9 @@ static bool codegen_binary_arithmetic(CodeGenerator* codegen, ASTNode* expr,
     return true;
 }
 
-static bool codegen_binary_equal(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
-                                 const BinaryOperands* ops, LLVMValueRef* result) {
+static bool codegen_binary_equal(CodeGenerator* codegen, TypeChecker* checker,
+                                 const ASTNode* expr, const BinaryOperands* ops,
+                                 LLVMValueRef* result) {
     if (type_is_integer(ops->left_val->goo_type)) {
         *result = LLVMBuildICmp(codegen->builder, LLVMIntEQ, ops->left_llvm, ops->right_llvm, "eq");
     } else if (type_is_float(ops->left_val->goo_type)) {
@@ -2438,8 +2440,9 @@ static bool codegen_binary_equal(CodeGenerator* codegen, TypeChecker* checker, A
     return true;
 }
 
-static bool codegen_binary_not_equal(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
-                                     const BinaryOperands* ops, LLVMValueRef* result) {
+static bool codegen_binary_not_equal(CodeGenerator* codegen, TypeChecker* checker,
+                                     const ASTNode* expr, const BinaryOperands* ops,
+                                     LLVMValueRef* result) {
     if (type_is_integer(ops->left_val->goo_type)) {
         *result = LLVMBuildICmp(codegen->builder, LLVMIntNE, ops->left_llvm, ops->right_llvm, "ne");
     } else if (type_is_float(ops->left_val->goo_type)) {
@@ -2468,7 +2471,7 @@ static bool codegen_binary_not_equal(CodeGenerator* codegen, TypeChecker* checke
     return true;
 }
 
-static bool codegen_binary_less(CodeGenerator* codegen, ASTNode* expr,
+static bool codegen_binary_less(CodeGenerator* codegen, const ASTNode* expr,
                                 const BinaryOperands* ops, LLVMValueRef* result) {
     if (ops->op == TOKEN_LT) {
         if (type_is_integer(ops->left_val->goo_type)) {
@@ -2500,7 +2503,7 @@ static bool codegen_binary_less(CodeGenerator* codegen, ASTNode* expr,
     return true;
 }
 
-static bool codegen_binary_greater(CodeGenerator* codegen, ASTNode* expr,
+static bool codegen_binary_greater(CodeGenerator* codegen, const ASTNode* expr,
                                    const BinaryOperands* ops, LLVMValueRef* result) {
     if (ops->op == TOKEN_GT) {
         if (type_is_integer(ops->left_val->goo_type)) {
