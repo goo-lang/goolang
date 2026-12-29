@@ -267,6 +267,18 @@ goo_cc_library(
     ],
 )
 
+# The arithmetic of an integer constant. It uses nothing of this package but the type GooConstInt.
+goo_cc_library(
+    name = "const_int",
+    srcs = ["const_int.c"],
+    hdrs = ["const_int.h"],
+    visibility = ["//tests/unit/types:__pkg__"],
+    deps = [
+        "//include:token_h",
+        "//include:types_h",
+    ],
+)
+
 # The full front-end type checker: Makefile:119 GOO_TYPES_SRCS, minus the five
 # units already declared above as their own libraries, which are picked up as
 # deps instead. Splitting them out is deliberate -- it is the fine-grained
@@ -324,6 +336,7 @@ goo_cc_library(
     deps = [
         ":block_escape",
         ":c_abi",
+        ":const_int",
         ":embedding",
         ":escape_core",
         ":eval_order",
