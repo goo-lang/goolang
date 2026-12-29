@@ -1,8 +1,7 @@
-diff --git a/src/codegen/statement_codegen.c b/src/codegen/statement_codegen.c
-index 35398cff..925be212 100644
---- a/src/codegen/statement_codegen.c
-+++ b/src/codegen/statement_codegen.c
-@@ -3347,7 +3347,9 @@ static void emit_replaced_buffer_release(CodeGenerator* codegen, const ArcReleas
+diff --git a/src/codegen/arc_locals.c b/src/codegen/arc_locals.c
+--- a/src/codegen/arc_locals.c
++++ b/src/codegen/arc_locals.c
+@@ -333,7 +333,9 @@
  void codegen_arc_release_replaced_buffer(CodeGenerator* codegen, LLVMValueRef slot,
                                           LLVMValueRef new_value, const char* local) {
      const ArcReleaseSite* site = arc_approved_site(codegen, slot);
