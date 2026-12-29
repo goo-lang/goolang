@@ -1,6 +1,7 @@
 # Grid demo: replay a distributed failure from one seed
 
-Status: draft of 2026-12-29, waits for the owner's approval. No demo code exists yet.
+Status: approved 2026-12-29. No demo code exists yet. Changed after the approval: the two
+versions `lost` and `fixed` are now one package and a one-line repair (see "Design").
 
 ## Why
 
@@ -21,17 +22,17 @@ distributed code.
    processes on this computer, over TCP. The picture appears in the terminal, and each
    region has its own colour. The script kills the Frankfurt worker. Its open tile goes
    to another worker, and the picture is still complete.
-2. **The bug.** `goo test demos/grid/lost` passes. The same test with one more flag does not:
+2. **The bug.** `goo test demos/grid/grid` passes. The same test with one more flag does not:
 
-       $ goo test --sim --fault=late --seeds=500 demos/grid/lost
+       $ goo test --sim --fault=late --seeds=500 demos/grid/grid
            grid_test.goo:47: tile 39 is lost
        sim: seed 24 program-exit
              step 465: fault late: message 1 of socket 7
-             replay: goo test --sim --seeds=1 --first-seed=24 --sim-workers=8 --fault=late demos/grid/lost
+             replay: goo test --sim --seeds=1 --first-seed=24 --sim-workers=8 --fault=late demos/grid/grid
        sim: 500 seeds: 473 pass, 27 program-exit
 
 3. **The replay.** The printed command gives the same lost tile and the same trace.
-4. **The repair.** `demos/grid/fixed` passes all 500 seeds.
+4. **The repair.** The reader changes one line of `coordinator.goo`, and all 500 seeds pass.
 
 The bug is a common one. A result comes late, after the coordinator gave the tile to
 another worker. Both results count, so the coordinator stops one tile too early.
@@ -52,7 +53,11 @@ limit of 100 ms for each tile. Measured with the build of 9a9047fc:
 Over TCP with real processes, a worker got `kill -9` in the middle of its work. The picture
 was complete and correct in both of these runs. The other four workers drew its share.
 
-The test also changed the design in four places:
+The bug is real, and not a product of the simulator. Over TCP, a worker that paused for 350 ms
+(`kill -STOP`, then `kill -CONT`, time limit 200 ms) lost a tile in 4 of 4 runs. The repaired
+version lost none in 4 runs.
+
+The test also changed the design in five places:
 
 - **The time limit must be longer than a normal round trip.** With 45 ms the bug appeared
   with no fault, and as often with no dead worker. Then the story "a fault causes it" is
@@ -61,6 +66,8 @@ The test also changed the design in four places:
   must say so, and must not suggest that the kill causes the bug.
 - **`far` does not report a dead peer.** A receive waits on. So the coordinator needs a time
   limit for each tile. It must not depend on a closed connection.
+- **The test must draw a small picture.** With 256 tiles the bug showed on 409 of 500 seeds, and
+  with 40 tiles on 27. The rare failure is the better demo, so the test draws 40 tiles.
 - **A blocked C call holds its thread.** With `GOMAXPROCS=1` and one blocking `recv` for each
   worker, one worker drew all 40 tiles. A small cloud machine has one CPU, so this matters.
 
@@ -78,11 +85,11 @@ The test also changed the design in four places:
 
     type Net interface {
         Send(peer int, msg int)
-        Next(ms int) Event   // a message, a closed peer, or nothing within ms
+        Next(ms int) (int, int, int)   // kind (quiet, arrived, gone), peer, message
     }
 
-- `net_far.goo` is for the tests. One goroutine for each worker receives and passes on.
-- `net_tcp.goo` is for the live run. It uses the C socket functions through `extern "C"`,
+- `net_far_test.goo` is for the tests. One goroutine for each worker receives and passes on.
+- Package `tcp` is for the live run. It uses the C socket functions through `extern "C"`,
   with one `poll` for all connections. So one CPU is sufficient.
 
 **One message is one number.** `far` carries a `float64`, which holds a whole number of 53
@@ -94,23 +101,26 @@ the terminal it takes 64 columns and 24 lines. No message has parts, so no code 
 and the time limit. A closed connection frees the tile at once. A silent worker loses it at
 the time limit. The picture is complete when each tile is done.
 
-**The two versions** differ in one place: `lost` counts results, and `fixed` counts tiles.
+**One package, and a one-line repair.** The coordinator counts results, and the repair counts
+tiles: `if state[tile] != done { left-- }`. Two directories `lost` and `fixed` were the first
+idea. Goo refuses an import path with `..`, so they needed a second copy of all shared code.
+The live run uses the version with the bug: it works, also after `kill -9`, and that is the point.
 
-**Files:** `demos/grid/{lost,fixed}/`, `coordinator.goo`, `worker.goo`, `run_demo.sh` (steps 2
-to 4, no network), `run_live.sh` (step 1), `README.md`, `BUILD`.
+**Files:** `demos/grid/grid/` (coordinator, worker, picture, tests), `demos/grid/tcp/`, the programs
+`coord.goo` and `worker.goo`, `run_demo.sh` (steps 2 to 4), `run_live.sh` (step 1), `README.md`, `BUILD`.
 
 **Gate:** `//tests/probes:sim_grid_demo_probe` runs `run_demo.sh`. It fails unless:
 
-- `lost` passes each seed without a fault, and loses a tile on at least one seed with `late`;
+- the test passes each seed without a fault, and loses a tile on some seeds with `late`;
 - two replays of one seed give identical traces;
-- `fixed` passes each seed with `late`.
+- the repaired copy passes each seed with `late`.
 
 A second probe runs the live version with one killed worker, and compares the picture with
 one that a single process draws. Each probe gets a control patch that makes it red.
 
 ## Limits that the README states
 
-- The simulator tests the coordinator and the worker. It does not test `net_tcp.goo`.
+- The simulator tests the coordinator and the worker. It does not test package `tcp`.
 - The replay repeats a simulated failure, not an event from a real network.
 - 500 seeds that pass are not a proof.
 - Only `late` is supported. With `loss`, `disconnect` and `split` the repaired test version
@@ -129,11 +139,11 @@ a claim about speed. The recorded measurements show equal or higher memory use f
 
 1. The owner decides on the first release (#649) and the short replay demo (#648). Without a
    release a reader must build the compiler, and few people will do that.
-2. `lost`, `fixed`, `net_far.goo` and the first probe.
-3. `net_tcp.goo`, the terminal picture and the second probe.
+2. Package `grid` and the first probe.
+3. Package `tcp`, the terminal picture and the second probe.
 4. README, and a recording of the terminal.
 5. Later, with a separate approval because it costs money: the same grid on five cloud
-   machines for one recording. `net_tcp.goo` listens on 127.0.0.1 only and has no
+   machines for one recording. Package `tcp` listens on 127.0.0.1 only and has no
    authentication, so this step needs its own short design.
 
 The sources of the throwaway test are in
@@ -151,5 +161,4 @@ Seen on 2026-12-29. None of them blocks the demo.
 
 ## Decisions of the author, for the owner to check
 
-The terminal in place of a web page, the size of the picture, the names `lost` and `fixed`,
-`late` as the only fault, and systems engineers as the audience.
+The terminal in place of a web page, the size of the picture, `late` as the only fault, and systems engineers as the audience.
