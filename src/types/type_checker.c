@@ -5980,6 +5980,129 @@ static Type* struct_type_from_ast(TypeChecker* checker, const ASTNode* type_node
     return result;
 }
 
+// Fills the fields of `payload`, which has room for one field for each
+// declaration, and sets its size and alignment. Returns false after a message
+// or after a field type that does not resolve.
+static bool lay_out_variant_fields(TypeChecker* checker, Type* payload, const ASTNode* fields) {
+    size_t off = 0, palign = 1, fidx = 0;
+    for (const ASTNode* f = fields; f; f = f->next) {
+        if (f->type != AST_VAR_DECL) {
+            continue;
+        }
+        const VarDeclNode* fd = (const VarDeclNode*)f;
+        if (fd->name_count == 0) {
+            continue;
+        }
+        if (fd->is_embedded) {
+            type_error(checker, f->pos,
+                       "embedded fields are not supported in enum variants");
+            return false;
+        }
+        Type* ft = fd->type ? type_from_ast(checker, fd->type) : NULL;
+        if (!ft) {
+            return false;
+        }
+        payload->data.struct_type.fields[fidx].name = xstrdup(fd->names[0]);
+        payload->data.struct_type.fields[fidx].type = ft;
+        payload->data.struct_type.fields[fidx].offset = off;
+        off += ft->size ? ft->size : 8;
+        if (ft->align > palign) {
+            palign = ft->align;
+        }
+        fidx++;
+    }
+    payload->size = off;
+    payload->align = palign;
+    return true;
+}
+
+// The payload TYPE_STRUCT of one variant, built from its fields (same walk
+// as struct_type_from_ast). NULL on failure, with nothing left allocated
+// for the payload itself.
+static Type* variant_payload_type(TypeChecker* checker, const EnumVariantNode* vn) {
+    size_t fcount = 0;
+    for (const ASTNode* f = vn->fields; f; f = f->next) {
+        if (f->type == AST_VAR_DECL) {
+            fcount++;
+        }
+    }
+    Type* payload = type_new(TYPE_STRUCT);
+    if (!payload) {
+        return NULL;
+    }
+    payload->data.struct_type.field_count = fcount;
+    payload->data.struct_type.fields =
+        fcount ? calloc(fcount, sizeof(StructField)) : NULL;
+    payload->data.struct_type.name = xstrdup(vn->name);
+    if (!lay_out_variant_fields(checker, payload, vn->fields)) {
+        free(payload->data.struct_type.name);
+        free(payload->data.struct_type.fields);
+        free(payload);
+        return NULL;
+    }
+    return payload;
+}
+
+// Fills the variants of `result`, which has room for all of them, and sets
+// its size and alignment. Returns false on failure.
+static bool lay_out_enum_variants(TypeChecker* checker, Type* result, const ASTNode* variants) {
+    size_t max_payload = 0, max_align = 4;
+    size_t idx = 0;
+    for (const ASTNode* v = variants; v; v = v->next) {
+        if (v->type != AST_ENUM_VARIANT) {
+            continue;
+        }
+        const EnumVariantNode* vn = (const EnumVariantNode*)v;
+
+        Type* payload = variant_payload_type(checker, vn);
+        if (!payload) {
+            return false;
+        }
+
+        result->data.enum_type.variants[idx].name = xstrdup(vn->name);
+        result->data.enum_type.variants[idx].payload = payload;
+        result->data.enum_type.variants[idx].tag = (int)idx;
+        if (payload->size > max_payload) {
+            max_payload = payload->size;
+        }
+        if (payload->align > max_align) {
+            max_align = payload->align;
+        }
+        idx++;
+    }
+    // A size for the checker only: the plain sums above have no padding, and a
+    // string counts as 8. codegen_get_enum_type computes the real layout.
+    size_t tag_slot = (max_align > 4) ? max_align : 4;
+    result->size = tag_slot + max_payload;
+    result->align = max_align;
+    return true;
+}
+
+static Type* enum_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
+    const EnumTypeNode* en = (const EnumTypeNode*)type_node;
+    size_t vcount = 0;
+    for (const ASTNode* v = en->variants; v; v = v->next) {
+        if (v->type == AST_ENUM_VARIANT) {
+            vcount++;
+        }
+    }
+
+    Type* result = type_new(TYPE_ENUM);
+    if (!result) {
+        return NULL;
+    }
+    result->data.enum_type.variant_count = vcount;
+    result->data.enum_type.variants =
+        vcount ? calloc(vcount, sizeof(EnumVariant)) : NULL;
+
+    if (!lay_out_enum_variants(checker, result, en->variants)) {
+        free(result->data.enum_type.variants);
+        free(result);
+        return NULL;
+    }
+    return result;
+}
+
 // Helper function to convert AST type nodes to Type structures
 Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
     if (!checker || !type_node) return NULL;
@@ -5999,83 +6122,8 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
         case AST_STRUCT_TYPE:
             return struct_type_from_ast(checker, type_node);
 
-        case AST_ENUM_TYPE: {
-            EnumTypeNode* en = (EnumTypeNode*)type_node;
-            size_t vcount = 0;
-            for (ASTNode* v = en->variants; v; v = v->next)
-                if (v->type == AST_ENUM_VARIANT) vcount++;
-
-            Type* result = type_new(TYPE_ENUM);
-            if (!result) return NULL;
-            result->data.enum_type.variant_count = vcount;
-            result->data.enum_type.variants =
-                vcount ? calloc(vcount, sizeof(EnumVariant)) : NULL;
-
-            size_t max_payload = 0, max_align = 4;
-            size_t idx = 0;
-            for (ASTNode* v = en->variants; v; v = v->next) {
-                if (v->type != AST_ENUM_VARIANT) continue;
-                EnumVariantNode* vn = (EnumVariantNode*)v;
-
-                // Build the payload TYPE_STRUCT from vn->fields (same walk
-                // as the AST_STRUCT_TYPE case above).
-                size_t fcount = 0;
-                for (ASTNode* f = vn->fields; f; f = f->next)
-                    if (f->type == AST_VAR_DECL) fcount++;
-                Type* payload = type_new(TYPE_STRUCT);
-                if (!payload) { free(result->data.enum_type.variants); free(result); return NULL; }
-                payload->data.struct_type.field_count = fcount;
-                payload->data.struct_type.fields =
-                    fcount ? calloc(fcount, sizeof(StructField)) : NULL;
-                payload->data.struct_type.name = xstrdup(vn->name);
-                size_t off = 0, palign = 1, fidx = 0;
-                for (ASTNode* f = vn->fields; f; f = f->next) {
-                    if (f->type != AST_VAR_DECL) continue;
-                    VarDeclNode* fd = (VarDeclNode*)f;
-                    if (fd->name_count == 0) continue;
-                    if (fd->is_embedded) {
-                        type_error(checker, f->pos,
-                                   "embedded fields are not supported in enum variants");
-                        free(payload->data.struct_type.name);
-                        free(payload->data.struct_type.fields);
-                        free(payload);
-                        free(result->data.enum_type.variants);
-                        free(result);
-                        return NULL;
-                    }
-                    Type* ft = fd->type ? type_from_ast(checker, fd->type) : NULL;
-                    if (!ft) {
-                        free(payload->data.struct_type.name);
-                        free(payload->data.struct_type.fields);
-                        free(payload);
-                        free(result->data.enum_type.variants);
-                        free(result);
-                        return NULL;
-                    }
-                    payload->data.struct_type.fields[fidx].name = xstrdup(fd->names[0]);
-                    payload->data.struct_type.fields[fidx].type = ft;
-                    payload->data.struct_type.fields[fidx].offset = off;
-                    off += ft->size ? ft->size : 8;
-                    if (ft->align > palign) palign = ft->align;
-                    fidx++;
-                }
-                payload->size = off;
-                payload->align = palign;
-
-                result->data.enum_type.variants[idx].name = xstrdup(vn->name);
-                result->data.enum_type.variants[idx].payload = payload;
-                result->data.enum_type.variants[idx].tag = (int)idx;
-                if (off > max_payload) max_payload = off;
-                if (palign > max_align) max_align = palign;
-                idx++;
-            }
-            // A size for the checker only: the plain sums above have no padding, and a
-            // string counts as 8. codegen_get_enum_type computes the real layout.
-            size_t tag_slot = (max_align > 4) ? max_align : 4;
-            result->size = tag_slot + max_payload;
-            result->align = max_align;
-            return result;
-        }
+        case AST_ENUM_TYPE:
+            return enum_type_from_ast(checker, type_node);
 
         case AST_INTERFACE_TYPE: {
             // P4-2: build a TYPE_INTERFACE from the method-signature list. Each
