@@ -367,7 +367,7 @@ void type_checker_init_builtins(TypeChecker* checker) {
 // the Type the AST_INTERFACE_TYPE case below builds for a bodyless
 // `interface {}` (0 methods, unnamed). No special satisfaction/dispatch
 // handling is needed beyond that: every concrete type trivially implements
-// zero methods. Interface-typed map keys (Task 2, AST_MAP_TYPE gate below)
+// zero methods. Interface-typed map keys (Task 2, map_key_type_is_valid below)
 // admit `any` the same as any other TYPE_INTERFACE key. A fresh Type is
 // built on every call, mirroring AST_INTERFACE_TYPE (which does the same for
 // every `interface{}` occurrence) — codegen never keys anything off this
@@ -5530,7 +5530,7 @@ int type_check_type_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
 // type is) but deferred to a later cycle: the synthesized comparator
 // (codegen_get_or_emit_struct_key_eq) has no per-element loop yet. A
 // slice/map/func/interface field is never comparable in Go. On rejection,
-// `*why` is set to "array" or "noncomparable" so the AST_MAP_TYPE gate below
+// `*why` is set to "array" or "noncomparable" so map_key_type_is_valid
 // can choose the matching diagnostic (deferred vs. permanently rejected).
 // Returns 1 iff `t` is a valid map key type.
 static int struct_is_comparable_key(Type* t, const char** why) {
@@ -6392,6 +6392,226 @@ static Type* interface_type_from_ast(TypeChecker* checker, const ASTNode* type_n
     return result;
 }
 
+// Comparability gate of a map key type, not a string-only gate: the runtime keys
+// on an 8-byte int64 slot (string keys use strcmp, everything
+// else uses ==; see key_kind at codegen), so any type that fits
+// that slot and has well-defined equality is admitted. This
+// mirrors codegen_map_value_is_inline's kind set (int-family /
+// bool / char / pointer), plus TYPE_STRING which the runtime
+// has always supported. Returns false after a message.
+static bool map_key_type_is_valid(TypeChecker* checker, Type* key_type, Position pos) {
+    int key_ok = key_type->kind == TYPE_STRING || type_is_integer(key_type) ||
+                 key_type->kind == TYPE_BOOL || key_type->kind == TYPE_CHAR ||
+                 key_type->kind == TYPE_POINTER ||
+                 key_type->kind == TYPE_INTERFACE;
+    // Interface-typed key (interface-map-keys Task 2): interface
+    // TYPES are always statically comparable in Go — admit
+    // unconditionally, unlike struct keys below (whose comparability
+    // depends on their field types). The uncomparable case here is a
+    // DYNAMIC one (a `[]int`/func/map value stored in an `any` used
+    // as a key) and is handled by the vtable slot-0 panic-stub
+    // (codegen_get_or_emit_type_eq's uncomparable arm) at runtime,
+    // Go-faithfully — NOT a compile error, so TYPE_INTERFACE must
+    // NOT appear in the deferred-reject list below.
+    //
+    // Struct-typed key (Task 2, struct map keys): admit iff every
+    // field is recursively comparable — struct_is_comparable_key
+    // also tells us WHY a rejected struct was rejected (a deferred
+    // array field vs. a permanently non-comparable slice/map/func
+    // field), so the two-reason diagnostic below stays accurate for
+    // structs too instead of collapsing both into "not yet
+    // supported in v1".
+    const char* struct_reject_why = NULL;
+    if (!key_ok && key_type->kind == TYPE_STRUCT &&
+        struct_is_comparable_key(key_type, &struct_reject_why)) {
+        key_ok = 1;
+    }
+    if (key_ok) {
+        return true;
+    }
+    if (key_type->kind == TYPE_STRUCT && struct_reject_why &&
+        strcmp(struct_reject_why, "noncomparable") == 0) {
+        type_error(checker, pos,
+                   "invalid map key type: struct has a non-comparable field "
+                   "(slice/map/func/interface fields are never comparable)");
+        return false;
+    }
+    // Two-reason diagnostic: some rejected kinds are comparable
+    // in Go and just not wired into the v1 slot runtime yet
+    // (deferred); others are permanently non-comparable as map
+    // keys in Go itself (slice/map/func). TYPE_INTERFACE is
+    // deliberately absent here — it's unconditionally admitted
+    // above (key_ok), never reaches this point.
+    if (key_type->kind == TYPE_STRUCT || key_type->kind == TYPE_FLOAT32 ||
+        key_type->kind == TYPE_FLOAT64 ||
+        key_type->kind == TYPE_ARRAY) {
+        type_error(checker, pos,
+                   "map key type %s is not yet supported in v1 (comparable key "
+                   "types so far: string, integers, bool, rune, byte, pointers)",
+                   type_to_string(key_type));
+        return false;
+    }
+    type_error(checker, pos,
+               "invalid map key type %s (not comparable)", type_to_string(key_type));
+    return false;
+}
+
+static Type* map_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
+    const MapTypeNode* map = (const MapTypeNode*)type_node;
+    Type* key_type = type_from_ast(checker, map->key_type);
+    Type* value_type = type_from_ast(checker, map->value_type);
+    if (!key_type || !value_type) {
+        return NULL;
+    }
+    if (!map_key_type_is_valid(checker, key_type, type_node->pos)) {
+        return NULL;
+    }
+    // Any value type is accepted: inline scalars ride the 8-byte
+    // runtime slot directly; everything else is heap-boxed by the
+    // codegen slot helpers (spec 2026-07-04-func-map-values).
+    return type_map(key_type, value_type);
+}
+
+static Type* chan_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
+    const ChanTypeNode* chan = (const ChanTypeNode*)type_node;
+    Type* element_type = type_from_ast(checker, chan->element_type);
+    if (!element_type) {
+        return NULL;
+    }
+    return (chan->direction == CHANNEL_BOTH) ? type_channel(element_type, chan->pattern)
+                                             : type_directed_channel(element_type, chan->direction);
+}
+
+static Type* pointer_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
+    const PointerTypeNode* ptr = (const PointerTypeNode*)type_node;
+    Type* pointee_type = type_from_ast(checker, ptr->element_type);
+    if (!pointee_type) {
+        return NULL;
+    }
+    return type_pointer(pointee_type);
+}
+
+// Fills `param_types`, which has room for one type for each declaration.
+// Returns false when a type does not resolve.
+static bool fill_func_param_types(TypeChecker* checker, const ASTNode* params,
+                                  Type** param_types, int* is_variadic) {
+    size_t idx = 0;
+    for (const ASTNode* p = params; p; p = p->next) {
+        if (p->type != AST_VAR_DECL) {
+            continue;
+        }
+        const VarDeclNode* pd = (const VarDeclNode*)p;
+        Type* pt = pd->type ? type_from_ast(checker, pd->type)
+                            : type_checker_get_builtin(checker, TYPE_INT32);
+        if (!pt) {
+            return false;
+        }
+        if (pd->is_variadic_param) {
+            pt = type_slice(pt);
+            *is_variadic = 1;
+        }
+        param_types[idx++] = pt;
+    }
+    return true;
+}
+
+// `func(T...) R` in a type position (param, var decl, return
+// type, field, slice elem, ...). params is a ->next chain of
+// VarDeclNode — the same shape as a func_decl's parameter list,
+// already run through reinterpret_grouped_names by the parser's
+// func_signature rule — so walk it exactly like
+// declare_function_signature's signature-building loop,
+// including the #105 variadic-parameter model (last param's T
+// becomes []T with is_variadic=1 on the resulting function Type).
+static Type* function_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
+    const FuncTypeNode* ft = (const FuncTypeNode*)type_node;
+    size_t param_count = 0;
+    for (const ASTNode* p = ft->params; p; p = p->next) {
+        if (p->type == AST_VAR_DECL) {
+            param_count++;
+        }
+    }
+
+    Type** param_types = NULL;
+    int is_variadic = 0;
+    if (param_count > 0) {
+        param_types = calloc(param_count, sizeof(Type*));
+        if (!param_types) {
+            return NULL;
+        }
+        if (!fill_func_param_types(checker, ft->params, param_types, &is_variadic)) {
+            free(param_types);
+            return NULL;
+        }
+    }
+
+    Type* return_type = ft->return_type
+        ? type_from_ast(checker, ft->return_type)
+        : type_checker_get_builtin(checker, TYPE_VOID);
+    if (ft->return_type && !return_type) {
+        free(param_types);
+        return NULL;
+    }
+
+    Type* func_type = type_function(param_types, param_count, return_type);
+    if (func_type) {
+        func_type->data.function.is_variadic = is_variadic;
+    }
+    free(param_types);  // type_function copies what it needs
+    return func_type;
+}
+
+static Type* reference_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
+    const ReferenceTypeNode* ref = (const ReferenceTypeNode*)type_node;
+    Type* referenced_type = type_from_ast(checker, ref->element_type);
+    if (!referenced_type) {
+        return NULL;
+    }
+    return type_reference(referenced_type, ref->is_mutable);
+}
+
+static Type* error_union_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
+    const ErrorUnionTypeNode* error_union = (const ErrorUnionTypeNode*)type_node;
+    Type* value_type = type_from_ast(checker, error_union->value_type);
+    if (!value_type) {
+        return NULL;
+    }
+
+    // P0.3: reject !?T (error union whose payload is nullable) here,
+    // at the single chokepoint every !T spelling resolves through
+    // (return types, params, var decls, struct fields, ...) —
+    // codegen has no valid lowering for the nested tagged-struct
+    // shape this produces and previously SIGILLed with zero
+    // diagnostics (see the P0.2 verify-gate commit for the audit
+    // trail). ?!int (nullable of error union) is unaffected: it
+    // resolves through nullable_type_from_ast, wrapping a
+    // TYPE_ERROR_UNION value_type, which this check never sees.
+    if (value_type->kind == TYPE_NULLABLE) {
+        type_error(checker, type_node->pos,
+                   "error union of nullable type is not supported in v1");
+        return NULL;
+    }
+
+    Type* error_type = NULL;
+    if (error_union->error_type) {
+        error_type = type_from_ast(checker, error_union->error_type);
+        if (!error_type) {
+            return NULL;
+        }
+    }
+
+    return type_error_union(value_type, error_type);
+}
+
+static Type* nullable_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
+    const NullableTypeNode* nullable = (const NullableTypeNode*)type_node;
+    Type* base_type = type_from_ast(checker, nullable->base_type);
+    if (!base_type) {
+        return NULL;
+    }
+    return type_nullable(base_type);
+}
+
 // Helper function to convert AST type nodes to Type structures
 Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
     if (!checker || !type_node) return NULL;
@@ -6401,197 +6621,30 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
             return named_type_from_ast(checker, type_node);
         case AST_BASIC_TYPE:
             return basic_type_from_ast(checker, type_node);
-        
         case AST_ARRAY_TYPE:
             return array_type_from_ast(checker, type_node);
-        
         case AST_SLICE_TYPE:
             return slice_type_from_ast(checker, type_node);
-
         case AST_STRUCT_TYPE:
             return struct_type_from_ast(checker, type_node);
-
         case AST_ENUM_TYPE:
             return enum_type_from_ast(checker, type_node);
-
         case AST_INTERFACE_TYPE:
             return interface_type_from_ast(checker, type_node);
-
-        case AST_MAP_TYPE: {
-            MapTypeNode* map = (MapTypeNode*)type_node;
-            Type* key_type = type_from_ast(checker, map->key_type);
-            Type* value_type = type_from_ast(checker, map->value_type);
-            if (!key_type || !value_type) return NULL;
-            // Comparability gate, not a string-only gate: the runtime keys
-            // on an 8-byte int64 slot (string keys use strcmp, everything
-            // else uses ==; see key_kind at codegen), so any type that fits
-            // that slot and has well-defined equality is admitted. This
-            // mirrors codegen_map_value_is_inline's kind set (int-family /
-            // bool / char / pointer), plus TYPE_STRING which the runtime
-            // has always supported.
-            int key_ok = key_type->kind == TYPE_STRING || type_is_integer(key_type) ||
-                         key_type->kind == TYPE_BOOL || key_type->kind == TYPE_CHAR ||
-                         key_type->kind == TYPE_POINTER ||
-                         key_type->kind == TYPE_INTERFACE;
-            // Interface-typed key (interface-map-keys Task 2): interface
-            // TYPES are always statically comparable in Go — admit
-            // unconditionally, unlike struct keys below (whose comparability
-            // depends on their field types). The uncomparable case here is a
-            // DYNAMIC one (a `[]int`/func/map value stored in an `any` used
-            // as a key) and is handled by the vtable slot-0 panic-stub
-            // (codegen_get_or_emit_type_eq's uncomparable arm) at runtime,
-            // Go-faithfully — NOT a compile error, so TYPE_INTERFACE must
-            // NOT appear in the deferred-reject list below.
-            //
-            // Struct-typed key (Task 2, struct map keys): admit iff every
-            // field is recursively comparable — struct_is_comparable_key
-            // also tells us WHY a rejected struct was rejected (a deferred
-            // array field vs. a permanently non-comparable slice/map/func
-            // field), so the two-reason diagnostic below stays accurate for
-            // structs too instead of collapsing both into "not yet
-            // supported in v1".
-            const char* struct_reject_why = NULL;
-            if (!key_ok && key_type->kind == TYPE_STRUCT &&
-                struct_is_comparable_key(key_type, &struct_reject_why)) {
-                key_ok = 1;
-            }
-            if (!key_ok) {
-                if (key_type->kind == TYPE_STRUCT && struct_reject_why &&
-                    strcmp(struct_reject_why, "noncomparable") == 0) {
-                    type_error(checker, type_node->pos,
-                               "invalid map key type: struct has a non-comparable field "
-                               "(slice/map/func/interface fields are never comparable)");
-                    return NULL;
-                }
-                // Two-reason diagnostic: some rejected kinds are comparable
-                // in Go and just not wired into the v1 slot runtime yet
-                // (deferred); others are permanently non-comparable as map
-                // keys in Go itself (slice/map/func). TYPE_INTERFACE is
-                // deliberately absent here — it's unconditionally admitted
-                // above (key_ok), never reaches this branch.
-                if (key_type->kind == TYPE_STRUCT || key_type->kind == TYPE_FLOAT32 ||
-                    key_type->kind == TYPE_FLOAT64 ||
-                    key_type->kind == TYPE_ARRAY) {
-                    type_error(checker, type_node->pos,
-                               "map key type %s is not yet supported in v1 (comparable key "
-                               "types so far: string, integers, bool, rune, byte, pointers)",
-                               type_to_string(key_type));
-                    return NULL;
-                }
-                type_error(checker, type_node->pos,
-                           "invalid map key type %s (not comparable)", type_to_string(key_type));
-                return NULL;
-            }
-            // Any value type is accepted: inline scalars ride the 8-byte
-            // runtime slot directly; everything else is heap-boxed by the
-            // codegen slot helpers (spec 2026-07-04-func-map-values).
-            return type_map(key_type, value_type);
-        }
-        
-        case AST_CHAN_TYPE: {
-            ChanTypeNode* chan = (ChanTypeNode*)type_node;
-            Type* element_type = type_from_ast(checker, chan->element_type);
-            if (!element_type) return NULL;
-            return (chan->direction == CHANNEL_BOTH) ? type_channel(element_type, chan->pattern)
-                                                     : type_directed_channel(element_type, chan->direction);
-        }
-        
-        case AST_POINTER_TYPE: {
-            PointerTypeNode* ptr = (PointerTypeNode*)type_node;
-            Type* pointee_type = type_from_ast(checker, ptr->element_type);
-            if (!pointee_type) return NULL;
-            return type_pointer(pointee_type);
-        }
-
-        case AST_FUNC_TYPE: {
-            // `func(T...) R` in a type position (param, var decl, return
-            // type, field, slice elem, ...). params is a ->next chain of
-            // VarDeclNode — the same shape as a func_decl's parameter list,
-            // already run through reinterpret_grouped_names by the parser's
-            // func_signature rule — so walk it exactly like
-            // declare_function_signature's signature-building loop above,
-            // including the #105 variadic-parameter model (last param's T
-            // becomes []T with is_variadic=1 on the resulting function Type).
-            FuncTypeNode* ft = (FuncTypeNode*)type_node;
-            size_t param_count = 0;
-            for (ASTNode* p = ft->params; p; p = p->next) {
-                if (p->type == AST_VAR_DECL) param_count++;
-            }
-
-            Type** param_types = NULL;
-            int is_variadic = 0;
-            if (param_count > 0) {
-                param_types = calloc(param_count, sizeof(Type*));
-                if (!param_types) return NULL;
-                size_t idx = 0;
-                for (ASTNode* p = ft->params; p; p = p->next) {
-                    if (p->type != AST_VAR_DECL) continue;
-                    VarDeclNode* pd = (VarDeclNode*)p;
-                    Type* pt = pd->type ? type_from_ast(checker, pd->type)
-                                        : type_checker_get_builtin(checker, TYPE_INT32);
-                    if (!pt) { free(param_types); return NULL; }
-                    if (pd->is_variadic_param) {
-                        pt = type_slice(pt);
-                        is_variadic = 1;
-                    }
-                    param_types[idx++] = pt;
-                }
-            }
-
-            Type* return_type = ft->return_type
-                ? type_from_ast(checker, ft->return_type)
-                : type_checker_get_builtin(checker, TYPE_VOID);
-            if (ft->return_type && !return_type) { free(param_types); return NULL; }
-
-            Type* func_type = type_function(param_types, param_count, return_type);
-            if (func_type) func_type->data.function.is_variadic = is_variadic;
-            free(param_types);  // type_function copies what it needs
-            return func_type;
-        }
-        
-        case AST_REFERENCE_TYPE: {
-            ReferenceTypeNode* ref = (ReferenceTypeNode*)type_node;
-            Type* referenced_type = type_from_ast(checker, ref->element_type);
-            if (!referenced_type) return NULL;
-            return type_reference(referenced_type, ref->is_mutable);
-        }
-        
-        case AST_ERROR_UNION_TYPE: {
-            ErrorUnionTypeNode* error_union = (ErrorUnionTypeNode*)type_node;
-            Type* value_type = type_from_ast(checker, error_union->value_type);
-            if (!value_type) return NULL;
-
-            // P0.3: reject !?T (error union whose payload is nullable) here,
-            // at the single chokepoint every !T spelling resolves through
-            // (return types, params, var decls, struct fields, ...) —
-            // codegen has no valid lowering for the nested tagged-struct
-            // shape this produces and previously SIGILLed with zero
-            // diagnostics (see the P0.2 verify-gate commit for the audit
-            // trail). ?!int (nullable of error union) is unaffected: it
-            // resolves through AST_NULLABLE_TYPE below, wrapping a
-            // TYPE_ERROR_UNION value_type, which this check never sees.
-            if (value_type->kind == TYPE_NULLABLE) {
-                type_error(checker, type_node->pos,
-                           "error union of nullable type is not supported in v1");
-                return NULL;
-            }
-
-            Type* error_type = NULL;
-            if (error_union->error_type) {
-                error_type = type_from_ast(checker, error_union->error_type);
-                if (!error_type) return NULL;
-            }
-            
-            return type_error_union(value_type, error_type);
-        }
-        
-        case AST_NULLABLE_TYPE: {
-            NullableTypeNode* nullable = (NullableTypeNode*)type_node;
-            Type* base_type = type_from_ast(checker, nullable->base_type);
-            if (!base_type) return NULL;
-            return type_nullable(base_type);
-        }
-        
+        case AST_MAP_TYPE:
+            return map_type_from_ast(checker, type_node);
+        case AST_CHAN_TYPE:
+            return chan_type_from_ast(checker, type_node);
+        case AST_POINTER_TYPE:
+            return pointer_type_from_ast(checker, type_node);
+        case AST_FUNC_TYPE:
+            return function_type_from_ast(checker, type_node);
+        case AST_REFERENCE_TYPE:
+            return reference_type_from_ast(checker, type_node);
+        case AST_ERROR_UNION_TYPE:
+            return error_union_type_from_ast(checker, type_node);
+        case AST_NULLABLE_TYPE:
+            return nullable_type_from_ast(checker, type_node);
         default:
             type_error(checker, type_node->pos, "Invalid type node");
             return NULL;
