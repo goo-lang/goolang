@@ -186,9 +186,9 @@ static bool literal_fits_type(const LiteralNode* lit, const Type* target, bool n
         double signed_v = negated ? -v : v;
         if (type_is_signed(target)) {
             switch (target->kind) {
-                case TYPE_INT8:  return signed_v >= INT8_MIN  && signed_v <= (double)INT8_MAX;
-                case TYPE_INT16: return signed_v >= INT16_MIN && signed_v <= (double)INT16_MAX;
-                case TYPE_INT32: return signed_v >= INT32_MIN && signed_v <= (double)INT32_MAX;
+                case TYPE_INT8:  return signed_v >= -128.0 && signed_v <= (double)INT8_MAX;
+                case TYPE_INT16: return signed_v >= -32768.0 && signed_v <= (double)INT16_MAX;
+                case TYPE_INT32: return signed_v >= -2147483648.0 && signed_v <= (double)INT32_MAX;
                 default: // int / int64 — exact +-2^63 bound (INT64_MAX itself
                          // isn't exactly representable as a double; see the
                          // doc comment above)
