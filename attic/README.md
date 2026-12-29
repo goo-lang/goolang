@@ -124,6 +124,13 @@ tested, or shipped**, and none of it is part of the v1 surface.
   The `lsp-enhanced` Makefile target and the MISRA and safety baseline rows
   for this file were removed with it.
 
+- `include/` (26 more headers, 8,387 lines, moved 2026-12-29) — the headers that
+  the passes above left behind. 24 of them had no user outside `attic/`, and two
+  (`deadlock_prevention.h`, `types/constraint_inference.h`) had no user at all.
+  The other headers of retired modules are still in `include/`, because a file
+  under `tests/` or `scripts/` includes them. A file here still finds its header
+  with `-Iattic/include -Iinclude`.
+
 - `type_application` (removed from `src/types/types.c` and `include/types.h`
   2026-11-08, found by snare, CWE-131) — only `attic/src/types/hkt_auto_impl.c`
   called it. Its name-size count skipped the `", "` separator and the `"?"`

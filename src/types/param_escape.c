@@ -423,10 +423,6 @@ ParamEscapeResult* param_escape_analyze(ASTNode* program) {
             return NULL;
         }
     }
-    const char* package_name = (program && program->type == AST_PROGRAM)
-                                   ? ((const ProgramNode*)program)->package_name
-                                   : NULL;
-    result->package_name = package_name ? xstrdup(package_name) : NULL;
 
     for (size_t i = 0; i < reg.count; i++) {
         ParamEscapeSummary* s = &result->summaries[i];
@@ -434,6 +430,7 @@ ParamEscapeResult* param_escape_analyze(ASTNode* program) {
         s->param_count = reg.items[i].param_count;
         s->return_escapes = reg.items[i].return_escapes;
         s->is_method = reg.items[i].decl->receiver != NULL;
+        s->decl = &reg.items[i].decl->base;
         s->escapes = NULL;
         if (s->param_count > 0) {
             s->escapes = calloc(s->param_count, sizeof(bool));
@@ -465,7 +462,6 @@ void param_escape_result_free(ParamEscapeResult* result) {
         free(result->summaries[i].escapes);
     }
     free(result->summaries);
-    free(result->package_name);
     free(result);
 }
 
@@ -490,6 +486,15 @@ const ParamEscapeSummary* param_escape_lookup_bare_call(const ParamEscapeResult*
     return NULL;
 }
 
+const ParamEscapeSummary* param_escape_of_decl(const ParamEscapeResult* result,
+                                               const ASTNode* decl) {
+    if (!result) { return NULL; }
+    for (size_t i = 0; i < result->count; i++) {
+        if (result->summaries[i].decl == decl) { return &result->summaries[i]; }
+    }
+    return NULL;
+}
+
 bool param_escape_param_escapes(const ParamEscapeResult* result, const char* fn, size_t param_idx) {
     const ParamEscapeSummary* s = param_escape_lookup(result, fn);
     if (!s) return true;              // unknown function: conservative miss
@@ -497,26 +502,10 @@ bool param_escape_param_escapes(const ParamEscapeResult* result, const char* fn,
     return s->escapes[param_idx];
 }
 
-bool param_escape_method_keeps_receiver(const ParamEscapeResult* result, const Type* recv,
-                                        const char* name) {
-    if (!result || !result->package_name || !recv || !name) { return true; }
-    // The method of a type argument can come from any package.
-    if (recv->kind == TYPE_PARAM || recv->kind == TYPE_INTERFACE) { return true; }
-    const Package* owner = type_receiver_owner_package(recv);
-    // A NULL owner means the type is declared in main.
-    const char* owner_name = owner ? owner->name : "main";
-    if (!owner_name || strcmp(result->package_name, owner_name) != 0) { return true; }
-    bool found = false;
-    for (size_t i = 0; i < result->count; i++) {
-        const ParamEscapeSummary* s = &result->summaries[i];
-        if (!s->is_method || !s->function_name || strcmp(s->function_name, name) != 0) {
-            continue;
-        }
-        // Parameter 0 is the receiver, and return_escapes covers `return t`.
-        if (s->param_count == 0U || s->escapes[0] || s->return_escapes) { return true; }
-        found = true;
-    }
-    return !found;
+bool param_escape_method_keeps_receiver(const ParamEscapeResult* result, const ASTNode* decl) {
+    // Parameter 0 is the receiver, and return_escapes covers `return t`.
+    const ParamEscapeSummary* s = param_escape_of_decl(result, decl);
+    return !s || !s->is_method || s->param_count == 0U || s->escapes[0] || s->return_escapes;
 }
 
 // Every summary a bare call `fn()` could mean must pass `want_owned`'s test.

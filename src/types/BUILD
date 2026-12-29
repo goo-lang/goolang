@@ -254,16 +254,34 @@ goo_cc_library(
     ],
 )
 
-# What sync, os, qir, testing and time export without the signature table. type_checker.c and goo.c use it.
+# What sync, os, qir, testing and time export without the signature table. type_checker.c uses it.
 goo_cc_library(
     name = "package_exports",
     srcs = ["package_exports.c"],
     hdrs = ["package_exports.h"],
-    visibility = ["//src/compiler:__pkg__"],
+    visibility = ["//tests/unit/types:__pkg__"],
     deps = [
         ":tc_context",
         ":types",
         "//include:types_h",
+    ],
+)
+
+# The package whose code is checked or compiled, and the names that this code sees.
+goo_cc_library(
+    name = "package_scope",
+    srcs = ["package_scope.c"],
+    hdrs = ["package_scope.h"],
+    visibility = [
+        "//src/codegen:__pkg__",
+        "//src/compiler:__pkg__",
+        "//tests/unit/types:__pkg__",
+    ],
+    deps = [
+        ":types",
+        "//include:comptime_h",
+        "//include:types_h",
+        "//src/comptime",
     ],
 )
 

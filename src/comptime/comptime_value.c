@@ -95,15 +95,31 @@ void comptime_context_reset_steps(ComptimeContext* ctx) {
     ctx->root->bytes = 0;
 }
 
+static void func_table_clear(ComptimeFuncTable* table) {
+    // The names only: the AST nodes are owned elsewhere.
+    for (size_t i = 0; i < table->count; i++) {
+        free(table->names[i]);
+    }
+    free(table->names);
+    free(table->nodes);
+    *table = (ComptimeFuncTable){0};
+}
+
 void comptime_context_clear_funcs(ComptimeContext* ctx) {
     if (!ctx) { return; }
-    // The names only: the AST nodes are owned elsewhere.
-    for (size_t i = 0; i < ctx->funcs.count; i++) {
-        free(ctx->funcs.names[i]);
-    }
-    free(ctx->funcs.names);
-    free(ctx->funcs.nodes);
-    ctx->funcs = (ComptimeFuncTable){0};
+    func_table_clear(&ctx->funcs);
+}
+
+void comptime_context_exchange_funcs(ComptimeContext* ctx, ComptimeFuncTable* table) {
+    const ComptimeFuncTable bound = ctx->funcs;
+    ctx->funcs = *table;
+    *table = bound;
+}
+
+void comptime_func_table_free(ComptimeFuncTable* table) {
+    if (!table) { return; }
+    func_table_clear(table);
+    free(table);
 }
 
 // Free a compile-time context

@@ -5,9 +5,8 @@
 #include "types.h"
 
 // The signature table cannot describe a type with a method set. These functions
-// fill the exports of `pkg`. goo.c's seed_imported_stdlib_markers calls them for
-// an import of the main package. type_checker.c's seed_package_own_shim_imports
-// calls them for an import of a vendored or local package.
+// fill the exports of `pkg`. imported_package (type_checker.c) calls them for each
+// file that imports the package. The second call does nothing.
 void seed_sync_package_exports(const TypeChecker* checker, Package* pkg);
 // `goo test`: testing.T plus Run/Summary. Bespoke like sync (a type with a
 // method set) and impossible in SHIM_TABLE (no func ParamKind for Run's callback).

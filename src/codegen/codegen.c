@@ -8,6 +8,7 @@
 #include "value_scope.h"
 #include "src/codegen/extern_symbols.h"
 #include "src/codegen/interfaces.h"
+#include "src/codegen/package_values.h"
 #include "src/codegen/runtime_functions.h"
 #include "src/codegen/values.h"
 #include <stdlib.h>
@@ -37,6 +38,7 @@ CodeGenerator* codegen_new(const char* module_name __attribute__((unused))) {
     
     // Initialize symbol tables
     codegen->value_table = NULL;
+    codegen->package_values = NULL;
     codegen->value_table_size = 0;
     codegen->value_table_capacity = 0;
     
@@ -190,6 +192,7 @@ void codegen_free(CodeGenerator* codegen) {
         }
         free(codegen->value_table);
     }
+    codegen_free_package_values(codegen);
     
     if (codegen->type_cache) {
         free(codegen->type_cache);
@@ -327,15 +330,15 @@ int codegen_generate_unit_value_decls(CodeGenerator* codegen, TypeChecker* check
     }
 
     int ok = 1;
-    checker->in_codegen = true;
     for (size_t i = 0; ok && i < checker->value_decl_order_count; i++) {
         ok = codegen_generate_declaration(codegen, checker, checker->value_decl_order[i]);
     }
-    checker->in_codegen = false;
     return ok;
 }
 
-static int generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNode* program) {
+// Main code generation entry point
+int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNode* program) {
+    if (!codegen || !checker || !program) { return 0; }
 #if !LLVM_AVAILABLE
     codegen_error(codegen, program->pos, "LLVM support not available");
     return 0;
@@ -497,15 +500,6 @@ static int generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNod
     }
 
     return codegen->error_count == 0;
-}
-
-// Main code generation entry point
-int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNode* program) {
-    if (!codegen || !checker || !program) { return 0; }
-    checker->in_codegen = true;
-    const int ok = generate_program(codegen, checker, program);
-    checker->in_codegen = false;
-    return ok;
 }
 
 // Comptime value params Task 3: does this (non-method) function declaration

@@ -94,6 +94,8 @@ struct CodeGenerator {
     // function boundaries and produce "Referring to an instruction
     // in another function" verifier errors on later lookups.
     size_t value_table_function_start;
+    // The value tables of the imported packages (src/codegen/package_values.c). Owned.
+    struct PackageValues* package_values;
     
     // Type cache for LLVM types
     LLVMTypeRef* type_cache;
@@ -694,7 +696,7 @@ int codegen_setup_select_case(CodeGenerator* codegen, TypeChecker* checker,
 ValueInfo* codegen_generate_identifier(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 #if LLVM_AVAILABLE
 // Resolve a bare identifier to its module-level (non-local) function global,
-// if any — an intra-package symbol goo_pkg__<pkg>__<name> first, then the
+// if any — an intra-package symbol goo_pkg__<path>__<name> first, then the
 // bare name. Shared by codegen_generate_identifier's value-position fallback
 // (expression_codegen.c, which wraps the result into the universal
 // fat-pointer VALUE) and codegen_resolve_callee's direct-call bypass
@@ -882,7 +884,7 @@ void codegen_drop_held(CodeGenerator* codegen, const struct HeldValue* outer);
 bool codegen_call_is_conversion(TypeChecker* checker, const CallExprNode* call);
 // True for a call that formats its arguments, which Go puts in interfaces: print,
 // println, a function of fmt, and a method of testing.T.
-bool codegen_call_boxes_args(TypeChecker* checker, const CallExprNode* call);
+bool codegen_call_boxes_args(const CallExprNode* call);
 
 // The target `m[k]` of a store. It has no address, so it is a map and a key that
 // a call of the runtime takes.

@@ -1,0 +1,22 @@
+// A method value whose method keeps a pointer, in a package of two files (#656).
+//
+// An arena block frees its objects at its end, so an object that a method keeps
+// must not be in it. The compiler read the facts of the method by name, from one
+// file only. The second file has a method of the same name on a different type,
+// which keeps nothing. So the object went into the arena, and the first line
+// printed a value of clobber.
+//
+// Expected output: Go has no arena blocks. The same program without them prints
+// these lines.
+package main
+
+import (
+	"./methodvaluefiles"
+	"fmt"
+)
+
+func main() {
+	fmt.Println("kept", methodvaluefiles.Kept(41))
+	fmt.Println("read", methodvaluefiles.Read(7))
+	fmt.Println("counter", methodvaluefiles.Counter())
+}

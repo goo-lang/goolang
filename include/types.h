@@ -267,11 +267,9 @@ struct Type {
     // type declared in main and for anonymous/builtin types. A method call
     // or method-value bind on a package-owned receiver uses this to find the
     // mangled method Variable in the DECLARING package's exports scope
-    // (type_checker_lookup_method, type_checker.c) — the package's own body
-    // scope is torn down right after it is checked+codegen'd (see
-    // compile_resolved_packages in goo.c), so main's scope chain never sees
-    // it directly — and codegen mangles the emitted call/thunk symbol as
-    // goo_pkg__<pkg>__T__m to match the DEFINITION side, which already
+    // (type_checker_lookup_method, tc_context.c) — the scope of the package is
+    // never in main's scope chain (package_scope.h) — and codegen mangles the emitted call/thunk symbol as
+    // goo_pkg__<path>__T__m to match the DEFINITION side, which already
     // prefixes every package method this way (function_codegen.c). NOT
     // owned: points into TypeChecker.packages, which is freed only after
     // codegen completes (every type_checker_free call site follows codegen;
@@ -429,13 +427,11 @@ typedef struct Variable {
     // package's `exports` scope (package_export_filter), the Package that owns
     // that function — so the comptime monomorphizer (comptime_instantiate,
     // monomorphize.c) can package-qualify the instance symbol
-    // (goo_pkg__<pkg>__<base>__n<v>) and a user `func Fill` never shares an
+    // (goo_pkg__<path>__<base>__n<v>) and a user `func Fill` never shares an
     // instance with `cpkg.Fill`. NULL for every non-export Variable, including
-    // a package's OWN inner-scope function Variable (which scope_pop frees
-    // after the package's codegen) — the seed-recording guard in
+    // the Variable of a function in Package.scope — the seed-recording guard in
     // expression_checker.c reads exactly this NULL to reject a same-package
-    // internal comptime call whose inner-scope callee would dangle before the
-    // main-pass monomorphizer runs. Not owned — the Package is owned by
+    // internal comptime call, whose instance would get the names of main. Not owned — the Package is owned by
     // TypeChecker.packages. Tail-appended per the no-header-deps convention.
     struct Package* owner_pkg;
     // The string twin of the integer cache above, set by type_check_const_decl
@@ -524,11 +520,14 @@ typedef struct Package {
     char** owned_file_names;
     size_t owned_file_name_count;
 
-    // Copies of every method declaration, also of the ones that `exports`
-    // leaves out (`box__Get`, `T__hidden`). NULL for a shim package, whose
-    // methods are all in `exports`. type_checker_lookup_method reads it only
-    // under TypeChecker.all_methods_visible.
-    Scope* methods;
+    // Every declaration of the package, also the ones that `exports` leaves out. The code
+    // of the package sees them when the package is compiled, and again when a call of
+    // another package makes an instance of a comptime function. type_checker_lookup_method
+    // also reads this under TypeChecker.all_methods_visible. NULL for a shim package. Owned.
+    Scope* scope;
+    // The functions of the package that comptime can call. While the package is current,
+    // this holds those of the package around it (type_checker_enter_package). Owned.
+    struct ComptimeFuncTable* comptime_functions;
 } Package;
 
 // Forward declarations for enhanced interface system
@@ -808,6 +807,9 @@ void tc_fctx_reset(TcFunctionContext* ctx);
 // Type checker state
 struct TypeChecker {
     Scope* current_scope;
+    // The builtins as an imported package sees them. The entry package has its own copy,
+    // because its `func max` takes the place of the builtin there. Owned.
+    Scope* import_builtins;
     int next_scope_id;
     Type** builtin_types;   // Array of builtin types
     
@@ -919,12 +921,18 @@ struct TypeChecker {
     // (src/types/init_order.c). NULL outside that check.
     struct InitOrder* init_order;
 
+    // The imports of each file of the package that the checker checks now, or NULL
+    // (file_scopes_open in type_checker.c).
+    struct FileScopes* files;
+
     // The number of names made for the results of `g(f())`.
     unsigned result_name_count;
 
-    // Code generation runs, and checks some nodes again. Its scope can lack a
-    // binding that the first check had, and a lookup then finds an outer constant
-    // of the same name. So only the first check attaches a constant to a node.
+    // The check of the current package is over, and code generation checks some nodes
+    // again. Its scope can lack a binding that the first check had: a lookup then finds
+    // an outer constant of the same name, or no import of the file. So only the first
+    // check writes the answer of a lookup into a node. type_check_package and
+    // type_check_program_files clear this at their start and set it at their end.
     bool in_codegen;
 };
 
@@ -1092,19 +1100,17 @@ void package_export_filter(Scope* pkg_scope, Scope* exports, struct Package* own
 Variable* type_checker_seed_package_marker(TypeChecker* checker,
                                            const char* name, Package* package);
 
-// Task B (alias imports): the single choke point for resolving a package-
-// qualified selector's dispatch key. `ident_name` is the SOURCE-LEVEL text
-// used at the use site (e.g. "f" in `f.Println(...)` after `import f
-// "fmt"`) — resolve it to the package marker's canonical import_path
-// (Package->import_path, set once from the import declaration and immune
-// to whatever alias spelling the call site uses) so shim-table lookups
-// (stdlib_package_lookup, shim_signature_*, and every codegen `pkg->name`
-// strcmp against a hardcoded shim name) key off the package's REAL identity
-// instead of the alias. Falls back to `ident_name` unchanged when no
-// marker/package is found (non-package identifiers, or a lookup miss) —
-// every unaliased call site is a no-op through here, since import_path ==
-// the bare name in that case anyway.
-const char* type_checker_pkg_dispatch_name(TypeChecker* checker, const char* ident_name);
+// The package that `name` means at one node, or NULL when it is not the name of an
+// imported package there. A name belongs to one file, and two files can give it to two
+// packages, so only the check of the node can answer. It writes the import path to
+// `*path`, which is a field of the node. Codegen gets the answer from `*path`.
+Package* type_checker_named_package(TypeChecker* checker, const char* name, const char** path);
+
+// type_checker_named_package for the base of `base.member`.
+Package* type_checker_selector_package(TypeChecker* checker, SelectorExprNode* selector);
+
+// True for an import path with no Goo source: the compiler knows the package.
+bool type_checker_is_shim_import(const char* path);
 
 // Scope management
 Scope* scope_new(Scope* parent);
@@ -1136,10 +1142,9 @@ Variable* type_checker_lookup_variable(TypeChecker* checker, const char* name);
 // package's exports scope is the ONLY source consulted (Go: methods on a
 // package's type can only be defined in that package) — a bare current-scope
 // hit would be a same-named MAIN type's method silently hijacking dispatch
-// (review-fix CRITICAL; see pkg_method_hijack_probe). The package's own body
-// scope is torn down right after it is checked+codegen'd (compile_resolved_
-// packages, goo.c), so main's scope chain never legitimately holds these
-// methods. Intra-package (owner == current_package) and main-owned (owner
+// (review-fix CRITICAL; see pkg_method_hijack_probe). The scope of the package
+// is never in main's scope chain (package_scope.h), so main never legitimately
+// finds these methods there. Intra-package (owner == current_package) and main-owned (owner
 // NULL) receivers resolve in the current scope chain as always. The exports
 // path demands `method_name` itself start with an uppercase letter (Go's
 // per-identifier export rule): the combined mangled name can start uppercase
@@ -1218,24 +1223,16 @@ int type_check_program(TypeChecker* checker, ASTNode* program);
 int type_check_program_files(TypeChecker* checker, ASTNode** programs,
                              size_t program_count);
 
-// stdlib Phase 0 (Task 4): type-check one imported package's body. Sets
-// checker->current_package = pkg, pushes a fresh package scope, runs the same
-// declaration loop as type_check_program, then publishes the package's A-Z
-// top-level symbols into pkg->exports via package_export_filter.
+// Type-checks the body of one imported package, which must be the current package
+// (type_checker_enter_package). It runs the same declaration loop as type_check_program,
+// and then publishes the A-Z top-level symbols of the package into pkg->exports.
 //
-// `programs` holds ONE PROGRAM AST PER FILE (multi-file-packages arc); a
-// package is the union of its files, so every pass below runs over ALL files
-// before the next pass starts. That ordering is what it means for a package to
-// be the compilation unit: a signature in a.go may name a type declared in
-// b.go, and a body in b.go may call a function declared in a.go, regardless of
-// which file the resolver happened to sort first.
+// `programs` holds one AST for each file. A package is the union of its files, so every
+// pass runs over all files before the next pass starts: a signature in a.go can name a
+// type of b.go, and a body in b.go can call a function of a.go, in each order of the files.
 //
-// LIFETIME CONTRACT (asymmetric BY DESIGN): on success this returns with the
-// package scope STILL PUSHED and current_package STILL SET. The caller codegens
-// the package while that scope is live (codegen recovers each function's
-// signature by looking it up under its bare name in this scope) and only then
-// calls scope_pop() and clears current_package. Popping here would hide the
-// package's functions from codegen and drop their parameters.
+// Codegen finds the signature of a function under its bare name in the scope of the
+// package. So the caller keeps the package current until its code is generated.
 int type_check_package(TypeChecker* checker, Package* pkg,
                        ASTNode** programs, size_t program_count);
 Type* type_check_expression(TypeChecker* checker, ASTNode* expr);
@@ -1398,7 +1395,7 @@ int goo_math_const(const char* name, double* out);
 // point for cross-package const machinery: the checker-aware folder's
 // selector arm, the shared representability core's shape reconstruction,
 // and codegen's package-const materialization all route through it.
-Variable* goo_lookup_pkg_const(TypeChecker* checker, const ASTNode* expr);
+Variable* goo_lookup_pkg_const(TypeChecker* checker, ASTNode* expr);
 
 // Go untyped-int-constant representability machinery (type_checker.c): an
 // untyped integer constant (a bare literal, a unary-minus over one, or

@@ -87,7 +87,7 @@ bool name_is_exported(const char* name) {
 //     the METHOD name being exported (see the declaration comment for why
 //     the mangled name's own leading case is not sufficient).
 //   - owner == current_package (a package's own body checking/codegen'ing
-//     calls on its own types): the method Variable lives in the still-pushed
+//     calls on its own types): the method Variable lives in the
 //     package scope under the bare name — exports aren't even populated
 //     until the whole body has been checked (package_export_filter runs
 //     last) — so the current-scope lookup is the correct source, and
@@ -101,8 +101,8 @@ Variable* type_checker_lookup_method(TypeChecker* checker, const Type* recv_type
     }
     struct Package* owner = type_receiver_owner_package(recv_type);
     if (owner && owner != checker->current_package) {
-        if (checker->all_methods_visible && owner->methods) {
-            return scope_lookup_variable(owner->methods, mangled_name);
+        if (checker->all_methods_visible && owner->scope) {
+            return scope_lookup_variable(owner->scope, mangled_name);
         }
         if (!name_is_exported(method_name)) {
             return NULL;
@@ -110,6 +110,25 @@ Variable* type_checker_lookup_method(TypeChecker* checker, const Type* recv_type
         return scope_lookup_variable(owner->exports, mangled_name);
     }
     return type_checker_lookup_variable(checker, mangled_name);
+}
+
+Package* type_checker_named_package(TypeChecker* checker, const char* name, const char** path) {
+    if (checker->in_codegen) {
+        return type_checker_find_package(checker, *path);
+    }
+    const Variable* found = type_checker_lookup_variable(checker, name);
+    const bool is_package = found && found->type && (found->type->kind == TYPE_PACKAGE);
+    Package* package = is_package ? found->package : NULL;
+    *path = package ? package->import_path : NULL;
+    return package;
+}
+
+Package* type_checker_selector_package(TypeChecker* checker, SelectorExprNode* selector) {
+    if (!selector->expr || (selector->expr->type != AST_IDENTIFIER)) {
+        return NULL;
+    }
+    const char* name = ((const IdentifierNode*)selector->expr)->name;
+    return type_checker_named_package(checker, name, &selector->package_path);
 }
 
 // Linear search of the package registry by canonical import path.

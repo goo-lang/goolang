@@ -93,6 +93,7 @@ This is the last step of a package, because each earlier step makes it smaller.
 | `:wasm` | imports and exports | 80 | done |
 | `:symbols` | the names of the symbols of a package | 60 | done |
 | `:values` | the value table | 60 | done |
+| `:package_values` | the value table of each package, and the change between packages | 85 | done |
 | `:nil_check` | the test for a nil pointer, from `composite_codegen.c` | 60 | done |
 | `:map_key` | the kind of a map key, and `map_key.c` | 180 | done |
 | `:interfaces` | `interface_codegen.c`, `interface_convert.c` and `value_format.c` | 1,970 | done |
@@ -113,6 +114,7 @@ The three largest functions (`codegen_generate_call_expr`, `type_check_call_expr
 | Module | Functions | Lines | State |
 |---|---|---|---|
 | `:package_exports` | what `sync`, `os`, `qir`, `testing` and `time` export to the type checker | 420 | done |
+| `:package_scope` | the current package, its scope and its comptime functions | 45 | done |
 | `:const_int` | the arithmetic of integer constants, from `expression_helpers.c` | 270 | done |
 | `:operator_types` | the type rules of the binary operators, from `expression_helpers.c` | 380 | done |
 | `:const_range` | does a constant fit the range of its type, from `expression_checker.c` and `type_checker.c` | 510 | done |

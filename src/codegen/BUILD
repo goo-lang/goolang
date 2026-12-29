@@ -13,6 +13,7 @@ load("//tools:defs.bzl", "goo_cc_library")
 #   :type_mapping, :cfctx                              on :codegen_context
 #   :equality                                          on :type_mapping
 #   :map_key                                           on :equality
+#   :package_values                                    the value table of each package, on :values
 #   :binary_ops                                        the parts of a binary operation, on :equality
 #   :interfaces                                        interface values, and the %v format
 #   :nullable                                          the value of a ?T, on :interfaces
@@ -202,7 +203,7 @@ goo_cc_library(
     name = "symbols",
     srcs = ["symbols.c"],
     hdrs = ["symbols.h"],
-    visibility = ["//visibility:private"],
+    visibility = ["//tests/unit/codegen:__pkg__"],
     deps = [
         "//include:codegen_h",
         "//third_party/llvm:llvm_c",
@@ -216,6 +217,20 @@ goo_cc_library(
     visibility = ["//visibility:private"],
     deps = [
         "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# The value table of each package, and the change from one package to another.
+goo_cc_library(
+    name = "package_values",
+    srcs = ["package_values.c"],
+    hdrs = ["package_values.h"],
+    visibility = ["//src/compiler:__pkg__"],
+    deps = [
+        ":values",
+        "//include:codegen_h",
+        "//src/types:package_scope",
         "//third_party/llvm:llvm_c",
     ],
 )
@@ -407,6 +422,7 @@ goo_cc_library(
         ":map_slots",
         ":nil_check",
         ":nullable",
+        ":package_values",
         ":runtime_functions",
         ":scope_exit",
         ":symbols",
