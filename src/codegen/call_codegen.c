@@ -1330,6 +1330,137 @@ static ValueInfo* lower_function_call(CodeGenerator* codegen, TypeChecker* check
     return value_info_new(NULL, result, return_type);
 }
 
+static bool emit_method_receiver(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                 const SelectorExprNode* msel, Type* recv_type, Type* recv_param,
+                                 int ptr_recv, int recv_is_ptr_value, const EmbedResult* promo,
+                                 LLVMValueRef* recv_out) {
+    LLVMValueRef recv_arg = NULL;
+    if (promo->kind == EMBED_METHOD) {
+        // Promoted-through-embedding receiver: address the outer
+        // struct, then GEP through each hop field (mirrors
+        // build_thunk's hop-walking loop in interface_codegen.c),
+        // following pointer indirection when a hop field is itself
+        // an embedded pointer, landing on the owner's address. Then
+        // pointer receivers take that address directly; value
+        // receivers load through it.
+        ValueInfo* addr = codegen_emit_lvalue_address(codegen, checker, msel->expr);
+        if (!addr || !addr->is_lvalue) {
+            codegen_error(codegen, expr->pos,
+                "cannot call promoted method '%s' on non-addressable value",
+                msel->selector);
+            return false;
+        }
+        // Identifier lvalues alias the value table; do not free addr
+        // (mirrors the `&x` address-of path below and in
+        // expression_codegen.c).
+        LLVMValueRef recv_ptr = addr->llvm_value;
+        Type* cur = recv_type;
+        for (size_t h = 0; h < promo->len; h++) {
+            unsigned fidx = 0;
+            int found = 0;
+            for (size_t fi = 0; fi < cur->data.struct_type.field_count; fi++) {
+                if (strcmp(cur->data.struct_type.fields[fi].name, promo->path[h]) == 0) {
+                    fidx = (unsigned)fi;
+                    found = 1;
+                    break;
+                }
+            }
+            if (!found) {
+                codegen_error(codegen, expr->pos,
+                    "internal: embedding hop '%s' not found resolving promoted method '%s'",
+                    promo->path[h], msel->selector);
+                return false;
+            }
+            LLVMTypeRef cur_llvm = codegen_get_struct_type(codegen, cur);
+            recv_ptr = LLVMBuildStructGEP2(codegen->builder, cur_llvm, recv_ptr, fidx, "embed.hop");
+            Type* ft = cur->data.struct_type.fields[fidx].type;
+            if (ft->kind == TYPE_POINTER) {
+                recv_ptr = LLVMBuildLoad2(codegen->builder,
+                    LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0),
+                    recv_ptr, "embed.load");
+                cur = ft->data.pointer.pointee_type;
+            } else {
+                cur = ft;
+            }
+        }
+        if (ptr_recv) {
+            recv_arg = recv_ptr;
+        } else {
+            LLVMTypeRef owner_llvm = codegen_type_to_llvm(codegen, cur);
+            recv_arg = owner_llvm
+                ? LLVMBuildLoad2(codegen->builder, owner_llvm, recv_ptr, "recv_load")
+                : recv_ptr;
+        }
+    } else if (ptr_recv && !recv_is_ptr_value) {
+        // Auto-address-of: the receiver must be an addressable lvalue.
+        ValueInfo* addr = codegen_emit_lvalue_address(codegen, checker, msel->expr);
+        if (!addr || !addr->is_lvalue) {
+            codegen_error(codegen, expr->pos,
+                "cannot call pointer-receiver method '%s' on non-addressable value",
+                msel->selector);
+            return false;
+        }
+        // Identifier lvalues alias the value table; do not free addr
+        // (mirrors the `&x` address-of path in expression_codegen.c).
+        recv_arg = addr->llvm_value;
+    } else if (!ptr_recv && recv_is_ptr_value) {
+        // Auto-deref: a value-receiver method called on a pointer
+        // value `p.m()` is `(*p).m()` in Go (and Goo). Load the
+        // pointed-to struct and pass it by value to match the
+        // value-receiver signature. Without this, the raw pointer
+        // would be handed to a value param and fail LLVM verification.
+        ValueInfo* pv = codegen_generate_expression(codegen, checker, msel->expr);
+        if (!pv) return false;
+        LLVMValueRef ptr = pv->llvm_value;
+        // A selector-expression receiver (e.g. `o.P.m()`) arrives as
+        // an lvalue: llvm_value is the ADDRESS of the pointer-typed
+        // field slot, not the pointer value itself. Load the pointer
+        // out of the slot first, then dereference it below. An
+        // identifier receiver (`p.m()`) is already the loaded
+        // pointer value (is_lvalue=0) and needs no extra load here.
+        if (pv->is_lvalue && pv->goo_type) {
+            LLVMTypeRef pt = codegen_type_to_llvm(codegen, pv->goo_type);
+            if (pt) ptr = LLVMBuildLoad2(codegen->builder, pt, ptr, "recv_load");
+        }
+        value_info_free(pv);
+        LLVMTypeRef val_llvm = codegen_type_to_llvm(codegen, recv_param);
+        if (!val_llvm) {
+            codegen_error(codegen, expr->pos,
+                "cannot lower receiver type for method '%s'",
+                msel->selector);
+            return false;
+        }
+        // Go panics on `(*p).m()` with a nil p. Without this check the
+        // copy below reads from address 0 (SIGSEGV, rc 139), and from
+        // a large offset for a big struct.
+        codegen_emit_nil_check(codegen, ptr, expr);
+        recv_arg = LLVMBuildLoad2(codegen->builder, val_llvm, ptr, "recv_deref");
+    } else {
+        // Value receiver on a value, or pointer receiver on a
+        // pointer. codegen_generate_expression auto-loads
+        // IDENTIFIER lvalues to a value, but a selector-expression
+        // receiver (e.g. `oo.P.Bump()`) arrives as an lvalue whose
+        // llvm_value is the field's storage ADDRESS (is_lvalue=1) —
+        // consumers own that load. Without it, the field's address
+        // itself gets passed as the receiver: a pointer-receiver
+        // call would then read/write through the field slot as if
+        // it held a struct, corrupting the field (e.g. incrementing
+        // the pointer's bit pattern in place); a value-receiver call
+        // would load garbage starting at that address.
+        ValueInfo* recv = codegen_generate_expression(codegen, checker, msel->expr);
+        if (!recv) return false;
+        LLVMValueRef rv = recv->llvm_value;
+        if (recv->is_lvalue && recv->goo_type) {
+            LLVMTypeRef rt = codegen_type_to_llvm(codegen, recv->goo_type);
+            if (rt) rv = LLVMBuildLoad2(codegen->builder, rt, rv, "recv_load");
+        }
+        recv_arg = rv;
+        value_info_free(recv);
+    }
+    *recv_out = recv_arg;
+    return true;
+}
+
 static ValueInfo* lower_direct_method_call(CodeGenerator* codegen, TypeChecker* checker,
                                            ASTNode* expr, CallExprNode* call,
                                            SelectorExprNode* msel, Type* recv_type,
@@ -1368,131 +1499,10 @@ static ValueInfo* lower_direct_method_call(CodeGenerator* codegen, TypeChecker* 
     }
 
     LLVMValueRef recv_arg = NULL;
-    if (promo.kind == EMBED_METHOD) {
-        // Promoted-through-embedding receiver: address the outer
-        // struct, then GEP through each hop field (mirrors
-        // build_thunk's hop-walking loop in interface_codegen.c),
-        // following pointer indirection when a hop field is itself
-        // an embedded pointer, landing on the owner's address. Then
-        // pointer receivers take that address directly; value
-        // receivers load through it.
-        ValueInfo* addr = codegen_emit_lvalue_address(codegen, checker, msel->expr);
-        if (!addr || !addr->is_lvalue) {
-            codegen_error(codegen, expr->pos,
-                "cannot call promoted method '%s' on non-addressable value",
-                msel->selector);
-            free(mangled);
-            return NULL;
-        }
-        // Identifier lvalues alias the value table; do not free addr
-        // (mirrors the `&x` address-of path below and in
-        // expression_codegen.c).
-        LLVMValueRef recv_ptr = addr->llvm_value;
-        Type* cur = recv_type;
-        for (size_t h = 0; h < promo.len; h++) {
-            unsigned fidx = 0;
-            int found = 0;
-            for (size_t fi = 0; fi < cur->data.struct_type.field_count; fi++) {
-                if (strcmp(cur->data.struct_type.fields[fi].name, promo.path[h]) == 0) {
-                    fidx = (unsigned)fi;
-                    found = 1;
-                    break;
-                }
-            }
-            if (!found) {
-                codegen_error(codegen, expr->pos,
-                    "internal: embedding hop '%s' not found resolving promoted method '%s'",
-                    promo.path[h], msel->selector);
-                free(mangled);
-                return NULL;
-            }
-            LLVMTypeRef cur_llvm = codegen_get_struct_type(codegen, cur);
-            recv_ptr = LLVMBuildStructGEP2(codegen->builder, cur_llvm, recv_ptr, fidx, "embed.hop");
-            Type* ft = cur->data.struct_type.fields[fidx].type;
-            if (ft->kind == TYPE_POINTER) {
-                recv_ptr = LLVMBuildLoad2(codegen->builder,
-                    LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0),
-                    recv_ptr, "embed.load");
-                cur = ft->data.pointer.pointee_type;
-            } else {
-                cur = ft;
-            }
-        }
-        if (ptr_recv) {
-            recv_arg = recv_ptr;
-        } else {
-            LLVMTypeRef owner_llvm = codegen_type_to_llvm(codegen, cur);
-            recv_arg = owner_llvm
-                ? LLVMBuildLoad2(codegen->builder, owner_llvm, recv_ptr, "recv_load")
-                : recv_ptr;
-        }
-    } else if (ptr_recv && !recv_is_ptr_value) {
-        // Auto-address-of: the receiver must be an addressable lvalue.
-        ValueInfo* addr = codegen_emit_lvalue_address(codegen, checker, msel->expr);
-        if (!addr || !addr->is_lvalue) {
-            codegen_error(codegen, expr->pos,
-                "cannot call pointer-receiver method '%s' on non-addressable value",
-                msel->selector);
-            free(mangled);
-            return NULL;
-        }
-        // Identifier lvalues alias the value table; do not free addr
-        // (mirrors the `&x` address-of path in expression_codegen.c).
-        recv_arg = addr->llvm_value;
-    } else if (!ptr_recv && recv_is_ptr_value) {
-        // Auto-deref: a value-receiver method called on a pointer
-        // value `p.m()` is `(*p).m()` in Go (and Goo). Load the
-        // pointed-to struct and pass it by value to match the
-        // value-receiver signature. Without this, the raw pointer
-        // would be handed to a value param and fail LLVM verification.
-        ValueInfo* pv = codegen_generate_expression(codegen, checker, msel->expr);
-        if (!pv) { free(mangled); return NULL; }
-        LLVMValueRef ptr = pv->llvm_value;
-        // A selector-expression receiver (e.g. `o.P.m()`) arrives as
-        // an lvalue: llvm_value is the ADDRESS of the pointer-typed
-        // field slot, not the pointer value itself. Load the pointer
-        // out of the slot first, then dereference it below. An
-        // identifier receiver (`p.m()`) is already the loaded
-        // pointer value (is_lvalue=0) and needs no extra load here.
-        if (pv->is_lvalue && pv->goo_type) {
-            LLVMTypeRef pt = codegen_type_to_llvm(codegen, pv->goo_type);
-            if (pt) ptr = LLVMBuildLoad2(codegen->builder, pt, ptr, "recv_load");
-        }
-        value_info_free(pv);
-        LLVMTypeRef val_llvm = codegen_type_to_llvm(codegen, recv_param);
-        if (!val_llvm) {
-            codegen_error(codegen, expr->pos,
-                "cannot lower receiver type for method '%s'",
-                msel->selector);
-            free(mangled);
-            return NULL;
-        }
-        // Go panics on `(*p).m()` with a nil p. Without this check the
-        // copy below reads from address 0 (SIGSEGV, rc 139), and from
-        // a large offset for a big struct.
-        codegen_emit_nil_check(codegen, ptr, expr);
-        recv_arg = LLVMBuildLoad2(codegen->builder, val_llvm, ptr, "recv_deref");
-    } else {
-        // Value receiver on a value, or pointer receiver on a
-        // pointer. codegen_generate_expression auto-loads
-        // IDENTIFIER lvalues to a value, but a selector-expression
-        // receiver (e.g. `oo.P.Bump()`) arrives as an lvalue whose
-        // llvm_value is the field's storage ADDRESS (is_lvalue=1) —
-        // consumers own that load. Without it, the field's address
-        // itself gets passed as the receiver: a pointer-receiver
-        // call would then read/write through the field slot as if
-        // it held a struct, corrupting the field (e.g. incrementing
-        // the pointer's bit pattern in place); a value-receiver call
-        // would load garbage starting at that address.
-        ValueInfo* recv = codegen_generate_expression(codegen, checker, msel->expr);
-        if (!recv) { free(mangled); return NULL; }
-        LLVMValueRef rv = recv->llvm_value;
-        if (recv->is_lvalue && recv->goo_type) {
-            LLVMTypeRef rt = codegen_type_to_llvm(codegen, recv->goo_type);
-            if (rt) rv = LLVMBuildLoad2(codegen->builder, rt, rv, "recv_load");
-        }
-        recv_arg = rv;
-        value_info_free(recv);
+    if (!emit_method_receiver(codegen, checker, expr, msel, recv_type, recv_param, ptr_recv,
+                              recv_is_ptr_value, &promo, &recv_arg)) {
+        free(mangled);
+        return NULL;
     }
     // Variadic methods (`func (a *Acc) AddAll(ns ...int)`) take one
     // arg per FIXED param plus exactly ONE packed slice, never a 1:1
@@ -1591,172 +1601,151 @@ static ValueInfo* lower_direct_method_call(CodeGenerator* codegen, TypeChecker* 
     return value_info_new(NULL, result, type_check_call_expr(checker, expr));
 }
 
-    // Method call: `recv.method(args)` where recv is a (pointer-to-)struct
-    // value. Lowered to a direct call to the mangled function "T__method"
-    // with the receiver prepended as the first argument. Non-method
-    // selectors (unmatched packages) leave fn NULL and fall through to the
-    // generic path below.
-static bool lower_method_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
-                              CallExprNode* call, ValueInfo** result) {
-    SelectorExprNode* msel = (SelectorExprNode*)call->function;
-    Type* recv_type = type_check_expression(checker, msel->expr);
-
-    // error.Error(): nil-guarded read of the boxed message (Phase 6 Task 3).
-    // The error type is a tagged nullable handle, not a struct — it has no
-    // method set, so it must be special-cased before the struct/interface
-    // dispatch below (which would resolve "error__Error", find nothing, and
-    // fall through to the generic call path's "Undefined identifier").
-    if (type_is_error(recv_type) &&
-        strcmp(msel->selector, "Error") == 0) {
-        ValueInfo* rv = codegen_generate_expression(codegen, checker, msel->expr);
-        if (!rv) { *result = NULL; return true; }
-        LLVMValueRef recv_val = rv->llvm_value;
-        if (rv->is_lvalue) {
-            LLVMTypeRef rt = codegen_type_to_llvm(codegen, recv_type);
-            if (rt) {
-                recv_val = LLVMBuildLoad2(codegen->builder, rt, recv_val, "err.recv");
-            }
+static ValueInfo* lower_error_method(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                     SelectorExprNode* msel, Type* recv_type) {
+    ValueInfo* rv = codegen_generate_expression(codegen, checker, msel->expr);
+    if (!rv) return NULL;
+    LLVMValueRef recv_val = rv->llvm_value;
+    if (rv->is_lvalue) {
+        LLVMTypeRef rt = codegen_type_to_llvm(codegen, recv_type);
+        if (rt) {
+            recv_val = LLVMBuildLoad2(codegen->builder, rt, recv_val, "err.recv");
         }
-        value_info_free(rv);
-
-        // recv_val is the loaded nullable {i1 has_value, i8* handle}.
-        LLVMValueRef is_null = codegen_check_nullable_null(codegen, recv_val);
-        LLVMValueRef handle  = LLVMBuildExtractValue(codegen->builder, recv_val, 1, "err.handle");
-        // ADR 0001: error(nil).Error() PANICS (Go parity: method call
-        // on a nil interface value). Replaces the former select()'d
-        // empty-string guard — the probe matrix's one silent-wrong-value
-        // cell. goo_error_message is now only ever called on the
-        // non-null arm.
-        codegen_emit_nil_check_cond(codegen, is_null, expr);
-        LLVMValueRef msgfn = LLVMGetNamedFunction(codegen->module, "goo_error_message");
-        if (!msgfn) {
-            codegen_error(codegen, expr->pos, "goo_error_message not found in module");
-            *result = NULL;
-            return true;
-        }
-        LLVMTypeRef msgfn_ty = LLVMGlobalGetValueType(msgfn);
-        LLVMValueRef cargs[] = { handle };
-        LLVMValueRef msg = LLVMBuildCall2(codegen->builder, msgfn_ty, msgfn, cargs, 1, "err.msg");
-        *result = value_info_new(NULL, msg, type_checker_get_builtin(checker, TYPE_STRING));
-        return true;
     }
+    value_info_free(rv);
 
-    // Interface dispatch (P4-5): when the receiver is an interface value,
-    // lower the call to a vtable dispatch instead of a direct mangled call.
-    if (recv_type && recv_type->kind == TYPE_INTERFACE) {
-        ValueInfo* iv = codegen_generate_expression(codegen, checker, msel->expr);
-        if (!iv) { *result = NULL; return true; }
-        LLVMValueRef iface_val = iv->llvm_value;
-        // A selector/index receiver (h.sh, shapes[0]) is returned as an
-        // lvalue — the field/element address. Load the {vtable, data}
-        // value before dispatch (which ExtractValues it); an identifier
-        // receiver is already a loaded rvalue.
-        if (iv->is_lvalue) {
-            LLVMTypeRef ity = codegen_type_to_llvm(codegen, recv_type);
-            if (ity) {
-                iface_val = LLVMBuildLoad2(codegen->builder, ity, iface_val,
-                                           "ifc.recv");
-            }
-        }
-        value_info_free(iv);
+    // recv_val is the loaded nullable {i1 has_value, i8* handle}.
+    LLVMValueRef is_null = codegen_check_nullable_null(codegen, recv_val);
+    LLVMValueRef handle  = LLVMBuildExtractValue(codegen->builder, recv_val, 1, "err.handle");
+    // ADR 0001: error(nil).Error() PANICS (Go parity: method call
+    // on a nil interface value). Replaces the former select()'d
+    // empty-string guard — the probe matrix's one silent-wrong-value
+    // cell. goo_error_message is now only ever called on the
+    // non-null arm.
+    codegen_emit_nil_check_cond(codegen, is_null, expr);
+    LLVMValueRef msgfn = LLVMGetNamedFunction(codegen->module, "goo_error_message");
+    if (!msgfn) {
+        codegen_error(codegen, expr->pos, "goo_error_message not found in module");
+        return NULL;
+    }
+    LLVMTypeRef msgfn_ty = LLVMGlobalGetValueType(msgfn);
+    LLVMValueRef cargs[] = { handle };
+    LLVMValueRef msg = LLVMBuildCall2(codegen->builder, msgfn_ty, msgfn, cargs, 1, "err.msg");
+    return value_info_new(NULL, msg, type_checker_get_builtin(checker, TYPE_STRING));
+}
 
-        // The interface method's own signature. Resolved here by name —
-        // codegen_interface_dispatch repeats this lookup for the vtable
-        // SLOT INDEX, but the argument shape has to be known before the
-        // arguments are evaluated, and evaluation must stay on this side of
-        // the call (see the ADR 0001 note below). A NULL isig means the
-        // method does not exist on the interface: leave the arguments
-        // uncoerced and let dispatch emit its own diagnostic rather than
-        // duplicating the error here.
-        Type* isig = NULL;
-        for (InterfaceMethod* im = recv_type->data.interface.methods; im; im = im->next) {
-            if (im->name && strcmp(im->name, msel->selector) == 0) {
-                isig = im->type;
-                break;
-            }
+static ValueInfo* lower_interface_method_call(CodeGenerator* codegen, TypeChecker* checker,
+                                              ASTNode* expr, CallExprNode* call,
+                                              SelectorExprNode* msel, Type* recv_type) {
+    ValueInfo* iv = codegen_generate_expression(codegen, checker, msel->expr);
+    if (!iv) return NULL;
+    LLVMValueRef iface_val = iv->llvm_value;
+    // A selector/index receiver (h.sh, shapes[0]) is returned as an
+    // lvalue — the field/element address. Load the {vtable, data}
+    // value before dispatch (which ExtractValues it); an identifier
+    // receiver is already a loaded rvalue.
+    if (iv->is_lvalue) {
+        LLVMTypeRef ity = codegen_type_to_llvm(codegen, recv_type);
+        if (ity) {
+            iface_val = LLVMBuildLoad2(codegen->builder, ity, iface_val,
+                                       "ifc.recv");
         }
-        // Interface method types carry NO receiver (the boxed data pointer
-        // is prepended inside codegen_interface_dispatch), so params index
-        // from 0 with no offset — unlike the concrete method loop, whose
-        // receiver occupies param_types[0].
-        size_t isig_params = (isig && isig->kind == TYPE_FUNCTION)
-                             ? isig->data.function.param_count : 0;
-        int iface_is_variadic = isig && isig->kind == TYPE_FUNCTION
-                                && isig->data.function.is_variadic
-                                && isig->data.function.param_types
-                                && isig_params > 0;
-        // Variadic: one arg per FIXED param plus exactly ONE packed slice,
-        // never a 1:1 mapping with the actual argument count. Driving argc
-        // off the SIGNATURE is what makes `ad.AddAll(1, 2, 3)` pass a single
-        // []int rather than three i64s.
-        size_t argc = 0;
-        if (iface_is_variadic) {
-            argc = isig_params;
+    }
+    value_info_free(iv);
+
+    // The interface method's own signature. Resolved here by name —
+    // codegen_interface_dispatch repeats this lookup for the vtable
+    // SLOT INDEX, but the argument shape has to be known before the
+    // arguments are evaluated, and evaluation must stay on this side of
+    // the call (see the ADR 0001 note below). A NULL isig means the
+    // method does not exist on the interface: leave the arguments
+    // uncoerced and let dispatch emit its own diagnostic rather than
+    // duplicating the error here.
+    Type* isig = NULL;
+    for (InterfaceMethod* im = recv_type->data.interface.methods; im; im = im->next) {
+        if (im->name && strcmp(im->name, msel->selector) == 0) {
+            isig = im->type;
+            break;
+        }
+    }
+    // Interface method types carry NO receiver (the boxed data pointer
+    // is prepended inside codegen_interface_dispatch), so params index
+    // from 0 with no offset — unlike the concrete method loop, whose
+    // receiver occupies param_types[0].
+    size_t isig_params = (isig && isig->kind == TYPE_FUNCTION)
+                         ? isig->data.function.param_count : 0;
+    int iface_is_variadic = isig && isig->kind == TYPE_FUNCTION
+                            && isig->data.function.is_variadic
+                            && isig->data.function.param_types
+                            && isig_params > 0;
+    // Variadic: one arg per FIXED param plus exactly ONE packed slice,
+    // never a 1:1 mapping with the actual argument count. Driving argc
+    // off the SIGNATURE is what makes `ad.AddAll(1, 2, 3)` pass a single
+    // []int rather than three i64s.
+    size_t argc = 0;
+    if (iface_is_variadic) {
+        argc = isig_params;
+    } else {
+        for (ASTNode* a = call->args; a; a = a->next) argc++;
+    }
+    size_t ifixed_end = iface_is_variadic ? isig_params - 1 : (size_t)-1;
+    LLVMValueRef* dargs = argc ? malloc(argc * sizeof(LLVMValueRef)) : NULL;
+    if (argc && !dargs) return NULL;
+    int iok = 1;
+    size_t i = 0;
+    ASTNode* a = call->args;
+    for (; a; a = a->next, i++) {
+        // Stop at the first trailing actual once the fixed params are
+        // filled — everything from here packs into one slice below.
+        // Leaves `a` pointing at that first trailing node (or NULL if
+        // none were given), exactly as the other two loops do.
+        if (iface_is_variadic && i >= ifixed_end) break;
+        if (i >= argc) break;
+        Type* param_type = (isig && i < isig_params)
+                           ? isig->data.function.param_types[i] : NULL;
+        // Shared with the plain-call and method-call loops. This loop
+        // previously had NONE of these five steps — it was a bare 1:1
+        // positional walk, so an lvalue argument arrived as a raw
+        // element address, a concrete into an `...any`/interface
+        // parameter arrived unboxed, and a `?T` parameter arrived
+        // unwrapped, each failing module verification.
+        if (!codegen_emit_fixed_call_arg(codegen, checker, a, param_type,
+                param_type ? codegen_type_to_llvm(codegen, param_type) : NULL,
+                &dargs[i])) {
+            iok = 0;
+            break;
+        }
+    }
+    if (iok && iface_is_variadic) {
+        // `a` points at the first trailing actual, or NULL if none were
+        // given (`ad.AddAll()` — the empty-slice case the pack helper
+        // already handles). Shared with the other two loops.
+        ValueInfo* packed = codegen_emit_variadic_pack(
+            codegen, checker, a, call->has_spread,
+            isig->data.function.param_types[isig_params - 1], expr->pos);
+        if (!packed) {
+            iok = 0;
         } else {
-            for (ASTNode* a = call->args; a; a = a->next) argc++;
+            dargs[isig_params - 1] = packed->llvm_value;
+            value_info_free(packed);
         }
-        size_t ifixed_end = iface_is_variadic ? isig_params - 1 : (size_t)-1;
-        LLVMValueRef* dargs = argc ? malloc(argc * sizeof(LLVMValueRef)) : NULL;
-        if (argc && !dargs) { *result = NULL; return true; }
-        int iok = 1;
-        size_t i = 0;
-        ASTNode* a = call->args;
-        for (; a; a = a->next, i++) {
-            // Stop at the first trailing actual once the fixed params are
-            // filled — everything from here packs into one slice below.
-            // Leaves `a` pointing at that first trailing node (or NULL if
-            // none were given), exactly as the other two loops do.
-            if (iface_is_variadic && i >= ifixed_end) break;
-            if (i >= argc) break;
-            Type* param_type = (isig && i < isig_params)
-                               ? isig->data.function.param_types[i] : NULL;
-            // Shared with the plain-call and method-call loops. This loop
-            // previously had NONE of these five steps — it was a bare 1:1
-            // positional walk, so an lvalue argument arrived as a raw
-            // element address, a concrete into an `...any`/interface
-            // parameter arrived unboxed, and a `?T` parameter arrived
-            // unwrapped, each failing module verification.
-            if (!codegen_emit_fixed_call_arg(codegen, checker, a, param_type,
-                    param_type ? codegen_type_to_llvm(codegen, param_type) : NULL,
-                    &dargs[i])) {
-                iok = 0;
-                break;
-            }
-        }
-        if (iok && iface_is_variadic) {
-            // `a` points at the first trailing actual, or NULL if none were
-            // given (`ad.AddAll()` — the empty-slice case the pack helper
-            // already handles). Shared with the other two loops.
-            ValueInfo* packed = codegen_emit_variadic_pack(
-                codegen, checker, a, call->has_spread,
-                isig->data.function.param_types[isig_params - 1], expr->pos);
-            if (!packed) {
-                iok = 0;
-            } else {
-                dargs[isig_params - 1] = packed->llvm_value;
-                value_info_free(packed);
-            }
-        }
-        if (!iok) { free(dargs); *result = NULL; return true; }
-        // ADR 0001 (T3 review): the nil-vtable check lives INSIDE
-        // codegen_interface_dispatch, at its own vtable extraction —
-        // not here — so it runs after the argument evaluation above,
-        // matching Go's evaluate-args-then-panic order (see that
-        // function's doc comment, interface_codegen.c).
-        ValueInfo* r = codegen_interface_dispatch(codegen, checker, iface_val,
-                                                  recv_type, msel->selector, dargs, argc,
-                                                  expr);
-        free(dargs);
-        *result = r;
-        return true;
     }
+    if (!iok) { free(dargs); return NULL; }
+    // ADR 0001 (T3 review): the nil-vtable check lives INSIDE
+    // codegen_interface_dispatch, at its own vtable extraction —
+    // not here — so it runs after the argument evaluation above,
+    // matching Go's evaluate-args-then-panic order (see that
+    // function's doc comment, interface_codegen.c).
+    ValueInfo* r = codegen_interface_dispatch(codegen, checker, iface_val,
+                                              recv_type, msel->selector, dargs, argc,
+                                              expr);
+    free(dargs);
+    return r;
+}
 
-    // Function generics Tier B: if the receiver's static type is a type
-    // parameter, resolve it through the active monomorphization subst env
-    // so `T.M()` dispatches to the concrete `C__M` (not the never-emitted
-    // `T__M`). Identity on the non-generic path (active_subst is NULL).
-    recv_type = (Type*)codegen_resolve_type(codegen, recv_type);
-
+static bool lower_shim_type_method_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                        CallExprNode* call, SelectorExprNode* msel, Type* recv_type,
+                                        ValueInfo** result) {
     // P4.7 (packages-B, B3): sync.Mutex / sync.WaitGroup methods have no
     // goo_pkg__sync__ symbol to resolve — sync has no Goo source body
     // (type_checker_is_shim_import), so the generic mangled-symbol lookup and
@@ -1790,6 +1779,46 @@ static bool lower_method_call(CodeGenerator* codegen, TypeChecker* checker, ASTN
             *result = codegen_generate_time_method_call(codegen, checker, expr, call, msel, recv_type);
             return true;
         }
+    }
+    return false;
+}
+
+    // Method call: `recv.method(args)` where recv is a (pointer-to-)struct
+    // value. Lowered to a direct call to the mangled function "T__method"
+    // with the receiver prepended as the first argument. Non-method
+    // selectors (unmatched packages) leave fn NULL and fall through to the
+    // generic path below.
+static bool lower_method_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                              CallExprNode* call, ValueInfo** result) {
+    SelectorExprNode* msel = (SelectorExprNode*)call->function;
+    Type* recv_type = type_check_expression(checker, msel->expr);
+
+    // error.Error(): nil-guarded read of the boxed message (Phase 6 Task 3).
+    // The error type is a tagged nullable handle, not a struct — it has no
+    // method set, so it must be special-cased before the struct/interface
+    // dispatch below (which would resolve "error__Error", find nothing, and
+    // fall through to the generic call path's "Undefined identifier").
+    if (type_is_error(recv_type) &&
+        strcmp(msel->selector, "Error") == 0) {
+        *result = lower_error_method(codegen, checker, expr, msel, recv_type);
+        return true;
+    }
+
+    // Interface dispatch (P4-5): when the receiver is an interface value,
+    // lower the call to a vtable dispatch instead of a direct mangled call.
+    if (recv_type && recv_type->kind == TYPE_INTERFACE) {
+        *result = lower_interface_method_call(codegen, checker, expr, call, msel, recv_type);
+        return true;
+    }
+
+    // Function generics Tier B: if the receiver's static type is a type
+    // parameter, resolve it through the active monomorphization subst env
+    // so `T.M()` dispatches to the concrete `C__M` (not the never-emitted
+    // `T__M`). Identity on the non-generic path (active_subst is NULL).
+    recv_type = (Type*)codegen_resolve_type(codegen, recv_type);
+
+    if (lower_shim_type_method_call(codegen, checker, expr, call, msel, recv_type, result)) {
+        return true;
     }
 
     const char* tn = type_receiver_name(recv_type);
