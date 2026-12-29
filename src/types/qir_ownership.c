@@ -1183,29 +1183,10 @@ static void qir_walk_select(QirWalkContext* ctx, ASTNode* stmt) {
     }
 }
 
-static void qir_walk_stmt(QirWalkContext* ctx, ASTNode* stmt) {
-    if (!stmt || ctx->block_terminated) return;
-
+// The statements that branch, jump or start other work. Each other statement
+// that comes here has no qubit obligation.
+static void qir_walk_control_stmt(QirWalkContext* ctx, ASTNode* stmt) {
     switch (stmt->type) {
-        case AST_BLOCK_STMT:
-            qir_walk_block(ctx, stmt);
-            return;
-        case AST_VAR_DECL:
-            qir_handle_var_decl(ctx, (VarDeclNode*)stmt);
-            return;
-        case AST_CONST_DECL: {
-            ConstDeclNode* cd = (ConstDeclNode*)stmt;
-            for (ASTNode* v = cd->values; v; v = v->next) {
-                qir_check_expr(ctx, v, 0);
-            }
-            return;
-        }
-        case AST_EXPR_STMT:
-            qir_walk_expr_stmt(ctx, stmt);
-            return;
-        case AST_MULTI_ASSIGN:
-            qir_walk_multi_assign(ctx, stmt);
-            return;
         case AST_RETURN_STMT:
             qir_walk_return(ctx, stmt);
             return;
@@ -1232,24 +1213,51 @@ static void qir_walk_stmt(QirWalkContext* ctx, ASTNode* stmt) {
         case AST_DEFER_STMT:
             qir_walk_defer(ctx, stmt);
             return;
+        case AST_SELECT_STMT:
+            qir_walk_select(ctx, stmt);
+            return;
+        case AST_COMPTIME_BLOCK:
+        case AST_GOTO_STMT:
+        case AST_FALLTHROUGH_STMT:
+        default:
+            return;
+    }
+}
+
+static void qir_walk_stmt(QirWalkContext* ctx, ASTNode* stmt) {
+    if (!stmt || ctx->block_terminated) return;
+
+    switch (stmt->type) {
+        case AST_BLOCK_STMT:
+            qir_walk_block(ctx, stmt);
+            return;
+        case AST_VAR_DECL:
+            qir_handle_var_decl(ctx, (VarDeclNode*)stmt);
+            return;
+        case AST_CONST_DECL: {
+            ConstDeclNode* cd = (ConstDeclNode*)stmt;
+            for (ASTNode* v = cd->values; v; v = v->next) {
+                qir_check_expr(ctx, v, 0);
+            }
+            return;
+        }
+        case AST_EXPR_STMT:
+            qir_walk_expr_stmt(ctx, stmt);
+            return;
+        case AST_MULTI_ASSIGN:
+            qir_walk_multi_assign(ctx, stmt);
+            return;
         case AST_ARENA_BLOCK:
             qir_walk_stmt(ctx, ((ArenaBlockNode*)stmt)->body);
             return;
         case AST_UNSAFE_STMT:
             qir_walk_stmt(ctx, ((UnsafeStmtNode*)stmt)->body);
             return;
-        case AST_COMPTIME_BLOCK:
-            return;
         case AST_LABEL_STMT:
             qir_walk_stmt(ctx, ((LabelStmtNode*)stmt)->stmt);
             return;
-        case AST_SELECT_STMT:
-            qir_walk_select(ctx, stmt);
-            return;
-        case AST_GOTO_STMT:
-        case AST_FALLTHROUGH_STMT:
-            return;
         default:
+            qir_walk_control_stmt(ctx, stmt);
             return;
     }
 }
