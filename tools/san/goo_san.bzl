@@ -33,6 +33,10 @@ _NO_FAKE_STACK = "-fsanitize-address-use-after-return=never"
 # gate is //tests/probes:runtime_optimized_probe. -fno-strict-aliasing, because the runtime reads
 # the values of a Goo program through pointers of other types.
 #
+# Do not add -flto here. A goroutine can resume on another OS thread, and it reads the state of
+# that thread through goo_os_tls(). With LTO the compiler can inline that call, and then it can
+# keep the address of the first thread.
+#
 # -fno-sanitize=all comes after the global --copt, so it wins. TSan keeps the opt-out: a goroutine
 # can resume on another OS thread, and TSan then crashed or gave false reports.
 RUNTIME_COPTS = ["-O2", "-fno-strict-aliasing"] + select({

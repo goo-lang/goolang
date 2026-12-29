@@ -4851,6 +4851,14 @@ goo_script_probe(
     needs_compiler = False,
 )
 
+goo_script_probe(
+    name = "runtime_optimized_selftest",
+    size = "small",
+    script = "//:scripts/runtime_optimized_probe.sh",
+    args = ["--self-test"],
+    needs_compiler = False,
+)
+
 # The Make recipe runs `--self-test`, then the main path. The self-test feeds
 # synthetic files and a synthetic tree. The main path builds the golden-family
 # fixtures twice, in two directories of different length, and compares the
