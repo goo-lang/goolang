@@ -1,0 +1,13 @@
+// File 1 of the package of examples/builtin_name_two_files.goo: functions with
+// the names of two builtins and a conversion. Each one keeps its argument.
+package builtinnames
+
+type T struct{ v [4]int }
+
+var kept *T
+
+func len(p *T) { kept = p }
+
+func byte(p *T) { kept = p }
+
+func append(p *T, n int) { kept = p }

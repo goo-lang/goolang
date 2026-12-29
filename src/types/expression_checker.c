@@ -3859,6 +3859,13 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
 
     qualify_own_shim_call(checker, call);
 
+    // For the escape and release analyses, which read one file and see no scope.
+    // Never cleared: codegen checks some calls again, with other scopes.
+    if (call->function && (call->function->type == AST_IDENTIFIER) &&
+        name_is_user_shadowed(checker, ((const IdentifierNode*)call->function)->name)) {
+        call->callee_is_declared = true;
+    }
+
     // A C function has its own rules, also when its name is that of a builtin.
     const Variable* extern_function = type_check_extern_callee(checker, call->function);
     if (extern_function) {
@@ -5572,6 +5579,15 @@ static Type* stdlib_package_lookup(TypeChecker* checker,
     return shim_signature_lookup(checker, package, name);
 }
 
+// For the escape analyses, which see no scope. Codegen checks a generic body again for each
+// instance, and `x.m` can then be a method of another type. No declaration is right for all
+// of them, so a second answer that differs from the first gives NULL.
+static void record_method_decl(SelectorExprNode* selector, const Variable* method) {
+    const bool checked_before = selector->base.node_type != NULL;
+    const bool changed = checked_before && selector->method_decl != method->func_decl_node;
+    selector->method_decl = changed ? NULL : method->func_decl_node;
+}
+
 // Struct embedding desugar: rewrite `o.X` into `(o.Hop1.Hop2).X` in place, so
 // every downstream consumer (lvalue addressing, method receiver auto-address,
 // pointer auto-deref) sees only constructs that already ship. Promotion in Go
@@ -5587,6 +5603,7 @@ static ASTNode* embed_wrap_base(ASTNode* base, const EmbedResult* r, Position po
         s->expr = base;
         s->selector = xstrdup(r->path[i]);
         s->constant = NULL;
+        s->method_decl = NULL;
         base = (ASTNode*)s;
     }
     return base;
@@ -5715,6 +5732,7 @@ Type* type_check_selector_expr(TypeChecker* checker, ASTNode* expr) {
             free(mangled);
             if (m && m->type && m->type->kind == TYPE_FUNCTION) {
                 init_order_use(checker, m);
+                record_method_decl(selector, m);
                 if (is_call_callee) {
                     // Existing method-CALL path, byte-for-byte unchanged:
                     // the receiver stays spliced as params[0] — see
@@ -5850,6 +5868,7 @@ Type* type_check_selector_expr(TypeChecker* checker, ASTNode* expr) {
         free(mangled);
         if (m && m->type && m->type->kind == TYPE_FUNCTION) {
             init_order_use(checker, m);
+            record_method_decl(selector, m);
             if (is_call_callee) {
                 expr->node_type = m->type;
                 return m->type;

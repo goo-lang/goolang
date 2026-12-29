@@ -1,0 +1,49 @@
+// A user function with the name of a builtin, and a caller in the same file.
+//
+// `s = append(s, n)` with the builtin gives s a buffer that it owns. A user
+// function named append can return shared memory, and ARC freed it: the verdict
+// for s was RELEASE_OK. `cap(parts)` with the builtin writes no element. A user
+// function can put a shared string into the slice, and the release of parts freed
+// it. Both verdicts must refuse here.
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+var shared []int
+
+var word string
+
+func append(p []int, n int) []int { return shared }
+
+func cap(p []string) int {
+	p[0] = word
+	return 1
+}
+
+func grow(n int) int {
+	s := []int{n, n + 1}
+	s = append(s, n)
+	return s[0]
+}
+
+func second(line string) string {
+	parts := strings.Split(line, ",")
+	n := cap(parts)
+	return fmt.Sprint(parts[1], n)
+}
+
+func fill() {
+	shared = []int{41, 42, 43}
+	word = fmt.Sprint("word ", 1)
+}
+
+func main() {
+	fill()
+	fmt.Println(grow(1))
+	fmt.Println(shared[0], shared[1], shared[2])
+	fmt.Println(second("a,b"))
+	fmt.Println(word)
+}

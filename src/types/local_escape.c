@@ -232,9 +232,9 @@ static void record_go_call(EscapeCtx* ctx, const ASTNode* call, const TaintSet* 
     }
 }
 
-static bool local_method_drops_receiver(const EscapeCtx* ctx, const Type* recv, const char* name) {
+static bool local_method_drops_receiver(const EscapeCtx* ctx, const ASTNode* decl) {
     const LocalOwner* own = (const LocalOwner*)ctx->owner;
-    return !param_escape_method_keeps_receiver(own->summaries, recv, name);
+    return !param_escape_method_keeps_receiver(own->summaries, decl);
 }
 
 static const EscapeHooks LOCAL_HOOKS = {
