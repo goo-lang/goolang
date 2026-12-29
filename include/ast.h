@@ -665,6 +665,10 @@ typedef struct {
     // the scopes of n are live.
     bool     make_len_known;
     uint64_t make_len;
+    // The program declares the function or the variable that the callee names.
+    // The type checker sets it. A name alone does not say so: `len` can be the
+    // builtin, or a function that another file of the package declares.
+    bool     callee_is_declared;
 } CallExprNode;
 
 // Index expression
@@ -715,6 +719,10 @@ typedef struct {
     // `strings` can be a variable, an alias, or a user package. Borrowed from the
     // Package, which the type checker owns.
     const char* package_path;
+    // The FuncDecl of the method that the selector resolves to. The type checker sets it.
+    // NULL for a field, a package member, a method of an interface and a type parameter,
+    // and for a method with no declaration. Borrowed from the program.
+    const struct ASTNode* method_decl;
 } SelectorExprNode;
 
 // Basic type

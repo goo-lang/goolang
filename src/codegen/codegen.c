@@ -375,7 +375,6 @@ int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNo
         codegen->block_escape = NULL;
     }
     ParamEscapeResult* pe = param_escape_analyze(program);
-    if (pe) { pe->package = checker->current_package; }
     codegen->block_escape = block_escape_analyze(program, pe); // does NOT retain pe
 
     // C1: which locals may outlive their function. The address-of promotion

@@ -53,15 +53,14 @@ typedef struct ParamEscapeSummary {
     // F has a receiver. A bare call `name()` never calls a method, so the
     // ownership lookup skips a method summary that shares the name.
     bool   is_method;
+
+    // The declaration that this summary describes. Borrowed from the program.
+    const ASTNode* decl;
 } ParamEscapeSummary;
 
 typedef struct ParamEscapeResult {
     ParamEscapeSummary* summaries;   // one per user-defined function/method
     size_t count;
-    char* package_name;              // owned; the package of the analysed program, or NULL
-    // The imported package of the analysed program, which the code generator sets. NULL
-    // for the entry package. Two packages can have one name, so the name is not sufficient.
-    const struct Package* package;
     // The fixpoint hit its cap and every summary is a fail-closed guess.
     // returns_fresh_compute then proves nothing.
     bool fail_closed;
@@ -87,18 +86,18 @@ const ParamEscapeSummary* param_escape_lookup_bare_call(const ParamEscapeResult*
                                                         const char* fn);
 bool param_escape_param_escapes(const ParamEscapeResult* result, const char* fn, size_t param_idx);
 
-// May the method `name`, called on a receiver of type `recv`, keep or return its
-// receiver, or a pointer in it? The summaries are keyed by the bare name of a
-// method, so the answer covers every method with that name. True for each case
-// that they cannot describe: a type of another package, a type parameter, and an
-// interface.
-//
-// `recv` must be the type that DECLARES the method. The checker makes that true for
-// a promoted method, because it rewrites `s.m` to `s.Inner.m` (embed_wrap_base,
-// expression_checker.c). With the outer type, a harmless method that shares the
-// name would be a false proof for a method of an embedded type.
-bool param_escape_method_keeps_receiver(const ParamEscapeResult* result, const struct Type* recv,
-                                        const char* name);
+// The summary of the function or method that the node `decl` declares. Two methods
+// of one name are two declarations, so this lookup does not mix their answers.
+// NULL when the analyzed program does not hold `decl` (another file or package
+// declares it). Then nothing is known, and the caller must read it as "escapes".
+const ParamEscapeSummary* param_escape_of_decl(const ParamEscapeResult* result,
+                                               const ASTNode* decl);
+
+// May the method that `decl` declares keep or return its receiver, or a pointer in it?
+// True when `decl` has no summary: NULL, or a method of another file or package. There
+// is no lookup by name, because a name says nothing about the type of the receiver:
+// a harmless method of the same name was a false proof (#656).
+bool param_escape_method_keeps_receiver(const ParamEscapeResult* result, const ASTNode* decl);
 
 // Is every value that a bare call `fn()` returns fresh memory? Only a summary
 // with no receiver can match, because a bare call never calls a method. The

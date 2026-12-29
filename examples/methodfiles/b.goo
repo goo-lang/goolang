@@ -1,0 +1,170 @@
+// File 2: a type whose methods have the same names and keep nothing, and the
+// functions that call the methods of file 1.
+package methodfiles
+
+type U struct{ n int }
+
+func (u *U) keep() { u.n++ }
+
+func (u *U) self() int { return u.n }
+
+func (u *U) keepField() { u.n++ }
+
+func (u *U) keepAll() { u.n++ }
+
+func (u *U) keepClosure() { u.n++ }
+
+func (u *U) keepLater() { u.n++ }
+
+type inner struct {
+	n int
+	t T
+}
+
+type outer struct {
+	n int
+	T
+}
+
+// clobber writes over the stack that the last call used.
+func clobber() int {
+	var a [64]int
+	for i := range a {
+		a[i] = 900 + i
+	}
+	return a[7]
+}
+
+func call(n int) {
+	var t T
+	t.v[0] = n
+	t.keep()
+}
+
+func value(n int) {
+	var t T
+	t.v[0] = n
+	f := t.keep
+	f()
+}
+
+func param(t T) { t.keep() }
+
+func inField(n int) {
+	var i inner
+	i.t.v[0] = n
+	i.t.keep()
+}
+
+func embedded(n int) {
+	var o outer
+	o.v[0] = n
+	o.keep()
+}
+
+func element(n int) {
+	var ts [2]T
+	ts[1].v[0] = n
+	ts[1].keep()
+}
+
+func literal(n int) {
+	f := func() {
+		var t T
+		t.v[0] = n
+		t.keep()
+	}
+	f()
+}
+
+func (u U) method(n int) {
+	var t T
+	t.v[0] = n
+	t.keep()
+}
+
+func result(n int) *T {
+	var t T
+	t.v[0] = n
+	return t.self()
+}
+
+func toField(n int) {
+	var t T
+	t.v[0] = n
+	t.keepField()
+}
+
+func toClosure(n int) {
+	var t T
+	t.v[0] = n
+	t.keepClosure()
+}
+
+func toGoroutine(n int) {
+	var t T
+	t.v[0] = n
+	t.keepLater()
+}
+
+func eachIteration(n int) {
+	for i := 0; i < 3; i++ {
+		var t T
+		t.v[0] = n + i
+		t.keepAll()
+	}
+}
+
+func after() int {
+	clobber()
+	return kept.v[0]
+}
+
+func Run(show func(name string, n int)) {
+	start, done = make(chan bool), make(chan bool)
+	call(1)
+	show("call", after())
+	value(2)
+	show("value", after())
+	param(T{v: [4]int{3, 0, 0, 0}})
+	show("param", after())
+	inField(4)
+	show("field", after())
+	embedded(5)
+	show("embedded", after())
+	element(6)
+	show("element", after())
+	literal(7)
+	show("literal", after())
+	U{}.method(8)
+	show("method", after())
+	kept = result(9)
+	show("result", after())
+	toField(10)
+	clobber()
+	show("pointer to a field", *field)
+	toClosure(11)
+	clobber()
+	show("closure", read())
+	toGoroutine(12)
+	clobber()
+	start <- true
+	<-done
+	show("goroutine", kept.v[0])
+	eachIteration(13)
+	clobber()
+	show("iteration 0", all[0].v[0])
+	show("iteration 1", all[1].v[0])
+	show("iteration 2", all[2].v[0])
+}
+
+// Counter uses every method of U, so that a reader sees that they keep nothing.
+func Counter() int {
+	var u U
+	u.keep()
+	u.keepField()
+	u.keepAll()
+	u.keepClosure()
+	u.keepLater()
+	return u.self()
+}
