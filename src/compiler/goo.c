@@ -1889,7 +1889,7 @@ static bool make_code_generator(Compilation* c) {
 // runs, and main's codegen is byte-identical to the no-import path.
 // (The entry ASTs are already in c->asts, so the walk clobbering global
 // ast_root while parsing sub-packages is harmless.)
-static bool compile_imported_packages(Compilation* c) {
+static bool compile_imported_packages(const Compilation* c) {
     PkgGraph pkg_graph;
     memset(&pkg_graph, 0, sizeof(pkg_graph));
     pkg_graph.source_dir = c->source_dir;
@@ -1991,7 +1991,7 @@ static bool write_typed_dump(Compilation* c) {
 }
 
 // Phase 4: generates the code of the entry package into c->codegen.
-static bool generate_code(Compilation* c) {
+static bool generate_code(const Compilation* c) {
     if (c->options->verbose) {
         printf("Phase 4: Code generation...\n");
     }
@@ -2023,7 +2023,7 @@ static bool generate_code(Compilation* c) {
 }
 
 #if LLVM_AVAILABLE
-static bool write_executable(Compilation* c) {
+static bool write_executable(const Compilation* c) {
     const CompilerOptions* options = c->options;
     if (!codegen_emit_executable(c->codegen, options->output_file)) {
         return false;
@@ -2040,7 +2040,7 @@ static bool write_executable(Compilation* c) {
 #endif
 
 // The optimiser, then the one output that the options select.
-static bool write_output(Compilation* c) {
+static bool write_output(const Compilation* c) {
 #if LLVM_AVAILABLE
     const CompilerOptions* options = c->options;
     CodeGenerator* codegen = c->codegen;
