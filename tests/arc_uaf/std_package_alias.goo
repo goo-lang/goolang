@@ -1,0 +1,21 @@
+// The standard package under an alias keeps its facts (#657). `st.Split` and
+// `st.Join` give new memory and keep no argument, so ARC releases s, w and j. The
+// table went by the name before the dot, so an alias lost the facts and each of
+// these locals leaked.
+package main
+
+import (
+	"fmt"
+	st "strings"
+)
+
+func up(a string) int {
+	s := a + " two"
+	w := st.Split(s, " ")
+	j := st.Join(w, "-")
+	return len(j)
+}
+
+func main() {
+	fmt.Println(up("one"))
+}

@@ -379,7 +379,7 @@ bool codegen_hold_args(CodeGenerator* codegen, TypeChecker* checker, const CallE
     if (!call->args) {
         return true;
     }
-    if (codegen_call_boxes_args(checker, call)) {
+    if (codegen_call_boxes_args(call)) {
         return hold_printed_args(codegen, checker, call->args);
     }
     size_t i = receiver_count(checker, call);

@@ -1,0 +1,13 @@
+// The ownership rules of `lanes` also apply under an import alias. The pass finds the
+// package by its import path and not by the name before the dot.
+package main
+
+import ln "lanes"
+
+func main() {
+	data := []float64{1.0, 2.0, 3.0, 4.0}
+	p := ln.Partition(data, 2)
+	ln.Run(p, 1, func(ctx *ln.Lane) {
+		_ = p
+	})
+}
