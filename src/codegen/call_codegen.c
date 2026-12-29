@@ -3511,6 +3511,85 @@ static ValueInfo* lower_make(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     return value_info_new(NULL, m, made_type);
 }
 
+static ValueInfo* lower_panic(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                              CallExprNode* call) {
+    // panic(v) -> goo_panic(message); the runtime prints "panic: <msg>"
+    // and abort()s. A string arg goes to goo_panic_n as (pointer,
+    // length), so a substring prints only its own bytes (#529). Any
+    // other arg uses a generic message (structured panic values are
+    // future work). goo_panic never returns, so terminate the block
+    // with `unreachable`.
+    LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_panic");
+    LLVMValueRef fn_n = LLVMGetNamedFunction(codegen->module, "goo_panic_n");
+    if (!fn || !fn_n) {
+        codegen_error(codegen, expr->pos, "goo_panic not found in module");
+        return NULL;
+    }
+    LLVMValueRef msg = NULL;
+    LLVMValueRef msg_len = NULL;
+    if (call->args) {
+        ValueInfo* v = codegen_generate_expression(codegen, checker, call->args);
+        if (v && v->goo_type && v->goo_type->kind == TYPE_STRING) {
+            LLVMValueRef sv = v->llvm_value;
+            if (v->is_lvalue) {
+                LLVMTypeRef st = codegen_type_to_llvm(codegen, v->goo_type);
+                if (st) sv = LLVMBuildLoad2(codegen->builder, st, sv, "panic_load");
+            }
+            codegen_string_parts(codegen, sv, &msg, &msg_len);
+        }
+        if (v) value_info_free(v);
+    }
+    if (msg) {
+        LLVMValueRef panic_args[] = { msg, msg_len };
+        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn_n), fn_n, panic_args, 2, "");
+    } else {
+        msg = LLVMBuildGlobalStringPtr(codegen->builder, "panic", "panic_generic");
+        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn, &msg, 1, "");
+    }
+    // goo_panic abort()s at runtime, so code after it is dead — but we do
+    // NOT emit `unreachable` here: the surrounding statement (if-body,
+    // function epilogue) adds the block terminator, and a second
+    // terminator would be invalid IR. Post-panic code is emitted and
+    // never executed, same as any void builtin call.
+    return value_info_new(NULL, NULL, type_checker_get_builtin(checker, TYPE_VOID));
+}
+
+// error("msg") -> !T error union (error case).
+// The resolved !T is in expr->node_type (set by the type checker).
+// Fall back to the current function's return type if needed.
+static ValueInfo* lower_error_builtin(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                      CallExprNode* call) {
+    Type* result_type = expr->node_type;
+    if (!result_type || !type_is_error_union(result_type)) {
+        result_type = codegen->current_function_info
+                      ? codegen->current_function_info->goo_type : NULL;
+    }
+    if (!result_type || !type_is_error_union(result_type)) {
+        codegen_error(codegen, expr->pos,
+                      "error(): no !T context available (not inside !T function)");
+        return NULL;
+    }
+    LLVMTypeRef union_llvm = codegen_type_to_llvm(codegen, result_type);
+    if (!union_llvm) return NULL;
+
+    // Evaluate the message argument — produces a goo_string_t {i8*, i64}.
+    ValueInfo* msg_vi = codegen_generate_expression(codegen, checker, call->args);
+    if (!msg_vi) return NULL;
+    LLVMValueRef msg_val = msg_vi->llvm_value;
+    if (msg_vi->is_lvalue && msg_vi->goo_type) {
+        LLVMTypeRef mt = codegen_type_to_llvm(codegen, msg_vi->goo_type);
+        if (mt) msg_val = LLVMBuildLoad2(codegen->builder, mt, msg_val, "err_msg_load");
+    }
+    value_info_free(msg_vi);
+
+    // Build the error case. codegen_create_error_union_error inserts
+    // msg_val into field 1 of the data union, which is goo_string_t
+    // (the default error type after the type_mapping.c change).
+    LLVMValueRef error_val = codegen_create_error_union_error(codegen, union_llvm, msg_val);
+    if (!error_val) return NULL;
+    return value_info_new(NULL, error_val, result_type);
+}
+
 static bool lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
                                   CallExprNode* call, ValueInfo** result) {
     IdentifierNode* func_name = (IdentifierNode*)call->function;
@@ -3542,46 +3621,7 @@ static bool lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker, 
         return true;
     }
     if (strcmp(func_name->name, "panic") == 0) {
-        // panic(v) -> goo_panic(message); the runtime prints "panic: <msg>"
-        // and abort()s. A string arg goes to goo_panic_n as (pointer,
-        // length), so a substring prints only its own bytes (#529). Any
-        // other arg uses a generic message (structured panic values are
-        // future work). goo_panic never returns, so terminate the block
-        // with `unreachable`.
-        LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_panic");
-        LLVMValueRef fn_n = LLVMGetNamedFunction(codegen->module, "goo_panic_n");
-        if (!fn || !fn_n) {
-            codegen_error(codegen, expr->pos, "goo_panic not found in module");
-            *result = NULL;
-            return true;
-        }
-        LLVMValueRef msg = NULL;
-        LLVMValueRef msg_len = NULL;
-        if (call->args) {
-            ValueInfo* v = codegen_generate_expression(codegen, checker, call->args);
-            if (v && v->goo_type && v->goo_type->kind == TYPE_STRING) {
-                LLVMValueRef sv = v->llvm_value;
-                if (v->is_lvalue) {
-                    LLVMTypeRef st = codegen_type_to_llvm(codegen, v->goo_type);
-                    if (st) sv = LLVMBuildLoad2(codegen->builder, st, sv, "panic_load");
-                }
-                codegen_string_parts(codegen, sv, &msg, &msg_len);
-            }
-            if (v) value_info_free(v);
-        }
-        if (msg) {
-            LLVMValueRef panic_args[] = { msg, msg_len };
-            LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn_n), fn_n, panic_args, 2, "");
-        } else {
-            msg = LLVMBuildGlobalStringPtr(codegen->builder, "panic", "panic_generic");
-            LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn, &msg, 1, "");
-        }
-        // goo_panic abort()s at runtime, so code after it is dead — but we do
-        // NOT emit `unreachable` here: the surrounding statement (if-body,
-        // function epilogue) adds the block terminator, and a second
-        // terminator would be invalid IR. Post-panic code is emitted and
-        // never executed, same as any void builtin call.
-        *result = value_info_new(NULL, NULL, type_checker_get_builtin(checker, TYPE_VOID));
+        *result = lower_panic(codegen, checker, expr, call);
         return true;
     }
     if (strcmp(func_name->name, "len") == 0 && call->args
@@ -3943,40 +3983,8 @@ static bool lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker, 
         *result = codegen_generate_print_call(codegen, checker, expr);
         return true;
     }
-    // error("msg") -> !T error union (error case).
-    // The resolved !T is in expr->node_type (set by the type checker).
-    // Fall back to the current function's return type if needed.
     if (strcmp(func_name->name, "error") == 0 && call->args && !call->args->next) {
-        Type* result_type = expr->node_type;
-        if (!result_type || !type_is_error_union(result_type)) {
-            result_type = codegen->current_function_info
-                          ? codegen->current_function_info->goo_type : NULL;
-        }
-        if (!result_type || !type_is_error_union(result_type)) {
-            codegen_error(codegen, expr->pos,
-                          "error(): no !T context available (not inside !T function)");
-            *result = NULL;
-            return true;
-        }
-        LLVMTypeRef union_llvm = codegen_type_to_llvm(codegen, result_type);
-        if (!union_llvm) { *result = NULL; return true; }
-
-        // Evaluate the message argument — produces a goo_string_t {i8*, i64}.
-        ValueInfo* msg_vi = codegen_generate_expression(codegen, checker, call->args);
-        if (!msg_vi) { *result = NULL; return true; }
-        LLVMValueRef msg_val = msg_vi->llvm_value;
-        if (msg_vi->is_lvalue && msg_vi->goo_type) {
-            LLVMTypeRef mt = codegen_type_to_llvm(codegen, msg_vi->goo_type);
-            if (mt) msg_val = LLVMBuildLoad2(codegen->builder, mt, msg_val, "err_msg_load");
-        }
-        value_info_free(msg_vi);
-
-        // Build the error case. codegen_create_error_union_error inserts
-        // msg_val into field 1 of the data union, which is goo_string_t
-        // (the default error type after the type_mapping.c change).
-        LLVMValueRef error_val = codegen_create_error_union_error(codegen, union_llvm, msg_val);
-        if (!error_val) { *result = NULL; return true; }
-        *result = value_info_new(NULL, error_val, result_type);
+        *result = lower_error_builtin(codegen, checker, expr, call);
         return true;
     }
     return false;
