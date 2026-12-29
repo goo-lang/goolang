@@ -19,6 +19,7 @@ else
 fi
 GOO="${COMPILER:-$ROOT/bin/goo}"
 case "$GOO" in /*) ;; *) GOO="$PWD/$GOO" ;; esac
+case "${GOO_RUNTIME:-/}" in /*) ;; *) export GOO_RUNTIME="$PWD/$GOO_RUNTIME" ;; esac
 export GOOROOT="${GOOROOT:-$ROOT}"
 DEMO="$ROOT/demos/grid"
 FRANKFURT=2
@@ -135,6 +136,9 @@ ends_with() {
 }
 complete() { cmp "$WORK/reference.txt" "$WORK/$1.txt" || fail "$1: the picture is wrong"; }
 tiles_of() { sed -n "s/.*$2 \([0-9]*\).*/\1/p" "$WORK/$1.out"; }
+
+echo "unit: the tests of package tcp pass"
+"$GOO" test "$DEMO/tcp" >"$WORK/unit.out" 2>&1 || fail "unit: $(cat "$WORK/unit.out")"
 
 "$WORK/coord" 0 0 0 "$WORK/reference.txt" plain >/dev/null || fail "one process cannot draw the picture"
 

@@ -18,6 +18,7 @@ else
 fi
 GOO="${COMPILER:-$ROOT/bin/goo}"
 case "$GOO" in /*) ;; *) GOO="$PWD/$GOO" ;; esac
+case "${GOO_RUNTIME:-/}" in /*) ;; *) export GOO_RUNTIME="$PWD/$GOO_RUNTIME" ;; esac
 case "${GOO_RUNTIME_SIM:-/}" in /*) ;; *) export GOO_RUNTIME_SIM="$PWD/$GOO_RUNTIME_SIM" ;; esac
 export GOOROOT="${GOOROOT:-$ROOT}"
 PACKAGE="$ROOT/demos/grid/grid"
