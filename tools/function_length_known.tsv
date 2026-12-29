@@ -45,7 +45,6 @@ type_check_binary_expr	180
 type_check_collect_goto_labels	110
 type_check_comparison_op	130
 type_check_const_decl	140
-type_check_expression_inner	280
 type_check_for_stmt	130
 type_check_generic_call_core	190
 type_check_minmax_call	130
