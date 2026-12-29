@@ -71,7 +71,7 @@ GOO
 
 # The files that a public package must not miss: its own licence, the text of
 # each licence that it carries, and what a person needs before the first run.
-DOCS="LICENSE README.md licenses/README.md licenses/go.txt licenses/llvm.txt licenses/nng.txt licenses/zlib.txt licenses/zstd.txt"
+DOCS="LICENSE README.md licenses/README.md licenses/go.txt licenses/llvm.txt licenses/llvm-blake3.txt licenses/llvm-convertutf.txt licenses/llvm-regex.txt licenses/llvm-xxhash.txt licenses/nng.txt licenses/zlib.txt licenses/zstd.txt"
 
 # Run the extracted toolchain: unrelated cwd, both variables unset.
 run_extracted() {
