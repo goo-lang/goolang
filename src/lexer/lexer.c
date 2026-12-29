@@ -401,7 +401,11 @@ static int lexer_newline_ends_member(const Lexer* lexer) {
 static Token* lexer_newline(Lexer* lexer) {
     Position pos = lexer->pos;
     lexer_read_char(lexer); // consume '\n'
-    lexer_skip_whitespace(lexer); // the rules look at the next line's first char
+    // The rules look at the first char of the next line. The loop tests the bytes
+    // itself: a call for each indented line costs time in a build without -O.
+    while (lexer->ch == ' ' || lexer->ch == '\t' || lexer->ch == '\r') {
+        lexer_read_char(lexer);
+    }
     if (lexer_is_terminator_keyword(lexer->prev_token_type) ||
         lexer_newline_ends_statement(lexer) ||
         lexer_newline_ends_member(lexer)) {
@@ -410,14 +414,11 @@ static Token* lexer_newline(Lexer* lexer) {
     return NULL;
 }
 
-// Skips a `//` or a `/* */` comment at the position of the lexer, and says if it
-// did. A comment has no token, so prev_token_type stays for the newline rules.
+// Skips a `//` or a `/* */` comment that starts at the '/' under the lexer, and
+// says if it did. A comment has no token, so prev_token_type stays for the newline rules.
 // The newlines inside a block comment are consumed here and never reach
 // lexer_newline, so such a comment does not end a statement.
 static int lexer_skip_comment(Lexer* lexer) {
-    if (lexer->ch != '/') {
-        return 0;
-    }
     if (lexer_peek_char(lexer) == '/') {
         while (lexer->ch != '\n' && lexer->ch != 0) {
             lexer_read_char(lexer);
@@ -464,80 +465,67 @@ typedef struct {
     TokenType type;
 } LexerOperator;
 
-// The lexer takes the longest operator at its position, so a longer text must
-// come before each text that is its prefix.
-static const LexerOperator lexer_operators[] = {
-    {"<<=", TOKEN_LSHIFT_ASSIGN},
-    {">>=", TOKEN_RSHIFT_ASSIGN},
-    // Go's bit-clear operator `&^` (AND NOT) and its assignment. One token each,
-    // so `&^` does not split into `&` then unary `^`.
-    {"&^=", TOKEN_AND_NOT_ASSIGN},
-    {"...", TOKEN_ELLIPSIS},
+#define LEXER_OPERATORS_PER_ROW 5
+
+// The operators and marks, in one row for each first character, so that a token
+// does not search the whole set. The lexer takes the longest operator at its
+// position, so in a row a longer text must come before each text that is its
+// prefix.
+static const LexerOperator lexer_operators[128][LEXER_OPERATORS_PER_ROW] = {
+    ['<'] = {{"<<=", TOKEN_LSHIFT_ASSIGN}, {"<=", TOKEN_LE}, {"<<", TOKEN_LSHIFT},
+             {"<-", TOKEN_ARROW}, {"<", TOKEN_LT}},
+    ['>'] = {{">>=", TOKEN_RSHIFT_ASSIGN}, {">=", TOKEN_GE}, {">>", TOKEN_RSHIFT},
+             {">", TOKEN_GT}},
+    // `&^` is Go's bit-clear operator (AND NOT). It and `&^=` are one token
+    // each, so `&^` does not split into `&` then unary `^`.
+    ['&'] = {{"&^=", TOKEN_AND_NOT_ASSIGN}, {"&&", TOKEN_AND}, {"&^", TOKEN_AND_NOT},
+             {"&=", TOKEN_AND_ASSIGN}, {"&", TOKEN_BIT_AND}},
     // Two dots without a third are an error. The text is the error message.
-    {"..", TOKEN_ERROR},
-    {":=", TOKEN_SHORT_ASSIGN},
-    {"++", TOKEN_INCREMENT},
-    {"+=", TOKEN_PLUS_ASSIGN},
-    {"--", TOKEN_DECREMENT},
-    {"-=", TOKEN_MINUS_ASSIGN},
-    {"*=", TOKEN_MUL_ASSIGN},
-    {"/=", TOKEN_DIV_ASSIGN},
-    {"%=", TOKEN_MOD_ASSIGN},
-    {"==", TOKEN_EQ},
+    ['.'] = {{"...", TOKEN_ELLIPSIS}, {"..", TOKEN_ERROR}, {".", TOKEN_DOT}},
     // `=>` (fat arrow): the value-yielding catch fallback form, `f() catch => -1`
     // (P2.9). One token, so `catch =` followed by `>` can never split into
     // ASSIGN then GT.
-    {"=>", TOKEN_FAT_ARROW},
-    {"!=", TOKEN_NE},
-    {"<=", TOKEN_LE},
-    {"<<", TOKEN_LSHIFT},
-    {"<-", TOKEN_ARROW},
-    {">=", TOKEN_GE},
-    {">>", TOKEN_RSHIFT},
-    {"&&", TOKEN_AND},
-    {"&^", TOKEN_AND_NOT},
-    {"&=", TOKEN_AND_ASSIGN},
-    {"||", TOKEN_OR},
-    {"|=", TOKEN_OR_ASSIGN},
-    {"^=", TOKEN_XOR_ASSIGN},
-    {"(", TOKEN_LPAREN},
-    {")", TOKEN_RPAREN},
-    {"{", TOKEN_LBRACE},
-    {"}", TOKEN_RBRACE},
-    {"[", TOKEN_LBRACKET},
-    {"]", TOKEN_RBRACKET},
-    {";", TOKEN_SEMICOLON},
-    {",", TOKEN_COMMA},
-    {":", TOKEN_COLON},
-    {"~", TOKEN_BIT_NOT},
-    {"?", TOKEN_QUESTION},
-    {"@", TOKEN_DEREF},
-    {"+", TOKEN_PLUS},
-    {"-", TOKEN_MINUS},
-    {"*", TOKEN_MULTIPLY},
-    {"/", TOKEN_DIVIDE},
-    {"%", TOKEN_MODULO},
-    {"=", TOKEN_ASSIGN},
-    {"!", TOKEN_BANG},
-    {"<", TOKEN_LT},
-    {">", TOKEN_GT},
-    {"&", TOKEN_BIT_AND},
-    {"|", TOKEN_BIT_OR},
-    {"^", TOKEN_BIT_XOR},
-    {".", TOKEN_DOT},
+    ['='] = {{"==", TOKEN_EQ}, {"=>", TOKEN_FAT_ARROW}, {"=", TOKEN_ASSIGN}},
+    ['+'] = {{"++", TOKEN_INCREMENT}, {"+=", TOKEN_PLUS_ASSIGN}, {"+", TOKEN_PLUS}},
+    ['-'] = {{"--", TOKEN_DECREMENT}, {"-=", TOKEN_MINUS_ASSIGN}, {"-", TOKEN_MINUS}},
+    ['|'] = {{"||", TOKEN_OR}, {"|=", TOKEN_OR_ASSIGN}, {"|", TOKEN_BIT_OR}},
+    [':'] = {{":=", TOKEN_SHORT_ASSIGN}, {":", TOKEN_COLON}},
+    ['*'] = {{"*=", TOKEN_MUL_ASSIGN}, {"*", TOKEN_MULTIPLY}},
+    ['/'] = {{"/=", TOKEN_DIV_ASSIGN}, {"/", TOKEN_DIVIDE}},
+    ['%'] = {{"%=", TOKEN_MOD_ASSIGN}, {"%", TOKEN_MODULO}},
+    ['!'] = {{"!=", TOKEN_NE}, {"!", TOKEN_BANG}},
+    ['^'] = {{"^=", TOKEN_XOR_ASSIGN}, {"^", TOKEN_BIT_XOR}},
+    ['('] = {{"(", TOKEN_LPAREN}},
+    [')'] = {{")", TOKEN_RPAREN}},
+    ['{'] = {{"{", TOKEN_LBRACE}},
+    ['}'] = {{"}", TOKEN_RBRACE}},
+    ['['] = {{"[", TOKEN_LBRACKET}},
+    [']'] = {{"]", TOKEN_RBRACKET}},
+    [';'] = {{";", TOKEN_SEMICOLON}},
+    [','] = {{",", TOKEN_COMMA}},
+    ['~'] = {{"~", TOKEN_BIT_NOT}},
+    ['?'] = {{"?", TOKEN_QUESTION}},
+    ['@'] = {{"@", TOKEN_DEREF}},
 };
 
 // The first entry of the table that the input at the lexer starts with, or NULL.
-// strncmp stops at the zero byte that ends the input, so it reads nothing after
-// that byte.
+// The zero byte that ends the input differs from each byte of a text, so the
+// comparison reads nothing after it.
 static const LexerOperator* lexer_find_operator(const Lexer* lexer) {
-    const size_t count = sizeof(lexer_operators) / sizeof(lexer_operators[0]);
-    for (size_t i = 0; i < count; i++) {
-        const char* text = lexer_operators[i].text;
-        // The first byte rejects most entries without a call.
-        if (text[0] == lexer->ch &&
-            strncmp(&lexer->input[lexer->position], text, strlen(text)) == 0) {
-            return &lexer_operators[i];
+    const unsigned char first = (unsigned char)lexer->ch;
+    if (first >= 128u) {
+        return NULL;
+    }
+    const char* input = &lexer->input[lexer->position];
+    const LexerOperator* row = lexer_operators[first];
+    for (size_t i = 0; i < LEXER_OPERATORS_PER_ROW && row[i].text; i++) {
+        const char* text = row[i].text;
+        size_t n = 1; // the row already matched the first byte
+        while (text[n] && input[n] == text[n]) {
+            n++;
+        }
+        if (!text[n]) {
+            return &row[i];
         }
     }
     return NULL;
@@ -558,12 +546,12 @@ static void lexer_track_bracket(Lexer* lexer, TokenType type) {
 }
 
 static Token* lexer_operator_token(Lexer* lexer, const LexerOperator* op, Position pos) {
-    const size_t length = strlen(op->text);
+    const size_t start = lexer->position;
     lexer_track_bracket(lexer, op->type);
-    for (size_t i = 0; i < length; i++) {
+    for (const char* c = op->text; *c; c++) {
         lexer_read_char(lexer);
     }
-    return token_new(op->type, op->text, length, pos);
+    return token_new(op->type, op->text, lexer->position - start, pos);
 }
 
 static Token* lexer_string_token(Lexer* lexer, Position pos) {
@@ -659,34 +647,6 @@ static Token* lexer_unknown_token(Lexer* lexer, Position pos) {
     return token;
 }
 
-// The token at the position of the lexer. The newlines and the comments are
-// handled before.
-static Token* lexer_scan_token(Lexer* lexer, Position pos) {
-    if (lexer->ch == 0) {
-        return token_new(TOKEN_EOF, NULL, 0, pos);
-    }
-    if (lexer->ch == '"') {
-        return lexer_string_token(lexer, pos);
-    }
-    if (lexer->ch == '`') {
-        return lexer_raw_string_token(lexer, pos);
-    }
-    if (lexer->ch == '\'') {
-        return lexer_rune_token(lexer, pos);
-    }
-    if (lexer_is_letter(lexer->ch)) {
-        return lexer_identifier_token(lexer, pos);
-    }
-    if (lexer_is_digit(lexer->ch)) {
-        return lexer_number_token(lexer, pos);
-    }
-    const LexerOperator* op = lexer_find_operator(lexer);
-    if (op) {
-        return lexer_operator_token(lexer, op, pos);
-    }
-    return lexer_unknown_token(lexer, pos);
-}
-
 // Surface lexical errors so the Bison bridge's silent skip of TOKEN_ERROR /
 // TOKEN_UNKNOWN cannot drop a malformed or unrecognized token (e.g. '', '\z', an
 // unterminated 'a, or a stray '#') and let the surrounding program compile to a
@@ -719,7 +679,7 @@ Token* lexer_next_token(Lexer* lexer) {
     // overflowed the stack.
     for (;;) {
         lexer_skip_whitespace(lexer);
-        if (lexer_skip_comment(lexer)) {
+        if (lexer->ch == '/' && lexer_skip_comment(lexer)) {
             continue;
         }
         Position current_pos = lexer->pos;
@@ -737,7 +697,24 @@ Token* lexer_next_token(Lexer* lexer) {
             return lexer_semicolon(lexer, current_pos);
         }
 
-        Token* token = lexer_scan_token(lexer, current_pos);
+        Token* token;
+        if (lexer_is_letter(lexer->ch)) {
+            token = lexer_identifier_token(lexer, current_pos);
+        } else if (lexer_is_digit(lexer->ch)) {
+            token = lexer_number_token(lexer, current_pos);
+        } else if (lexer->ch == '"') {
+            token = lexer_string_token(lexer, current_pos);
+        } else if (lexer->ch == '`') {
+            token = lexer_raw_string_token(lexer, current_pos);
+        } else if (lexer->ch == '\'') {
+            token = lexer_rune_token(lexer, current_pos);
+        } else if (lexer->ch == 0) {
+            token = token_new(TOKEN_EOF, NULL, 0, current_pos);
+        } else {
+            const LexerOperator* op = lexer_find_operator(lexer);
+            token = op ? lexer_operator_token(lexer, op, current_pos)
+                       : lexer_unknown_token(lexer, current_pos);
+        }
         lexer_report_error(token);
         if (token) {
             lexer->prev_token_type = token->type; // for newline-driven ASI
