@@ -1892,6 +1892,7 @@ typedef struct {
     const Type* signature;  // the function type of the checker, or NULL
     LLVMTypeRef* param_types;
     int param_count;
+    LLVMValueRef function;
     FunctionInfo* func_info;
 } FunctionEmission;
 
@@ -2004,75 +2005,80 @@ static bool lower_param_types(CodeGenerator* codegen, TypeChecker* checker, Func
     return true;
 }
 
-// Generates the function of `emission->decl`. 0 means that a step failed.
-static int emit_function(CodeGenerator* codegen, TypeChecker* checker, FunctionEmission* emission) {
-    FuncDeclNode* func_decl = emission->decl;
-    ASTNode* decl = &func_decl->base;
+// The exports and imports of a WebAssembly target come from the name of the function.
+static void add_wasm_linkage(CodeGenerator* codegen, const char* name, LLVMValueRef function) {
+    // TODO: attach a "noreturn" enum attribute to a void function only when
+    // control-flow analysis shows that it never returns.
+    // For now, export main function and any function starting with "export_"
+    if (strcmp(name, "main") == 0) {
+        codegen_add_wasm_export(codegen, function, "main");
+    } else if (strncmp(name, "export_", 7) == 0) {
+        // Export with the name without the prefix
+        codegen_add_wasm_export(codegen, function, name + 7);
+    } else if (strncmp(name, "import_", 7) == 0) {
+        // Import function - mark as external
+        LLVMSetLinkage(function, LLVMExternalLinkage);
+        // TODO: Add proper import module/name parsing
+        codegen_add_wasm_import(codegen, function, "env", name + 7);
+    }
+}
 
-    name_function(codegen, checker, emission);
-    const char* emit_name = emission->emit_name;
-    const char* symbol_name = emission->symbol_name;
+// Creates the LLVM function (mangled symbol for non-main packages; bare for
+// main), or reuses the prototype that the forward-reference pre-pass
+// (codegen_predeclare_function) declared — a second LLVMAddFunction under the
+// same name would make LLVM rename it and break call resolution.
+static bool declare_function(CodeGenerator* codegen, const TypeChecker* checker, FunctionEmission* emission) {
+    const FuncDeclNode* func_decl = emission->decl;
+    LLVMTypeRef function_type = LLVMFunctionType(emission->llvm_return_type, emission->param_types,
+                                                 emission->param_count, 0);
 
-    if (!lower_return_type(codegen, checker, emission)) { return 0; }
-    if (!lower_param_types(codegen, checker, emission)) { return 0; }
-    Type* return_type = emission->return_type;
-    LLVMTypeRef llvm_return_type = emission->llvm_return_type;
-    const bool is_entry_main = emission->is_entry_main;
-    const Type* func_type_info = emission->signature;
-
-    LLVMTypeRef function_type = LLVMFunctionType(llvm_return_type, emission->param_types, emission->param_count, 0);
-
-    // Create the function (mangled symbol for non-main packages; bare for main),
-    // or reuse the prototype the forward-reference pre-pass
-    // (codegen_predeclare_function) already declared — creating a second
-    // LLVMAddFunction under the same name would make LLVM rename it and break
-    // call resolution.
-    LLVMValueRef function = LLVMGetNamedFunction(codegen->module, symbol_name);
+    LLVMValueRef function = LLVMGetNamedFunction(codegen->module, emission->symbol_name);
     if (codegen_takes_extern_symbol(codegen, function, func_decl->base.pos)) {
-        return 0;
+        return false;
     }
     if (!function) {
-        function = LLVMAddFunction(codegen->module, symbol_name, function_type);
+        function = LLVMAddFunction(codegen->module, emission->symbol_name, function_type);
     }
     // Set here as well as in the predeclare pass: a function the pre-pass did
     // not reach is created for the first time right above, and one it DID
     // reach is re-set to the same value, which is harmless.
-    codegen_set_package_linkage(checker, function, emission->pkg_mangled, symbol_name);
-
-    // Handle WebAssembly exports/imports based on function attributes
+    codegen_set_package_linkage(checker, function, emission->pkg_mangled, emission->symbol_name);
     if (codegen_is_wasm_target(codegen)) {
-        // Check for export/import annotations in function name or comments
-        // For now, export main function and any function starting with "export_"
-        if (strcmp(func_decl->name, "main") == 0) {
-            codegen_add_wasm_export(codegen, function, "main");
-        } else if (strncmp(func_decl->name, "export_", 7) == 0) {
-            // Export with the name without the prefix
-            codegen_add_wasm_export(codegen, function, func_decl->name + 7);
-        } else if (strncmp(func_decl->name, "import_", 7) == 0) {
-            // Import function - mark as external
-            LLVMSetLinkage(function, LLVMExternalLinkage);
-            // TODO: Add proper import module/name parsing
-            codegen_add_wasm_import(codegen, function, "env", func_decl->name + 7);
-        }
-        
-        // Add WebAssembly-specific function attributes
-        if (return_type && return_type->kind == TYPE_VOID) {
-            // Add no-return attribute for void functions if they don't return
-            // TODO: attach a "noreturn" enum attribute only when control-flow
-            // analysis shows the function never returns.
-        }
+        add_wasm_linkage(codegen, func_decl->name, function);
     }
-    
+    emission->function = function;
+    return true;
+}
+
+static bool create_function_info(CodeGenerator* codegen, const TypeChecker* checker, FunctionEmission* emission) {
+    const FuncDeclNode* func_decl = emission->decl;
     // The release plan finds a plain function of package main by its name in the source.
     const bool is_planned = !checker->current_package && !func_decl->receiver && !codegen->symbol_override;
-    FunctionInfo* func_info = function_info_new(is_planned ? emit_name : symbol_name, function, return_type);
-    emission->func_info = func_info;
-    if (!func_info) {
-        codegen_error(codegen, decl->pos, "Failed to create function info");
-        return 0;
+    emission->func_info = function_info_new(is_planned ? emission->emit_name : emission->symbol_name,
+                                            emission->function, emission->return_type);
+    if (!emission->func_info) {
+        codegen_error(codegen, func_decl->base.pos, "Failed to create function info");
+        return false;
     }
-    
-    func_info->is_planned = is_planned;
+    emission->func_info->is_planned = is_planned;
+    return true;
+}
+
+// Generates the function of `emission->decl`. 0 means that a step failed.
+static int emit_function(CodeGenerator* codegen, TypeChecker* checker, FunctionEmission* emission) {
+    FuncDeclNode* func_decl = emission->decl;
+
+    name_function(codegen, checker, emission);
+    if (!lower_return_type(codegen, checker, emission)) { return 0; }
+    if (!lower_param_types(codegen, checker, emission)) { return 0; }
+    if (!declare_function(codegen, checker, emission)) { return 0; }
+    if (!create_function_info(codegen, checker, emission)) { return 0; }
+    LLVMValueRef function = emission->function;
+    FunctionInfo* func_info = emission->func_info;
+    Type* return_type = emission->return_type;
+    LLVMTypeRef llvm_return_type = emission->llvm_return_type;
+    const bool is_entry_main = emission->is_entry_main;
+    const Type* func_type_info = emission->signature;
 
     // Create entry basic block
     func_info->entry_block = LLVMAppendBasicBlockInContext(codegen->context, function, "entry");
