@@ -1,0 +1,67 @@
+package grid
+
+import (
+	"strings"
+	"testing"
+)
+
+// flat gives a picture with one shade and one region.
+func flat(pixels int, region int) *Picture {
+	p := newPicture()
+	for i := 0; i < Tiles; i++ {
+		p.Pixels[i] = pixels
+		p.Region[i] = region
+	}
+	return p
+}
+
+func count(t *testing.T, frame string, part string, want int) {
+	if n := strings.Count(frame, part); n != want {
+		t.Errorf("want %d of the part %s, got %d", want, part[strings.Index(part, ";")+1:], n)
+	}
+}
+
+func TestFrame(t *testing.T) {
+	bright := string(Frame(flat(biggest, 2)))
+	if !strings.HasPrefix(bright, "\x1b[H") {
+		t.Errorf("the frame does not start at the top left")
+	}
+	count(t, bright, "\n", 24)
+	count(t, bright, "\u2580", 24*64)
+	// Each line sets a colour that does not change only one time.
+	count(t, bright, "38;2;150;90;240m", 24)
+	count(t, bright, "48;2;150;90;240m", 24)
+	count(t, string(Frame(flat(0, 2))), "38;2;18;11;30m", 24)
+}
+
+func TestFrameOfMissingTile(t *testing.T) {
+	p := flat(biggest, 4)
+	p.Pixels[0] = -1
+	frame := string(Frame(p))
+	count(t, frame, "38;2;0;0;0m", 2)      // lines 0 and 2 of the tile are upper halves
+	count(t, frame, "48;2;0;0;0m", 1)      // line 1 is a lower half
+	count(t, frame, "38;2;110;200;80m", 24) // each line comes back to the region colour
+}
+
+func TestLegend(t *testing.T) {
+	p := flat(0, 3)
+	p.Region[0] = 2
+	p.Pixels[1] = -1
+	p.Region[1] = -1
+	if got := Legend(p, false); got != "Sydney 0, Singapore 0, Frankfurt 1, New York 254, San Francisco 0" {
+		t.Errorf("got %s", got)
+	}
+}
+
+func TestLegendInColour(t *testing.T) {
+	legend := Legend(flat(0, 2), true)
+	count(t, legend, "\x1b[38;2;150;90;240mFrankfurt 256\x1b[0m", 1)
+	count(t, legend, "\x1b[0m", 5)
+}
+
+func TestDrawAlone(t *testing.T) {
+	p := DrawAlone()
+	if p.Missing() != 0 || p.Pixels[72] != 30709795752 {
+		t.Errorf("missing %d, tile 72 is %d", p.Missing(), p.Pixels[72])
+	}
+}

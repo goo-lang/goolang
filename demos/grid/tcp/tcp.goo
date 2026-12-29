@@ -49,6 +49,7 @@ type Conns struct {
 	fds  []pollFd
 	part [][]uint8 // for each peer the bytes of a message that is not complete
 	have []int     // and how many there are
+	turn int       // the peer that Next looks at first
 }
 
 // FromFds uses sockets that are already connected.
@@ -132,15 +133,19 @@ func (c *Conns) Send(peer int, msg int) {
 
 // Next gives the next event: its kind, the peer and the message. It waits at
 // most ms, and less when only a part of a message comes. One poll waits for all
-// peers, so a slow peer does not hold the others, and one CPU is sufficient.
+// peers, so a slow peer does not hold the others, and one CPU is sufficient. The
+// peers take turns, so a busy caller serves all of them.
 func (c *Conns) Next(ms int) (int, int, int) {
 	if poll(&c.fds[0], uint64(len(c.fds)), int32(ms)) <= 0 {
 		return quiet, 0, 0
 	}
-	for i := 0; i < len(c.fds); i++ {
+	first := c.turn
+	for k := 0; k < len(c.fds); k++ {
+		i := (first + k) % len(c.fds)
 		if c.fds[i].revents == 0 {
 			continue
 		}
+		c.turn = i + 1
 		// The rest of this message only. The next one stays in the kernel.
 		n := int(recv(c.fds[i].fd, &c.part[i][c.have[i]], uint64(size-c.have[i]), msgDontWait))
 		if n > 0 {
@@ -163,6 +168,17 @@ func number(b []uint8) int {
 		msg = msg | int(b[i])<<(8*i)
 	}
 	return msg
+}
+
+// Open tells how many peers are not gone.
+func (c *Conns) Open() int {
+	n := 0
+	for i := 0; i < len(c.fds); i++ {
+		if c.fds[i].fd >= 0 {
+			n++
+		}
+	}
+	return n
 }
 
 func (c *Conns) end(peer int) {

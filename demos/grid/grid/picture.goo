@@ -61,6 +61,16 @@ func Render(tile int) int {
 	return pixels
 }
 
+// DrawAlone draws each tile in this process, with no network.
+func DrawAlone() *Picture {
+	p := newPicture()
+	for i := 0; i < Tiles; i++ {
+		p.Pixels[i] = Render(i)
+		p.Region[i] = 0
+	}
+	return p
+}
+
 // at gives the shade of one pixel, or -1 when its tile is missing.
 func (p *Picture) at(x int, y int) int {
 	pixels := p.Pixels[y/3*16+x/4]

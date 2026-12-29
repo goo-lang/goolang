@@ -71,6 +71,19 @@ func TestRestAndNextInOneWrite(t *testing.T) {
 	expect(t, c, 1, 0, 8)
 }
 
+// A busy coordinator must not serve the first peers only.
+func TestPeersTakeTurns(t *testing.T) {
+	c, far := pairs(t, 3)
+	for i := 0; i < 3; i++ {
+		write(t, far[i], []uint8{1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0})
+	}
+	for msg := 1; msg < 3; msg++ {
+		for i := 0; i < 3; i++ {
+			expect(t, c, 1, i, msg)
+		}
+	}
+}
+
 // A process that dies with unread data resets its connection.
 func TestResetIsGone(t *testing.T) {
 	c, far := pairs(t, 1)
@@ -98,6 +111,9 @@ func TestGoneOnce(t *testing.T) {
 	c.Send(1, 5) // no error and no signal, although nobody can read it
 	expect(t, c, 0, 0, 0) // the part of a message
 	expect(t, c, 2, 1, 0)
+	if c.Open() != 1 {
+		t.Errorf("want 1 open connection, got %d", c.Open())
+	}
 	expect(t, c, 0, 0, 0)
 	c.Send(1, 5)
 	write(t, far[0], []uint8{3, 0, 0, 0, 0, 0, 0, 0})
