@@ -1083,8 +1083,6 @@ static ValueInfo* generate_float_bits_call(CodeGenerator* codegen, TypeChecker* 
 }
 
 #if LLVM_AVAILABLE
-static ValueInfo* lower_function_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
-                                      CallExprNode* call) {
     // Function-generics Task 10 (Part B — call rewiring): a generic call
     // site (call->type_arg_count > 0, stamped by type_check_generic_call in
     // expression_checker.c only when the callee resolves to a generic
@@ -1130,13 +1128,15 @@ static ValueInfo* lower_function_call(CodeGenerator* codegen, TypeChecker* check
     // generic-only, then comptime-only — never more than one branch can fire
     // for a given call, so `func_val` is unambiguous going into the fallback
     // below.
+static bool resolve_instance_callee(CodeGenerator* codegen, TypeChecker* checker,
+                                    const CallExprNode* call, ValueInfo** instance) {
     ValueInfo* func_val = NULL;
     IdentifierNode* gid_base = codegen_call_ident_callee(call->function);
     if (call->type_arg_count > 0 && call->comptime_value_arg_count > 0 &&
         gid_base) {
         IdentifierNode* gid = gid_base;
         Type** concrete_args = malloc(sizeof(Type*) * call->type_arg_count);
-        if (!concrete_args) return NULL;
+        if (!concrete_args) return false;
         // Same substitution discipline as the generic-only branch below:
         // when this call site sits inside an enclosing generic instance
         // currently being stamped, its own type_args are still expressed in
@@ -1172,7 +1172,7 @@ static ValueInfo* lower_function_call(CodeGenerator* codegen, TypeChecker* check
     } else if (call->type_arg_count > 0 && gid_base) {
         IdentifierNode* gid = gid_base;
         Type** concrete_args = malloc(sizeof(Type*) * call->type_arg_count);
-        if (!concrete_args) return NULL;
+        if (!concrete_args) return false;
         for (size_t i = 0; i < call->type_arg_count; i++) {
             concrete_args[i] = type_substitute(call->type_args[i],
                 codegen->active_subst, codegen->active_subst_n);
@@ -1221,6 +1221,16 @@ static ValueInfo* lower_function_call(CodeGenerator* codegen, TypeChecker* check
             Variable* cvar = type_checker_lookup_variable(checker, cid->name);
             func_val = value_info_new(cid->name, inst, cvar ? cvar->type : NULL);
         }
+    }
+    *instance = func_val;
+    return true;
+}
+
+static ValueInfo* lower_function_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                      CallExprNode* call) {
+    ValueInfo* func_val = NULL;
+    if (!resolve_instance_callee(codegen, checker, call, &func_val)) {
+        return NULL;
     }
 
     if (!func_val) {
