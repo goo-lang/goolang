@@ -1882,6 +1882,8 @@ int codegen_predeclare_functions(CodeGenerator* codegen, TypeChecker* checker, A
 // them on each path.
 typedef struct {
     FuncDeclNode* decl;
+    const char* emit_name;    // the name in the checker: the bare name or `T__m`
+    const char* symbol_name;  // the name in the LLVM module
     char* mangled;      // `T__m` of a method
     char* pkg_mangled;  // `goo_pkg__<path>__...`
     LLVMTypeRef* param_types;
@@ -1896,38 +1898,36 @@ static void function_emission_release(FunctionEmission* emission) {
     function_info_free(emission->func_info);
 }
 
-// Generates the function of `emission->decl`. 0 means that a step failed.
-static int emit_function(CodeGenerator* codegen, TypeChecker* checker, FunctionEmission* emission) {
+// A method is emitted as an ordinary function under its mangled name "T__m"
+// (matching the type checker's registration). The receiver is params[0]
+// (spliced by the parser), so the parameter binding handles it with no
+// special-casing. `emit_name` is the LLVM/symbol name; decl->name stays the
+// bare method name for diagnostics.
+//
+// stdlib Phase 0 (Task 4): a non-main package's top-level functions (plain
+// AND methods) are emitted under a mangled symbol `goo_pkg__<path>__<base>`
+// so they never collide with main's names in the shared module. For the main
+// package (checker->current_package == NULL), see codegen_symbol_name. `emit_name`
+// (the bare function name, or the method-mangled `T__m`) stays the type-checker
+// lookup key; only the LLVM SYMBOL name is package-prefixed. Using emit_name
+// as the base means methods are prefixed too (fixes the earlier gap where a
+// package method emitted under the bare `T__m` and collided with main).
+static void name_function(const CodeGenerator* codegen, TypeChecker* checker, FunctionEmission* emission) {
     FuncDeclNode* func_decl = emission->decl;
-    ASTNode* decl = &func_decl->base;
-
-    // A method is emitted as an ordinary function under its mangled name
-    // "T__m" (matching the type checker's registration). The receiver is
-    // params[0] (spliced by the parser), so the param-binding loop below
-    // handles it with no special-casing. `emit_name` is the LLVM/symbol
-    // name; func_decl->name stays the bare method name for diagnostics.
-    const char* emit_name = func_decl->name;
+    emission->emit_name = func_decl->name;
     if (func_decl->receiver) {
         VarDeclNode* recv = (VarDeclNode*)func_decl->receiver;
         Type* recv_type = recv->type ? type_from_ast(checker, recv->type) : NULL;
         const char* tn = type_receiver_name(recv_type);
         if (tn) {
             emission->mangled = type_method_mangled_name(tn, func_decl->name);
-            if (emission->mangled) { emit_name = emission->mangled; }
+            if (emission->mangled) { emission->emit_name = emission->mangled; }
         }
     }
 
-    // stdlib Phase 0 (Task 4): a non-main package's top-level functions (plain
-    // AND methods) are emitted under a mangled symbol `goo_pkg__<path>__<base>`
-    // so they never collide with main's names in the shared module. For the main
-    // package (checker->current_package == NULL), see codegen_symbol_name. `emit_name` (the bare
-    // function name, or the method-mangled `T__m`) stays the type-checker lookup
-    // key below; only the LLVM SYMBOL name is package-prefixed. Using emit_name
-    // as the base means methods are prefixed too (fixes the earlier gap where a
-    // package method emitted under the bare `T__m` and collided with main).
-    const char* symbol_name = emit_name;
-    emission->pkg_mangled = function_symbol_name(codegen, checker, func_decl, emit_name);
-    if (emission->pkg_mangled) { symbol_name = emission->pkg_mangled; }
+    emission->symbol_name = emission->emit_name;
+    emission->pkg_mangled = function_symbol_name(codegen, checker, func_decl, emission->emit_name);
+    if (emission->pkg_mangled) { emission->symbol_name = emission->pkg_mangled; }
     // Function-generics Task 9: a monomorphized instance overrides whatever
     // symbol name was just computed with its mangled instance name (e.g.
     // `Id__int64`) — installed by codegen_generate_function_instance
@@ -1937,7 +1937,17 @@ static int emit_function(CodeGenerator* codegen, TypeChecker* checker, FunctionE
     // itself is untouched, so the type-checker lookup of the signature (which must
     // still find the TEMPLATE's Variable, carrying its TYPE_PARAM-bearing
     // signature) keys on the ordinary bare/method name as usual.
-    if (codegen->symbol_override) symbol_name = codegen->symbol_override;
+    if (codegen->symbol_override) { emission->symbol_name = codegen->symbol_override; }
+}
+
+// Generates the function of `emission->decl`. 0 means that a step failed.
+static int emit_function(CodeGenerator* codegen, TypeChecker* checker, FunctionEmission* emission) {
+    FuncDeclNode* func_decl = emission->decl;
+    ASTNode* decl = &func_decl->base;
+
+    name_function(codegen, checker, emission);
+    const char* emit_name = emission->emit_name;
+    const char* symbol_name = emission->symbol_name;
 
     // Get function type from AST
     Type* return_type = NULL;
