@@ -3,6 +3,11 @@
 **A normal test passes, the simulator finds the lost tile in seconds, and one
 seed shows the same failure again each time.**
 
+![The live picture, the lost tile in the simulator, its replay and the repair](demo.gif)
+
+The recording shows real runs with the first 100 seeds (2026-12-29). `demo.tape`
+makes it again.
+
 A coordinator gives the 256 tiles of a picture to five workers. A worker that is
 silent for too long loses its tile to another worker. The coordinator has a bug
 that is common in such programs, and it is one line long.
