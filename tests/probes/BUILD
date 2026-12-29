@@ -748,7 +748,7 @@ goo_valgrind_probe(
 # arena-goto fix (2026-07-09): arena_goto_probe added to this list purely
 # for arena-valgrind-probe's UAF/double-free gate below — a regression
 # fence for "goto backward into an arena{} block double-frees" (a fixed
-# arena depth off-by-one in codegen_emit_arena_frees_to_depth,
+# arena depth off-by-one in scope_exit_free_arenas_to_depth,
 # statement_codegen.c, would show up here as an invalid free/UAF even
 # though the probe's own output would still happen to look right). NOT a
 # meaningful addition to arena-rss-probe's PROBES list (scripts/

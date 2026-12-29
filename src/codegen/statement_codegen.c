@@ -41,11 +41,11 @@ void type_checker_declare_synthetic(TypeChecker* checker, const char* name, Type
 
 // Arena-regions early-exit free: defined below, used by the break/continue
 // arms of codegen_generate_statement above its definition.
-static void codegen_emit_arena_frees(CodeGenerator* codegen, int min_loop_depth);
+static void scope_exit_free_arenas(CodeGenerator* codegen, int min_loop_depth);
 
 // arena-goto fix: defined below, used by the AST_GOTO_STMT arm of
 // codegen_generate_statement above its definition.
-static void codegen_emit_arena_frees_to_depth(CodeGenerator* codegen, int target_arena_depth);
+static void scope_exit_free_arenas_to_depth(CodeGenerator* codegen, int target_arena_depth);
 
 #endif
 
@@ -675,7 +675,7 @@ static int generate_statement(CodeGenerator* codegen, TypeChecker* checker, ASTN
             // Free the arenas pushed INSIDE the loop we are breaking out of
             // (arena_loop_depth >= this loop's depth), before the branch — an
             // enclosing-loop arena (shallower depth) is left alive.
-            codegen_emit_arena_frees(codegen, codegen->cfctx.loop_depth);
+            scope_exit_free_arenas(codegen, codegen->cfctx.loop_depth);
             codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
             codegen_emit_map_iter_ends(codegen, innermost, NULL);
             LLVMBuildBr(codegen->builder, codegen->cfctx.loop_break_bb[innermost]);
@@ -693,7 +693,7 @@ static int generate_statement(CodeGenerator* codegen, TypeChecker* checker, ASTN
             }
             // Free the arenas pushed inside this loop iteration before jumping
             // to the loop post/condition; the next iteration re-creates them.
-            codegen_emit_arena_frees(codegen, codegen->cfctx.loop_depth);
+            scope_exit_free_arenas(codegen, codegen->cfctx.loop_depth);
             codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
             LLVMBuildBr(codegen->builder, codegen->cfctx.loop_continue_bb[codegen->cfctx.loop_depth - 1]);
             codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.continue"));
@@ -715,7 +715,7 @@ static int generate_statement(CodeGenerator* codegen, TypeChecker* checker, ASTN
             // formula as bare `break` (which passes loop_depth, i.e. the
             // target-plus-one for the innermost frame); generalized to
             // target+1 for an arbitrary enclosing frame.
-            codegen_emit_arena_frees(codegen, target + 1);
+            scope_exit_free_arenas(codegen, target + 1);
             codegen_emit_loop_scope_releases(codegen, target + 1);
             codegen_emit_map_iter_ends(codegen, target, NULL);
             LLVMBuildBr(codegen->builder, codegen->cfctx.loop_break_bb[target]);
@@ -734,7 +734,7 @@ static int generate_statement(CodeGenerator* codegen, TypeChecker* checker, ASTN
                 codegen_error(codegen, stmt->pos, "label '%s' not defined or not enclosing", cl->label);
                 return 0;
             }
-            codegen_emit_arena_frees(codegen, target + 1);
+            scope_exit_free_arenas(codegen, target + 1);
             codegen_emit_loop_scope_releases(codegen, target + 1);
             // `continue L` keeps loop L, and so its iterator, alive. A plain
             // `continue` above ends nothing for the same reason.
@@ -776,7 +776,7 @@ static int generate_statement(CodeGenerator* codegen, TypeChecker* checker, ASTN
                     }
                 }
             }
-            codegen_emit_arena_frees_to_depth(codegen, target_arena_depth);
+            scope_exit_free_arenas_to_depth(codegen, target_arena_depth);
             // A `goto` leaving a loop releases every loop-scoped local at or
             // inside the innermost scope it departs.
             //
@@ -3041,7 +3041,7 @@ int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNo
 // modify arena_depth/arena_loop_depth — the arena_stmt still owns each pop, and
 // the terminated-block guard in codegen_generate_arena_stmt keeps any exit path
 // from also taking the fall-through free (so no arena is freed twice).
-static void codegen_emit_arena_frees(CodeGenerator* codegen, int min_loop_depth) {
+static void scope_exit_free_arenas(CodeGenerator* codegen, int min_loop_depth) {
 #if LLVM_AVAILABLE
     if (!codegen || codegen->arena_depth <= 0) return;
     LLVMContextRef ctx = codegen->context;
@@ -3063,7 +3063,7 @@ static void codegen_emit_arena_frees(CodeGenerator* codegen, int min_loop_depth)
 // emit goo_arena_free for every arena at codegen->arena_stack index
 // target_arena_depth..arena_depth-1 (innermost first) — i.e. every arena
 // pushed AFTER the goto's target label's own arena-nesting depth. Unlike
-// codegen_emit_arena_frees above (loop-depth-keyed, for break/continue's
+// scope_exit_free_arenas above (loop-depth-keyed, for break/continue's
 // "which loop am I exiting" question), a `goto` has no loop relationship
 // to its target — only arena LEXICAL nesting (codegen->arena_stack's
 // actual push order, which for this single-pass recursive-descent codegen
@@ -3074,7 +3074,7 @@ static void codegen_emit_arena_frees(CodeGenerator* codegen, int min_loop_depth)
 // type-check case, type_checker.c's "goto into arena block is not
 // supported" diagnostic) — this function trusts that and does not
 // re-validate arena identity, only the depth bound.
-static void codegen_emit_arena_frees_to_depth(CodeGenerator* codegen, int target_arena_depth) {
+static void scope_exit_free_arenas_to_depth(CodeGenerator* codegen, int target_arena_depth) {
 #if LLVM_AVAILABLE
     if (!codegen || target_arena_depth < 0 || codegen->arena_depth <= target_arena_depth) return;
     LLVMContextRef ctx = codegen->context;
@@ -3241,7 +3241,7 @@ static void emit_deferred_calls_only(CodeGenerator* codegen) {
     // arenas and the ordering is immaterial for correctness. Runs on every
     // exit path; a no-op when no arena is active (arena_depth == 0). A return
     // exits the whole function, so it frees ALL active arenas (min_loop_depth 0).
-    codegen_emit_arena_frees(codegen, 0);
+    scope_exit_free_arenas(codegen, 0);
     FunctionInfo* fi = codegen->current_function_info;
     if (!fi) return;
 
