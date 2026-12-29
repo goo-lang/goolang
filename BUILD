@@ -58,6 +58,17 @@ exports_files(["docs/GO_SPEC_CONFORMANCE.md"])
 # The runbook that stencil-race-runbook-probe checks for its section headings.
 exports_files(["docs/lanes-race-runbook.md"])
 
+# The documents that scripts/package_toolchain.sh puts into a release package.
+filegroup(
+    name = "release_docs",
+    srcs = [
+        "LICENSE",
+        "//third_party/licenses:texts",
+        "//tools/release:README.md",
+    ],
+    visibility = ["//tests/probes:__pkg__"],
+)
+
 # Task 14 needs whole-directory reads as sh_test data.
 #
 # THERE IS NO //:c_sources, and there cannot be one from here. A glob does not
@@ -318,6 +329,7 @@ test_suite(
         "//tests/probes:goostd_quantum_test_probe",
         "//tests/probes:gpu_kernel_reject_probe",
         "//tests/probes:gpu_kernel_reject_selftest",
+        "//tests/probes:grid_live_probe",
         "//tests/probes:guard_probe",
         "//tests/probes:heap_growth_selftest",
         "//tests/probes:hermetic_link_probe",
@@ -419,6 +431,7 @@ test_suite(
         "//tests/probes:sim_far_probe",
         "//tests/probes:sim_fault_probe",
         "//tests/probes:sim_false_deadlock_selftest",
+        "//tests/probes:sim_grid_demo_probe",
         "//tests/probes:sim_quantum_hash_probe",
         "//tests/probes:sim_quantum_kernel_probe",
         "//tests/probes:sim_quantum_machine_probe",
@@ -491,6 +504,8 @@ test_suite(
         "//tests/unit:qsim_test",
         "//tools:gen_probe_targets_test",
         "//tools:family_ci_test",
+        "//tools:function_length_selftest",
+        "//tools:function_length_test",
         "//tools:go_compare_test",
         "//tools:host_fingerprint_gate",
         "//tools:module_borders_selftest",

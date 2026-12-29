@@ -188,6 +188,30 @@ sh_test(
     args = ["--self-test"],
 )
 
+# No C function of //src may be longer than 100 lines of code. The known long ones are in a list, and
+# each of them can only become shorter.
+sh_test(
+    name = "function_length_test",
+    size = "small",
+    srcs = ["function_length.py"],
+    args = [
+        "--known",
+        "$(rootpath function_length_known.tsv)",
+        "$(rootpaths //tests/probes:src_probe_sources)",
+    ],
+    data = [
+        "function_length_known.tsv",
+        "//tests/probes:src_probe_sources",
+    ],
+)
+
+sh_test(
+    name = "function_length_selftest",
+    size = "small",
+    srcs = ["function_length.py"],
+    args = ["--self-test"],
+)
+
 # Self-test of tools/verdict_compare.py (plan Task 11, rulings R187-R189). The
 # fixtures are trimmed copies of real build event files of
 # `bazel test --build_event_json_file`. Same style as gen_probe_targets_test:

@@ -114,7 +114,13 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
         codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Module verification failed");
         return 0;
     }
-    
+    // An import brings a whole package. Without -O, the machine code of its unused functions
+    // took more than half of the compile time of a small program. --emit-llvm does not come
+    // here, because the IR text of a build without -O shows the module as codegen made it.
+    if (!codegen_remove_unused(codegen)) {
+        return 0;
+    }
+
     if (!codegen->target_machine) {
         codegen->target_machine = backend_create_target_machine(codegen, backend_level(codegen->opt_level));
         if (!codegen->target_machine) {
@@ -130,11 +136,9 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
     }
     sprintf(object_filename, "%s.o", filename);
 
-    // Defensive backstop, not a live gate today: the verify at this
-    // function's entry already rejects any verifier-visible IR, and nothing
-    // mutates the module between there and here, so this second check can only
-    // fire if a future refactor removes/reorders the entry check or adds IR
-    // mutation in between. Know its limits either way: LLVMVerifyModule accepts some
+    // Defensive backstop: the verify at this function's entry already rejects any
+    // verifier-visible IR, and only codegen_remove_unused changes the module
+    // between there and here. Know its limits: LLVMVerifyModule accepts some
     // shapes that still crash SelectionDAG — the error-union-of-nullable
     // (!?T) module SIGILLs in llvm::EVT::getExtendedSizeInBits despite
     // verifying clean. That class is closed upstream by the type checker's
