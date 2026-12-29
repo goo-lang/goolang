@@ -1076,6 +1076,13 @@ SRC_PROBE_SOURCES = [
     "//:src_orphan_sources",
 ]
 
+# The same files for //tools:function_length_test.
+filegroup(
+    name = "src_probe_sources",
+    srcs = SRC_PROBE_SOURCES,
+    visibility = ["//tools:__pkg__"],
+)
+
 # ARC header-feasibility audit rider: only goo_alloc/goo_realloc/goo_free may
 # name a libc allocator, and no bare strdup may appear anywhere in src/. Pure
 # source scan, no compiler needed.

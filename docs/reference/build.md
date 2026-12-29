@@ -227,6 +227,17 @@ checker's diagnostic strings live in `catalogue/diagnostics.tsv`, kept
 equal to the source by `//tests/probes:diagnostics_drift_probe`, because the Haskell
 front end matches reject fixtures on verbatim stderr text.
 
+## Length of functions
+
+`//tools:function_length_test` refuses a C function of `src/` with more than 100 lines of code. A
+line with only a comment does not count. `tools/function_length_known.tsv` lists the functions that
+were longer when the gate arrived, each with a ceiling that can only go down. When the gate is red:
+
+- **A new long function**: give each step its own function. Do not add a row.
+- **A function above its ceiling**: move one step of it to its own function.
+- **A ceiling that is too high, or a row that is not necessary**: print the new list with
+  `python3 -I tools/function_length.py --known tools/function_length_known.tsv --tighten $(git ls-files 'src/*.c')`.
+
 ## Module borders
 
 One Bazel target of `//src` is one module, and its `deps` name the modules that it calls. Three
