@@ -328,8 +328,9 @@ LLVMValueRef binary_op_signed_divrem(CodeGenerator* codegen, LLVMValueRef left,
 }
 
 // T3 (P2.5): widen the narrower of an int/float pair to match the wider —
-// the same widen-narrower-to-wider rule codegen_binary_op_on (expression_codegen.c)
-// applies to its two operands, but standalone: the nullable-equality path
+// the same widen-narrower-to-wider rule codegen_widen_operands
+// (expression_codegen.c) applies to its two operands, but standalone: the
+// nullable-equality path
 // extracts its operands from struct fields (a payload) rather than the
 // plain evaluated-expression shape that inline logic operates on, so it
 // can't be reused directly. Signedness for each side comes from its own
@@ -357,8 +358,8 @@ void binary_op_widen_narrower(CodeGenerator* codegen,
 }
 
 // T3 (P2.5): compare two already-extracted payload values for equality per
-// their Goo kind, mirroring the scalar arms of the TOKEN_EQ case in the
-// switch of codegen_binary_op_on (int ICmp, float FCmp, bool ICmp, string via
+// their Goo kind, mirroring the scalar arms of codegen_binary_equal
+// (int ICmp, float FCmp, bool ICmp, string via
 // goo_string_eq, pointer ICmp) — duplicated in miniature here because this
 // call site needs a single i1 "payload equal" answer BEFORE it can combine
 // it with the tag comparison, rather than falling out of the switch's own

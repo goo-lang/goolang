@@ -2641,6 +2641,1051 @@ static bool error_arm_is_fresh_message(const ASTNode* value) {
 }
 #endif
 
+#if LLVM_AVAILABLE
+// Returns the declared type that type_node has in this comptime instance, or
+// NULL after a message.
+static Type* annotated_instance_type(CodeGenerator* codegen, TypeChecker* checker,
+                                     const ASTNode* decl, ASTNode* type_node) {
+    Type* fresh = type_from_ast(checker, type_node);
+    // Fix round 3 (minor 3): a failed re-derivation is a HARD
+    // codegen failure, not a fall-back to the placeholder type.
+    // type_from_ast already emitted the real, positioned diagnostic
+    // (e.g. "array length must be non-negative" for a negative
+    // comptime instance value) — but on the CHECKER's error counter,
+    // which codegen success doesn't consult; continuing with the
+    // placeholder previously emitted a placeholder-sized binary
+    // with exit 0 despite the printed error.
+    if (!fresh) {
+        codegen_error(codegen, decl->pos,
+            "cannot instantiate declared type for this comptime instance");
+        return NULL;
+    }
+    return fresh;
+}
+
+// Returns the type that an inferred declaration has in this comptime instance,
+// or NULL after a message.
+//
+// Fix round 5 (C-r4): an INFERRED declaration (`c := a`) has no
+// AST type node anywhere — neither an annotation nor an
+// array-literal RHS — so without this step
+// `c`'s alloca silently kept the template-cached PLACEHOLDER
+// type while `a` (already re-derived) carried the real length:
+// compiled clean, bounds-panicked at runtime on the first
+// c[1] access. Resolve the RHS expression's type against the
+// mirror scope instead: an identifier RHS resolves to the
+// mirror Variable's already-re-derived type, and a general
+// expression re-checks against the same instance-bound scope
+// (the established codegen re-invocation pattern). Chained
+// inference (`d := c`) works because each fixed decl registers
+// its mirror Variable and ValueInfo with the re-derived type.
+// Scoped to single-name decls (multi-name destructures
+// never bind a whole comptime-length array to one name — their
+// node_type is a struct/error-union, which the contains-array
+// gate of the caller already filters out; the guard is belt and
+// braces). Same hard-fail contract as the annotation branch:
+// never fall back to the placeholder.
+static Type* inferred_instance_type(CodeGenerator* codegen, TypeChecker* checker,
+                                      ASTNode* decl) {
+    VarDeclNode* var_decl = (VarDeclNode*)decl;
+    Type* fresh = type_check_expression(checker, var_decl->values);
+    if (!fresh || !goo_type_contains_array(fresh)) {
+        codegen_error(codegen, decl->pos,
+            "cannot resolve inferred type for this comptime instance");
+        return NULL;
+    }
+    return fresh;
+}
+
+// Returns the type of the declaration in the function that codegen emits now:
+// var_type itself, or a new one in a comptime instance. NULL means that a
+// message was given.
+//
+// Comptime value params Task 3 (generalized in fix round 2): `decl->
+// node_type` was resolved ONCE during the template body-check pass
+// (type_check_function_decl), with any comptime parameter bound to
+// Step 3's PLACEHOLDER value — so an array length depending on it
+// (`var buf [n]int`, `var m [2][n]int`, `buf := [n]int{}`) is baked
+// into this cached Type with the placeholder, shared by every
+// monomorphized instance of this function since they all codegen from
+// the SAME template AST node (this exact VarDeclNode). Whenever a
+// comptime instance is active (active_comptime_value_n > 0 — set by
+// codegen_generate_comptime_function_instance, monomorphize.c, which
+// rebinds each comptime param's mirror Variable to THIS instance's
+// concrete value in codegen_generate_function_decl's param loop, before
+// the body is walked), re-derive the FULL declared type fresh from its
+// AST type node via type_from_ast against the checker's CURRENT scope:
+// its AST_ARRAY_TYPE case folds every length (at every nesting depth)
+// with goo_fold_const_int_ctx, which now resolves the comptime param to
+// this instance's literal. This is the array-length analogue of
+// codegen_type_to_llvm's TYPE_PARAM substitution (type_mapping.c),
+// which re-resolves a generic template's types per instance for the
+// exact same "one shared cached Type, many instances" reason. Round 1's
+// narrower version rebuilt only the OUTERMOST length of an explicit
+// `[expr]elem` annotation — `var m [2][n]int` kept its placeholder
+// INNER length and `buf := [n]int{}` (no annotation; the type rides on
+// the literal, handled in codegen_generate_array_lit) got nothing, both
+// compiling clean and then bounds-panicking at runtime. Gated (fix
+// round 6, C-r5) on the cached type containing a comptime_length-FLAGGED
+// array (goo_type_contains_comptime_array) — NOT just any array: an
+// unflagged array's template resolution was never placeholder-tainted
+// (its length doesn't reference the comptime param), and re-deriving it
+// here against the MIRROR scope split-brained under a block-local
+// `const n = 3` shadowing the param — the checker had resolved the
+// shadow, the mirror-scope re-derivation resolved the PARAM (the mirror
+// pre-registers params before any body statement, so at re-derivation
+// time the shadow may not even exist yet in the mirror chain). A
+// flagged array's length references the param by construction, so its
+// mirror-scope resolution is exactly right. The new type goes only to
+// the caller's local, never to decl->node_type: the template node is shared
+// across instances.
+static Type* comptime_instance_var_type(CodeGenerator* codegen, TypeChecker* checker,
+                                        ASTNode* decl, Type* var_type) {
+    if (codegen->active_comptime_value_n == 0 || !goo_type_contains_comptime_array(var_type)) {
+        return var_type;
+    }
+    VarDeclNode* var_decl = (VarDeclNode*)decl;
+    ASTNode* type_node = var_decl->type;
+    // Short decl with the type riding on an array literal
+    // (`buf := [n]int{}`): re-derive from the literal's own type node.
+    if (!type_node && var_decl->values &&
+        var_decl->values->type == AST_ARRAY_LITERAL) {
+        type_node = ((ArrayLitNode*)var_decl->values)->array_type;
+    }
+    if (type_node) {
+        return annotated_instance_type(codegen, checker, decl, type_node);
+    }
+    if (var_decl->values && var_decl->name_count == 1) {
+        return inferred_instance_type(codegen, checker, decl);
+    }
+    return var_type;
+}
+#endif
+
+#if LLVM_AVAILABLE
+// One variable declaration while codegen emits it. type is the type in this
+// function instance, which can differ from decl->node_type.
+typedef struct {
+    ASTNode* decl;
+    VarDeclNode* node;
+    Type* type;
+} VarDeclSite;
+
+// name0 of `n, err := <!T>` = unwrapped value arm (mirrors catch/try:
+// ExtractValue 1 then 0).
+static void bind_error_union_value(CodeGenerator* codegen, TypeChecker* checker,
+                                   const VarDeclSite* site, ValueInfo* rhs,
+                                   LLVMValueRef is_error) {
+    VarDeclNode* var_decl = site->node;
+    Type* value_type = site->type->data.error_union.value_type;
+    const char* nm0 = var_decl->names[0];
+    LLVMValueRef value = codegen_error_union_get_value(codegen, rhs->llvm_value);
+    LLVMTypeRef value_llvm = codegen_type_to_llvm(codegen, value_type);
+    // Go semantics: name0 is the zero value when the union holds an error.
+    // The error arm leaves the value slot undef (the error constructor only
+    // writes the error slot), so `n, err := Atoi("bad")` must read 0 for n,
+    // not poison. select(is_error, zero(T), value) — mirrors the err_ptr
+    // select of name1 and the spec's preferred form for the value arm.
+    value = LLVMBuildSelect(codegen->builder, is_error,
+        LLVMConstNull(value_llvm), value, "val_zero_on_err");
+    // Closures Task 2: is_captured is a single flag on the shared
+    // VarDeclNode covering both destructured names — if EITHER n or err
+    // is captured, promote both (safe over-promotion via the same
+    // uniformity trick; see codegen_alloc_local_promoted).
+    LLVMValueRef val_alloca = codegen_alloc_local_promoted(codegen, value_llvm, nm0, var_decl->is_captured);
+    LLVMBuildStore(codegen->builder, value, val_alloca);
+    ValueInfo* vi0 = value_info_new(nm0, val_alloca, value_type);
+    vi0->is_lvalue = 1;
+    vi0->is_initialized = 1;
+    vscope_add(codegen, vi0);
+    Variable* tv0 = variable_new(nm0, value_type, site->decl->pos);
+    if (tv0) {
+        tv0->is_initialized = 1;
+        tv0->decl_node = (struct ASTNode*)var_decl;  // Closures Task 2
+        scope_add_variable(checker->current_scope, tv0);
+    }
+}
+
+// The error now holds a copy of the message, so release a fresh one. A NULL
+// release plan is the GOO_ARC_RELEASE=0 kill switch, which emits no release
+// at all.
+static void release_boxed_message(CodeGenerator* codegen, const VarDeclSite* site,
+                                  LLVMValueRef arm) {
+    if (!codegen->release_plan || !error_arm_is_fresh_message(site->node->values)) {
+        return;
+    }
+    LLVMTypeRef i8pt = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
+    LLVMTypeRef rel_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context), &i8pt, 1, 0);
+    LLVMValueRef rel_fn = LLVMGetNamedFunction(codegen->module, "goo_release");
+    if (!rel_fn) {
+        rel_fn = LLVMAddFunction(codegen->module, "goo_release", rel_ty);
+    }
+    GOO_ASSERT(rel_fn != NULL);  // the call needs the callee
+    // Field 0 is the data pointer only of the {data, length} string
+    // shape that default_arm promised; anything else is a bug here.
+    GOO_ASSERT(LLVMGetTypeKind(LLVMTypeOf(arm)) == LLVMStructTypeKind);
+    LLVMValueRef msg_data = LLVMBuildExtractValue(codegen->builder, arm, 0, "err.msg.data");
+    LLVMBuildCall2(codegen->builder, rel_ty, rel_fn, &msg_data, 1, "");
+}
+
+// Returns the i8* handle of the error arm of the union, or NULL after a
+// message. Codegen is in the block that runs only for an error.
+//
+// Box the arm only when it is string-shaped (goo_string_t {i8*, i64}).
+// That's true both when error_type == NULL (falls back to the default
+// TYPE_STRING, per codegen_get_error_union_type/type_mapping.c:272-277)
+// AND when error_type is explicitly the builtin TYPE_STRING — which is
+// what strconv.Atoi's `!int` return actually carries (expression_checker.c
+// ~1243: `type_error_union(int_t, err_t)` with err_t = builtin TYPE_STRING,
+// not NULL). Checking only `== NULL` misclassifies that real case as
+// "non-default" and segfaults destructure_error_msg_probe (the marker
+// path replaces the boxed message, so .Error() dereferences inttoptr(1)
+// as if it were a goo_error). A genuinely non-string explicit error arm
+// (e.g. a custom !T error type — not constructible in current v1 syntax)
+// isn't a goo_string, so codegen_error_union_get_error/goo_error_from_string
+// would build invalid IR for it; keep a non-null marker instead (spec
+// Task 5's promised degradation): `err != nil` still holds, .Error()
+// yields "" (no message).
+static LLVMValueRef box_error_arm(CodeGenerator* codegen, const VarDeclSite* site,
+                                  ValueInfo* rhs) {
+    Type* err_arm_type = site->type->data.error_union.error_type;
+    int default_arm = (err_arm_type == NULL) || (err_arm_type->kind == TYPE_STRING);
+    if (!default_arm) {
+        // Explicit non-string error arm: not goo_string, can't box a message in v1.
+        // Keep a non-null marker so `err != nil` holds; .Error() yields "" (no message).
+        LLVMTypeRef i8pt = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
+        return LLVMBuildIntToPtr(codegen->builder,
+            LLVMConstInt(LLVMInt64TypeInContext(codegen->context), 1, 0), i8pt, "err_marker");
+    }
+    LLVMValueRef arm = codegen_error_union_get_error(codegen, rhs->llvm_value);
+    LLVMValueRef from_str = LLVMGetNamedFunction(codegen->module, "goo_error_from_string");
+    if (!from_str) {
+        codegen_error(codegen, site->decl->pos, "goo_error_from_string not found in module");
+        return NULL;
+    }
+    LLVMValueRef fargs[] = { arm };
+    LLVMValueRef boxed = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(from_str),
+                                        from_str, fargs, 1, "err.boxed");
+    release_boxed_message(codegen, site, arm);
+    return boxed;
+}
+
+// Returns the pointer that `err` holds: null, or the boxed message when
+// is_error. NULL means that a message was given.
+static LLVMValueRef build_error_pointer(CodeGenerator* codegen, const VarDeclSite* site,
+                                        ValueInfo* rhs, LLVMValueRef is_error) {
+    LLVMTypeRef i8pt = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
+
+    // Branch: box the union's goo_string error arm only when is_error (keeps the
+    // common success path allocation-free). PHI the resulting i8* handle.
+    LLVMValueRef fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(codegen->builder));
+    LLVMBasicBlockRef box_bb   = LLVMAppendBasicBlockInContext(codegen->context, fn, "err.box");
+    LLVMBasicBlockRef merge_bb = LLVMAppendBasicBlockInContext(codegen->context, fn, "err.box.merge");
+    LLVMBasicBlockRef entry_bb = LLVMGetInsertBlock(codegen->builder);
+    LLVMBuildCondBr(codegen->builder, is_error, box_bb, merge_bb);
+
+    codegen_set_insert_point(codegen, box_bb);
+    LLVMValueRef boxed = box_error_arm(codegen, site, rhs);
+    if (!boxed) {
+        return NULL;
+    }
+    LLVMBuildBr(codegen->builder, merge_bb);
+    LLVMBasicBlockRef box_exit = LLVMGetInsertBlock(codegen->builder);
+
+    // merge_bb: PHI null (success) vs boxed (error).
+    codegen_set_insert_point(codegen, merge_bb);
+    LLVMValueRef err_ptr = LLVMBuildPhi(codegen->builder, i8pt, "err_ptr");
+    LLVMValueRef null_ptr = LLVMConstNull(i8pt);
+    LLVMAddIncoming(err_ptr, &null_ptr, &entry_bb, 1);
+    LLVMAddIncoming(err_ptr, &boxed, &box_exit, 1);
+    return err_ptr;
+}
+
+// name1 of `n, err := <!T>` = ?error {i1 has_value, i8*}. nil ⟺ !is_error, so
+// the has_value flag IS is_error, and `err != nil` (which lowers to
+// has_value) is true exactly when is_error is true. Returns 0 after a message.
+static int bind_error_union_error(CodeGenerator* codegen, TypeChecker* checker,
+                                  const VarDeclSite* site, ValueInfo* rhs,
+                                  LLVMValueRef is_error) {
+    VarDeclNode* var_decl = site->node;
+    const char* nm1 = var_decl->names[1];
+    Type* err_type = type_checker_error_type(checker);
+    LLVMTypeRef err_llvm = codegen_type_to_llvm(codegen, err_type);
+    LLVMValueRef err_ptr = build_error_pointer(codegen, site, rhs, is_error);
+    if (!err_ptr) {
+        return 0;
+    }
+
+    LLVMValueRef err_val = LLVMGetUndef(err_llvm);
+    err_val = LLVMBuildInsertValue(codegen->builder, err_val, is_error, 0, "err.has_value");
+    err_val = LLVMBuildInsertValue(codegen->builder, err_val, err_ptr, 1, "err.ptr");
+    LLVMValueRef err_alloca = codegen_alloc_local_promoted(codegen, err_llvm, nm1, var_decl->is_captured);
+    LLVMBuildStore(codegen->builder, err_val, err_alloca);
+    ValueInfo* vi1 = value_info_new(nm1, err_alloca, err_type);
+    vi1->is_lvalue = 1;
+    vi1->is_initialized = 1;
+    vscope_add(codegen, vi1);
+    Variable* tv1 = variable_new(nm1, err_type, site->decl->pos);
+    if (tv1) {
+        tv1->is_initialized = 1;
+        tv1->decl_node = (struct ASTNode*)var_decl;  // Closures Task 2
+        scope_add_variable(checker->current_scope, tv1);
+    }
+    return 1;
+}
+
+// Go-style error-union destructure `n, err := <!T>` — evaluate the !T
+// once, then bind name0 to the unwrapped value arm and name1 to a `?error`
+// ({i1 has_value, i8*}) that is nil exactly when the union holds no error.
+// Must run before the generic struct-destructure: a !T is a 2-field
+// {i1 is_error, union} aggregate, and ExtractValue'ing its raw fields would
+// hand the is_error flag to name0 and the union payload to name1.
+static bool check_error_union_destructure(CodeGenerator* codegen, TypeChecker* checker,
+                                          const VarDeclSite* site, int* result) {
+    VarDeclNode* var_decl = site->node;
+    if (var_decl->name_count != 2 || !var_decl->is_short_decl ||
+        site->type->kind != TYPE_ERROR_UNION || !var_decl->values) {
+        return false;
+    }
+    ValueInfo* rhs = codegen_generate_expression(codegen, checker, var_decl->values);
+    if (!rhs) {
+        codegen_error(codegen, site->decl->pos, "Failed to generate !T destructure RHS");
+        *result = 0;
+        return true;
+    }
+
+    // is_error flag (struct index 0) drives both the value arm and the
+    // ?error nil polarity.
+    LLVMValueRef is_error = codegen_error_union_is_error(codegen, rhs->llvm_value);
+    bind_error_union_value(codegen, checker, site, rhs, is_error);
+    *result = bind_error_union_error(codegen, checker, site, rhs, is_error);
+    value_info_free(rhs);
+    return true;
+}
+#endif
+
+#if LLVM_AVAILABLE
+// Calls goo_map_get_sv_ok for `v, ok := m[k]` and returns the {V, i1}
+// aggregate of the answer. NULL means that a message was given.
+static LLVMValueRef build_comma_ok_map_lookup(CodeGenerator* codegen, TypeChecker* checker,
+                                              const VarDeclSite* site, ValueInfo* map_val,
+                                              ValueInfo* key_val) {
+    IndexExprNode* idx_expr = (IndexExprNode*)site->node->values;
+    Type* key_type = idx_expr->expr->node_type->data.map.key_type;
+    Type* val_type = idx_expr->expr->node_type->data.map.value_type;
+
+    // Obtain goo_map_get_sv_ok; it is pre-declared by runtime_functions.def.
+    LLVMValueRef ok_fn = LLVMGetNamedFunction(codegen->module, "goo_map_get_sv_ok");
+    if (!ok_fn) {
+        codegen_error(codegen, site->decl->pos, "goo_map_get_sv_ok missing from module");
+        return NULL;
+    }
+
+    // Alloca output slots in the entry block (mem2reg-friendly).
+    LLVMTypeRef i64t = LLVMInt64TypeInContext(codegen->context);
+    LLVMTypeRef i32t = LLVMInt32TypeInContext(codegen->context);
+    LLVMValueRef out_slot   = codegen_create_entry_alloca(codegen, i64t, "commaok_out");
+    LLVMValueRef found_slot = codegen_create_entry_alloca(codegen, i32t, "commaok_found");
+
+    // Box a concrete key into an interface-typed map key BEFORE
+    // slot-packing (Task 2) — no-op for every non-interface-keyed
+    // map.
+    if (!codegen_box_map_key_if_needed(codegen, checker, key_val, key_type, site->decl->pos)) {
+        return NULL;
+    }
+    // Pack the key into its i64 slot (string keys: char* ptrtoint,
+    // never the value-boxing path — codegen_map_key_to_slot).
+    LLVMValueRef kp = codegen_map_key_to_slot(codegen, checker, key_val, key_type);
+
+    // Call goo_map_get_sv_ok(map, key, &out, &found).
+    LLVMValueRef call_args[4] = { codegen_map_handle(codegen, map_val), kp, out_slot, found_slot };
+    LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(ok_fn),
+                   ok_fn, call_args, 4, "");
+
+    // Load the raw i64 slot and convert to V (handles sign/zero-ext).
+    LLVMValueRef raw_slot = LLVMBuildLoad2(codegen->builder, i64t, out_slot, "commaok_slot");
+    LLVMValueRef val = codegen_map_slot_to_value(codegen, raw_slot, val_type);
+
+    // Load found (i32) and truncate to i1 for the bool field.
+    LLVMValueRef found_i32 = LLVMBuildLoad2(codegen->builder, i32t, found_slot, "commaok_fi");
+    LLVMTypeRef  i1t       = LLVMInt1TypeInContext(codegen->context);
+    LLVMValueRef ok_bit    = LLVMBuildTrunc(codegen->builder, found_i32, i1t, "commaok_ok");
+
+    // Pack into {V, i1} struct; the ExtractValue of each name unpacks it.
+    LLVMTypeRef val_llvm = codegen_type_to_llvm(codegen, val_type);
+    LLVMTypeRef agg_fields[2] = { val_llvm, i1t };
+    LLVMTypeRef agg_type = LLVMStructTypeInContext(codegen->context, agg_fields, 2, 0);
+    LLVMValueRef agg = LLVMGetUndef(agg_type);
+    agg = LLVMBuildInsertValue(codegen->builder, agg, val,    0, "commaok_v");
+    agg = LLVMBuildInsertValue(codegen->builder, agg, ok_bit, 1, "commaok_agg");
+    return agg;
+}
+
+// comma-ok map read: `v, ok := m[k]` — call goo_map_get_sv_ok to get both the
+// value slot and a found flag, then pack them into a {V, i1} aggregate so the
+// generic ExtractValue of each name can bind name0→V and name1→ok without any
+// special per-name logic. Sets *rhs only for this form. Returns false after a
+// failure.
+static bool generate_comma_ok_map(CodeGenerator* codegen, TypeChecker* checker,
+                                  const VarDeclSite* site, ValueInfo** rhs) {
+    VarDeclNode* var_decl = site->node;
+    if (var_decl->name_count != 2 || !var_decl->is_short_decl ||
+        var_decl->values->type != AST_INDEX_EXPR) {
+        return true;
+    }
+    IndexExprNode* idx_expr = (IndexExprNode*)var_decl->values;
+    if (!idx_expr->expr || !idx_expr->expr->node_type ||
+        idx_expr->expr->node_type->kind != TYPE_MAP) {
+        return true;
+    }
+
+    // Evaluate the map pointer and the key expression, after their calls.
+    const struct HeldValue* outer = codegen->held;
+    if (!codegen_hold_operands(codegen, checker, var_decl->values)) {
+        return false;
+    }
+    ValueInfo* map_val = codegen_generate_expression(codegen, checker, idx_expr->expr);
+    ValueInfo* key_val = codegen_generate_expression(codegen, checker, idx_expr->index);
+    codegen_drop_held(codegen, outer);
+    if (!map_val || !key_val) {
+        codegen_error(codegen, site->decl->pos, "Failed to evaluate comma-ok map operands");
+        value_info_free(map_val);
+        value_info_free(key_val);
+        return false;
+    }
+
+    LLVMValueRef agg = build_comma_ok_map_lookup(codegen, checker, site, map_val, key_val);
+    value_info_free(map_val);
+    value_info_free(key_val);
+    if (!agg) {
+        return false;
+    }
+    *rhs = value_info_new(NULL, agg, site->type);
+    return true;
+}
+
+// Returns the interface value that `x.(T)` reads, or NULL after a message.
+static LLVMValueRef load_assert_operand(CodeGenerator* codegen, TypeChecker* checker,
+                                        const VarDeclSite* site, const Type* iface_type) {
+    TypeAssertNode* ta = (TypeAssertNode*)site->node->values;
+    ValueInfo* iv = codegen_generate_expression(codegen, checker, ta->expr);
+    if (!iv) {
+        codegen_error(codegen, site->decl->pos,
+                      "Failed to evaluate comma-ok type assertion operand");
+        return NULL;
+    }
+    LLVMValueRef iface_val = iv->llvm_value;
+    if (iv->is_lvalue) {
+        LLVMTypeRef ity = codegen_type_to_llvm(codegen, iface_type);
+        if (ity) {
+            iface_val = LLVMBuildLoad2(codegen->builder, ity, iface_val, "ta.operand");
+        }
+    }
+    value_info_free(iv);
+    return iface_val;
+}
+
+// The operand and the target of one comma-ok type assertion. match is the i1
+// that the builder of the value sets.
+typedef struct {
+    LLVMValueRef operand;
+    Type* iface_type;
+    Type* target;
+    LLVMTypeRef target_llvm;
+    LLVMValueRef match;
+} CommaOkAssert;
+
+// Interface-target RTTI, Task 2: `v, ok := x.(I)` where I is
+// an interface reuses codegen_interface_target_match — its
+// `built` output is ALREADY the zero target-interface value
+// on a miss (the primitive's own nil-guard + per-candidate
+// select phi, interface_codegen.c), so {v, ok} is just
+// {built, match} directly. No ta.load/ta.done block dance
+// (the unbox+zero-phi shape is for a CONCRETE target
+// only — unboxing a concrete value out of `data` makes no
+// sense when the target itself is an interface).
+// Returns v, or NULL after a message.
+static LLVMValueRef build_interface_assert(CodeGenerator* codegen, const VarDeclSite* site,
+                                           CommaOkAssert* assert_op) {
+    LLVMValueRef built = NULL;
+    assert_op->match = codegen_interface_target_match(codegen, assert_op->operand,
+                                                      assert_op->target, &built);
+    if (!assert_op->match || !built) {
+        codegen_error(codegen, site->decl->pos,
+                      "Failed to build comma-ok interface-target assertion");
+        return NULL;
+    }
+    return built;
+}
+
+// The concrete target: branch/phi between the unboxed value (match) and T's
+// zero value (miss — no panic, unlike single-return), mirroring
+// codegen_map_slot_to_value's zero-guard shape (codegen.c ~574-601).
+// Returns v, or NULL after a message.
+static LLVMValueRef build_concrete_assert(CodeGenerator* codegen, TypeChecker* checker,
+                                          const VarDeclSite* site, CommaOkAssert* assert_op) {
+    LLVMValueRef ta_data = NULL;
+    assert_op->match = codegen_interface_assert_match(codegen, checker, assert_op->operand,
+                                                      assert_op->iface_type, assert_op->target,
+                                                      &ta_data, site->decl->pos);
+    if (!assert_op->match) {
+        codegen_error(codegen, site->decl->pos,
+                      "Failed to build comma-ok type assertion compare");
+        return NULL;
+    }
+
+    // Branch/phi: on miss go straight to ta_done (V = zero,
+    // no unbox attempted); on match, unbox in ta_load, then
+    // join.
+    LLVMBasicBlockRef ta_entry_bb = LLVMGetInsertBlock(codegen->builder);
+    LLVMValueRef ta_fn = LLVMGetBasicBlockParent(ta_entry_bb);
+    LLVMBasicBlockRef ta_load_bb = LLVMAppendBasicBlockInContext(codegen->context, ta_fn, "ta.load");
+    LLVMBasicBlockRef ta_done_bb = LLVMAppendBasicBlockInContext(codegen->context, ta_fn, "ta.done");
+    LLVMBuildCondBr(codegen->builder, assert_op->match, ta_load_bb, ta_done_bb);
+
+    codegen_set_insert_point(codegen, ta_load_bb);
+    LLVMValueRef ta_loaded = codegen_interface_assert_unbox(codegen, assert_op->target, ta_data);
+    if (!ta_loaded) {
+        codegen_error(codegen, site->decl->pos,
+                      "Failed to unbox comma-ok type assertion value");
+        return NULL;
+    }
+    LLVMBuildBr(codegen->builder, ta_done_bb);
+    LLVMBasicBlockRef ta_load_exit_bb = LLVMGetInsertBlock(codegen->builder);
+
+    codegen_set_insert_point(codegen, ta_done_bb);
+    LLVMValueRef ta_phi = LLVMBuildPhi(codegen->builder, assert_op->target_llvm, "ta.v");
+    LLVMValueRef ta_zero = LLVMConstNull(assert_op->target_llvm);
+    LLVMValueRef ta_inc_vals[2] = { ta_zero, ta_loaded };
+    LLVMBasicBlockRef ta_inc_bbs[2] = { ta_entry_bb, ta_load_exit_bb };
+    LLVMAddIncoming(ta_phi, ta_inc_vals, ta_inc_bbs, 2);
+    return ta_phi;
+}
+
+// comma-ok type assertion: `v, ok := x.(T)` — sibling of the
+// comma-ok map read (Task 2 of type assertions). Compute the
+// vtable-pointer match via codegen_interface_assert_match (shared
+// with the single-return arm in expression_codegen.c and Task 3's
+// type switch). Pack {v, ok} into the same {V, i1} aggregate
+// the generic ExtractValue of each name binds name0→v, name1→ok.
+// Sets *rhs only for this form. Returns false after a failure.
+static bool generate_comma_ok_assert(CodeGenerator* codegen, TypeChecker* checker,
+                                     const VarDeclSite* site, ValueInfo** rhs) {
+    VarDeclNode* var_decl = site->node;
+    if (var_decl->name_count != 2 || !var_decl->is_short_decl ||
+        var_decl->values->type != AST_TYPE_ASSERT) {
+        return true;
+    }
+    TypeAssertNode* ta = (TypeAssertNode*)var_decl->values;
+    CommaOkAssert assert_op = { NULL, ta->expr->node_type, NULL, NULL, NULL };
+    assert_op.target = codegen_instance_type(codegen, var_decl->values->node_type);
+    if (!assert_op.iface_type || !assert_op.target) {
+        return true;
+    }
+    assert_op.operand = load_assert_operand(codegen, checker, site, assert_op.iface_type);
+    if (!assert_op.operand) {
+        return false;
+    }
+
+    assert_op.target_llvm = codegen_type_to_llvm(codegen, assert_op.target);
+    if (!assert_op.target_llvm) {
+        codegen_error(codegen, site->decl->pos,
+                      "Failed to lower comma-ok type assertion target type");
+        return false;
+    }
+
+    LLVMValueRef ta_v = assert_op.target->kind == TYPE_INTERFACE
+        ? build_interface_assert(codegen, site, &assert_op)
+        : build_concrete_assert(codegen, checker, site, &assert_op);
+    if (!ta_v) {
+        return false;
+    }
+
+    LLVMTypeRef ta_i1t = LLVMInt1TypeInContext(codegen->context);
+    LLVMTypeRef ta_agg_fields[2] = { assert_op.target_llvm, ta_i1t };
+    LLVMTypeRef ta_agg_type = LLVMStructTypeInContext(codegen->context, ta_agg_fields, 2, 0);
+    LLVMValueRef ta_agg = LLVMGetUndef(ta_agg_type);
+    ta_agg = LLVMBuildInsertValue(codegen->builder, ta_agg, ta_v, 0, "ta_commaok_v");
+    ta_agg = LLVMBuildInsertValue(codegen->builder, ta_agg, assert_op.match, 1, "ta_commaok_agg");
+
+    *rhs = value_info_new(NULL, ta_agg, site->type);
+    return true;
+}
+
+// Task #9: auto-load an lvalue channel operand — a struct-field
+// or index selector (`v, ok := <-b.ch`) returns the channel's
+// storage ADDRESS, not the pointer value goo_chan_recv expects.
+// Same guard as codegen_generate_channel_recv/send
+// (lowlevel_codegen.c) and the close() builtin (call_codegen.c).
+static void load_receive_channel(CodeGenerator* codegen, ValueInfo* channel_val) {
+    if (!channel_val->is_lvalue || !channel_val->goo_type) {
+        return;
+    }
+    LLVMTypeRef ct = codegen_type_to_llvm(codegen, channel_val->goo_type);
+    if (ct) {
+        channel_val->llvm_value = LLVMBuildLoad2(codegen->builder, ct,
+                                                 channel_val->llvm_value, "commaok_chan_load");
+        channel_val->is_lvalue = 0;
+    }
+}
+
+// Emits the one and only goo_chan_recv call of the statement. Returns the
+// received value and sets *status.
+static LLVMValueRef build_receive_call(CodeGenerator* codegen, ValueInfo* channel_val,
+                                       LLVMTypeRef element_type, LLVMValueRef* status) {
+    LLVMValueRef result_alloca = codegen_create_entry_alloca(codegen, element_type, "recv_result");
+    LLVMTypeRef void_ptr_type = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
+    LLVMValueRef result_ptr = LLVMBuildBitCast(codegen->builder, result_alloca, void_ptr_type, "result_as_void_ptr");
+
+    LLVMTypeRef param_types_recv[] = { void_ptr_type, void_ptr_type };
+    LLVMTypeRef recv_func_type = LLVMFunctionType(LLVMInt32TypeInContext(codegen->context), param_types_recv, 2, 0);
+    LLVMValueRef recv_func = LLVMGetNamedFunction(codegen->module, "goo_chan_recv");
+    if (!recv_func) {
+        recv_func = LLVMAddFunction(codegen->module, "goo_chan_recv", recv_func_type);
+    }
+
+    LLVMValueRef recv_args[] = { channel_val->llvm_value, result_ptr };
+    *status = LLVMBuildCall2(codegen->builder, recv_func_type, recv_func,
+                             recv_args, 2, "commaok_recv_status");
+    return LLVMBuildLoad2(codegen->builder, element_type, result_alloca, "commaok_received_value");
+}
+
+// comma-ok channel receive: `v, ok := <-ch` (Task 5) — sibling of the
+// comma-ok map and type-assert forms. Calls goo_chan_recv EXACTLY
+// ONCE (the pre-fix behavior fell through to the generic single-LHS
+// loop, which evaluates var_decl->values once per name — for
+// name_count==2 that is TWICE — so the second call blocked on the
+// now-drained channel and the runtime aborted with a spurious
+// deadlock). Its i32 status return feeds `ok` (truncated to i1) and
+// its void* out-param feeds `v`, packed into the same {V, i1}
+// aggregate the generic ExtractValue of each name unpacks.
+//
+// Deliberately NOT routed through codegen_generate_channel_recv
+// (lowlevel_codegen.c) — that helper discards the status and is the
+// single-value receive's only caller (expression_codegen.c); reusing
+// it here would need either a second call (the bug) or an ABI change
+// that risks perturbing the single-value receive's IR, which must
+// stay byte-identical (FROZEN, Task 5 brief). Duplicating the small
+// alloca/call/load sequence at this destructuring site keeps that
+// path untouched — the same trade-off the map/type-assert forms
+// already made. Sets *rhs only for this form. Returns false after a failure.
+static bool generate_comma_ok_receive(CodeGenerator* codegen, TypeChecker* checker,
+                                      const VarDeclSite* site, ValueInfo** rhs) {
+    VarDeclNode* var_decl = site->node;
+    if (var_decl->name_count != 2 || !var_decl->is_short_decl ||
+        var_decl->values->type != AST_UNARY_EXPR ||
+        ((UnaryExprNode*)var_decl->values)->operator != TOKEN_ARROW) {
+        return true;
+    }
+    UnaryExprNode* unary = (UnaryExprNode*)var_decl->values;
+
+    ValueInfo* channel_val = codegen_generate_expression(codegen, checker, unary->operand);
+    if (!channel_val) {
+        codegen_error(codegen, site->decl->pos, "Failed to evaluate comma-ok channel receive operand");
+        return false;
+    }
+    load_receive_channel(codegen, channel_val);
+
+    Type* chan_goo = channel_val->goo_type;
+    Type* elem_goo = (chan_goo && chan_goo->kind == TYPE_CHANNEL)
+                     ? chan_goo->data.channel.element_type : NULL;
+    LLVMTypeRef element_type = elem_goo
+        ? codegen_type_to_llvm(codegen, elem_goo)
+        : LLVMInt32TypeInContext(codegen->context);  // fallback, mirrors codegen_generate_channel_recv
+
+    LLVMValueRef status = NULL;
+    LLVMValueRef received_value = build_receive_call(codegen, channel_val, element_type, &status);
+    value_info_free(channel_val);
+
+    // goo_chan_recv returns 1 on success, 0 on failure (runtime.c:
+    // closed channel with no data parked). No `close()` builtin
+    // reaches user code in v1 yet, so on every currently-reachable
+    // path this receive either delivers a value (status=1, ok=true)
+    // or blocks forever — status=0/ok=false is wired correctly for
+    // when close() ships but is not exercised by any v1 program.
+    LLVMTypeRef i1t = LLVMInt1TypeInContext(codegen->context);
+    LLVMValueRef ok_bit = LLVMBuildTrunc(codegen->builder, status, i1t, "commaok_recv_ok");
+
+    LLVMTypeRef agg_fields[2] = { element_type, i1t };
+    LLVMTypeRef agg_type = LLVMStructTypeInContext(codegen->context, agg_fields, 2, 0);
+    LLVMValueRef agg = LLVMGetUndef(agg_type);
+    agg = LLVMBuildInsertValue(codegen->builder, agg, received_value, 0, "commaok_recv_v");
+    agg = LLVMBuildInsertValue(codegen->builder, agg, ok_bit,         1, "commaok_recv_agg");
+
+    *rhs = value_info_new(NULL, agg, site->type);
+    return true;
+}
+
+// Returns the struct value on the right side of `a, b := x`, or NULL after a
+// message.
+static ValueInfo* generate_struct_source(CodeGenerator* codegen, TypeChecker* checker,
+                                         const VarDeclSite* site) {
+    ValueInfo* rhs = NULL;
+    if (!generate_comma_ok_map(codegen, checker, site, &rhs)) {
+        return NULL;
+    }
+    if (!generate_comma_ok_assert(codegen, checker, site, &rhs)) {
+        return NULL;
+    }
+    if (!generate_comma_ok_receive(codegen, checker, site, &rhs)) {
+        return NULL;
+    }
+    // No comma-ok form: generic struct-return destructure (e.g. `a, b := f()`).
+    if (!rhs) {
+        rhs = codegen_generate_expression(codegen, checker, site->node->values);
+    }
+    if (!rhs) {
+        codegen_error(codegen, site->decl->pos, "Failed to generate multi-LHS RHS");
+    }
+    return rhs;
+}
+
+// Binds name i of a struct destructure to field i of the value.
+static void bind_struct_field(CodeGenerator* codegen, TypeChecker* checker,
+                              const VarDeclSite* site, ValueInfo* rhs, size_t i) {
+    VarDeclNode* var_decl = site->node;
+    const char* nm = var_decl->names[i];
+    Type* field_type = site->type->data.struct_type.fields[i].type;
+    LLVMTypeRef field_llvm = codegen_type_to_llvm(codegen, field_type);
+    LLVMValueRef field_val = LLVMBuildExtractValue(codegen->builder, rhs->llvm_value, (unsigned)i, nm);
+    // Closures Task 2: see the error-union destructure —
+    // one is_captured flag covers every destructured name.
+    LLVMValueRef field_alloca = codegen_alloc_local_promoted(codegen, field_llvm, nm, var_decl->is_captured);
+    LLVMBuildStore(codegen->builder, field_val, field_alloca);
+    ValueInfo* vi = value_info_new(nm, field_alloca, field_type);
+    vi->is_lvalue = 1;
+    vi->is_initialized = 1;
+    vscope_add(codegen, vi);
+    Variable* tv = variable_new(nm, field_type, site->decl->pos);
+    if (tv) {
+        tv->is_initialized = 1;
+        tv->decl_node = (struct ASTNode*)var_decl;  // Closures Task 2
+        scope_add_variable(checker->current_scope, tv);
+    }
+}
+
+// Multi-LHS short var decl `a, b := f()` — evaluate RHS once,
+// destructure via ExtractValue. Per-name types come from the
+// struct's fields.
+static bool check_struct_destructure(CodeGenerator* codegen, TypeChecker* checker,
+                                     const VarDeclSite* site, int* result) {
+    const VarDeclNode* var_decl = site->node;
+    if (var_decl->name_count <= 1 || site->type->kind != TYPE_STRUCT ||
+        !var_decl->values || site->type->data.struct_type.field_count < var_decl->name_count) {
+        return false;
+    }
+    ValueInfo* rhs = generate_struct_source(codegen, checker, site);
+    if (!rhs) {
+        *result = 0;
+        return true;
+    }
+    for (size_t i = 0; i < var_decl->name_count; i++) {
+        bind_struct_field(codegen, checker, site, rhs, i);
+    }
+    value_info_free(rhs);
+    *result = 1;
+    return true;
+}
+#endif
+
+#if LLVM_AVAILABLE
+// The storage of one name of a declaration: its LLVM type and its alloca, or
+// its global for a package variable.
+typedef struct {
+    const char* name;
+    LLVMTypeRef llvm_type;
+    LLVMValueRef slot;
+} VarStorage;
+
+// Zero-initialize on alloca so `var p Point`
+// (no explicit initializer) behaves like Go's zero value
+// semantics. Without this, struct fields read as garbage
+// from the stack.
+static void store_local_zero(CodeGenerator* codegen, Type* var_type,
+                             LLVMTypeRef llvm_type, LLVMValueRef slot) {
+    if (!var_type || var_type->kind != TYPE_NULLABLE) {
+        codegen_build_store(codegen, LLVMConstNull(llvm_type), slot);
+        return;
+    }
+    // For a `?T` local with no initializer, the Go-style zero value
+    // must be nil ({has_value=0, zero}). That is all zero bits, the
+    // same as LLVMConstNull, but route to the shared null-nullable
+    // builder so the encoding stays in one place. Falls back to
+    // ConstNull if it cannot be built (defensive; should not
+    // happen for valid ?T).
+    LLVMValueRef null_init = codegen_create_nullable_null(
+        codegen, llvm_type, var_type->data.nullable.base_type);
+    if (null_init) {
+        LLVMBuildStore(codegen->builder, null_init, slot);
+    } else {
+        LLVMBuildStore(codegen->builder, LLVMConstNull(llvm_type), slot);
+    }
+}
+
+// Returns the alloca of a local variable, with its zero value when the
+// declaration has no initializer.
+static LLVMValueRef create_local_var(CodeGenerator* codegen, const VarDeclSite* site,
+                                     LLVMTypeRef llvm_type, const char* var_name) {
+    // Closures Task 2: promote to the heap if a nested func literal
+    // captures this declaration (checker-stamped is_captured) — its
+    // slot must outlive this frame.
+    LLVMValueRef slot = codegen_alloc_local_promoted(codegen, llvm_type, var_name,
+                                                     site->node->is_captured);
+    if (slot && !site->node->values) {
+        store_local_zero(codegen, site->type, llvm_type, slot);
+    }
+    return slot;
+}
+
+// Returns the global of a package variable, with its zero initializer.
+static LLVMValueRef create_global_var(CodeGenerator* codegen, TypeChecker* checker,
+                                      const VarDeclSite* site, LLVMTypeRef llvm_type,
+                                      const char* var_name) {
+    // The symbol of a package variable is its name, and C can read it (--target).
+    // A constant that LLVM named first ("str") gives way.
+    LLVMValueRef holder = LLVMGetNamedGlobal(codegen->module, var_name);
+    if (holder && (LLVMGetLinkage(holder) != LLVMExternalLinkage)) {
+        LLVMSetValueName2(holder, "", 0);
+    }
+    // The variables of an imported package get its prefix, as its functions do.
+    // Two packages can have the same name, and C must read the one of main.
+    char* symbol = codegen_symbol_name(codegen, checker, var_name);
+    LLVMValueRef global = LLVMAddGlobal(codegen->module, llvm_type, symbol ? symbol : var_name);
+    free(symbol);
+    Type* var_type = site->type;
+    if (!var_type || var_type->kind != TYPE_NULLABLE) {
+        LLVMSetInitializer(global, LLVMConstNull(llvm_type));
+        return global;
+    }
+    // Same nil-default rule as locals, but globals need a *constant*
+    // initializer, so build {has_value=0, zero_of_base} directly.
+    Type* base_type = var_type->data.nullable.base_type;
+    LLVMTypeRef base_llvm = base_type ? codegen_type_to_llvm(codegen, base_type) : NULL;
+    LLVMValueRef fields[2];
+    fields[0] = codegen_nullable_flag_const(codegen, 1);
+    fields[1] = base_llvm ? LLVMConstNull(base_llvm)
+                          : LLVMConstNull(LLVMInt32TypeInContext(codegen->context));
+    LLVMSetInitializer(global,
+                       LLVMConstStructInContext(codegen->context, fields, 2, 0));
+    return global;
+}
+
+// Queues a module-scope initializer for goo.global_init. Returns 0 after a
+// message.
+static int queue_global_initializer(CodeGenerator* codegen, const TypeChecker* checker,
+                                    const VarDeclSite* site, const VarStorage* storage) {
+    if (checker->current_package) {
+        // Defensive boundary (see global_init_should_defer's
+        // header comment): deferral only works for a SINGLE
+        // program-wide goo.global_init, populated exclusively
+        // during main's codegen_generate_program pass. No
+        // current goostd package needs this (every package-
+        // level var is a constant composite literal, which is
+        // not deferred), but a future one might — fail
+        // cleanly here instead of silently colliding with (or
+        // reprocessing stale entries alongside) another
+        // package's goo.global_init.
+        codegen_error(codegen, site->decl->pos,
+            "Package-level variable '%s' in an imported package requires a "
+            "constant initializer (non-constant globals are supported in the "
+            "main package only; per-package init is not yet implemented)",
+            storage->name);
+        return 0;
+    }
+    if (codegen->freestanding) {
+        // Nothing would call goo.global_init, and the variable would
+        // stay zero with no message.
+        codegen_error(codegen, site->decl->pos,
+            "the initialiser of '%s' needs code at start, and a freestanding "
+            "object has no start code", storage->name);
+        return 0;
+    }
+    if (!codegen_defer_global_init(codegen, storage->slot, site->node->values,
+                                   site->type, site->decl->pos)) {
+        codegen_error(codegen, site->decl->pos,
+            "Failed to queue deferred initializer for global '%s'", storage->name);
+        return 0;
+    }
+    return 1;
+}
+
+// Returns the value of the initializer, or NULL.
+//
+// `var b ?T = nil` — intercept here so codegen_generate_null_literal
+// receives the declared ?T type and emits {has_value=0, zero_value}.
+// Without this intercept the generic nil fallback (a void* null pointer)
+// lands in the auto-wrap of the local pipeline and causes an LLVM type
+// mismatch.
+// P2.2 option A: same intercept, widened to a bare (non-?T)
+// pointer/slice/map/channel/function declared type — e.g.
+// `var p *Node = nil` — for the same reason (a slice/func's
+// aggregate representation mismatches the untyped fallback).
+static ValueInfo* generate_initial_value(CodeGenerator* codegen, TypeChecker* checker,
+                                         const VarDeclSite* site) {
+    Type* var_type = site->type;
+    ASTNode* values = site->node->values;
+    if (var_type &&
+        (var_type->kind == TYPE_NULLABLE || type_is_nilable_ref_kind(var_type)) &&
+        values->type == AST_LITERAL &&
+        ((LiteralNode*)values)->literal_type == TOKEN_NIL) {
+        return codegen_generate_null_literal(codegen, checker, var_type);
+    }
+    return codegen_generate_expression(codegen, checker, values);
+}
+
+// Fix round 6 (M-r5b): instance-time enforcement of the
+// array-length compatibility the checker DEFERRED for a
+// comptime-length array initializer (`var b [4]int = a` —
+// type_check_var_decl's comptime_len_deferred). Both types
+// here are instance-real; a genuine mismatch is a clean,
+// instance-named compile failure instead of an invalid-IR
+// store. Mirrors the assignment arm (expression_codegen.c)
+// and the call-argument arm (call_codegen.c) exactly.
+// Returns false after a message.
+static bool comptime_array_lengths_agree(CodeGenerator* codegen, const VarDeclSite* site,
+                                         const ValueInfo* init_value) {
+    const Type* var_type = site->type;
+    const Type* init_type = init_value->goo_type;
+    if (!var_type || !init_type ||
+        var_type->kind != TYPE_ARRAY || init_type->kind != TYPE_ARRAY ||
+        (!var_type->data.array.comptime_length && !init_type->data.array.comptime_length) ||
+        var_type->data.array.length == init_type->data.array.length) {
+        return true;
+    }
+    codegen_error(codegen, site->decl->pos,
+        "cannot initialize [%zu]-length array from [%zu]-length array in comptime instance '%s'",
+        var_type->data.array.length,
+        init_type->data.array.length,
+        codegen->symbol_override ? codegen->symbol_override : "?");
+    return false;
+}
+
+// Stores the initial value in a local, or makes it the initializer of a
+// global. Returns 0 after a message.
+static int store_initial_value(CodeGenerator* codegen, const VarDeclSite* site,
+                               const VarStorage* storage, const ValueInfo* init_value) {
+    if (codegen->current_function) {
+        codegen_build_store(codegen, init_value->llvm_value, storage->slot);
+        return 1;
+    }
+    if (!LLVMIsConstant(init_value->llvm_value)) {
+        codegen_error(codegen, site->decl->pos,
+                      "Global variable '%s' requires constant initializer", storage->name);
+        return 0;
+    }
+    LLVMSetInitializer(storage->slot, init_value->llvm_value);
+    return 1;
+}
+
+// Emits the initializer of one name now, or queues it for goo.global_init.
+// Returns 0 after a message.
+static int generate_var_initializer(CodeGenerator* codegen, TypeChecker* checker,
+                                    const VarDeclSite* site, const VarStorage* storage) {
+    // Task 2 / var-init cluster: a module-scope initializer that
+    // global_init_should_defer flags (anything but a bare
+    // literal/nil or an all-constant composite, plus any non-nil
+    // nullable init) cannot be safely generated now — see that
+    // function's header comment for the SIGSEGV root cause. Queue
+    // it and let codegen_generate_global_init_function evaluate it
+    // later, with a real positioned builder, in a synthesized
+    // goo.global_init() called before user main. The order in
+    // which the type checker finished the declarations becomes the
+    // evaluation order, so `var p = q` before `var q = f()` runs q
+    // first, as Go does. Deviation from Go: a dependency through a
+    // function BODY is not seen (examples/decl_order_probe.goo).
+    if (!codegen->current_function &&
+        global_init_should_defer(codegen, site->node->values, site->type)) {
+        return queue_global_initializer(codegen, checker, site, storage);
+    }
+
+    ValueInfo* init_value = generate_initial_value(codegen, checker, site);
+    if (!init_value) {
+        codegen_error(codegen, site->decl->pos,
+                      "Failed to generate initializer for variable '%s'", storage->name);
+        return 0;
+    }
+    if (!comptime_array_lengths_agree(codegen, site, init_value)) {
+        value_info_free(init_value);
+        return 0;
+    }
+    // Shared local-scope pipeline (lvalue auto-load, nullable
+    // auto-wrap, interface box, width-coerce) — see
+    // codegen_apply_local_init_pipeline. On failure it has already
+    // freed init_value.
+    if (!codegen_apply_local_init_pipeline(codegen, checker, site->type, storage->llvm_type,
+                                           init_value, site->decl->pos)) {
+        return 0;
+    }
+    int stored = store_initial_value(codegen, site, storage, init_value);
+    value_info_free(init_value);
+    return stored;
+}
+
+// Adds the name to the scope of codegen and to the scope of the type checker.
+// Returns 0 after a message.
+static int declare_var_name(CodeGenerator* codegen, TypeChecker* checker,
+                            const VarDeclSite* site, const VarStorage* storage) {
+    VarDeclNode* var_decl = site->node;
+    ValueInfo* value_info = value_info_new(storage->name, storage->slot, site->type);
+    if (!value_info) {
+        codegen_error(codegen, site->decl->pos,
+                      "Failed to create value info for variable '%s'", storage->name);
+        return 0;
+    }
+
+    value_info->is_lvalue = 1;
+    // Mirror the type-checker rule: a var with an explicit declared
+    // type is zero-initialized at codegen alloca time, so it counts
+    // as initialized even without an explicit `= …` initializer.
+    value_info->is_initialized = (var_decl->values != NULL) || (var_decl->type != NULL);
+
+    if (!vscope_add(codegen, value_info)) {
+        codegen_error(codegen, site->decl->pos,
+                      "Failed to add variable '%s' to symbol table", storage->name);
+        value_info_free(value_info);
+        return 0;
+    }
+
+    // Mirror to the type-checker scope so later expressions inside
+    // the function body that re-invoke type_check_* (e.g. via
+    // codegen_generate_binary_expr → type_check_binary_expr) can
+    // resolve this identifier. See function_codegen.c::function_decl
+    // for the broader story on why codegen and type-checker scopes
+    // need to stay in sync.
+    Variable* tv = variable_new(storage->name, site->type, site->decl->pos);
+    if (tv) {
+        tv->is_initialized = value_info->is_initialized;
+        tv->decl_node = (struct ASTNode*)var_decl;  // Closures Task 2
+        scope_add_variable(checker->current_scope, tv);
+    }
+    return 1;
+}
+
+// Emits one name of a normal declaration: its storage, its initial value and
+// its entries in the scopes. Returns 0 after a message.
+static int generate_named_var(CodeGenerator* codegen, TypeChecker* checker,
+                              const VarDeclSite* site, const char* var_name) {
+    VarStorage storage = { var_name, codegen_type_to_llvm(codegen, site->type), NULL };
+    if (!storage.llvm_type) {
+        codegen_error(codegen, site->decl->pos,
+                      "Failed to convert type for variable '%s'", var_name);
+        return 0;
+    }
+    storage.slot = codegen->current_function
+        ? create_local_var(codegen, site, storage.llvm_type, var_name)
+        : create_global_var(codegen, checker, site, storage.llvm_type, var_name);
+    if (!storage.slot) {
+        codegen_error(codegen, site->decl->pos,
+                      "Failed to create storage for variable '%s'", var_name);
+        return 0;
+    }
+    if (site->node->values && !generate_var_initializer(codegen, checker, site, &storage)) {
+        return 0;
+    }
+    return declare_var_name(codegen, checker, site, &storage);
+}
+#endif
+
 int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, decl->pos, "LLVM support not available");
@@ -2657,781 +3702,24 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
         return 0;
     }
 
-    // Comptime value params Task 3 (generalized in fix round 2): `decl->
-    // node_type` was resolved ONCE during the template body-check pass
-    // (type_check_function_decl), with any comptime parameter bound to
-    // Step 3's PLACEHOLDER value — so an array length depending on it
-    // (`var buf [n]int`, `var m [2][n]int`, `buf := [n]int{}`) is baked
-    // into this cached Type with the placeholder, shared by every
-    // monomorphized instance of this function since they all codegen from
-    // the SAME template AST node (this exact VarDeclNode). Whenever a
-    // comptime instance is active (active_comptime_value_n > 0 — set by
-    // codegen_generate_comptime_function_instance, monomorphize.c, which
-    // rebinds each comptime param's mirror Variable to THIS instance's
-    // concrete value in codegen_generate_function_decl's param loop, before
-    // the body is walked), re-derive the FULL declared type fresh from its
-    // AST type node via type_from_ast against the checker's CURRENT scope:
-    // its AST_ARRAY_TYPE case folds every length (at every nesting depth)
-    // with goo_fold_const_int_ctx, which now resolves the comptime param to
-    // this instance's literal. This is the array-length analogue of
-    // codegen_type_to_llvm's TYPE_PARAM substitution (type_mapping.c),
-    // which re-resolves a generic template's types per instance for the
-    // exact same "one shared cached Type, many instances" reason. Round 1's
-    // narrower version rebuilt only the OUTERMOST length of an explicit
-    // `[expr]elem` annotation — `var m [2][n]int` kept its placeholder
-    // INNER length and `buf := [n]int{}` (no annotation; the type rides on
-    // the literal, handled in codegen_generate_array_lit) got nothing, both
-    // compiling clean and then bounds-panicking at runtime. Gated (fix
-    // round 6, C-r5) on the cached type containing a comptime_length-FLAGGED
-    // array (goo_type_contains_comptime_array) — NOT just any array: an
-    // unflagged array's template resolution was never placeholder-tainted
-    // (its length doesn't reference the comptime param), and re-deriving it
-    // here against the MIRROR scope split-brained under a block-local
-    // `const n = 3` shadowing the param — the checker had resolved the
-    // shadow, the mirror-scope re-derivation resolved the PARAM (the mirror
-    // pre-registers params before any body statement, so at re-derivation
-    // time the shadow may not even exist yet in the mirror chain). A
-    // flagged array's length references the param by construction, so its
-    // mirror-scope resolution is exactly right. Only the LOCAL var_type is
-    // replaced, never decl->node_type: the template node is shared across
-    // instances.
-    if (codegen->active_comptime_value_n > 0 && goo_type_contains_comptime_array(var_type)) {
-        ASTNode* type_node = var_decl->type;
-        // Short decl with the type riding on an array literal
-        // (`buf := [n]int{}`): re-derive from the literal's own type node.
-        if (!type_node && var_decl->values &&
-            var_decl->values->type == AST_ARRAY_LITERAL) {
-            type_node = ((ArrayLitNode*)var_decl->values)->array_type;
-        }
-        if (type_node) {
-            Type* fresh = type_from_ast(checker, type_node);
-            // Fix round 3 (minor 3): a failed re-derivation is a HARD
-            // codegen failure, not a fall-back to the placeholder type.
-            // type_from_ast already emitted the real, positioned diagnostic
-            // (e.g. "array length must be non-negative" for a negative
-            // comptime instance value) — but on the CHECKER's error counter,
-            // which codegen success doesn't consult; continuing with the
-            // placeholder previously emitted a placeholder-sized binary
-            // with exit 0 despite the printed error.
-            if (!fresh) {
-                codegen_error(codegen, decl->pos,
-                    "cannot instantiate declared type for this comptime instance");
-                return 0;
-            }
-            var_type = fresh;
-        } else if (var_decl->values && var_decl->name_count == 1) {
-            // Fix round 5 (C-r4): an INFERRED declaration (`c := a`) has no
-            // AST type node anywhere — neither an annotation nor an
-            // array-literal RHS — so the branches above never fired and
-            // `c`'s alloca silently kept the template-cached PLACEHOLDER
-            // type while `a` (already re-derived) carried the real length:
-            // compiled clean, bounds-panicked at runtime on the first
-            // c[1] access. Resolve the RHS expression's type against the
-            // mirror scope instead: an identifier RHS resolves to the
-            // mirror Variable's already-re-derived type, and a general
-            // expression re-checks against the same instance-bound scope
-            // (the established codegen re-invocation pattern). Chained
-            // inference (`d := c`) works because each fixed decl registers
-            // its mirror Variable and ValueInfo with the re-derived type
-            // below. Scoped to single-name decls (multi-name destructures
-            // never bind a whole comptime-length array to one name — their
-            // node_type is a struct/error-union, which the contains-array
-            // gate above already filters out; the guard is belt and
-            // braces). Same hard-fail contract as the annotation branch:
-            // never fall back to the placeholder.
-            Type* fresh = type_check_expression(checker, var_decl->values);
-            if (!fresh || !goo_type_contains_array(fresh)) {
-                codegen_error(codegen, decl->pos,
-                    "cannot resolve inferred type for this comptime instance");
-                return 0;
-            }
-            var_type = fresh;
-        }
+    var_type = comptime_instance_var_type(codegen, checker, decl, var_type);
+    if (!var_type) {
+        return 0;
     }
 
-
-    // Go-style error-union destructure `n, err := <!T>` — evaluate the !T
-    // once, then bind name0 to the unwrapped value arm and name1 to a `?error`
-    // ({i1 has_value, i8*}) that is nil exactly when the union holds no error.
-    // Must precede the generic struct-destructure: a !T is a 2-field
-    // {i1 is_error, union} aggregate, and ExtractValue'ing its raw fields would
-    // hand the is_error flag to name0 and the union payload to name1.
-    if (var_decl->name_count == 2 && var_decl->is_short_decl &&
-        var_type->kind == TYPE_ERROR_UNION && var_decl->values) {
-        ValueInfo* rhs = codegen_generate_expression(codegen, checker, var_decl->values);
-        if (!rhs) {
-            codegen_error(codegen, decl->pos, "Failed to generate !T destructure RHS");
-            return 0;
-        }
-
-        // is_error flag (struct index 0) drives both the value arm and the
-        // ?error nil polarity.
-        LLVMValueRef is_error = codegen_error_union_is_error(codegen, rhs->llvm_value);
-
-        // name0 = unwrapped value arm (mirrors catch/try: ExtractValue 1 then 0).
-        Type* value_type = var_type->data.error_union.value_type;
-        const char* nm0 = var_decl->names[0];
-        LLVMValueRef value = codegen_error_union_get_value(codegen, rhs->llvm_value);
-        LLVMTypeRef value_llvm = codegen_type_to_llvm(codegen, value_type);
-        // Go semantics: name0 is the zero value when the union holds an error.
-        // The error arm leaves the value slot undef (the error constructor only
-        // writes the error slot), so `n, err := Atoi("bad")` must read 0 for n,
-        // not poison. select(is_error, zero(T), value) — mirrors the err_ptr
-        // select below and the spec's preferred form for the value arm.
-        value = LLVMBuildSelect(codegen->builder, is_error,
-            LLVMConstNull(value_llvm), value, "val_zero_on_err");
-        // Closures Task 2: is_captured is a single flag on the shared
-        // VarDeclNode covering both destructured names — if EITHER n or err
-        // is captured, promote both (safe over-promotion via the same
-        // uniformity trick; see codegen_alloc_local_promoted).
-        LLVMValueRef val_alloca = codegen_alloc_local_promoted(codegen, value_llvm, nm0, var_decl->is_captured);
-        LLVMBuildStore(codegen->builder, value, val_alloca);
-        ValueInfo* vi0 = value_info_new(nm0, val_alloca, value_type);
-        vi0->is_lvalue = 1;
-        vi0->is_initialized = 1;
-        vscope_add(codegen, vi0);
-        Variable* tv0 = variable_new(nm0, value_type, decl->pos);
-        if (tv0) {
-            tv0->is_initialized = 1;
-            tv0->decl_node = (struct ASTNode*)var_decl;  // Closures Task 2
-            scope_add_variable(checker->current_scope, tv0);
-        }
-
-        // name1 = ?error {i1 has_value, i8*}. nil ⟺ !is_error, so the
-        // has_value flag IS is_error, and `err != nil` (which lowers to
-        // has_value) is true exactly when is_error is true.
-        const char* nm1 = var_decl->names[1];
-        Type* err_type = type_checker_error_type(checker);
-        LLVMTypeRef err_llvm = codegen_type_to_llvm(codegen, err_type);
-        LLVMTypeRef i8pt = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
-
-        // Branch: box the union's goo_string error arm only when is_error (keeps the
-        // common success path allocation-free). PHI the resulting i8* handle.
-        LLVMValueRef fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(codegen->builder));
-        LLVMBasicBlockRef box_bb   = LLVMAppendBasicBlockInContext(codegen->context, fn, "err.box");
-        LLVMBasicBlockRef merge_bb = LLVMAppendBasicBlockInContext(codegen->context, fn, "err.box.merge");
-        LLVMBasicBlockRef entry_bb = LLVMGetInsertBlock(codegen->builder);
-        LLVMBuildCondBr(codegen->builder, is_error, box_bb, merge_bb);
-
-        // box_bb: extract the error arm goo_string and box it — but only when
-        // the union's error arm is string-shaped (goo_string_t {i8*, i64}).
-        // That's true both when error_type == NULL (falls back to the default
-        // TYPE_STRING, per codegen_get_error_union_type/type_mapping.c:272-277)
-        // AND when error_type is explicitly the builtin TYPE_STRING — which is
-        // what strconv.Atoi's `!int` return actually carries (expression_checker.c
-        // ~1243: `type_error_union(int_t, err_t)` with err_t = builtin TYPE_STRING,
-        // not NULL). Checking only `== NULL` misclassifies that real case as
-        // "non-default" and segfaults destructure_error_msg_probe (the marker
-        // path replaces the boxed message, so .Error() dereferences inttoptr(1)
-        // as if it were a goo_error). A genuinely non-string explicit error arm
-        // (e.g. a custom !T error type — not constructible in current v1 syntax)
-        // isn't a goo_string, so codegen_error_union_get_error/goo_error_from_string
-        // would build invalid IR for it; keep a non-null marker instead (spec
-        // Task 5's promised degradation): `err != nil` still holds, .Error()
-        // yields "" (no message).
-        Type* err_arm_type = var_type->data.error_union.error_type;
-        int default_arm = (err_arm_type == NULL) || (err_arm_type->kind == TYPE_STRING);
-        codegen_set_insert_point(codegen, box_bb);
-        LLVMValueRef boxed;
-        if (default_arm) {
-            LLVMValueRef arm = codegen_error_union_get_error(codegen, rhs->llvm_value);
-            LLVMValueRef from_str = LLVMGetNamedFunction(codegen->module, "goo_error_from_string");
-            if (!from_str) { codegen_error(codegen, decl->pos, "goo_error_from_string not found in module"); value_info_free(rhs); return 0; }
-            LLVMValueRef fargs[] = { arm };
-            boxed = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(from_str), from_str, fargs, 1, "err.boxed");
-            // The error now holds a copy of the message. A NULL release plan is
-            // the GOO_ARC_RELEASE=0 kill switch, which emits no release at all.
-            if (codegen->release_plan && error_arm_is_fresh_message(var_decl->values)) {
-                LLVMTypeRef rel_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context), &i8pt, 1, 0);
-                LLVMValueRef rel_fn = LLVMGetNamedFunction(codegen->module, "goo_release");
-                if (!rel_fn) {
-                    rel_fn = LLVMAddFunction(codegen->module, "goo_release", rel_ty);
-                }
-                GOO_ASSERT(rel_fn != NULL);  // the call below needs the callee
-                // Field 0 is the data pointer only of the {data, length} string
-                // shape that default_arm promised; anything else is a bug here.
-                GOO_ASSERT(LLVMGetTypeKind(LLVMTypeOf(arm)) == LLVMStructTypeKind);
-                LLVMValueRef msg_data = LLVMBuildExtractValue(codegen->builder, arm, 0, "err.msg.data");
-                LLVMBuildCall2(codegen->builder, rel_ty, rel_fn, &msg_data, 1, "");
-            }
-        } else {
-            // Explicit non-string error arm: not goo_string, can't box a message in v1.
-            // Keep a non-null marker so `err != nil` holds; .Error() yields "" (no message).
-            boxed = LLVMBuildIntToPtr(codegen->builder,
-                LLVMConstInt(LLVMInt64TypeInContext(codegen->context), 1, 0), i8pt, "err_marker");
-        }
-        LLVMBuildBr(codegen->builder, merge_bb);
-        LLVMBasicBlockRef box_exit = LLVMGetInsertBlock(codegen->builder);
-
-        // merge_bb: PHI null (success) vs boxed (error).
-        codegen_set_insert_point(codegen, merge_bb);
-        LLVMValueRef err_ptr = LLVMBuildPhi(codegen->builder, i8pt, "err_ptr");
-        LLVMValueRef null_ptr = LLVMConstNull(i8pt);
-        LLVMAddIncoming(err_ptr, &null_ptr, &entry_bb, 1);
-        LLVMAddIncoming(err_ptr, &boxed, &box_exit, 1);
-
-        LLVMValueRef err_val = LLVMGetUndef(err_llvm);
-        err_val = LLVMBuildInsertValue(codegen->builder, err_val, is_error, 0, "err.has_value");
-        err_val = LLVMBuildInsertValue(codegen->builder, err_val, err_ptr, 1, "err.ptr");
-        LLVMValueRef err_alloca = codegen_alloc_local_promoted(codegen, err_llvm, nm1, var_decl->is_captured);
-        LLVMBuildStore(codegen->builder, err_val, err_alloca);
-        ValueInfo* vi1 = value_info_new(nm1, err_alloca, err_type);
-        vi1->is_lvalue = 1;
-        vi1->is_initialized = 1;
-        vscope_add(codegen, vi1);
-        Variable* tv1 = variable_new(nm1, err_type, decl->pos);
-        if (tv1) {
-            tv1->is_initialized = 1;
-            tv1->decl_node = (struct ASTNode*)var_decl;  // Closures Task 2
-            scope_add_variable(checker->current_scope, tv1);
-        }
-
-        value_info_free(rhs);
-        return 1;
+    VarDeclSite site = { decl, var_decl, var_type };
+    int result = 0;
+    if (check_error_union_destructure(codegen, checker, &site, &result)) {
+        return result;
     }
 
-    // Multi-LHS short var decl `a, b := f()` — evaluate RHS once,
-    // destructure via ExtractValue. Per-name types come from the
-    // struct's fields. Codepath returns early after handling.
-    if (var_decl->name_count > 1 && var_type->kind == TYPE_STRUCT &&
-        var_decl->values && var_type->data.struct_type.field_count >= var_decl->name_count) {
-        ValueInfo* rhs = NULL;
-
-        // comma-ok map read: `v, ok := m[k]` — call goo_map_get_sv_ok to
-        // get both the value slot and a found flag, then pack them into a
-        // {V, i1} aggregate so the generic ExtractValue loop below can bind
-        // name0→V and name1→ok without any special per-name logic.
-        if (var_decl->name_count == 2 && var_decl->is_short_decl &&
-            var_decl->values->type == AST_INDEX_EXPR) {
-            IndexExprNode* idx_expr = (IndexExprNode*)var_decl->values;
-            if (idx_expr->expr && idx_expr->expr->node_type &&
-                idx_expr->expr->node_type->kind == TYPE_MAP) {
-                Type* key_type = idx_expr->expr->node_type->data.map.key_type;
-                Type* val_type = idx_expr->expr->node_type->data.map.value_type;
-
-                // Evaluate the map pointer and the key expression, after their calls.
-                const struct HeldValue* outer = codegen->held;
-                if (!codegen_hold_operands(codegen, checker, var_decl->values)) {
-                    return 0;
-                }
-                ValueInfo* map_val = codegen_generate_expression(codegen, checker, idx_expr->expr);
-                ValueInfo* key_val = codegen_generate_expression(codegen, checker, idx_expr->index);
-                codegen_drop_held(codegen, outer);
-                if (!map_val || !key_val) {
-                    codegen_error(codegen, decl->pos, "Failed to evaluate comma-ok map operands");
-                    value_info_free(map_val);
-                    value_info_free(key_val);
-                    return 0;
-                }
-
-                // Obtain goo_map_get_sv_ok; it is pre-declared by runtime_functions.def.
-                LLVMValueRef ok_fn = LLVMGetNamedFunction(codegen->module, "goo_map_get_sv_ok");
-                if (!ok_fn) {
-                    codegen_error(codegen, decl->pos, "goo_map_get_sv_ok missing from module");
-                    value_info_free(map_val);
-                    value_info_free(key_val);
-                    return 0;
-                }
-
-                // Alloca output slots in the entry block (mem2reg-friendly).
-                LLVMTypeRef i64t = LLVMInt64TypeInContext(codegen->context);
-                LLVMTypeRef i32t = LLVMInt32TypeInContext(codegen->context);
-                LLVMValueRef out_slot   = codegen_create_entry_alloca(codegen, i64t, "commaok_out");
-                LLVMValueRef found_slot = codegen_create_entry_alloca(codegen, i32t, "commaok_found");
-
-                // Box a concrete key into an interface-typed map key BEFORE
-                // slot-packing (Task 2) — no-op for every non-interface-keyed
-                // map.
-                if (!codegen_box_map_key_if_needed(codegen, checker, key_val, key_type, decl->pos)) {
-                    value_info_free(map_val);
-                    value_info_free(key_val);
-                    return 0;
-                }
-                // Pack the key into its i64 slot (string keys: char* ptrtoint,
-                // never the value-boxing path — codegen_map_key_to_slot).
-                LLVMValueRef kp = codegen_map_key_to_slot(codegen, checker, key_val, key_type);
-
-                // Call goo_map_get_sv_ok(map, key, &out, &found).
-                LLVMValueRef call_args[4] = { codegen_map_handle(codegen, map_val), kp, out_slot, found_slot };
-                LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(ok_fn),
-                               ok_fn, call_args, 4, "");
-
-                // Load the raw i64 slot and convert to V (handles sign/zero-ext).
-                LLVMValueRef raw_slot = LLVMBuildLoad2(codegen->builder, i64t, out_slot, "commaok_slot");
-                LLVMValueRef val = codegen_map_slot_to_value(codegen, raw_slot, val_type);
-
-                // Load found (i32) and truncate to i1 for the bool field.
-                LLVMValueRef found_i32 = LLVMBuildLoad2(codegen->builder, i32t, found_slot, "commaok_fi");
-                LLVMTypeRef  i1t       = LLVMInt1TypeInContext(codegen->context);
-                LLVMValueRef ok_bit    = LLVMBuildTrunc(codegen->builder, found_i32, i1t, "commaok_ok");
-
-                // Pack into {V, i1} struct; ExtractValue loop below will unpack.
-                LLVMTypeRef val_llvm = codegen_type_to_llvm(codegen, val_type);
-                LLVMTypeRef agg_fields[2] = { val_llvm, i1t };
-                LLVMTypeRef agg_type = LLVMStructTypeInContext(codegen->context, agg_fields, 2, 0);
-                LLVMValueRef agg = LLVMGetUndef(agg_type);
-                agg = LLVMBuildInsertValue(codegen->builder, agg, val,    0, "commaok_v");
-                agg = LLVMBuildInsertValue(codegen->builder, agg, ok_bit, 1, "commaok_agg");
-
-                value_info_free(map_val);
-                value_info_free(key_val);
-                rhs = value_info_new(NULL, agg, var_type);
-            }
-        }
-
-        // comma-ok type assertion: `v, ok := x.(T)` — sibling of the
-        // comma-ok map read above (Task 2 of type assertions). Compute the
-        // vtable-pointer match via codegen_interface_assert_match (shared
-        // with the single-return arm in expression_codegen.c and Task 3's
-        // type switch), then branch/phi between the unboxed concrete
-        // (match) and T's zero value (miss — no panic, unlike single-
-        // return), mirroring codegen_map_slot_to_value's zero-guard shape
-        // (codegen.c ~574-601). Pack {v, ok} into the same {V, i1} aggregate
-        // the generic ExtractValue loop below binds name0→v, name1→ok.
-        if (var_decl->name_count == 2 && var_decl->is_short_decl &&
-            var_decl->values->type == AST_TYPE_ASSERT) {
-            TypeAssertNode* ta = (TypeAssertNode*)var_decl->values;
-            Type* iface_type = ta->expr->node_type;
-            Type* target = codegen_instance_type(codegen, var_decl->values->node_type);
-            if (iface_type && target) {
-                ValueInfo* iv = codegen_generate_expression(codegen, checker, ta->expr);
-                if (!iv) {
-                    codegen_error(codegen, decl->pos,
-                                  "Failed to evaluate comma-ok type assertion operand");
-                    return 0;
-                }
-                LLVMValueRef iface_val = iv->llvm_value;
-                if (iv->is_lvalue) {
-                    LLVMTypeRef ity = codegen_type_to_llvm(codegen, iface_type);
-                    if (ity) {
-                        iface_val = LLVMBuildLoad2(codegen->builder, ity, iface_val, "ta.operand");
-                    }
-                }
-                value_info_free(iv);
-
-                LLVMTypeRef target_llvm = codegen_type_to_llvm(codegen, target);
-                if (!target_llvm) {
-                    codegen_error(codegen, decl->pos,
-                                  "Failed to lower comma-ok type assertion target type");
-                    return 0;
-                }
-
-                LLVMValueRef ta_v = NULL;
-                LLVMValueRef ta_match = NULL;
-
-                // Interface-target RTTI, Task 2: `v, ok := x.(I)` where I is
-                // an interface reuses codegen_interface_target_match — its
-                // `built` output is ALREADY the zero target-interface value
-                // on a miss (the primitive's own nil-guard + per-candidate
-                // select phi, interface_codegen.c), so {v, ok} is just
-                // {built, match} directly. No ta.load/ta.done block dance
-                // (that unbox+zero-phi shape below is for a CONCRETE target
-                // only — unboxing a concrete value out of `data` makes no
-                // sense when the target itself is an interface).
-                if (target->kind == TYPE_INTERFACE) {
-                    LLVMValueRef built = NULL;
-                    ta_match = codegen_interface_target_match(codegen, iface_val, target, &built);
-                    if (!ta_match || !built) {
-                        codegen_error(codegen, decl->pos,
-                                      "Failed to build comma-ok interface-target assertion");
-                        return 0;
-                    }
-                    ta_v = built;
-                } else {
-                    LLVMValueRef ta_data = NULL;
-                    ta_match = codegen_interface_assert_match(codegen, checker, iface_val,
-                                                              iface_type, target, &ta_data,
-                                                              decl->pos);
-                    if (!ta_match) {
-                        codegen_error(codegen, decl->pos,
-                                      "Failed to build comma-ok type assertion compare");
-                        return 0;
-                    }
-
-                    // Branch/phi: on miss go straight to ta_done (V = zero,
-                    // no unbox attempted); on match, unbox in ta_load, then
-                    // join.
-                    LLVMBasicBlockRef ta_entry_bb = LLVMGetInsertBlock(codegen->builder);
-                    LLVMValueRef ta_fn = LLVMGetBasicBlockParent(ta_entry_bb);
-                    LLVMBasicBlockRef ta_load_bb = LLVMAppendBasicBlockInContext(codegen->context, ta_fn, "ta.load");
-                    LLVMBasicBlockRef ta_done_bb = LLVMAppendBasicBlockInContext(codegen->context, ta_fn, "ta.done");
-                    LLVMBuildCondBr(codegen->builder, ta_match, ta_load_bb, ta_done_bb);
-
-                    codegen_set_insert_point(codegen, ta_load_bb);
-                    LLVMValueRef ta_loaded = codegen_interface_assert_unbox(codegen, target, ta_data);
-                    if (!ta_loaded) {
-                        codegen_error(codegen, decl->pos,
-                                      "Failed to unbox comma-ok type assertion value");
-                        return 0;
-                    }
-                    LLVMBuildBr(codegen->builder, ta_done_bb);
-                    LLVMBasicBlockRef ta_load_exit_bb = LLVMGetInsertBlock(codegen->builder);
-
-                    codegen_set_insert_point(codegen, ta_done_bb);
-                    LLVMValueRef ta_phi = LLVMBuildPhi(codegen->builder, target_llvm, "ta.v");
-                    LLVMValueRef ta_zero = LLVMConstNull(target_llvm);
-                    LLVMValueRef ta_inc_vals[2] = { ta_zero, ta_loaded };
-                    LLVMBasicBlockRef ta_inc_bbs[2] = { ta_entry_bb, ta_load_exit_bb };
-                    LLVMAddIncoming(ta_phi, ta_inc_vals, ta_inc_bbs, 2);
-                    ta_v = ta_phi;
-                }
-
-                LLVMTypeRef ta_i1t = LLVMInt1TypeInContext(codegen->context);
-                LLVMTypeRef ta_agg_fields[2] = { target_llvm, ta_i1t };
-                LLVMTypeRef ta_agg_type = LLVMStructTypeInContext(codegen->context, ta_agg_fields, 2, 0);
-                LLVMValueRef ta_agg = LLVMGetUndef(ta_agg_type);
-                ta_agg = LLVMBuildInsertValue(codegen->builder, ta_agg, ta_v,     0, "ta_commaok_v");
-                ta_agg = LLVMBuildInsertValue(codegen->builder, ta_agg, ta_match, 1, "ta_commaok_agg");
-
-                rhs = value_info_new(NULL, ta_agg, var_type);
-            }
-        }
-
-        // comma-ok channel receive: `v, ok := <-ch` (Task 5) — sibling of the
-        // comma-ok map/type-assert arms above. Calls goo_chan_recv EXACTLY
-        // ONCE (the pre-fix behavior fell through to the generic single-LHS
-        // loop below, which evaluates var_decl->values once per name — for
-        // name_count==2 that is TWICE — so the second call blocked on the
-        // now-drained channel and the runtime aborted with a spurious
-        // deadlock). Its i32 status return feeds `ok` (truncated to i1) and
-        // its void* out-param feeds `v`, packed into the same {V, i1}
-        // aggregate the generic ExtractValue loop below unpacks.
-        //
-        // Deliberately NOT routed through codegen_generate_channel_recv
-        // (lowlevel_codegen.c) — that helper discards the status and is the
-        // single-value receive's only caller (expression_codegen.c); reusing
-        // it here would need either a second call (the bug) or an ABI change
-        // that risks perturbing the single-value receive's IR, which must
-        // stay byte-identical (FROZEN, Task 5 brief). Duplicating the small
-        // alloca/call/load sequence at this destructuring site keeps that
-        // path untouched — the same trade-off the map/type-assert arms above
-        // already made.
-        if (var_decl->name_count == 2 && var_decl->is_short_decl &&
-            var_decl->values->type == AST_UNARY_EXPR &&
-            ((UnaryExprNode*)var_decl->values)->operator == TOKEN_ARROW) {
-            UnaryExprNode* unary = (UnaryExprNode*)var_decl->values;
-
-            ValueInfo* channel_val = codegen_generate_expression(codegen, checker, unary->operand);
-            if (!channel_val) {
-                codegen_error(codegen, decl->pos, "Failed to evaluate comma-ok channel receive operand");
-                return 0;
-            }
-
-            // Task #9: auto-load an lvalue channel operand — a struct-field
-            // or index selector (`v, ok := <-b.ch`) returns the channel's
-            // storage ADDRESS, not the pointer value goo_chan_recv expects.
-            // Same guard as codegen_generate_channel_recv/send
-            // (lowlevel_codegen.c) and the close() builtin (call_codegen.c).
-            if (channel_val->is_lvalue && channel_val->goo_type) {
-                LLVMTypeRef ct = codegen_type_to_llvm(codegen, channel_val->goo_type);
-                if (ct) {
-                    channel_val->llvm_value = LLVMBuildLoad2(codegen->builder, ct,
-                                                             channel_val->llvm_value, "commaok_chan_load");
-                    channel_val->is_lvalue = 0;
-                }
-            }
-
-            Type* chan_goo = channel_val->goo_type;
-            Type* elem_goo = (chan_goo && chan_goo->kind == TYPE_CHANNEL)
-                             ? chan_goo->data.channel.element_type : NULL;
-            LLVMTypeRef element_type = elem_goo
-                ? codegen_type_to_llvm(codegen, elem_goo)
-                : LLVMInt32TypeInContext(codegen->context);  // fallback, mirrors codegen_generate_channel_recv
-
-            LLVMValueRef result_alloca = codegen_create_entry_alloca(codegen, element_type, "recv_result");
-            LLVMTypeRef void_ptr_type = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
-            LLVMValueRef result_ptr = LLVMBuildBitCast(codegen->builder, result_alloca, void_ptr_type, "result_as_void_ptr");
-
-            LLVMTypeRef param_types_recv[] = { void_ptr_type, void_ptr_type };
-            LLVMTypeRef recv_func_type = LLVMFunctionType(LLVMInt32TypeInContext(codegen->context), param_types_recv, 2, 0);
-            LLVMValueRef recv_func = LLVMGetNamedFunction(codegen->module, "goo_chan_recv");
-            if (!recv_func) {
-                recv_func = LLVMAddFunction(codegen->module, "goo_chan_recv", recv_func_type);
-            }
-
-            // The one and only goo_chan_recv call for this statement.
-            LLVMValueRef recv_args[] = { channel_val->llvm_value, result_ptr };
-            LLVMValueRef status = LLVMBuildCall2(codegen->builder, recv_func_type, recv_func,
-                                                  recv_args, 2, "commaok_recv_status");
-            LLVMValueRef received_value = LLVMBuildLoad2(codegen->builder, element_type, result_alloca, "commaok_received_value");
-
-            value_info_free(channel_val);
-
-            // goo_chan_recv returns 1 on success, 0 on failure (runtime.c:
-            // closed channel with no data parked). No `close()` builtin
-            // reaches user code in v1 yet, so on every currently-reachable
-            // path this receive either delivers a value (status=1, ok=true)
-            // or blocks forever — status=0/ok=false is wired correctly for
-            // when close() ships but is not exercised by any v1 program.
-            LLVMTypeRef i1t = LLVMInt1TypeInContext(codegen->context);
-            LLVMValueRef ok_bit = LLVMBuildTrunc(codegen->builder, status, i1t, "commaok_recv_ok");
-
-            LLVMTypeRef agg_fields[2] = { element_type, i1t };
-            LLVMTypeRef agg_type = LLVMStructTypeInContext(codegen->context, agg_fields, 2, 0);
-            LLVMValueRef agg = LLVMGetUndef(agg_type);
-            agg = LLVMBuildInsertValue(codegen->builder, agg, received_value, 0, "commaok_recv_v");
-            agg = LLVMBuildInsertValue(codegen->builder, agg, ok_bit,         1, "commaok_recv_agg");
-
-            rhs = value_info_new(NULL, agg, var_type);
-        }
-
-        // Non-map-ok path: generic struct-return destructure (e.g. `a, b := f()`).
-        if (!rhs) {
-            rhs = codegen_generate_expression(codegen, checker, var_decl->values);
-        }
-        if (!rhs) {
-            codegen_error(codegen, decl->pos, "Failed to generate multi-LHS RHS");
-            return 0;
-        }
-        for (size_t i = 0; i < var_decl->name_count; i++) {
-            const char* nm = var_decl->names[i];
-            Type* field_type = var_type->data.struct_type.fields[i].type;
-            LLVMTypeRef field_llvm = codegen_type_to_llvm(codegen, field_type);
-            LLVMValueRef field_val = LLVMBuildExtractValue(codegen->builder, rhs->llvm_value, (unsigned)i, nm);
-            // Closures Task 2: see the error-union destructure path above —
-            // one is_captured flag covers every destructured name.
-            LLVMValueRef field_alloca = codegen_alloc_local_promoted(codegen, field_llvm, nm, var_decl->is_captured);
-            LLVMBuildStore(codegen->builder, field_val, field_alloca);
-            ValueInfo* vi = value_info_new(nm, field_alloca, field_type);
-            vi->is_lvalue = 1;
-            vi->is_initialized = 1;
-            vscope_add(codegen, vi);
-            Variable* tv = variable_new(nm, field_type, decl->pos);
-            if (tv) {
-                tv->is_initialized = 1;
-                tv->decl_node = (struct ASTNode*)var_decl;  // Closures Task 2
-                scope_add_variable(checker->current_scope, tv);
-            }
-        }
-        value_info_free(rhs);
-        return 1;
+    if (check_struct_destructure(codegen, checker, &site, &result)) {
+        return result;
     }
 
-    // Generate code for each variable (single-LHS path)
     for (size_t i = 0; i < var_decl->name_count; i++) {
-        const char* var_name = var_decl->names[i];
-        
-        // Convert type to LLVM type
-        LLVMTypeRef llvm_type = codegen_type_to_llvm(codegen, var_type);
-        if (!llvm_type) {
-            codegen_error(codegen, decl->pos, "Failed to convert type for variable '%s'", var_name);
+        if (!generate_named_var(codegen, checker, &site, var_decl->names[i])) {
             return 0;
-        }
-        
-        // Create alloca for the variable
-        LLVMValueRef alloca_inst;
-        if (codegen->current_function) {
-            // Local variable. Zero-initialize on alloca so `var p Point`
-            // (no explicit initializer) behaves like Go's zero value
-            // semantics. Without this, struct fields read as garbage
-            // from the stack.
-            // Closures Task 2: promote to the heap if a nested func literal
-            // captures this declaration (checker-stamped is_captured) — its
-            // slot must outlive this frame.
-            alloca_inst = codegen_alloc_local_promoted(codegen, llvm_type, var_name, var_decl->is_captured);
-            if (alloca_inst && !var_decl->values) {
-                // For a `?T` local with no initializer, the Go-style zero value
-                // must be nil ({has_value=0, zero}). That is all zero bits, the
-                // same as LLVMConstNull, but route to the shared null-nullable
-                // builder so the encoding stays in one place. Falls back to
-                // ConstNull if it cannot be built (defensive; should not
-                // happen for valid ?T).
-                if (var_type && var_type->kind == TYPE_NULLABLE) {
-                    LLVMValueRef null_init = codegen_create_nullable_null(
-                        codegen, llvm_type, var_type->data.nullable.base_type);
-                    if (null_init)
-                        LLVMBuildStore(codegen->builder, null_init, alloca_inst);
-                    else
-                        LLVMBuildStore(codegen->builder, LLVMConstNull(llvm_type), alloca_inst);
-                } else {
-                    codegen_build_store(codegen, LLVMConstNull(llvm_type), alloca_inst);
-                }
-            }
-        } else {
-            // The symbol of a package variable is its name, and C can read it (--target).
-            // A constant that LLVM named first ("str") gives way.
-            LLVMValueRef holder = LLVMGetNamedGlobal(codegen->module, var_name);
-            if (holder && (LLVMGetLinkage(holder) != LLVMExternalLinkage)) {
-                LLVMSetValueName2(holder, "", 0);
-            }
-            // The variables of an imported package get its prefix, as its functions do.
-            // Two packages can have the same name, and C must read the one of main.
-            char* symbol = codegen_symbol_name(codegen, checker, var_name);
-            alloca_inst = LLVMAddGlobal(codegen->module, llvm_type, symbol ? symbol : var_name);
-            free(symbol);
-            // Same nil-default rule as locals, but globals need a *constant*
-            // initializer, so build {has_value=0, zero_of_base} directly.
-            if (var_type && var_type->kind == TYPE_NULLABLE) {
-                Type* base_type = var_type->data.nullable.base_type;
-                LLVMTypeRef base_llvm = base_type ? codegen_type_to_llvm(codegen, base_type) : NULL;
-                LLVMValueRef fields[2];
-                fields[0] = codegen_nullable_flag_const(codegen, 1);
-                fields[1] = base_llvm ? LLVMConstNull(base_llvm)
-                                      : LLVMConstNull(LLVMInt32TypeInContext(codegen->context));
-                LLVMSetInitializer(alloca_inst,
-                                   LLVMConstStructInContext(codegen->context, fields, 2, 0));
-            } else {
-                LLVMSetInitializer(alloca_inst, LLVMConstNull(llvm_type));
-            }
-        }
-
-        if (!alloca_inst) {
-            codegen_error(codegen, decl->pos, "Failed to create storage for variable '%s'", var_name);
-            return 0;
-        }
-        
-        // Generate initializer if present
-        if (var_decl->values) {
-            // Task 2 / var-init cluster: a module-scope initializer that
-            // global_init_should_defer flags (anything but a bare
-            // literal/nil or an all-constant composite, plus any non-nil
-            // nullable init) cannot be safely generated now — see that
-            // function's header comment for the SIGSEGV root cause. Queue
-            // it and let codegen_generate_global_init_function evaluate it
-            // later, with a real positioned builder, in a synthesized
-            // goo.global_init() called before user main. The order in
-            // which the type checker finished the declarations becomes the
-            // evaluation order, so `var p = q` before `var q = f()` runs q
-            // first, as Go does. Deviation from Go: a dependency through a
-            // function BODY is not seen (examples/decl_order_probe.goo).
-            if (!codegen->current_function &&
-                global_init_should_defer(codegen, var_decl->values, var_type)) {
-                if (checker->current_package) {
-                    // Defensive boundary (see global_init_should_defer's
-                    // header comment): deferral only works for a SINGLE
-                    // program-wide goo.global_init, populated exclusively
-                    // during main's codegen_generate_program pass. No
-                    // current goostd package needs this (every package-
-                    // level var is a constant composite literal, kept on
-                    // today's path above), but a future one might — fail
-                    // cleanly here instead of silently colliding with (or
-                    // reprocessing stale entries alongside) another
-                    // package's goo.global_init.
-                    codegen_error(codegen, decl->pos,
-                        "Package-level variable '%s' in an imported package requires a "
-                        "constant initializer (non-constant globals are supported in the "
-                        "main package only; per-package init is not yet implemented)",
-                        var_name);
-                    return 0;
-                }
-                if (codegen->freestanding) {
-                    // Nothing would call goo.global_init, and the variable would
-                    // stay zero with no message.
-                    codegen_error(codegen, decl->pos,
-                        "the initialiser of '%s' needs code at start, and a freestanding "
-                        "object has no start code", var_name);
-                    return 0;
-                }
-                if (!codegen_defer_global_init(codegen, alloca_inst, var_decl->values,
-                                               var_type, decl->pos)) {
-                    codegen_error(codegen, decl->pos,
-                        "Failed to queue deferred initializer for global '%s'", var_name);
-                    return 0;
-                }
-            } else {
-                ValueInfo* init_value;
-
-                // `var b ?T = nil` — intercept here so codegen_generate_null_literal
-                // receives the declared ?T type and emits {has_value=0, zero_value}.
-                // Without this intercept the generic nil fallback (a void* null pointer)
-                // lands in the auto-wrap block below and causes an LLVM type mismatch.
-                // P2.2 option A: same intercept, widened to a bare (non-?T)
-                // pointer/slice/map/channel/function declared type — e.g.
-                // `var p *Node = nil` — for the same reason (a slice/func's
-                // aggregate representation mismatches the untyped fallback).
-                if (var_type &&
-                    (var_type->kind == TYPE_NULLABLE || type_is_nilable_ref_kind(var_type)) &&
-                    var_decl->values->type == AST_LITERAL &&
-                    ((LiteralNode*)var_decl->values)->literal_type == TOKEN_NIL) {
-                    init_value = codegen_generate_null_literal(codegen, checker, var_type);
-                } else {
-                    init_value = codegen_generate_expression(codegen, checker, var_decl->values);
-                }
-
-                if (!init_value) {
-                    codegen_error(codegen, decl->pos, "Failed to generate initializer for variable '%s'", var_name);
-                    return 0;
-                }
-
-                // Fix round 6 (M-r5b): instance-time enforcement of the
-                // array-length compatibility the checker DEFERRED for a
-                // comptime-length array initializer (`var b [4]int = a` —
-                // type_check_var_decl's comptime_len_deferred). Both types
-                // here are instance-real; a genuine mismatch is a clean,
-                // instance-named compile failure instead of an invalid-IR
-                // store. Mirrors the assignment arm (expression_codegen.c)
-                // and the call-argument arm (call_codegen.c) exactly.
-                if (var_type && init_value->goo_type &&
-                    var_type->kind == TYPE_ARRAY &&
-                    init_value->goo_type->kind == TYPE_ARRAY &&
-                    (var_type->data.array.comptime_length ||
-                     init_value->goo_type->data.array.comptime_length) &&
-                    var_type->data.array.length != init_value->goo_type->data.array.length) {
-                    codegen_error(codegen, decl->pos,
-                        "cannot initialize [%zu]-length array from [%zu]-length array in comptime instance '%s'",
-                        var_type->data.array.length,
-                        init_value->goo_type->data.array.length,
-                        codegen->symbol_override ? codegen->symbol_override : "?");
-                    value_info_free(init_value);
-                    return 0;
-                }
-
-                // Shared local-scope pipeline (lvalue auto-load, nullable
-                // auto-wrap, interface box, width-coerce) — see
-                // codegen_apply_local_init_pipeline. On failure it has already
-                // freed init_value.
-                if (!codegen_apply_local_init_pipeline(codegen, checker, var_type, llvm_type, init_value, decl->pos)) {
-                    return 0;
-                }
-
-                // Store the initial value
-                if (codegen->current_function) {
-                    codegen_build_store(codegen, init_value->llvm_value, alloca_inst);
-                } else {
-                    // Global initializer
-                    if (LLVMIsConstant(init_value->llvm_value)) {
-                        LLVMSetInitializer(alloca_inst, init_value->llvm_value);
-                    } else {
-                        codegen_error(codegen, decl->pos, "Global variable '%s' requires constant initializer", var_name);
-                        value_info_free(init_value);
-                        return 0;
-                    }
-                }
-
-                value_info_free(init_value);
-            }
-        }
-        
-        // Add to symbol table
-        ValueInfo* value_info = value_info_new(var_name, alloca_inst, var_type);
-        if (!value_info) {
-            codegen_error(codegen, decl->pos, "Failed to create value info for variable '%s'", var_name);
-            return 0;
-        }
-        
-        value_info->is_lvalue = 1;
-        // Mirror the type-checker rule: a var with an explicit declared
-        // type is zero-initialized at codegen alloca time, so it counts
-        // as initialized even without an explicit `= …` initializer.
-        value_info->is_initialized = (var_decl->values != NULL) || (var_decl->type != NULL);
-
-        if (!vscope_add(codegen, value_info)) {
-            codegen_error(codegen, decl->pos, "Failed to add variable '%s' to symbol table", var_name);
-            value_info_free(value_info);
-            return 0;
-        }
-
-        // Mirror to the type-checker scope so later expressions inside
-        // the function body that re-invoke type_check_* (e.g. via
-        // codegen_generate_binary_expr → type_check_binary_expr) can
-        // resolve this identifier. See function_codegen.c::function_decl
-        // for the broader story on why codegen and type-checker scopes
-        // need to stay in sync.
-        Variable* tv = variable_new(var_name, var_type, decl->pos);
-        if (tv) {
-            tv->is_initialized = value_info->is_initialized;
-            tv->decl_node = (struct ASTNode*)var_decl;  // Closures Task 2
-            scope_add_variable(checker->current_scope, tv);
         }
     }
 

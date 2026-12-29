@@ -87,7 +87,7 @@ typedef struct CompilerOptions {
     uint64_t sim_first_seed;  // --first-seed, `goo test` only (default 1)
     char* sim_trace_dir;      // --trace-dir; NULL is ./goo-sim-traces
     char** run_args;      // P5.3: program args after `--` (borrowed from main's argv)
-    // Which subcommand is running. compile_file branches on this for the
+    // Which subcommand is running. The phases of compile_file branch on this for the
     // test-only paths (test-file inclusion, the no-tests exit, _testmain
     // synthesis); it used to be a parse_arguments parameter only.
     GooMode mode;
@@ -355,6 +355,7 @@ static bool parse_sim_number(const char* flag, const char* text, uint64_t lo, ui
 
 // Free an options block that parse_arguments gives up on.
 static void goo_options_abort(CompilerOptions* options) {
+    free(options->output_file);
     free(options->sim_trace_dir);
     free(options->sim_faults);
     free(options);
@@ -423,234 +424,269 @@ static bool check_target_flags(const CompilerOptions* options, GooMode mode) {
     return true;
 }
 
-static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
-    CompilerOptions* options = xcalloc(1, sizeof(CompilerOptions));
-    if (!options) {
-        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "Out of memory");
-        return NULL;
+static const struct option kLongOptions[] = {
+    {"output", required_argument, 0, 'o'},
+    {"optimize", required_argument, 0, 'O'},
+    {"debug", no_argument, 0, 'g'},
+    {"verbose", no_argument, 0, 'v'},
+    {"run", no_argument, 0, 'r'},
+    {"link", required_argument, 0, 'l'},
+    {"linker", required_argument, 0, 0},
+    {"link-flag", required_argument, 0, 0},
+    {"target", required_argument, 0, 0},
+    {"target-cpu", required_argument, 0, 0},
+    {"sim", no_argument, 0, 0},
+    {"seed", required_argument, 0, 0},
+    {"seeds", required_argument, 0, 0},
+    {"first-seed", required_argument, 0, 0},
+    {"trace-dir", required_argument, 0, 0},
+    {"sim-workers", required_argument, 0, 0},
+    {"fault", required_argument, 0, 0},
+    {"expect", required_argument, 0, 0},
+    {"emit-llvm", no_argument, 0, 0},
+    {"emit-qir", no_argument, 0, 0},
+    {"emit-qasm3", no_argument, 0, 0},
+    {"emit-mlir", no_argument, 0, 0},
+    {"emit-sv", no_argument, 0, 0},
+    {"check-fpga", no_argument, 0, 0},
+    {"emit-ast", no_argument, 0, 0},
+    {"emit-tokens", no_argument, 0, 0},
+    {"emit-ast-json", no_argument, 0, 0},
+    {"emit-program", no_argument, 0, 0},
+    {"dump-packages", no_argument, 0, 0},
+    {"emit-testmain", no_argument, 0, 0},
+    {"help", no_argument, 0, 'h'},
+    {"version", no_argument, 0, 0},
+    {0, 0, 0, 0}
+};
+
+// Each take_*_option function handles one group of long options. It returns
+// true when `name` is in its group. Then *ok is false when it refused the
+// value and gave a message.
+
+// The options that select what the compiler writes.
+static bool take_output_option(CompilerOptions* options, const char* name) {
+    if (strcmp(name, "emit-llvm") == 0) {
+        options->emit_llvm_ir = true;
+    } else if (strcmp(name, "emit-qir") == 0) {
+        options->emit_llvm_ir = true;
+        options->emit_qir = true;
+    } else if (strcmp(name, "emit-qasm3") == 0) {
+        options->emit_qasm3 = true;
+    } else if (strcmp(name, "emit-mlir") == 0) {
+        options->emit_mlir = true;
+    } else if (strcmp(name, "emit-sv") == 0) {
+        options->emit_sv = true;
+    } else if (strcmp(name, "check-fpga") == 0) {
+        options->check_fpga = true;
+    } else if (strcmp(name, "emit-ast") == 0) {
+        options->emit_ast = true;
+    } else if (strcmp(name, "emit-tokens") == 0) {
+        options->emit_tokens = true;
+    } else if (strcmp(name, "emit-ast-json") == 0) {
+        options->emit_ast_json = true;
+    } else if (strcmp(name, "emit-program") == 0) {
+        options->emit_program = true;
+    } else if (strcmp(name, "dump-packages") == 0) {
+        options->dump_packages = true;
+    } else if (strcmp(name, "emit-testmain") == 0) {
+        options->emit_testmain = true;
+    } else {
+        return false;
     }
-    
-    // Default values
-    options->opt_level = 0;
-    options->sim_seed = 1;
-    options->sim_seeds = 1;
-    options->sim_first_seed = 1;
-    options->sim_workers = SIM_DEFAULT_WORKERS;
-    
-    static struct option long_options[] = {
-        {"output", required_argument, 0, 'o'},
-        {"optimize", required_argument, 0, 'O'},
-        {"debug", no_argument, 0, 'g'},
-        {"verbose", no_argument, 0, 'v'},
-        {"run", no_argument, 0, 'r'},
-        {"link", required_argument, 0, 'l'},
-        {"linker", required_argument, 0, 0},
-        {"link-flag", required_argument, 0, 0},
-        {"target", required_argument, 0, 0},
-        {"target-cpu", required_argument, 0, 0},
-        {"sim", no_argument, 0, 0},
-        {"seed", required_argument, 0, 0},
-        {"seeds", required_argument, 0, 0},
-        {"first-seed", required_argument, 0, 0},
-        {"trace-dir", required_argument, 0, 0},
-        {"sim-workers", required_argument, 0, 0},
-        {"fault", required_argument, 0, 0},
-        {"expect", required_argument, 0, 0},
-        {"emit-llvm", no_argument, 0, 0},
-        {"emit-qir", no_argument, 0, 0},
-        {"emit-qasm3", no_argument, 0, 0},
-        {"emit-mlir", no_argument, 0, 0},
-        {"emit-sv", no_argument, 0, 0},
-        {"check-fpga", no_argument, 0, 0},
-        {"emit-ast", no_argument, 0, 0},
-        {"emit-tokens", no_argument, 0, 0},
-        {"emit-ast-json", no_argument, 0, 0},
-        {"emit-program", no_argument, 0, 0},
-        {"dump-packages", no_argument, 0, 0},
-        {"emit-testmain", no_argument, 0, 0},
-        {"help", no_argument, 0, 'h'},
-        {"version", no_argument, 0, 0},
-        {0, 0, 0, 0}
-    };
-    
+    return true;
+}
+
+static bool take_link_option(CompilerOptions* options, const char* name, const char* arg, bool* ok) {
+    if (strcmp(name, "linker") == 0) {
+        // An empty value would become an empty argv[0] and fail
+        // inside execvp. Refuse it here, where the message can
+        // name the option.
+        if (arg[0] == '\0') {
+            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--linker needs a value");
+            *ok = false;
+            return true;
+        }
+        free(options->linker);   // a repeated --linker: last wins
+        options->linker = xstrdup(arg);
+    } else if (strcmp(name, "link-flag") == 0) {
+        // An empty value survives all the way to execvp as an
+        // empty argv element, which the linker reports as an
+        // unreadable file — and which the echoed link command
+        // cannot show, because joining on spaces hides it.
+        if (arg[0] == '\0') {
+            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--link-flag needs a value");
+            *ok = false;
+            return true;
+        }
+        size_t flag_slots = (size_t)options->link_flag_count + 1U;
+        options->link_flags = xrealloc(options->link_flags, flag_slots * sizeof(char*));
+        options->link_flags[options->link_flag_count++] = xstrdup(arg);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static bool take_target_option(CompilerOptions* options, const char* name, const char* arg, bool* ok) {
+    if (strcmp(name, "target") == 0) {
+        options->freestanding = freestanding_target_find(arg);
+        if (!options->freestanding) {
+            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--target=%s: not a known target (known: %s)",
+                      arg, freestanding_target_names());
+            *ok = false;
+        }
+    } else if (strcmp(name, "target-cpu") == 0) {
+        // An empty value would quietly mean the generic CPU, so a
+        // script whose variable came out empty would get a
+        // baseline build it never asked for.
+        if (arg[0] == '\0') {
+            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--target-cpu needs a value");
+            *ok = false;
+            return true;
+        }
+        free(options->target_cpu);   // a repeated --target-cpu: last wins
+        options->target_cpu = xstrdup(arg);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+// The --sim flags whose value is a number.
+static bool take_sim_number_option(CompilerOptions* options, const char* name, const char* arg, bool* ok) {
+    if (strcmp(name, "seed") == 0) {
+        *ok = parse_sim_number("--seed", arg, 0, UINT64_MAX, &options->sim_seed);
+        options->sim_seed_set = *ok;
+    } else if (strcmp(name, "seeds") == 0) {
+        *ok = parse_sim_number("--seeds", arg, 1, SIM_MAX_SEEDS, &options->sim_seeds);
+        options->sim_seeds_set = *ok;
+    } else if (strcmp(name, "first-seed") == 0) {
+        *ok = parse_sim_number("--first-seed", arg, 0, UINT64_MAX, &options->sim_first_seed);
+        options->sim_first_seed_set = *ok;
+    } else if (strcmp(name, "sim-workers") == 0) {
+        uint64_t workers = 0;
+        *ok = parse_sim_number("--sim-workers", arg, 1, SIM_MAX_WORKERS, &workers);
+        if (*ok) {
+            options->sim_workers = (int)workers;
+            options->sim_workers_set = true;
+        }
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static bool take_sim_option(CompilerOptions* options, const char* name, const char* arg, bool* ok) {
+    if (strcmp(name, "sim") == 0) {
+        options->sim = true;
+    } else if (strcmp(name, "fault") == 0) {
+        uint32_t set = 0;
+        if (!sim_faults_parse(arg, &set)) {
+            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
+                      "--fault takes a list of " SIM_FAULT_NAMES ", got '%s'", arg);
+            *ok = false;
+            return true;
+        }
+        free(options->sim_faults);   // a repeated --fault: last wins
+        options->sim_faults = xstrdup(arg);
+    } else if (strcmp(name, "expect") == 0) {
+        if (strcmp(arg, "deadlock") != 0) {
+            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
+                      "--expect takes one value, 'deadlock', got '%s'", arg);
+            *ok = false;
+            return true;
+        }
+        options->sim_expect_deadlock = true;
+    } else if (strcmp(name, "trace-dir") == 0) {
+        // sim_main.c refuses a directory of 256 bytes or more, and
+        // the trace file name adds to it. Refuse here, where the
+        // message can name the flag.
+        if (arg[0] == '\0' || strlen(arg) >= SIM_TRACE_DIR_MAX) {
+            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
+                      "--trace-dir needs a value shorter than %u bytes", SIM_TRACE_DIR_MAX);
+            *ok = false;
+            return true;
+        }
+        free(options->sim_trace_dir);   // a repeated --trace-dir: last wins
+        options->sim_trace_dir = xstrdup(arg);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static bool apply_long_option(CompilerOptions* options, const char* name, const char* arg) {
+    bool ok = true;
+    if (take_output_option(options, name)
+        || take_link_option(options, name, arg, &ok)
+        || take_target_option(options, name, arg, &ok)
+        || take_sim_number_option(options, name, arg, &ok)
+        || take_sim_option(options, name, arg, &ok)) {
+        return ok;
+    }
+    if (strcmp(name, "version") == 0) {
+        print_version();
+        free(options);
+        exit(0);
+    }
+    return true;
+}
+
+static bool apply_opt_level(CompilerOptions* options, const char* arg) {
+    options->opt_level = atoi(arg);
+    if (options->opt_level < 0 || options->opt_level > 3) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "Invalid optimization level: %s", arg);
+        return false;
+    }
+    options->optimize = (options->opt_level > 0);
+    return true;
+}
+
+// Reads all the options. getopt leaves optind at the first other argument.
+static bool read_options(CompilerOptions* options, int argc, char* argv[]) {
     int opt;
     int option_index = 0;
-    
-    while ((opt = getopt_long(argc, argv, "o:O:gvrl:h", long_options, &option_index)) != -1) {
+
+    while ((opt = getopt_long(argc, argv, "o:O:gvrl:h", kLongOptions, &option_index)) != -1) {
         // Read the getopt globals once, into locals. cppcheck cannot resolve
         // `struct option::name` or `optarg` (they come from a system header it
         // does not parse) and reports misra-config for every use, so each use
         // below would add a finding. Here it adds one per global.
         const char* arg = optarg;
-        const char* long_name = (opt == 0) ? long_options[option_index].name : NULL;
+        const char* long_name = (opt == 0) ? kLongOptions[option_index].name : NULL;
+        bool ok = true;
         switch (opt) {
             case 0:
-                // Long option
-                if (strcmp(long_name, "emit-llvm") == 0) {
-                    options->emit_llvm_ir = true;
-                } else if (strcmp(long_name, "emit-qir") == 0) {
-                    options->emit_llvm_ir = true;
-                    options->emit_qir = true;
-                } else if (strcmp(long_name, "emit-qasm3") == 0) {
-                    options->emit_qasm3 = true;
-                } else if (strcmp(long_name, "emit-mlir") == 0) {
-                    options->emit_mlir = true;
-                } else if (strcmp(long_name, "emit-sv") == 0) {
-                    options->emit_sv = true;
-                } else if (strcmp(long_name, "check-fpga") == 0) {
-                    options->check_fpga = true;
-                } else if (strcmp(long_name, "emit-ast") == 0) {
-                    options->emit_ast = true;
-                } else if (strcmp(long_name, "emit-tokens") == 0) {
-                    options->emit_tokens = true;
-                } else if (strcmp(long_name, "emit-ast-json") == 0) {
-                    options->emit_ast_json = true;
-                } else if (strcmp(long_name, "emit-program") == 0) {
-                    options->emit_program = true;
-                } else if (strcmp(long_name, "dump-packages") == 0) {
-                    options->dump_packages = true;
-                } else if (strcmp(long_name, "emit-testmain") == 0) {
-                    options->emit_testmain = true;
-                } else if (strcmp(long_name, "linker") == 0) {
-                    // An empty value would become an empty argv[0] and fail
-                    // inside execvp. Refuse it here, where the message can
-                    // name the option.
-                    if (arg[0] == '\0') {
-                        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--linker needs a value");
-                        free(options);
-                        return NULL;
-                    }
-                    free(options->linker);   // a repeated --linker: last wins
-                    options->linker = xstrdup(arg);
-                } else if (strcmp(long_name, "link-flag") == 0) {
-                    // An empty value survives all the way to execvp as an
-                    // empty argv element, which the linker reports as an
-                    // unreadable file — and which the echoed link command
-                    // cannot show, because joining on spaces hides it.
-                    if (arg[0] == '\0') {
-                        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--link-flag needs a value");
-                        free(options);
-                        return NULL;
-                    }
-                    size_t flag_slots = (size_t)options->link_flag_count + 1U;
-                    options->link_flags = xrealloc(options->link_flags, flag_slots * sizeof(char*));
-                    options->link_flags[options->link_flag_count++] = xstrdup(arg);
-                } else if (strcmp(long_name, "target") == 0) {
-                    options->freestanding = freestanding_target_find(arg);
-                    if (!options->freestanding) {
-                        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--target=%s: not a known target (known: %s)",
-                                  arg, freestanding_target_names());
-                        goo_options_abort(options);
-                        return NULL;
-                    }
-                } else if (strcmp(long_name, "target-cpu") == 0) {
-                    // An empty value would quietly mean the generic CPU, so a
-                    // script whose variable came out empty would get a
-                    // baseline build it never asked for.
-                    if (arg[0] == '\0') {
-                        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--target-cpu needs a value");
-                        free(options);
-                        return NULL;
-                    }
-                    free(options->target_cpu);   // a repeated --target-cpu: last wins
-                    options->target_cpu = xstrdup(arg);
-                } else if (strcmp(long_name, "sim") == 0) {
-                    options->sim = true;
-                } else if (strcmp(long_name, "seed") == 0) {
-                    if (!parse_sim_number("--seed", arg, 0, UINT64_MAX, &options->sim_seed)) {
-                        goo_options_abort(options);
-                        return NULL;
-                    }
-                    options->sim_seed_set = true;
-                } else if (strcmp(long_name, "seeds") == 0) {
-                    if (!parse_sim_number("--seeds", arg, 1, SIM_MAX_SEEDS, &options->sim_seeds)) {
-                        goo_options_abort(options);
-                        return NULL;
-                    }
-                    options->sim_seeds_set = true;
-                } else if (strcmp(long_name, "first-seed") == 0) {
-                    if (!parse_sim_number("--first-seed", arg, 0, UINT64_MAX, &options->sim_first_seed)) {
-                        goo_options_abort(options);
-                        return NULL;
-                    }
-                    options->sim_first_seed_set = true;
-                } else if (strcmp(long_name, "sim-workers") == 0) {
-                    uint64_t workers = 0;
-                    if (!parse_sim_number("--sim-workers", arg, 1, SIM_MAX_WORKERS, &workers)) {
-                        goo_options_abort(options);
-                        return NULL;
-                    }
-                    options->sim_workers = (int)workers;
-                    options->sim_workers_set = true;
-                } else if (strcmp(long_name, "fault") == 0) {
-                    uint32_t set = 0;
-                    if (!sim_faults_parse(arg, &set)) {
-                        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
-                                  "--fault takes a list of " SIM_FAULT_NAMES ", got '%s'", arg);
-                        goo_options_abort(options);
-                        return NULL;
-                    }
-                    free(options->sim_faults);   // a repeated --fault: last wins
-                    options->sim_faults = xstrdup(arg);
-                } else if (strcmp(long_name, "expect") == 0) {
-                    if (strcmp(arg, "deadlock") != 0) {
-                        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
-                                  "--expect takes one value, 'deadlock', got '%s'", arg);
-                        goo_options_abort(options);
-                        return NULL;
-                    }
-                    options->sim_expect_deadlock = true;
-                } else if (strcmp(long_name, "trace-dir") == 0) {
-                    // sim_main.c refuses a directory of 256 bytes or more, and
-                    // the trace file name adds to it. Refuse here, where the
-                    // message can name the flag.
-                    if (arg[0] == '\0' || strlen(arg) >= SIM_TRACE_DIR_MAX) {
-                        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
-                                  "--trace-dir needs a value shorter than %u bytes", SIM_TRACE_DIR_MAX);
-                        goo_options_abort(options);
-                        return NULL;
-                    }
-                    free(options->sim_trace_dir);   // a repeated --trace-dir: last wins
-                    options->sim_trace_dir = xstrdup(arg);
-                } else if (strcmp(long_name, "version") == 0) {
-                    print_version();
-                    free(options);
-                    exit(0);
-                }
+                ok = apply_long_option(options, long_name, arg);
                 break;
-                
+
             case 'o':
                 options->output_file = xstrdup(arg);
                 break;
-                
+
             case 'O':
-                options->opt_level = atoi(arg);
-                if (options->opt_level < 0 || options->opt_level > 3) {
-                    diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "Invalid optimization level: %s", arg);
-                    free(options);
-                    return NULL;
-                }
-                options->optimize = (options->opt_level > 0);
+                ok = apply_opt_level(options, arg);
                 break;
-                
+
             case 'g':
                 options->debug_info = true;
                 break;
-                
+
             case 'v':
                 options->verbose = true;
                 break;
-                
+
             case 'r':
                 options->run_after_compile = true;
                 break;
-                
+
             case 'l':
-                options->link_libs = xrealloc(options->link_libs, 
+                options->link_libs = xrealloc(options->link_libs,
                                            (options->link_lib_count + 1) * sizeof(char*));
                 options->link_libs[options->link_lib_count++] = xstrdup(arg);
                 break;
-                
+
             case 'h':
                 print_usage(stdout, argv[0]);
                 free(options);
@@ -658,70 +694,68 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
 
             default:
                 print_usage(stderr, argv[0]);
-                free(options);
-                return NULL;
+                ok = false;
+                break;
+        }
+        if (!ok) {
+            return false;
         }
     }
-    
-    options->mode = mode;
+    return true;
+}
 
-    // Check for input file. `goo test` with no argument means the current
-    // directory, matching `go test`; every other mode still requires one.
-    if (optind >= argc) {
-        if (mode != GOO_MODE_TEST) {
-            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "No input file specified");
-            print_usage(stderr, argv[0]);
-            free(options);
-            return NULL;
-        }
-        options->input_file = ".";
-    } else {
+// Check for input file. `goo test` with no argument means the current
+// directory, matching `go test`; every other mode still requires one.
+static bool set_input_file(CompilerOptions* options, int argc, char* argv[]) {
+    if (optind < argc) {
         options->input_file = argv[optind];
+        return true;
     }
+    if (options->mode != GOO_MODE_TEST) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "No input file specified");
+        print_usage(stderr, argv[0]);
+        return false;
+    }
+    options->input_file = ".";
+    return true;
+}
 
-    // A DIRECTORY argument makes the entry package multi-file (`goo build .`,
-    // `goo build ./cmd/tool`) — Go's unit of compilation. Expanded through the
-    // very same resolve_package_dir that `import "./p"` uses, so the entry
-    // package and an imported package can never disagree about which files
-    // belong to a package (see is_buildable_source, import_resolver.c).
-    {
-        struct stat st;
-        if (stat(options->input_file, &st) == 0 && S_ISDIR(st.st_mode)) {
-            PackageSource ps;
-            if (resolve_package_dir_path(options->input_file,
-                                         mode == GOO_MODE_TEST, &ps) != 0) {
-                diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "no buildable source files in directory '%s'",
-                        options->input_file);
-                free(options->output_file);
-                free(options);
-                return NULL;
-            }
-            options->input_files = ps.files;      // ownership moves to options
-            options->input_file_count = ps.file_count;
-            options->input_is_dir = true;
-            free(ps.name);
-            free(ps.import_path);
-        } else {
-            // File form: n == 1 through the identical path below.
-            options->input_files = &options->input_file;
-            options->input_file_count = 1;
-            options->input_is_dir = false;
+// A DIRECTORY argument makes the entry package multi-file (`goo build .`,
+// `goo build ./cmd/tool`) — Go's unit of compilation. Expanded through the
+// very same resolve_package_dir that `import "./p"` uses, so the entry
+// package and an imported package can never disagree about which files
+// belong to a package (see is_buildable_source, import_resolver.c).
+static bool set_input_files(CompilerOptions* options) {
+    struct stat st;
+    if (stat(options->input_file, &st) == 0 && S_ISDIR(st.st_mode)) {
+        PackageSource ps;
+        if (resolve_package_dir_path(options->input_file,
+                                     options->mode == GOO_MODE_TEST, &ps) != 0) {
+            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "no buildable source files in directory '%s'",
+                    options->input_file);
+            return false;
         }
+        options->input_files = ps.files;      // ownership moves to options
+        options->input_file_count = ps.file_count;
+        options->input_is_dir = true;
+        free(ps.name);
+        free(ps.import_path);
+    } else {
+        // File form: n == 1 through the path that N files take.
+        options->input_files = &options->input_file;
+        options->input_file_count = 1;
+        options->input_is_dir = false;
     }
+    return true;
+}
 
-    if (!check_sim_flags(options, mode) || !check_target_flags(options, mode)) {
-        goo_options_abort(options);
-        return NULL;
-    }
-
-    // P5.3: mode-specific argument handling.
-    switch (mode) {
+// P5.3: mode-specific argument handling.
+static bool apply_mode_arguments(CompilerOptions* options, int argc, char* argv[]) {
+    switch (options->mode) {
         case GOO_MODE_TEST:
             if (options->emit_llvm_ir || options->emit_qasm3) {
                 diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--emit-llvm/--emit-qasm3 cannot be combined with 'goo test'");
-                free(options->output_file);
-                free(options);
-                return NULL;
+                return false;
             }
             // The test binary takes no arguments of its own in this cut (no
             // -run, no -v), so run_args stays empty. Deliberately NOT
@@ -735,9 +769,7 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
         case GOO_MODE_RUN:
             if (options->emit_llvm_ir || options->emit_qasm3) {
                 diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--emit-llvm/--emit-qasm3 cannot be combined with 'goo run'");
-                free(options->output_file);
-                free(options);
-                return NULL;
+                return false;
             }
             // Everything after the input file is the program's argv (the
             // `--` that getopt consumed guards program flags). Borrowed
@@ -750,89 +782,120 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
             if (optind + 1 < argc) {
                 diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "unexpected argument '%s' after input file",
                         argv[optind + 1]);
-                free(options->output_file);
-                free(options);
-                return NULL;
+                return false;
             }
             break;
         case GOO_MODE_LEGACY:
             break;
     }
+    return true;
+}
 
-    // Generate default output filename if not specified. --emit-llvm writes
-    // IR only (P5.2), so its default is <stem>.ll, not the executable name.
-    // `goo build` is Go parity: bare <stem>, in the cwd (P5.3); `goo run`
-    // compiles to a temp binary that main() deletes after the run.
-    if (!options->output_file) {
-        switch (mode) {
-            case GOO_MODE_BUILD: {
-                // Go's rule for `go build .`: a DIRECTORY build is named after
-                // the directory, not after any file inside it. ".", "./" and a
-                // trailing slash all have to become the real directory name,
-                // which realpath resolves (resolve_package_dir_path,
-                // import_resolver.c) — the resolved package's short name is
-                // exactly that, so reuse it instead of re-deriving it here.
-                const char* stem;
-                char dir_stem[PATH_MAX];
-                if (options->input_is_dir) {
-                    char resolved[PATH_MAX];
-                    const char* src = realpath(options->input_file, resolved)
-                                          ? resolved : options->input_file;
-                    const char* s = strrchr(src, '/');
-                    snprintf(dir_stem, sizeof(dir_stem), "%s",
-                             (s && s[1]) ? s + 1 : src);
-                    stem = dir_stem;
-                } else {
-                    const char* slash = strrchr(options->input_file, '/');
-                    stem = slash ? slash + 1 : options->input_file;
-                }
-                options->output_file = get_output_filename(stem, NULL, options->freestanding ? ".o" : "");
-                // `goo build ./myapp` from the parent directory would name the
-                // output "myapp" in the cwd — which is the package directory
-                // itself. Go hits the identical collision and refuses with a
-                // clear message; without this the linker leaks "cannot open
-                // output file myapp: Is a directory" instead. Go's wording:
-                //   go: build output "myapp" already exists and is a directory
-                struct stat ost;
-                if (options->output_file &&
-                    stat(options->output_file, &ost) == 0 && S_ISDIR(ost.st_mode)) {
-                    diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
-                            "build output \"%s\" already exists and is a directory",
-                            options->output_file);
-                    free(options->output_file);
-                    if (options->input_is_dir) {
-                        for (size_t i = 0; i < options->input_file_count; i++)
-                            free(options->input_files[i]);
-                        free(options->input_files);
-                    }
-                    free(options);
-                    return NULL;
-                }
-                break;
+// The default output of `goo build`.
+static bool set_build_output(CompilerOptions* options) {
+    // Go's rule for `go build .`: a DIRECTORY build is named after
+    // the directory, not after any file inside it. ".", "./" and a
+    // trailing slash all have to become the real directory name,
+    // which realpath resolves (resolve_package_dir_path,
+    // import_resolver.c) — the resolved package's short name is
+    // exactly that, so reuse it instead of re-deriving it here.
+    const char* stem;
+    char dir_stem[PATH_MAX];
+    if (options->input_is_dir) {
+        char resolved[PATH_MAX];
+        const char* src = realpath(options->input_file, resolved)
+                              ? resolved : options->input_file;
+        const char* s = strrchr(src, '/');
+        snprintf(dir_stem, sizeof(dir_stem), "%s",
+                 (s && s[1]) ? s + 1 : src);
+        stem = dir_stem;
+    } else {
+        const char* slash = strrchr(options->input_file, '/');
+        stem = slash ? slash + 1 : options->input_file;
+    }
+    options->output_file = get_output_filename(stem, NULL, options->freestanding ? ".o" : "");
+    // `goo build ./myapp` from the parent directory would name the
+    // output "myapp" in the cwd — which is the package directory
+    // itself. Go hits the identical collision and refuses with a
+    // clear message; without this the linker leaks "cannot open
+    // output file myapp: Is a directory" instead. Go's wording:
+    //   go: build output "myapp" already exists and is a directory
+    struct stat ost;
+    if (options->output_file &&
+        stat(options->output_file, &ost) == 0 && S_ISDIR(ost.st_mode)) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
+                "build output \"%s\" already exists and is a directory",
+                options->output_file);
+        if (options->input_is_dir) {
+            for (size_t i = 0; i < options->input_file_count; i++) {
+                free(options->input_files[i]);
             }
-            case GOO_MODE_TEST:
-                // Same shape as `goo run`: compile to a temp binary, execute
-                // it, propagate its exit status, then remove it. The test
-                // binary is never an artifact the user asked for.
-            case GOO_MODE_RUN:
-                options->output_file = make_temp_output_path();
-                if (!options->output_file) {
-                    free(options);
-                    return NULL;
-                }
-                options->delete_output_after_run = true;
-                break;
-            case GOO_MODE_LEGACY:
-                options->output_file = get_output_filename(options->input_file, NULL,
-                                                           options->emit_qasm3 ? ".qasm"
-                                                           : options->emit_mlir ? ".mlir"
-                                                           : options->emit_sv ? ".sv"
-                                                           : (options->emit_llvm_ir ? ".ll"
-                                                              : options->freestanding ? ".o" : ".out"));
-                break;
+            free(options->input_files);
         }
+        return false;
+    }
+    return true;
+}
+
+// Generate default output filename if not specified. --emit-llvm writes
+// IR only (P5.2), so its default is <stem>.ll, not the executable name.
+// `goo build` is Go parity: bare <stem>, in the cwd (P5.3); `goo run`
+// compiles to a temp binary that main() deletes after the run.
+static bool set_default_output(CompilerOptions* options) {
+    if (options->output_file) {
+        return true;
+    }
+    switch (options->mode) {
+        case GOO_MODE_BUILD:
+            return set_build_output(options);
+        case GOO_MODE_TEST:
+            // Same shape as `goo run`: compile to a temp binary, execute
+            // it, propagate its exit status, then remove it. The test
+            // binary is never an artifact the user asked for.
+        case GOO_MODE_RUN:
+            options->output_file = make_temp_output_path();
+            if (!options->output_file) {
+                return false;
+            }
+            options->delete_output_after_run = true;
+            break;
+        case GOO_MODE_LEGACY:
+            options->output_file = get_output_filename(options->input_file, NULL,
+                                                       options->emit_qasm3 ? ".qasm"
+                                                       : options->emit_mlir ? ".mlir"
+                                                       : options->emit_sv ? ".sv"
+                                                       : (options->emit_llvm_ir ? ".ll"
+                                                          : options->freestanding ? ".o" : ".out"));
+            break;
+    }
+    return true;
+}
+
+static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
+    CompilerOptions* options = xcalloc(1, sizeof(CompilerOptions));
+    if (!options) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "Out of memory");
+        return NULL;
     }
 
+    // Default values
+    options->opt_level = 0;
+    options->sim_seed = 1;
+    options->sim_seeds = 1;
+    options->sim_first_seed = 1;
+    options->sim_workers = SIM_DEFAULT_WORKERS;
+    options->mode = mode;
+
+    if (!read_options(options, argc, argv)
+        || !set_input_file(options, argc, argv)
+        || !set_input_files(options)
+        || !check_sim_flags(options, mode)
+        || !check_target_flags(options, mode)
+        || !apply_mode_arguments(options, argc, argv)
+        || !set_default_output(options)) {
+        goo_options_abort(options);
+        return NULL;
+    }
     return options;
 }
 
@@ -986,7 +1049,7 @@ typedef struct {
     // resolve_import() call in this walk (walk_import, below) so "./name"
     // and bare-name-fallback imports can resolve relative to it. NOT owned
     // by PkgGraph — points into a buffer that outlives the walk (a stack
-    // buffer in compile_file); NULL when no source-dir context applies.
+    // buffer in Compilation); NULL when no source-dir context applies.
     const char* source_dir;
 } PkgGraph;
 
@@ -1376,9 +1439,9 @@ static bool compile_resolved_packages(PkgGraph* g, TypeChecker* checker,
 }
 
 // P4.5: extract the directory component of the main .goo file's path, into a
-// caller-owned fixed buffer (no heap allocation, so compile_file's many
-// early-return paths need no matching free()). "foo.goo" (no slash) yields
-// "." (the compiler's invocation directory); "dir/sub/foo.goo" yields
+// caller-owned fixed buffer (no heap allocation, so no free() is necessary).
+// "foo.goo" (no slash) yields "." (the compiler's invocation directory);
+// "dir/sub/foo.goo" yields
 // "dir/sub"; a path starting with '/' preserves a leading "/" root.
 static void compute_source_dir(const char* filename, char* out_buf, size_t out_size) {
     if (!filename || out_size == 0) return;
@@ -1402,345 +1465,397 @@ static bool is_test_source_name(const char* fname) {
            (fl >= 9 && memcmp(fname + fl - 9, "_test.goo", 9) == 0);
 }
 
-static bool compile_file(const char* filename, CompilerOptions* options) {
+// What one call of compile_file holds, so that one function frees it. A phase
+// that stops the compilation frees nothing itself.
+typedef struct {
+    CompilerOptions* options;
+    char source_dir[4096];  // where a "./name" import of the entry package resolves
+    size_t nfiles;          // entries of each of the three arrays
+    char** sources;
+    Lexer** lexers;
+    ASTNode** asts;
+    TypeChecker* checker;
+    bool finished;          // the test mode wrote all that the command asks for
+#if LLVM_AVAILABLE
+    CodeGenerator* codegen;
+#endif
+} Compilation;
+
+static void compilation_free(Compilation* c) {
+#if LLVM_AVAILABLE
+    if (c->codegen) {
+        codegen_free(c->codegen);
+    }
+#endif
+    if (c->checker) {
+        type_checker_free(c->checker);
+    }
+    for (size_t i = 0; i < c->nfiles; i++) {
+        if (c->asts[i]) {
+            ast_node_free(c->asts[i]);
+        }
+        if (c->lexers[i]) {
+            lexer_free(c->lexers[i]);
+        }
+        free(c->sources[i]);
+    }
+    free(c->asts);
+    free(c->lexers);
+    free(c->sources);
+}
+
+// --emit-tokens consumes the lexer, so the parse gets a new one.
+static bool print_tokens(Compilation* c, size_t fi, const char* fname) {
+    printf("=== TOKENS (%s) ===\n", fname);
+    Token* token;
+    while ((token = lexer_next_token(c->lexers[fi])) && token->type != TOKEN_EOF) {
+        printf("%-15s %s\n", token_type_string(token->type),
+               token->literal ? token->literal : "");
+        token_free(token);
+    }
+    if (token) {
+        token_free(token);
+    }
+    lexer_free(c->lexers[fi]);
+    c->lexers[fi] = lexer_new(c->sources[fi], fname);
+    return c->lexers[fi] != NULL;
+}
+
+// Reads, scans and parses one file of the entry package into slot `fi`.
+static bool parse_entry_file(Compilation* c, size_t fi) {
+    const CompilerOptions* options = c->options;
+    const char* fname = options->input_files[fi];
+
+    c->sources[fi] = read_file(fname);
+    if (!c->sources[fi]) {
+        return false;
+    }
+
+    // Keyed by the same pointer string the lexer stamps into Positions,
+    // so a type error in ANY file of the package finds its own text.
+    // The bridge (lexer_bridge.c) does not register, because probes compile
+    // that file by name, and the in-memory _testmain has no source to show.
+    diag_register_source(fname, c->sources[fi], strlen(c->sources[fi]));
+
     if (options->verbose) {
-        printf("Compiling %s...\n", filename);
+        printf("Phase 1: Lexical analysis (%s)...\n", fname);
     }
 
-    // P4.5: computed once, used by both the --dump-packages walk and the
-    // real package-compilation walk below.
-    // For a DIRECTORY argument the directory itself is the source dir, so a
-    // sibling `import "./p"` inside it resolves relative to the package, not to
-    // the cwd. For a file argument this is the file's directory, unchanged.
-    char source_dir[4096];
-    if (options->input_is_dir) {
-        snprintf(source_dir, sizeof(source_dir), "%s", options->input_file);
-    } else {
-        compute_source_dir(filename, source_dir, sizeof(source_dir));
+    c->lexers[fi] = lexer_new(c->sources[fi], fname);
+    if (!c->lexers[fi]) {
+        return false;
     }
 
-    // Parse every file of the entry package. One file for `goo build x.goo`,
-    // N for `goo build .` — the SAME path either way, so the long-standing
-    // single-file form cannot drift away from the directory form.
-    size_t nfiles = options->input_file_count;
-    char**    sources = calloc(nfiles, sizeof(char*));
-    Lexer**   lexers  = calloc(nfiles, sizeof(Lexer*));
-    ASTNode** asts    = calloc(nfiles, sizeof(ASTNode*));
-    if (!sources || !lexers || !asts) {
-        free(sources); free(lexers); free(asts);
+    if (options->emit_tokens && !print_tokens(c, fi, fname)) {
+        return false;
+    }
+
+    if (options->verbose) {
+        printf("Phase 2: Parsing (%s)...\n", fname);
+    }
+
+    current_lexer = c->lexers[fi];
+
+    // ast_root is a bison global: snapshot into this file's slot and null
+    // it, so the next file's parse cannot clobber a pointer we own.
+    ast_root = NULL;
+    if (parse_input(c->sources[fi], fname) != 0) {
+        return false;
+    }
+    if (!ast_root) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "No AST generated");
+        return false;
+    }
+    c->asts[fi] = ast_root;
+    ast_root = NULL;
+
+    if (options->emit_ast) {
+        printf("=== AST (%s) ===\n", fname);
+        ast_print(c->asts[fi], 0);
+        printf("\n");
+    }
+    return true;
+}
+
+// Parse every file of the entry package. One file for `goo build x.goo`,
+// N for `goo build .` — the SAME path either way, so the long-standing
+// single-file form cannot drift away from the directory form.
+static bool read_entry_files(Compilation* c) {
+    const size_t nfiles = c->options->input_file_count;
+    c->sources = calloc(nfiles, sizeof(char*));
+    c->lexers  = calloc(nfiles, sizeof(Lexer*));
+    c->asts    = calloc(nfiles, sizeof(ASTNode*));
+    if (!c->sources || !c->lexers || !c->asts) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "out of memory reading input files");
         return false;
     }
-
-// Releases every per-file resource. One definition rather than the
-// thirteen open-coded triples this function used to carry, each of which
-// would otherwise have needed its own loop.
-#define ENTRY_CLEANUP()                                            \
-    do {                                                            \
-        for (size_t _i = 0; _i < nfiles; _i++) {                    \
-            if (asts[_i]) ast_node_free(asts[_i]);                  \
-            if (lexers[_i]) lexer_free(lexers[_i]);                 \
-            free(sources[_i]);                                      \
-        }                                                           \
-        free(asts); free(lexers); free(sources);                    \
-    } while (0)
+    c->nfiles = nfiles;
 
     for (size_t fi = 0; fi < nfiles; fi++) {
-        const char* fname = options->input_files[fi];
-
-        sources[fi] = read_file(fname);
-        if (!sources[fi]) { ENTRY_CLEANUP(); return false; }
-
-        // Keyed by the same pointer string the lexer stamps into Positions,
-        // so a type error in ANY file of the package finds its own text.
-        // The bridge (lexer_bridge.c) does not register, because probes compile
-        // that file by name, and the in-memory _testmain has no source to show.
-        diag_register_source(fname, sources[fi], strlen(sources[fi]));
-
-        if (options->verbose) printf("Phase 1: Lexical analysis (%s)...\n", fname);
-
-        lexers[fi] = lexer_new(sources[fi], fname);
-        if (!lexers[fi]) { ENTRY_CLEANUP(); return false; }
-
-        if (options->emit_tokens) {
-            printf("=== TOKENS (%s) ===\n", fname);
-            Token* token;
-            while ((token = lexer_next_token(lexers[fi])) && token->type != TOKEN_EOF) {
-                printf("%-15s %s\n", token_type_string(token->type),
-                       token->literal ? token->literal : "");
-                token_free(token);
-            }
-            if (token) token_free(token);
-            lexer_free(lexers[fi]);
-            lexers[fi] = lexer_new(sources[fi], fname);
-            if (!lexers[fi]) { ENTRY_CLEANUP(); return false; }
-        }
-
-        if (options->verbose) printf("Phase 2: Parsing (%s)...\n", fname);
-
-        current_lexer = lexers[fi];
-
-        // ast_root is a bison global: snapshot into this file's slot and null
-        // it, so the next file's parse cannot clobber a pointer we own.
-        ast_root = NULL;
-        if (parse_input(sources[fi], fname) != 0) {
-            ENTRY_CLEANUP();
+        if (!parse_entry_file(c, fi)) {
             return false;
-        }
-        if (!ast_root) {
-            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "No AST generated");
-            ENTRY_CLEANUP();
-            return false;
-        }
-        asts[fi] = ast_root;
-        ast_root = NULL;
-
-        if (options->emit_ast) {
-            printf("=== AST (%s) ===\n", fname);
-            ast_print(asts[fi], 0);
-            printf("\n");
         }
     }
+    return true;
+}
 
-    // The entry package's first file stands in wherever a single AST is still
-    // the right thing to pass (the import-graph dump below).
-    ASTNode* ast = asts[0];
-
-    // `goo test` on a package with no _test files: Go reports it and exits 0
-    // rather than treating it as an error, so a whole-tree run is not derailed
-    // by a package that simply has no tests yet.
-    if (options->mode == GOO_MODE_TEST) {
-        int have_test_file = 0;
-        for (size_t fi = 0; fi < nfiles && !have_test_file; fi++) {
-            have_test_file = is_test_source_name(options->input_files[fi]);
-        }
-        if (!have_test_file) {
-            // Named after the entry directory, the same string the output stem
-            // uses; for a single-file argument, that file's own name.
-            char stem[PATH_MAX];
-            const char* src = options->input_file;
-            char resolved[PATH_MAX];
-            if (options->input_is_dir && realpath(options->input_file, resolved)) src = resolved;
-            const char* slash = strrchr(src, '/');
-            snprintf(stem, sizeof(stem), "%s", (slash && slash[1]) ? slash + 1 : src);
-            printf("?   %s  [no test files]\n", stem);
-            // No binary was emitted, so there is nothing to exec. Without
-            // this, main() sees success && run_after_compile and tries to run
-            // the empty file mkstemp created for the temp output path
-            // ("Permission denied", exit 127).
-            options->run_after_compile = false;
-            ENTRY_CLEANUP();
+// `goo test` on a package with no _test files: Go reports it and exits 0
+// rather than treating it as an error, so a whole-tree run is not derailed
+// by a package that simply has no tests yet.
+static bool has_test_file(const CompilerOptions* options) {
+    for (size_t fi = 0; fi < options->input_file_count; fi++) {
+        if (is_test_source_name(options->input_files[fi])) {
             return true;
         }
+    }
+    return false;
+}
 
-        // Collect the TestXxx functions, and reject a Test-named function of
-        // the wrong shape. Runs BEFORE type_checker_new() because Task 6's
-        // synthesized _testmain.goo has to join `asts` before the marker-
-        // seeding loop below walks it.
-        //
-        // Only the _test files are scanned, which is both Go's rule and a
-        // consistency requirement: scanning an ordinary package file would
-        // reject a `func TestHelper(x int)` that `goo build` accepts, so the
-        // same source would compile or fail depending on the subcommand.
-        ASTNode** test_asts = calloc(nfiles, sizeof(ASTNode*));
-        const char** test_names = calloc(nfiles, sizeof(char*));
-        if (!test_asts || !test_names) {
-            free(test_asts); free(test_names);
-            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "out of memory preparing test discovery");
-            ENTRY_CLEANUP();
-            return false;
-        }
-        size_t test_file_count = 0;
-        for (size_t fi = 0; fi < nfiles; fi++) {
-            if (!is_test_source_name(options->input_files[fi])) continue;
-            test_asts[test_file_count] = asts[fi];
-            test_names[test_file_count] = options->input_files[fi];
-            test_file_count++;
-        }
+// Named after the entry directory, the same string the output stem
+// uses; for a single-file argument, that file's own name.
+static void report_no_test_files(const CompilerOptions* options) {
+    char stem[PATH_MAX];
+    const char* src = options->input_file;
+    char resolved[PATH_MAX];
+    if (options->input_is_dir && realpath(options->input_file, resolved)) {
+        src = resolved;
+    }
+    const char* slash = strrchr(src, '/');
+    snprintf(stem, sizeof(stem), "%s", (slash && slash[1]) ? slash + 1 : src);
+    printf("?   %s  [no test files]\n", stem);
+}
 
-        TestList tests = {0};
-        int discovered = test_discovery_collect(test_asts, test_file_count,
-                                                test_names, &tests);
+// Collect the TestXxx functions, and reject a Test-named function of
+// the wrong shape. Runs BEFORE type_checker_new() because Task 6's
+// synthesized _testmain.goo has to join `asts` before a later phase
+// reads the imports of each file.
+//
+// Only the _test files are scanned, which is both Go's rule and a
+// consistency requirement: scanning an ordinary package file would
+// reject a `func TestHelper(x int)` that `goo build` accepts, so the
+// same source would compile or fail depending on the subcommand.
+static bool collect_tests(Compilation* c, TestList* tests) {
+    CompilerOptions* options = c->options;
+    ASTNode** test_asts = calloc(c->nfiles, sizeof(ASTNode*));
+    const char** test_names = calloc(c->nfiles, sizeof(char*));
+    if (!test_asts || !test_names) {
         free(test_asts);
         free(test_names);
-        if (!discovered) {
-            // The diagnostic is already on stderr. Leave no binary behind and
-            // exit non-zero, the same discipline every other reject path keeps.
-            options->run_after_compile = false;
-            ENTRY_CLEANUP();
-            return false;
-        }
-        // A `package main` PROGRAM under test already declares `main`, and the
-        // synthesized file is about to declare another one in the same package
-        // — "Function 'main' already declared". Every CLI tool is package main,
-        // so without this no CLI tool could have tests at all.
-        //
-        // Rename the program's own main so the synthesized entry point is the
-        // only one. This matches what `go test` DOES for package main: the test
-        // binary's entry is the generated main, and the program's main is
-        // compiled but never called. Go achieves that by compiling the package
-        // as a library and putting its testmain in a separate package; renaming
-        // reaches the same observable behaviour without the package-architecture
-        // change, which is the trade recorded here deliberately.
-        //
-        // The chosen name is not a legal Goo identifier, so it can never
-        // collide with a user declaration.
-        //
-        // A test calling `main()` by name resolves to the SYNTHESIZED entry
-        // rather than the program's own, which Go would not do. That costs
-        // nothing observable, because calling `main()` is already broken in
-        // Goo everywhere: it fails module verification with "Incorrect number
-        // of arguments passed to called function" in an ORDINARY build too,
-        // since codegen gives the entry an i32 return that no call site
-        // expects. Verified against a plain `goo build` with no test mode
-        // involved — a pre-existing defect this rename neither causes nor
-        // worsens. Ledgered separately.
-        for (size_t fi = 0; fi < nfiles; fi++) {
-            if (!asts[fi] || asts[fi]->type != AST_PROGRAM) continue;
-            for (ASTNode* d = ((ProgramNode*)asts[fi])->decls; d; d = d->next) {
-                if (d->type != AST_FUNC_DECL) continue;
-                FuncDeclNode* f = (FuncDeclNode*)d;
-                if (!f->name || f->receiver || strcmp(f->name, "main") != 0) continue;
-                char* renamed = str_dup("main.program");
-                if (!renamed) {
-                    diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "out of memory preparing the test entry point");
-                    ENTRY_CLEANUP();
-                    return false;
-                }
-                free(f->name);
-                f->name = renamed;
-            }
-        }
-
-        // Synthesize _testmain.goo and parse it as ONE MORE FILE of the entry
-        // package — the operation PR #226 made ordinary. It is never written to
-        // disk; --emit-testmain prints it.
-        //
-        // This must happen before type_checker_new() below, because the
-        // marker-seeding loop walks every asts[] entry for its imports and the
-        // generated file is what imports "testing".
-        const char* pkg_name = ((ProgramNode*)asts[0])->package_name;
-        char* testmain_src = test_discovery_build_main(pkg_name ? pkg_name : "main",
-                                                       &tests);
-        test_list_free(&tests);
-        if (!testmain_src) {
-            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "out of memory generating _testmain.goo");
-            ENTRY_CLEANUP();
-            return false;
-        }
-
-        if (options->emit_testmain) {
-            fputs(testmain_src, stdout);
-            free(testmain_src);
-            options->run_after_compile = false;
-            ENTRY_CLEANUP();
-            return true;
-        }
-
-        // Grow the three parallel arrays by one. On a realloc failure the
-        // ORIGINAL pointer is still live, so assign through a temporary —
-        // writing straight into sources/lexers/asts would lose every file
-        // already parsed and leak all of it.
-        char** grown_sources = realloc(sources, (nfiles + 1) * sizeof(char*));
-        if (grown_sources) sources = grown_sources;
-        Lexer** grown_lexers = grown_sources ? realloc(lexers, (nfiles + 1) * sizeof(Lexer*)) : NULL;
-        if (grown_lexers) lexers = grown_lexers;
-        ASTNode** grown_asts = grown_lexers ? realloc(asts, (nfiles + 1) * sizeof(ASTNode*)) : NULL;
-        if (grown_asts) asts = grown_asts;
-        if (!grown_asts) {
-            free(testmain_src);
-            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "out of memory generating _testmain.goo");
-            ENTRY_CLEANUP();
-            return false;
-        }
-
-        // The source buffer joins `sources` so ENTRY_CLEANUP frees it. No
-        // lexer: parse_input builds its own, which is why the package path
-        // (parse of an imported package's files) sets none either.
-        sources[nfiles] = testmain_src;
-        lexers[nfiles]  = NULL;
-        asts[nfiles]    = NULL;
-
-        // A string literal has static storage duration, so it outlives every
-        // Position that parse_input stamps this pointer into. The real files
-        // must strdup their names because those are built at runtime.
-
-        ast_root = NULL;
-        if (parse_input(testmain_src, kTestMainName) != 0 || !ast_root) {
-            // Generated source that will not parse is a compiler bug, not a
-            // user error, so point at the flag that shows the text.
-            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "failed to parse the synthesized _testmain.goo "
-                            "(re-run with --emit-testmain to see it)");
-            nfiles++;   // the slot is owned now; let ENTRY_CLEANUP free it
-            ENTRY_CLEANUP();
-            return false;
-        }
-        asts[nfiles] = ast_root;
-        ast_root = NULL;
-        nfiles++;
-
-        if (options->emit_ast) {
-            printf("=== AST (%s) ===\n", kTestMainName);
-            ast_print(asts[nfiles - 1], 0);
-            printf("\n");
-        }
-    }
-
-    // Program dump, parse stage: every file as parsed, no types, no plan.
-    // Short-circuits like --dump-packages below; the differential gates
-    // compare this output between front ends (scripts/frontend_diff.sh).
-    if (options->emit_ast_json) {
-        const char** dump_names = calloc(nfiles, sizeof(char*));
-        if (!dump_names) { ENTRY_CLEANUP(); return false; }
-        for (size_t fi = 0; fi < nfiles; fi++) {
-            dump_names[fi] = fi < options->input_file_count ? options->input_files[fi] : kTestMainName;
-        }
-        int dump_rc = program_dump_write(stdout, asts, dump_names, nfiles, NULL, PROGRAM_DUMP_PARSE);
-        free(dump_names);
-        if (dump_rc != 0) {
-            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "%s", jw_error_message(dump_rc));
-            ENTRY_CLEANUP();
-            return false;
-        }
-        ENTRY_CLEANUP();
-        return true;
-    }
-    // Hidden debug flag: walk the import graph from main and print the
-    // resolved packages in topological order (leaves first), then "main".
-    // Short-circuits before type-checking/codegen — packages are not yet
-    // fed into later phases (Tasks 4/5). `ast` (main) was snapshotted above,
-    // so the walk clobbering global ast_root is harmless.
-    if (options->dump_packages) {
-        bool ok = dump_package_graph((ProgramNode*)ast, source_dir);
-        ENTRY_CLEANUP();
-        return ok;
-    }
-
-    // Phase 3: Type Checking
-    if (options->verbose) {
-        printf("Phase 3: Type checking...\n");
-    }
-    
-    TypeChecker* type_checker = type_checker_new();
-    if (!type_checker) {
-        ENTRY_CLEANUP();
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "out of memory preparing test discovery");
         return false;
     }
-    
+    size_t test_file_count = 0;
+    for (size_t fi = 0; fi < c->nfiles; fi++) {
+        if (!is_test_source_name(options->input_files[fi])) {
+            continue;
+        }
+        test_asts[test_file_count] = c->asts[fi];
+        test_names[test_file_count] = options->input_files[fi];
+        test_file_count++;
+    }
+
+    int discovered = test_discovery_collect(test_asts, test_file_count,
+                                            test_names, tests);
+    free(test_asts);
+    free(test_names);
+    if (!discovered) {
+        // The diagnostic is already on stderr. Leave no binary behind and
+        // exit non-zero, the same discipline every other reject path keeps.
+        options->run_after_compile = false;
+        return false;
+    }
+    return true;
+}
+
+// A `package main` PROGRAM under test already declares `main`, and the
+// synthesized file is about to declare another one in the same package
+// — "Function 'main' already declared". Every CLI tool is package main,
+// so without this no CLI tool could have tests at all.
+//
+// Rename the program's own main so the synthesized entry point is the
+// only one. This matches what `go test` DOES for package main: the test
+// binary's entry is the generated main, and the program's main is
+// compiled but never called. Go achieves that by compiling the package
+// as a library and putting its testmain in a separate package; renaming
+// reaches the same observable behaviour without the package-architecture
+// change, which is the trade recorded here deliberately.
+//
+// The chosen name is not a legal Goo identifier, so it can never
+// collide with a user declaration.
+//
+// A test calling `main()` by name resolves to the SYNTHESIZED entry
+// rather than the program's own, which Go would not do. That costs
+// nothing observable, because calling `main()` is already broken in
+// Goo everywhere: it fails module verification with "Incorrect number
+// of arguments passed to called function" in an ORDINARY build too,
+// since codegen gives the entry an i32 return that no call site
+// expects. Verified against a plain `goo build` with no test mode
+// involved — a pre-existing defect this rename neither causes nor
+// worsens. Ledgered separately.
+static bool rename_program_main(ASTNode* const* asts, size_t nfiles) {
+    for (size_t fi = 0; fi < nfiles; fi++) {
+        if (!asts[fi] || asts[fi]->type != AST_PROGRAM) {
+            continue;
+        }
+        for (ASTNode* d = ((ProgramNode*)asts[fi])->decls; d; d = d->next) {
+            if (d->type != AST_FUNC_DECL) {
+                continue;
+            }
+            FuncDeclNode* f = (FuncDeclNode*)d;
+            if (!f->name || f->receiver || strcmp(f->name, "main") != 0) {
+                continue;
+            }
+            char* renamed = str_dup("main.program");
+            if (!renamed) {
+                diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "out of memory preparing the test entry point");
+                return false;
+            }
+            free(f->name);
+            f->name = renamed;
+        }
+    }
+    return true;
+}
+
+// Grow the three parallel arrays by one. On a realloc failure the
+// ORIGINAL pointer is still live, so assign through a temporary —
+// writing straight into sources/lexers/asts would lose every file
+// already parsed and leak all of it.
+static bool grow_entry_arrays(Compilation* c) {
+    char** grown_sources = realloc(c->sources, (c->nfiles + 1) * sizeof(char*));
+    if (grown_sources) {
+        c->sources = grown_sources;
+    }
+    Lexer** grown_lexers = grown_sources ? realloc(c->lexers, (c->nfiles + 1) * sizeof(Lexer*)) : NULL;
+    if (grown_lexers) {
+        c->lexers = grown_lexers;
+    }
+    ASTNode** grown_asts = grown_lexers ? realloc(c->asts, (c->nfiles + 1) * sizeof(ASTNode*)) : NULL;
+    if (grown_asts) {
+        c->asts = grown_asts;
+    }
+    return grown_asts != NULL;
+}
+
+// Parses `testmain_src` as one more file of the entry package. Takes ownership
+// of the buffer on each path.
+static bool append_test_main(Compilation* c, char* testmain_src) {
+    if (!grow_entry_arrays(c)) {
+        free(testmain_src);
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "out of memory generating _testmain.goo");
+        return false;
+    }
+
+    // The source buffer joins `sources` so compilation_free frees it. No
+    // lexer: parse_input builds its own, which is why the package path
+    // (parse of an imported package's files) sets none either.
+    c->sources[c->nfiles] = testmain_src;
+    c->lexers[c->nfiles]  = NULL;
+    c->asts[c->nfiles]    = NULL;
+
+    // A string literal has static storage duration, so it outlives every
+    // Position that parse_input stamps this pointer into. The real files
+    // must strdup their names because those are built at runtime.
+    ast_root = NULL;
+    if (parse_input(testmain_src, kTestMainName) != 0 || !ast_root) {
+        // Generated source that will not parse is a compiler bug, not a
+        // user error, so point at the flag that shows the text.
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "failed to parse the synthesized _testmain.goo "
+                        "(re-run with --emit-testmain to see it)");
+        c->nfiles++;   // the slot is owned now; let compilation_free free it
+        return false;
+    }
+    c->asts[c->nfiles] = ast_root;
+    ast_root = NULL;
+    c->nfiles++;
+
+    if (c->options->emit_ast) {
+        printf("=== AST (%s) ===\n", kTestMainName);
+        ast_print(c->asts[c->nfiles - 1], 0);
+        printf("\n");
+    }
+    return true;
+}
+
+// Adds the synthesized test entry point to the entry package. Sets
+// c->finished when `goo test` has no more to do.
+static bool make_test_program(Compilation* c) {
+    CompilerOptions* options = c->options;
+    if (!has_test_file(options)) {
+        report_no_test_files(options);
+        // No binary was emitted, so there is nothing to exec. Without
+        // this, main() sees success && run_after_compile and tries to run
+        // the empty file mkstemp created for the temp output path
+        // ("Permission denied", exit 127).
+        options->run_after_compile = false;
+        c->finished = true;
+        return true;
+    }
+
+    TestList tests = {0};
+    if (!collect_tests(c, &tests) || !rename_program_main(c->asts, c->nfiles)) {
+        return false;
+    }
+
+    // Synthesize _testmain.goo and parse it as ONE MORE FILE of the entry
+    // package — the operation PR #226 made ordinary. It is never written to
+    // disk; --emit-testmain prints it.
+    //
+    // This must happen before type_checker_new(), because the
+    // marker-seeding loop walks every asts[] entry for its imports and the
+    // generated file is what imports "testing".
+    const char* pkg_name = ((ProgramNode*)c->asts[0])->package_name;
+    char* testmain_src = test_discovery_build_main(pkg_name ? pkg_name : "main",
+                                                   &tests);
+    test_list_free(&tests);
+    if (!testmain_src) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "out of memory generating _testmain.goo");
+        return false;
+    }
+
+    if (options->emit_testmain) {
+        fputs(testmain_src, stdout);
+        free(testmain_src);
+        options->run_after_compile = false;
+        c->finished = true;
+        return true;
+    }
+    return append_test_main(c, testmain_src);
+}
+
+// Program dump, parse stage: every file as parsed, no types, no plan.
+// The compilation stops here, as for --dump-packages; the differential gates
+// compare this output between front ends (scripts/frontend_diff.sh).
+static bool write_parse_dump(Compilation* c) {
+    const CompilerOptions* options = c->options;
+    const char** dump_names = calloc(c->nfiles, sizeof(char*));
+    if (!dump_names) {
+        return false;
+    }
+    for (size_t fi = 0; fi < c->nfiles; fi++) {
+        dump_names[fi] = fi < options->input_file_count ? options->input_files[fi] : kTestMainName;
+    }
+    int dump_rc = program_dump_write(stdout, c->asts, dump_names, c->nfiles, NULL, PROGRAM_DUMP_PARSE);
+    free(dump_names);
+    if (dump_rc != 0) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "%s", jw_error_message(dump_rc));
+        return false;
+    }
+    return true;
+}
+
 #if LLVM_AVAILABLE
-    // stdlib Phase 0 (Task 5): create the output module and compile the packages
-    // main imports BEFORE main is type-checked, so main can resolve cross-package
-    // selectors (e.g. mypkg.Double) against the real exported signatures that
-    // package compilation publishes into pkg->exports.
-    CodeGenerator* codegen = codegen_new(basename(options->output_file));
+// Creates c->codegen and gives it the options that lowering and linking read.
+static bool make_code_generator(Compilation* c) {
+    const CompilerOptions* options = c->options;
+    c->codegen = codegen_new(basename(options->output_file));
+    CodeGenerator* codegen = c->codegen;
     if (!codegen) {
-        type_checker_free(type_checker);
-        ENTRY_CLEANUP();
         return false;
     }
 
     // P3.10: opt_level travels on the codegen object itself (needed by both
-    // codegen_optimize below and the target-machine mapping inside
+    // codegen_optimize and the target-machine mapping inside
     // codegen_emit_executable) rather than being threaded through call sites.
     codegen->opt_level = options->opt_level;
     codegen->emit_qir = options->emit_qir ? 1 : 0;
@@ -1758,172 +1873,184 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
     codegen->link_flag_count = (size_t)options->link_flag_count;
     if ((options->target_cpu != NULL) &&
         !codegen_set_target_cpu(codegen, options->target_cpu)) {
-        codegen_free(codegen);
-        type_checker_free(type_checker);
-        ENTRY_CLEANUP();
         return false;
     }
     if (options->freestanding != NULL) {
         freestanding_select(codegen, options->freestanding);
     }
     // Before the first declaration, because lowering asks for the size of types.
-    if (!codegen_initialize_target(codegen)) {
-        codegen_free(codegen);
-        type_checker_free(type_checker);
-        ENTRY_CLEANUP();
+    return codegen_initialize_target(codegen);
+}
+
+// stdlib Phase 0 (Task 4): if main imports non-shim packages, resolve+parse
+// them (topological, leaves-first) and compile each INTO THIS module before
+// main, so their exported functions exist under their mangled symbols. With
+// no such imports the graph is empty, compile_resolved_packages' loop never
+// runs, and main's codegen is byte-identical to the no-import path.
+// (The entry ASTs are already in c->asts, so the walk clobbering global
+// ast_root while parsing sub-packages is harmless.)
+static bool compile_imported_packages(const Compilation* c) {
+    PkgGraph pkg_graph;
+    memset(&pkg_graph, 0, sizeof(pkg_graph));
+    pkg_graph.source_dir = c->source_dir;
+    bool pkgs_ok = true;
+    for (size_t fi = 0; pkgs_ok && fi < c->nfiles; fi++) {
+        pkgs_ok = (walk_program_imports(&pkg_graph,
+                                        ((ProgramNode*)c->asts[fi])->imports) == 0);
+    }
+    pkgs_ok = pkgs_ok
+        && compile_resolved_packages(&pkg_graph, c->checker, c->codegen);
+    pkg_graph_free(&pkg_graph);
+    return pkgs_ok;
+}
+#endif
+
+// Phase 3, first part: the type checker, the output module and the packages
+// that the entry package imports.
+static bool make_checker(Compilation* c) {
+    if (c->options->verbose) {
+        printf("Phase 3: Type checking...\n");
+    }
+
+    c->checker = type_checker_new();
+    if (!c->checker) {
         return false;
     }
 
-    // stdlib Phase 0 (Task 4): if main imports non-shim packages, resolve+parse
-    // them (topological, leaves-first) and compile each INTO THIS module before
-    // main, so their exported functions exist under their mangled symbols. With
-    // no such imports the graph is empty, compile_resolved_packages' loop never
-    // runs, and main's codegen below is byte-identical to the no-import path.
-    // (`ast` — main — was snapshotted above, so the walk clobbering global
-    // ast_root while parsing sub-packages is harmless.)
-    {
-        PkgGraph pkg_graph;
-        memset(&pkg_graph, 0, sizeof(pkg_graph));
-        pkg_graph.source_dir = source_dir;
-        bool pkgs_ok = true;
-        for (size_t fi = 0; pkgs_ok && fi < nfiles; fi++) {
-            pkgs_ok = (walk_program_imports(&pkg_graph,
-                                            ((ProgramNode*)asts[fi])->imports) == 0);
-        }
-        pkgs_ok = pkgs_ok
-            && compile_resolved_packages(&pkg_graph, type_checker, codegen);
-        pkg_graph_free(&pkg_graph);
-        if (!pkgs_ok) {
-            codegen_free(codegen);
-            type_checker_free(type_checker);
-            ENTRY_CLEANUP();
-            return false;
-        }
-    }
-#endif
-
-    // Phase 3: Type Checking (main). Runs AFTER package compilation so that a
-    // cross-package selector like `mypkg.Double(21)` resolves against the real
-    // exported signature published into pkg->exports above. With no non-shim
-    // imports the packages block is a no-op and this stays byte-identical.
-    if (!type_check_program_files(type_checker, asts, nfiles)) {
 #if LLVM_AVAILABLE
-        codegen_free(codegen);
+    // stdlib Phase 0 (Task 5): create the output module and compile the packages
+    // main imports BEFORE main is type-checked, so main can resolve cross-package
+    // selectors (e.g. mypkg.Double) against the real exported signatures that
+    // package compilation publishes into pkg->exports.
+    return make_code_generator(c) && compile_imported_packages(c);
+#else
+    return true;
 #endif
-        type_checker_free(type_checker);
-        ENTRY_CLEANUP();
+}
+
+// Phase 3: Type Checking (main). Runs AFTER package compilation so that a
+// cross-package selector like `mypkg.Double(21)` resolves against the real
+// exported signature published into pkg->exports. With no non-shim
+// imports the package compilation is a no-op and this stays byte-identical.
+static bool check_program(Compilation* c) {
+    if (!type_check_program_files(c->checker, c->asts, c->nfiles)) {
         return false;
     }
 
-    if (options->check_fpga) {
-        bool fpga_ok = true;
-        for (size_t fi = 0; fi < nfiles; fi++) {
-            if (!fpga_check_program(type_checker, asts[fi], 1)) {
+    bool fpga_ok = true;
+    if (c->options->check_fpga) {
+        for (size_t fi = 0; fi < c->nfiles; fi++) {
+            if (!fpga_check_program(c->checker, c->asts[fi], 1)) {
                 fpga_ok = false;
             }
         }
-        if (!fpga_ok) {
-#if LLVM_AVAILABLE
-            codegen_free(codegen);
-#endif
-            type_checker_free(type_checker);
-            ENTRY_CLEANUP();
-            return false;
-        }
     }
+    return fpga_ok;
+}
 
-    // Program dump, typed stage: every file as checked, type ids + one
-    // release plan per file. Short-circuits before codegen -- the dump needs
-    // no LLVM and no output file -- so it frees exactly what the failure
-    // path above frees (codegen under LLVM_AVAILABLE, the type checker,
-    // ENTRY_CLEANUP) before returning.
-    if (options->emit_program) {
-        const char** dump_names = calloc(nfiles, sizeof(char*));
-        if (!dump_names) {
-#if LLVM_AVAILABLE
-            codegen_free(codegen);
-#endif
-            type_checker_free(type_checker);
-            ENTRY_CLEANUP();
-            return false;
-        }
-        for (size_t fi = 0; fi < nfiles; fi++) {
-            dump_names[fi] = fi < options->input_file_count ? options->input_files[fi] : kTestMainName;
-        }
-        // Same plan codegen would build (codegen.c:378-384), built here so
-        // the dump needs no LLVM and no output file. GOO_ARC_RELEASE=0
-        // yields NULL plans, emitted as null -- the kill switch is visible
-        // in the dump.
-        ReleasePlan** plans = calloc(nfiles, sizeof(ReleasePlan*));
-        if (!plans) {
-            free(dump_names);
-#if LLVM_AVAILABLE
-            codegen_free(codegen);
-#endif
-            type_checker_free(type_checker);
-            ENTRY_CLEANUP();
-            return false;
-        }
-        const char* arc_off = getenv("GOO_ARC_RELEASE");
-        if (!(arc_off && strcmp(arc_off, "0") == 0)) {
-            for (size_t fi = 0; fi < nfiles; fi++) plans[fi] = release_plan_analyze(asts[fi]);
-        }
-        int dump_rc = program_dump_write(stdout, asts, dump_names, nfiles, plans, PROGRAM_DUMP_TYPED);
-        for (size_t fi = 0; fi < nfiles; fi++) if (plans[fi]) release_plan_free(plans[fi]);
-        free(plans);
+// Program dump, typed stage: every file as checked, type ids + one
+// release plan per file. The compilation stops here -- the dump needs
+// no LLVM and no output file.
+static bool write_typed_dump(Compilation* c) {
+    const CompilerOptions* options = c->options;
+    const char** dump_names = calloc(c->nfiles, sizeof(char*));
+    if (!dump_names) {
+        return false;
+    }
+    for (size_t fi = 0; fi < c->nfiles; fi++) {
+        dump_names[fi] = fi < options->input_file_count ? options->input_files[fi] : kTestMainName;
+    }
+    // Same plan codegen would build (codegen.c:378-384), built here so
+    // the dump needs no LLVM and no output file. GOO_ARC_RELEASE=0
+    // yields NULL plans, emitted as null -- the kill switch is visible
+    // in the dump.
+    ReleasePlan** plans = calloc(c->nfiles, sizeof(ReleasePlan*));
+    if (!plans) {
         free(dump_names);
-#if LLVM_AVAILABLE
-        codegen_free(codegen);
-#endif
-        type_checker_free(type_checker);
-        if (dump_rc != 0) {
-            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "%s", jw_error_message(dump_rc));
-            ENTRY_CLEANUP();
-            return false;
-        }
-        ENTRY_CLEANUP();
-        return true;
+        return false;
     }
+    const char* arc_off = getenv("GOO_ARC_RELEASE");
+    if (!(arc_off && strcmp(arc_off, "0") == 0)) {
+        for (size_t fi = 0; fi < c->nfiles; fi++) {
+            plans[fi] = release_plan_analyze(c->asts[fi]);
+        }
+    }
+    int dump_rc = program_dump_write(stdout, c->asts, dump_names, c->nfiles, plans, PROGRAM_DUMP_TYPED);
+    for (size_t fi = 0; fi < c->nfiles; fi++) {
+        if (plans[fi]) {
+            release_plan_free(plans[fi]);
+        }
+    }
+    free(plans);
+    free(dump_names);
+    if (dump_rc != 0) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "%s", jw_error_message(dump_rc));
+        return false;
+    }
+    return true;
+}
 
-    // Phase 4: Code Generation
-    if (options->verbose) {
+// Phase 4: generates the code of the entry package into c->codegen.
+static bool generate_code(const Compilation* c) {
+    if (c->options->verbose) {
         printf("Phase 4: Code generation...\n");
     }
 
 #if LLVM_AVAILABLE
-    // Generate code for main
+    CodeGenerator* codegen = c->codegen;
+    TypeChecker* type_checker = c->checker;
     bool main_cg_ok = true;
-    for (size_t fi = 0; main_cg_ok && fi < nfiles; fi++) {
+    for (size_t fi = 0; main_cg_ok && fi < c->nfiles; fi++) {
         main_cg_ok = codegen_predeclare_functions(codegen, type_checker,
-                                                  ((ProgramNode*)asts[fi])->decls);
+                                                  ((ProgramNode*)c->asts[fi])->decls);
     }
     // Const and var declarations of every file before any function body, in
-    // dependency order, for the reason given at the package loop above.
+    // dependency order, for the reason that compile_resolved_packages gives.
     if (main_cg_ok) {
-        main_cg_ok = codegen_generate_unit_value_decls(codegen, type_checker, asts, nfiles);
+        main_cg_ok = codegen_generate_unit_value_decls(codegen, type_checker, c->asts, c->nfiles);
     }
-    for (size_t fi = 0; main_cg_ok && fi < nfiles; fi++) {
-        main_cg_ok = codegen_generate_program(codegen, type_checker, asts[fi]);
+    for (size_t fi = 0; main_cg_ok && fi < c->nfiles; fi++) {
+        main_cg_ok = codegen_generate_program(codegen, type_checker, c->asts[fi]);
     }
     main_cg_ok = main_cg_ok && codegen_fill_interface_rows(codegen, type_checker);
-    if (options->freestanding != NULL) {
-        main_cg_ok = main_cg_ok && freestanding_prepare(codegen, type_checker, asts, nfiles);
+    if (c->options->freestanding != NULL) {
+        main_cg_ok = main_cg_ok && freestanding_prepare(codegen, type_checker, c->asts, c->nfiles);
     }
-    if (!main_cg_ok) {
-        codegen_free(codegen);
-        type_checker_free(type_checker);
-        ENTRY_CLEANUP();
+    return main_cg_ok;
+#else
+    return true;
+#endif
+}
+
+#if LLVM_AVAILABLE
+static bool write_executable(const Compilation* c) {
+    const CompilerOptions* options = c->options;
+    if (!codegen_emit_executable(c->codegen, options->output_file)) {
         return false;
     }
+
+    // Make executable
+    chmod(options->output_file, 0755);
+
+    if (options->verbose) {
+        printf("Executable written to: %s\n", options->output_file);
+    }
+    return true;
+}
+#endif
+
+// The optimiser, then the one output that the options select.
+static bool write_output(const Compilation* c) {
+#if LLVM_AVAILABLE
+    const CompilerOptions* options = c->options;
+    CodeGenerator* codegen = c->codegen;
+    TypeChecker* type_checker = c->checker;
 
     // P3.10: run the new-PM optimization pipeline (no-op at opt_level 0 —
     // byte-identical contract) BEFORE either emit path, so --emit-llvm shows
     // the optimized IR too — that's how the differential (-O0 vs -O2 IR)
     // gate observes optimization actually happening.
     if (!codegen_optimize(codegen, options->opt_level)) {
-        codegen_free(codegen);
-        type_checker_free(type_checker);
-        ENTRY_CLEANUP();
         return false;
     }
 
@@ -1931,30 +2058,21 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
     // produces NO executable (pre-fix, an always-true conditional wrote the
     // ELF to the -o path and the IR to <path>.ll).
     if (options->emit_qasm3) {
-        if (!codegen_emit_qasm3(codegen, type_checker, asts[0], options->output_file)) {
-            codegen_free(codegen);
-            type_checker_free(type_checker);
-            ENTRY_CLEANUP();
+        if (!codegen_emit_qasm3(codegen, type_checker, c->asts[0], options->output_file)) {
             return false;
         }
         if (options->verbose) {
             printf("OpenQASM 3.0 written to: %s\n", options->output_file);
         }
     } else if (options->emit_mlir) {
-        if (!codegen_emit_mlir(codegen, type_checker, asts[0], options->output_file)) {
-            codegen_free(codegen);
-            type_checker_free(type_checker);
-            ENTRY_CLEANUP();
+        if (!codegen_emit_mlir(codegen, type_checker, c->asts[0], options->output_file)) {
             return false;
         }
         if (options->verbose) {
             printf("CIRCT MLIR written to: %s\n", options->output_file);
         }
     } else if (options->emit_sv) {
-        if (!codegen_emit_sv(codegen, type_checker, asts[0], options->output_file)) {
-            codegen_free(codegen);
-            type_checker_free(type_checker);
-            ENTRY_CLEANUP();
+        if (!codegen_emit_sv(codegen, type_checker, c->asts[0], options->output_file)) {
             return false;
         }
         if (options->verbose) {
@@ -1962,9 +2080,6 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
         }
     } else if (options->emit_llvm_ir) {
         if (!codegen_emit_llvm_ir(codegen, options->output_file)) {
-            codegen_free(codegen);
-            type_checker_free(type_checker);
-            ENTRY_CLEANUP();
             return false;
         }
         if (options->verbose) {
@@ -1972,48 +2087,80 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
         }
     } else if (options->freestanding != NULL) {
         if (!codegen_emit_object_file(codegen, options->output_file)) {
-            codegen_free(codegen);
-            type_checker_free(type_checker);
-            ENTRY_CLEANUP();
             return false;
         }
         if (options->verbose) {
             printf("Object written to: %s\n", options->output_file);
         }
     } else {
-        if (!codegen_emit_executable(codegen, options->output_file)) {
-            codegen_free(codegen);
-            type_checker_free(type_checker);
-            ENTRY_CLEANUP();
-            return false;
-        }
-
-        // Make executable
-        chmod(options->output_file, 0755);
-
-        if (options->verbose) {
-            printf("Executable written to: %s\n", options->output_file);
-        }
+        return write_executable(c);
     }
-
-    codegen_free(codegen);
 #else
     // Fallback: interpreter mode
     diag_emit(DIAG_WARNING, kNoPos, NULL, "Install LLVM to enable code generation",
               "LLVM not available, cannot generate native code");
-    
+
     // For now, just validate the program
-    if (options->verbose) {
+    if (c->options->verbose) {
         printf("Program validated successfully (interpreter mode)\n");
     }
 #endif
-    
-    // Cleanup
-    type_checker_free(type_checker);
-    ENTRY_CLEANUP();
-#undef ENTRY_CLEANUP
-
     return true;
+}
+
+// The phases of one compilation, in order. A phase that returns false gave its
+// message.
+static bool run_phases(Compilation* c) {
+    const CompilerOptions* options = c->options;
+    if (!read_entry_files(c)) {
+        return false;
+    }
+    if (options->mode == GOO_MODE_TEST) {
+        const bool made = make_test_program(c);
+        if (!made || c->finished) {
+            return made;
+        }
+    }
+    if (options->emit_ast_json) {
+        return write_parse_dump(c);
+    }
+    // Hidden debug flag: walk the import graph from main and print the
+    // resolved packages in topological order (leaves first), then "main".
+    // It stops before type-checking/codegen — packages are not yet
+    // fed into later phases (Tasks 4/5). The entry ASTs are already in
+    // c->asts, so the walk clobbering global ast_root is harmless.
+    if (options->dump_packages) {
+        return dump_package_graph((ProgramNode*)c->asts[0], c->source_dir);
+    }
+    if (!make_checker(c) || !check_program(c)) {
+        return false;
+    }
+    if (options->emit_program) {
+        return write_typed_dump(c);
+    }
+    return generate_code(c) && write_output(c);
+}
+
+static bool compile_file(const char* filename, CompilerOptions* options) {
+    if (options->verbose) {
+        printf("Compiling %s...\n", filename);
+    }
+
+    // P4.5: computed once, used by both the --dump-packages walk and the
+    // real package-compilation walk below.
+    // For a DIRECTORY argument the directory itself is the source dir, so a
+    // sibling `import "./p"` inside it resolves relative to the package, not to
+    // the cwd. For a file argument this is the file's directory, unchanged.
+    Compilation c = { .options = options };
+    if (options->input_is_dir) {
+        snprintf(c.source_dir, sizeof(c.source_dir), "%s", options->input_file);
+    } else {
+        compute_source_dir(filename, c.source_dir, sizeof(c.source_dir));
+    }
+
+    const bool ok = run_phases(&c);
+    compilation_free(&c);
+    return ok;
 }
 
 // P5.1: run the compiled program via fork/execv — no shell, so paths with

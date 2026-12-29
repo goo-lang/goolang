@@ -4,14 +4,12 @@
 #   python3 -I tools/function_length.py --known tools/function_length_known.tsv --tighten $(git ls-files 'src/*.c')
 ast_node_free_one	490
 build_thunk	140
-codegen_binary_op_on	340
 codegen_build_fmt_value_string	250
 codegen_build_slice_from_elems_site	160
 codegen_emit_executable	230
 codegen_emit_fmt_value	240
 codegen_emit_lvalue_address	150
 codegen_generate_array_lit	130
-codegen_generate_binary_expr	430
 codegen_generate_catch_expr_impl	130
 codegen_generate_defer_stmt_stack	270
 codegen_generate_expression_inner	260
@@ -23,10 +21,8 @@ codegen_generate_match	140
 codegen_generate_multi_assign_n	150
 codegen_generate_selector_expr	190
 codegen_generate_unary_expr	130
-codegen_generate_var_decl	470
 codegen_get_or_emit_type_fmt	160
 collect_generic_calls	180
-compile_file	440
 declare_function_signature	160
 defer_prepass_walk	150
 discover_stmt	140
@@ -41,7 +37,6 @@ generate_const_decl	210
 goo_chan_send	120
 lexer_next_token	420
 map_token_to_bison	200
-parse_arguments	340
 qasm3_handle_call	190
 qasm3_walk_stmt	210
 qir_check_expr	190
