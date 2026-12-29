@@ -2103,8 +2103,8 @@ static void array_range_seq(CodeGenerator* codegen, const ForStmtNode* for_stmt,
 
 // Extract data pointer (field 0) and length (field 1) — both
 // slices and strings share this layout.
-static void slice_range_seq(CodeGenerator* codegen, const TypeChecker* checker, const Type* range_type,
-                            LLVMValueRef raw, RangeSeq* seq) {
+static void slice_range_seq(CodeGenerator* codegen, const TypeChecker* checker,
+                            const Type* range_type, LLVMValueRef raw, RangeSeq* seq) {
     seq->data = LLVMBuildExtractValue(codegen->builder, raw, 0, "range_data");
     seq->len = LLVMBuildExtractValue(codegen->builder, raw, 1, "range_len");
 
