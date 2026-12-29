@@ -3477,33 +3477,51 @@ int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNo
 // named top-level functions, method selectors — the receiver, not the
 // method, is the value there) keep the plain re-emit, which also keeps the
 // the exact capability envelope the inline emission had for them.
-static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker* checker,
-                                             ASTNode* stmt, FunctionInfo* fi,
-                                             CallExprNode* call) {
-    LLVMContextRef ctx = codegen->context;
-    LLVMTypeRef ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
 
-    if (!fi->defer_frame) {
-        codegen_error(codegen, stmt->pos, "internal: function has no defer frame");
-        return 0;
-    }
+// What one defer statement of `call` stores when it runs. The callee, when it
+// is stored, is the first value, or else the receiver, when it is stored; the
+// arguments follow. Owns vals, types and field_types: defer_snapshot_free
+// releases the three.
+typedef struct {
+    CallExprNode* call;
+    ASTNode* callee;           // the callee expression to store, or NULL
+    ASTNode* recv;             // the receiver expression to store, or NULL
+    size_t total;              // the count of stored values
+    LLVMValueRef* vals;
+    Type** types;
+    LLVMTypeRef* field_types;  // the fields of env_ty
+    LLVMTypeRef env_ty;        // NULL when total is 0
+    LLVMValueRef env_ptr;
+    int env_heap;              // the environment is a heap cell
+} DeferSnapshot;
 
-    // Receiver detection: `defer x.m(args)` snapshots the selector base at defer-time
-    // UNLESS it's a package selector (fmt.Println) whose base has no
-    // runtime value.
-    //
-    // callee_expr: non-NULL when the callee itself must be snapshotted (see
-    // the CALLEE SNAPSHOT doc block above). Mutually exclusive with
-    // recv_base by construction — a selector callee takes the recv arm, a
-    // non-selector callee the value-classification arm.
-    ASTNode* recv_base = NULL;
-    ASTNode* callee_expr = NULL;
+static void defer_snapshot_free(DeferSnapshot* snap) {
+    free(snap->field_types);
+    free(snap->vals);
+    free(snap->types);
+}
+
+// Set the callee or the receiver that the statement must store, or neither.
+//
+// Receiver detection: `defer x.m(args)` snapshots the selector base at defer-time
+// UNLESS it's a package selector (fmt.Println) whose base has no
+// runtime value.
+//
+// snap->callee: non-NULL when the callee itself must be snapshotted (see
+// the CALLEE SNAPSHOT doc block above). Mutually exclusive with
+// snap->recv by construction — a selector callee takes the recv arm, a
+// non-selector callee the value-classification arm.
+static void defer_choose_snapshot(CodeGenerator* codegen, DeferSnapshot* snap) {
+    CallExprNode* call = snap->call;
     const IdentifierNode* named = codegen_call_ident_callee(call->function);
     if (call->function && call->function->type == AST_SELECTOR_EXPR) {
         ASTNode* base = ((SelectorExprNode*)call->function)->expr;
-        if (base && base->node_type && base->node_type->kind != TYPE_PACKAGE)
-            recv_base = base;
-    } else if (named && ((call->function->type == AST_IDENTIFIER) || (call->type_arg_count > 0))) {
+        if (base && base->node_type && base->node_type->kind != TYPE_PACKAGE) {
+            snap->recv = base;
+        }
+        return;
+    }
+    if (named && ((call->function->type == AST_IDENTIFIER) || (call->type_arg_count > 0))) {
         // Identifier callee (bare `f(...)`, or Task C's explicit-
         // instantiation `f[int](...)`). The `call->type_arg_count > 0`
         // guard on the IndexExpr leg is load-bearing, not redundant: an
@@ -3529,67 +3547,85 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
         // for a top-level FuncDecl, declare_function_signature), so this
         // lookup always misses for an explicit-instantiation callee.
         ValueInfo* cv = codegen_lookup_value(codegen, named->name);
-        if (cv && cv->goo_type && cv->goo_type->kind == TYPE_FUNCTION)
-            callee_expr = call->function;
-    } else if (call->function && call->function->node_type &&
-               call->function->node_type->kind == TYPE_FUNCTION) {
+        if (cv && cv->goo_type && cv->goo_type->kind == TYPE_FUNCTION) {
+            snap->callee = call->function;
+        }
+        return;
+    }
+    if (call->function && call->function->node_type &&
+        call->function->node_type->kind == TYPE_FUNCTION) {
         // Any other function-typed callee expression: func literal
         // (capturing or not), call returning a func, indexed func slot, ...
-        callee_expr = call->function;
+        snap->callee = call->function;
     }
+}
+
+static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker* checker,
+                                             ASTNode* stmt, FunctionInfo* fi,
+                                             CallExprNode* call) {
+    LLVMContextRef ctx = codegen->context;
+    LLVMTypeRef ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
+
+    if (!fi->defer_frame) {
+        codegen_error(codegen, stmt->pos, "internal: function has no defer frame");
+        return 0;
+    }
+
+    DeferSnapshot snap = {.call = call};
+    defer_choose_snapshot(codegen, &snap);
 
     size_t argc = 0;
     for (ASTNode* a = call->args; a; a = a->next) argc++;
-    size_t total = argc + (recv_base ? 1 : 0) + (callee_expr ? 1 : 0);
+    snap.total = argc + (snap.recv ? 1 : 0) + (snap.callee ? 1 : 0);
 
     // Evaluate every snapshot value now, in ORIGINAL-function context, at
     // the current (possibly loop-body) insert point.
-    LLVMValueRef* vals = total ? calloc(total, sizeof(LLVMValueRef)) : NULL;
-    Type**        types = total ? calloc(total, sizeof(Type*)) : NULL;
-    if (total && (!vals || !types)) {
-        free(vals); free(types);
+    snap.vals = snap.total ? calloc(snap.total, sizeof(LLVMValueRef)) : NULL;
+    snap.types = snap.total ? calloc(snap.total, sizeof(Type*)) : NULL;
+    if (snap.total && (!snap.vals || !snap.types)) {
+        defer_snapshot_free(&snap);
         codegen_error(codegen, stmt->pos, "out of memory snapshotting defer args");
         return 0;
     }
 
-    if (!codegen_hold_calls(codegen, checker, callee_expr ? callee_expr : recv_base) ||
+    if (!codegen_hold_calls(codegen, checker, snap.callee ? snap.callee : snap.recv) ||
         !codegen_hold_args(codegen, checker, call)) {
-        free(vals); free(types);
+        defer_snapshot_free(&snap);
         return 0;
     }
 
     size_t idx = 0;
-    if (callee_expr) {
+    if (snap.callee) {
         // Evaluate the callee to its funcval pair (Go: the function value
         // is evaluated when the defer statement executes). A capturing
         // literal builds its capture env HERE, in the outer function, where
         // the captured slots are legal to reference.
-        ValueInfo* cvv = codegen_generate_expression(codegen, checker, callee_expr);
+        ValueInfo* cvv = codegen_generate_expression(codegen, checker, snap.callee);
         if (!cvv) {
-            free(vals); free(types);
-            codegen_error(codegen, callee_expr->pos, "failed to evaluate deferred callee");
+            defer_snapshot_free(&snap);
+            codegen_error(codegen, snap.callee->pos, "failed to evaluate deferred callee");
             return 0;
         }
         LLVMValueRef cval = cvv->llvm_value;
-        Type* ct = cvv->goo_type ? cvv->goo_type : callee_expr->node_type;
+        Type* ct = cvv->goo_type ? cvv->goo_type : snap.callee->node_type;
         if (cvv->is_lvalue && ct) {
             LLVMTypeRef lt = codegen_type_to_llvm(codegen, ct);
             if (lt) cval = LLVMBuildLoad2(codegen->builder, lt, cval, "sdefer_fn");
         }
         value_info_free(cvv);
         if (!ct || ct->kind != TYPE_FUNCTION) {
-            free(vals); free(types);
-            codegen_error(codegen, callee_expr->pos,
+            defer_snapshot_free(&snap);
+            codegen_error(codegen, snap.callee->pos,
                           "internal: deferred callee did not resolve to a function type");
             return 0;
         }
-        vals[idx] = cval; types[idx] = ct; idx++;
+        snap.vals[idx] = cval; snap.types[idx] = ct; idx++;
     }
-    if (recv_base) {
-        ValueInfo* rv = codegen_generate_expression(codegen, checker, recv_base);
+    if (snap.recv) {
+        ValueInfo* rv = codegen_generate_expression(codegen, checker, snap.recv);
         if (!rv) {
-            free(vals); free(types);
-            codegen_error(codegen, recv_base->pos, "failed to evaluate defer receiver");
+            defer_snapshot_free(&snap);
+            codegen_error(codegen, snap.recv->pos, "failed to evaluate defer receiver");
             return 0;
         }
         LLVMValueRef rval = rv->llvm_value;
@@ -3599,12 +3635,12 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
             if (lt) rval = LLVMBuildLoad2(codegen->builder, lt, rval, "sdefer_recv");
         }
         value_info_free(rv);
-        vals[idx] = rval; types[idx] = rt; idx++;
+        snap.vals[idx] = rval; snap.types[idx] = rt; idx++;
     }
     for (ASTNode* a = call->args; a; a = a->next) {
         ValueInfo* av = codegen_generate_expression(codegen, checker, a);
         if (!av) {
-            free(vals); free(types);
+            defer_snapshot_free(&snap);
             codegen_error(codegen, a->pos, "failed to evaluate defer argument");
             return 0;
         }
@@ -3615,8 +3651,8 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
             if (lt) val = LLVMBuildLoad2(codegen->builder, lt, val, "sdefer_arg");
         }
         value_info_free(av);
-        GOO_ASSERT(idx < total);
-        vals[idx] = val; types[idx] = gt; idx++;
+        GOO_ASSERT(idx < snap.total);
+        snap.vals[idx] = val; snap.types[idx] = gt; idx++;
     }
 
     // Build the env struct type (one field per snapshot, receiver first —
@@ -3627,26 +3663,22 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
     // composite_codegen.c). A zero-arg, zero-receiver defer (e.g. `defer
     // cleanup()`) needs no env at all — NULL, and the thunk below ignores
     // its env param.
-    int env_heap = 0;
-    LLVMTypeRef  env_ty = NULL;
-    LLVMTypeRef* field_types = NULL;
-    LLVMValueRef env_ptr;
-    if (total > 0) {
-        field_types = malloc(sizeof(LLVMTypeRef) * total);
-        if (!field_types) {
-            free(vals); free(types);
+    if (snap.total > 0) {
+        snap.field_types = malloc(sizeof(LLVMTypeRef) * snap.total);
+        if (!snap.field_types) {
+            defer_snapshot_free(&snap);
             codegen_error(codegen, stmt->pos, "out of memory building defer env type");
             return 0;
         }
-        for (size_t i = 0; i < total; i++) {
-            field_types[i] = types[i] ? codegen_type_to_llvm(codegen, types[i]) : LLVMTypeOf(vals[i]);
-            if (!field_types[i]) {
-                free(field_types); free(vals); free(types);
+        for (size_t i = 0; i < snap.total; i++) {
+            snap.field_types[i] = snap.types[i] ? codegen_type_to_llvm(codegen, snap.types[i]) : LLVMTypeOf(snap.vals[i]);
+            if (!snap.field_types[i]) {
+                defer_snapshot_free(&snap);
                 codegen_error(codegen, stmt->pos, "internal: failed to lower defer snapshot type");
                 return 0;
             }
         }
-        env_ty = LLVMStructTypeInContext(ctx, field_types, (unsigned)total, 0);
+        snap.env_ty = LLVMStructTypeInContext(ctx, snap.field_types, (unsigned)snap.total, 0);
 
         if (fi->defer_inline_env) {
             // Guardrail: an inline slot holds ONE execution. A loop frame here
@@ -3654,31 +3686,31 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
             // would overwrite the env of the first.
             for (int li = 0; li < codegen->cfctx.loop_depth; li++) {
                 if (codegen->cfctx.loop_is_loop[li]) {
-                    free(field_types); free(vals); free(types);
+                    defer_snapshot_free(&snap);
                     codegen_error(codegen, stmt->pos,
                                   "internal: defer in a loop took the inline env "
                                   "(defer pre-pass coverage bug, see defer_prepass_walk)");
                     return 0;
                 }
             }
-            env_ptr = codegen_create_entry_alloca(codegen, env_ty, "defer_env");
+            snap.env_ptr = codegen_create_entry_alloca(codegen, snap.env_ty, "defer_env");
         } else {
-            LLVMValueRef size = LLVMSizeOf(env_ty);
-            env_ptr = codegen_emit_alloc(codegen, size, ALLOC_KIND_DEFAULT, NULL);
-            env_heap = 1;
+            LLVMValueRef size = LLVMSizeOf(snap.env_ty);
+            snap.env_ptr = codegen_emit_alloc(codegen, size, ALLOC_KIND_DEFAULT, NULL);
+            snap.env_heap = 1;
         }
-        if (!env_ptr) {
-            free(field_types); free(vals); free(types);
+        if (!snap.env_ptr) {
+            defer_snapshot_free(&snap);
             codegen_error(codegen, stmt->pos, "internal: failed to allocate defer env");
             return 0;
         }
-        for (size_t i = 0; i < total; i++) {
-            LLVMValueRef field = LLVMBuildStructGEP2(codegen->builder, env_ty, env_ptr,
+        for (size_t i = 0; i < snap.total; i++) {
+            LLVMValueRef field = LLVMBuildStructGEP2(codegen->builder, snap.env_ty, snap.env_ptr,
                                                       (unsigned)i, "sdefer_env_field");
-            LLVMBuildStore(codegen->builder, vals[i], field);
+            LLVMBuildStore(codegen->builder, snap.vals[i], field);
         }
     } else {
-        env_ptr = LLVMConstNull(ptr_ty);
+        snap.env_ptr = LLVMConstNull(ptr_ty);
     }
 
     // Synthesize the per-statement thunk `void @<fn>.defer<N>_thunk(ptr
@@ -3711,7 +3743,7 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
     FunctionInfo* thunk_fi = function_info_new(thunk_name, thunk_fn, NULL);
     if (!thunk_fi) {
         codegen_error(codegen, stmt->pos, "out of memory building defer thunk");
-        free(field_types); free(vals); free(types);
+        defer_snapshot_free(&snap);
         return 0;
     }
     thunk_fi->entry_block = LLVMAppendBasicBlockInContext(ctx, thunk_fn, "entry");
@@ -3739,32 +3771,32 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
     ASTNode* recv_synth = NULL;
     ASTNode* args_synth_head = NULL;
     ASTNode* prev_synth = NULL;
-    for (size_t i = 0; i < total; i++) {
-        LLVMTypeRef field_llvm = field_types[i];
-        LLVMValueRef field_ptr = LLVMBuildStructGEP2(codegen->builder, env_ty, env_param,
+    for (size_t i = 0; i < snap.total; i++) {
+        LLVMTypeRef field_llvm = snap.field_types[i];
+        LLVMValueRef field_ptr = LLVMBuildStructGEP2(codegen->builder, snap.env_ty, env_param,
                                                       (unsigned)i, "sdefer_thunk_field");
         LLVMValueRef field_val = LLVMBuildLoad2(codegen->builder, field_llvm, field_ptr, "sdefer_thunk_load");
         LLVMValueRef slot = codegen_create_entry_alloca(codegen, field_llvm, "sdefer_thunk_slot");
         LLVMBuildStore(codegen->builder, field_val, slot);
 
-        int is_callee = (callee_expr && i == 0);
-        int is_recv = (recv_base && i == 0);  // exclusive with is_callee
+        int is_callee = (snap.callee && i == 0);
+        int is_recv = (snap.recv && i == 0);  // exclusive with is_callee
         char nm[64];
         if (is_callee) {
             snprintf(nm, sizeof(nm), "__goo_defer%zu_fn", fi->deferred_count);
         } else if (is_recv) {
             snprintf(nm, sizeof(nm), "__goo_defer%zu_recv", fi->deferred_count);
         } else {
-            size_t argi = i - ((recv_base || callee_expr) ? 1 : 0);
+            size_t argi = i - ((snap.recv || snap.callee) ? 1 : 0);
             snprintf(nm, sizeof(nm), "__goo_defer%zu_arg%zu", fi->deferred_count, argi);
         }
 
-        ValueInfo* vi = value_info_new(nm, slot, types[i]);
+        ValueInfo* vi = value_info_new(nm, slot, snap.types[i]);
         if (vi) { vi->is_lvalue = 1; vi->is_initialized = 1; vscope_add(codegen, vi); }
-        type_checker_declare_synthetic(checker, nm, types[i]);
+        type_checker_declare_synthetic(checker, nm, snap.types[i]);
 
         IdentifierNode* id = ast_identifier_new(nm, stmt->pos);
-        ((ASTNode*)id)->node_type = types[i];
+        ((ASTNode*)id)->node_type = snap.types[i];
         if (is_callee) {
             callee_synth = (ASTNode*)id;
         } else if (is_recv) {
@@ -3775,7 +3807,7 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
             prev_synth = idn;
         }
     }
-    free(field_types); free(vals); free(types);
+    defer_snapshot_free(&snap);
 
     // Splice the synthetic nodes into the ORIGINAL (shared template) call
     // node for exactly this one emission, restoring the originals right
@@ -3828,7 +3860,7 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
     // iteration), giving Go's per-iteration defer semantics — the thunk
     // itself is emitted only once, at compile time.
     LLVMTypeRef i32_ty = LLVMInt32TypeInContext(ctx);
-    LLVMValueRef env_heap_val = LLVMConstInt(i32_ty, (unsigned long long)env_heap, 0);
+    LLVMValueRef env_heap_val = LLVMConstInt(i32_ty, (unsigned long long)snap.env_heap, 0);
     // fi->deferred_count < 4 is a second bound on the same fact: the pre-pass
     // counts the defer statements of the body, and this counts the emissions.
     // A statement emitted more than the pre-pass counted falls to the runtime
@@ -3847,7 +3879,7 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
         LLVMValueRef slot = LLVMBuildInBoundsGEP2(bld, LLVMStructGetTypeAtIndex(frame_ty, 5), inl, gep_idx, 2, "defer_slot");
         LLVMTypeRef entry_ty = LLVMGetElementType(LLVMStructGetTypeAtIndex(frame_ty, 5));
         LLVMBuildStore(bld, thunk_fn, LLVMBuildStructGEP2(bld, entry_ty, slot, 0, "defer_fn_p"));
-        LLVMBuildStore(bld, env_ptr, LLVMBuildStructGEP2(bld, entry_ty, slot, 1, "defer_env_p"));
+        LLVMBuildStore(bld, snap.env_ptr, LLVMBuildStructGEP2(bld, entry_ty, slot, 1, "defer_env_p"));
         LLVMBuildStore(bld, env_heap_val, LLVMBuildStructGEP2(bld, entry_ty, slot, 2, "defer_heap_p"));
         LLVMBuildStore(bld, LLVMBuildAdd(bld, len, LLVMConstInt(i64_ty, 1, 0), "defer_len_next"), len_p);
     } else {
@@ -3855,7 +3887,7 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
         LLVMTypeRef push_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), push_params, 4, 0);
         LLVMValueRef push_fn = LLVMGetNamedFunction(codegen->module, "goo_defer_push");
         if (!push_fn) push_fn = LLVMAddFunction(codegen->module, "goo_defer_push", push_ty);
-        LLVMValueRef push_args[] = { fi->defer_frame, thunk_fn, env_ptr, env_heap_val };
+        LLVMValueRef push_args[] = { fi->defer_frame, thunk_fn, snap.env_ptr, env_heap_val };
         LLVMBuildCall2(codegen->builder, push_ty, push_fn, push_args, 4, "");
     }
 
