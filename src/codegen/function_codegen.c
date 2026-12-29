@@ -1876,29 +1876,44 @@ int codegen_predeclare_functions(CodeGenerator* codegen, TypeChecker* checker, A
     return 1;
 }
 
-int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl) {
-#if !LLVM_AVAILABLE
-    codegen_error(codegen, decl->pos, "LLVM support not available");
-    return 0;
-#else
-    if (!codegen || !checker || !decl || decl->type != AST_FUNC_DECL) return 0;
-    
-    FuncDeclNode* func_decl = (FuncDeclNode*)decl;
+#if LLVM_AVAILABLE
+// What the generation of one function or method holds. It owns `mangled`,
+// `pkg_mangled`, `param_types` and `func_info`: function_emission_release frees
+// them on each path.
+typedef struct {
+    FuncDeclNode* decl;
+    char* mangled;      // `T__m` of a method
+    char* pkg_mangled;  // `goo_pkg__<path>__...`
+    LLVMTypeRef* param_types;
+    int param_count;
+    FunctionInfo* func_info;
+} FunctionEmission;
+
+static void function_emission_release(FunctionEmission* emission) {
+    free(emission->mangled);
+    free(emission->pkg_mangled);
+    free(emission->param_types);
+    function_info_free(emission->func_info);
+}
+
+// Generates the function of `emission->decl`. 0 means that a step failed.
+static int emit_function(CodeGenerator* codegen, TypeChecker* checker, FunctionEmission* emission) {
+    FuncDeclNode* func_decl = emission->decl;
+    ASTNode* decl = &func_decl->base;
 
     // A method is emitted as an ordinary function under its mangled name
     // "T__m" (matching the type checker's registration). The receiver is
     // params[0] (spliced by the parser), so the param-binding loop below
     // handles it with no special-casing. `emit_name` is the LLVM/symbol
     // name; func_decl->name stays the bare method name for diagnostics.
-    char* mangled = NULL;
     const char* emit_name = func_decl->name;
     if (func_decl->receiver) {
         VarDeclNode* recv = (VarDeclNode*)func_decl->receiver;
         Type* recv_type = recv->type ? type_from_ast(checker, recv->type) : NULL;
         const char* tn = type_receiver_name(recv_type);
         if (tn) {
-            mangled = type_method_mangled_name(tn, func_decl->name);
-            if (mangled) emit_name = mangled;
+            emission->mangled = type_method_mangled_name(tn, func_decl->name);
+            if (emission->mangled) { emit_name = emission->mangled; }
         }
     }
 
@@ -1911,15 +1926,15 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
     // as the base means methods are prefixed too (fixes the earlier gap where a
     // package method emitted under the bare `T__m` and collided with main).
     const char* symbol_name = emit_name;
-    char* pkg_mangled = function_symbol_name(codegen, checker, func_decl, emit_name);
-    if (pkg_mangled) symbol_name = pkg_mangled;
+    emission->pkg_mangled = function_symbol_name(codegen, checker, func_decl, emit_name);
+    if (emission->pkg_mangled) { symbol_name = emission->pkg_mangled; }
     // Function-generics Task 9: a monomorphized instance overrides whatever
     // symbol name was just computed with its mangled instance name (e.g.
     // `Id__int64`) — installed by codegen_generate_function_instance
     // (monomorphize.c) around this exact call, for the duration of stamping
     // one concrete instantiation of a generic template. Checked last so it
     // always wins over both the bare and package-mangled names. `emit_name`
-    // itself is untouched, so the type-checker lookup just below (which must
+    // itself is untouched, so the type-checker lookup of the signature (which must
     // still find the TEMPLATE's Variable, carrying its TYPE_PARAM-bearing
     // signature) keys on the ordinary bare/method name as usual.
     if (codegen->symbol_override) symbol_name = codegen->symbol_override;
@@ -1962,28 +1977,25 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
     }
     
     // Handle function parameters
-    LLVMTypeRef* param_types = NULL;
-    int param_count = 0;
     
     if (func_type_info && func_type_info->data.function.param_count > 0) {
-        param_count = func_type_info->data.function.param_count;
-        param_types = malloc(sizeof(LLVMTypeRef) * param_count);
+        emission->param_count = func_type_info->data.function.param_count;
+        emission->param_types = malloc(sizeof(LLVMTypeRef) * emission->param_count);
         
-        for (int i = 0; i < param_count; i++) {
-            param_types[i] = codegen_type_to_llvm(codegen, func_type_info->data.function.param_types[i]);
-            if (!param_types[i]) {
+        for (int i = 0; i < emission->param_count; i++) {
+            emission->param_types[i] = codegen_type_to_llvm(codegen, func_type_info->data.function.param_types[i]);
+            if (!emission->param_types[i]) {
                 codegen_error(codegen, decl->pos, "Failed to generate LLVM type for parameter %d", i);
-                free(param_types);
                 return 0;
             }
         }
     }
 
     if (is_entry_main) {
-        param_types = codegen_append_entry_main_params(codegen, param_types, &param_count);
+        emission->param_types = codegen_append_entry_main_params(codegen, emission->param_types, &emission->param_count);
     }
 
-    LLVMTypeRef function_type = LLVMFunctionType(llvm_return_type, param_types, param_count, 0);
+    LLVMTypeRef function_type = LLVMFunctionType(llvm_return_type, emission->param_types, emission->param_count, 0);
 
     // Create the function (mangled symbol for non-main packages; bare for main),
     // or reuse the prototype the forward-reference pre-pass
@@ -1992,11 +2004,6 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
     // call resolution.
     LLVMValueRef function = LLVMGetNamedFunction(codegen->module, symbol_name);
     if (codegen_takes_extern_symbol(codegen, function, func_decl->base.pos)) {
-        if (param_types) {
-            free(param_types);
-        }
-        free(mangled);
-        free(pkg_mangled);
         return 0;
     }
     if (!function) {
@@ -2005,7 +2012,7 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
     // Set here as well as in the predeclare pass: a function the pre-pass did
     // not reach is created for the first time right above, and one it DID
     // reach is re-set to the same value, which is harmless.
-    codegen_set_package_linkage(checker, function, pkg_mangled, symbol_name);
+    codegen_set_package_linkage(checker, function, emission->pkg_mangled, symbol_name);
 
     // Handle WebAssembly exports/imports based on function attributes
     if (codegen_is_wasm_target(codegen)) {
@@ -2034,11 +2041,9 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
     // The release plan finds a plain function of package main by its name in the source.
     const bool is_planned = !checker->current_package && !func_decl->receiver && !codegen->symbol_override;
     FunctionInfo* func_info = function_info_new(is_planned ? emit_name : symbol_name, function, return_type);
-    free(mangled);     // emit_name was copied by LLVMAddFunction / function_info_new
-    free(pkg_mangled); // symbol_name likewise copied; safe to free the mangled buffer
+    emission->func_info = func_info;
     if (!func_info) {
         codegen_error(codegen, decl->pos, "Failed to create function info");
-        if (param_types) free(param_types);
         return 0;
     }
     
@@ -2059,8 +2064,8 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
     if (is_entry_main && !codegen->emit_qir) {
         LLVMValueRef args_init_fn = LLVMGetNamedFunction(codegen->module, "goo_os_args_init");
         if (args_init_fn) {
-            LLVMValueRef argc_param = LLVMGetParam(function, (unsigned)(param_count - 2));
-            LLVMValueRef argv_param = LLVMGetParam(function, (unsigned)(param_count - 1));
+            LLVMValueRef argc_param = LLVMGetParam(function, (unsigned)(emission->param_count - 2));
+            LLVMValueRef argv_param = LLVMGetParam(function, (unsigned)(emission->param_count - 1));
             LLVMValueRef init_args[] = { argc_param, argv_param };
             LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(args_init_fn),
                            args_init_fn, init_args, 2, "");
@@ -2179,7 +2184,7 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
     // body never ran and `a` / `b` in any function body resolved to
     // "Undefined identifier" — every user function with parameters was
     // broken end-to-end.
-    if (func_decl->params && param_count > 0) {
+    if (func_decl->params && emission->param_count > 0) {
         ASTNode* param = func_decl->params;
         int param_index = 0;
         // M2-B2 (Task 4b, comptime specialization fold): which comptime
@@ -2191,7 +2196,7 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
         // param_name resolution, mirroring that loop's placement exactly.
         size_t comptime_idx = 0;
 
-        while (param && param_index < param_count) {
+        while (param && param_index < emission->param_count) {
             const char* param_name = NULL;
             int param_is_captured = 0;
             int param_is_comptime = 0;
@@ -2239,7 +2244,7 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
                 if (param_is_comptime && codegen->active_comptime_value_n > 0 &&
                     comptime_idx < codegen->active_comptime_value_n) {
                     int64_t v = codegen->active_comptime_values[comptime_idx];
-                    param_value = LLVMConstInt(param_types[param_index], (uint64_t)v, 1);
+                    param_value = LLVMConstInt(emission->param_types[param_index], (uint64_t)v, 1);
                 }
 
                 // Closures Task 2: a captured param's slot must outlive this
@@ -2247,7 +2252,7 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
                 // this function returns) — force the heap-allocated path
                 // regardless of M8b's escape-name promotion.
                 LLVMValueRef param_alloca = codegen_alloc_local_promoted(
-                    codegen, param_types[param_index], param_name, param_is_captured);
+                    codegen, emission->param_types[param_index], param_name, param_is_captured);
                 LLVMBuildStore(codegen->builder, param_value, param_alloca);
 
                 ValueInfo* param_info = value_info_new(param_name, param_alloca,
@@ -2263,8 +2268,6 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
         }
     }
     
-    if (param_types) free(param_types);
-
     // Named return parameters (P3-5): bind each named result as a
     // zero-initialized in-scope local (its own alloca), mirror it into the
     // type-checker scope, and record its name on the FunctionInfo in field
@@ -2341,10 +2344,20 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
     // Exit function scope (codegen value table and mirrored type-check scope)
     codegen_exit_function(codegen);
     scope_pop(checker);
+    return result;
+}
+#endif
 
-    // Clean up function info
-    function_info_free(func_info);
+int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl) {
+#if !LLVM_AVAILABLE
+    codegen_error(codegen, decl->pos, "LLVM support not available");
+    return 0;
+#else
+    if (!codegen || !checker || !decl || decl->type != AST_FUNC_DECL) { return 0; }
 
+    FunctionEmission emission = {.decl = (FuncDeclNode*)decl};
+    const int result = emit_function(codegen, checker, &emission);
+    function_emission_release(&emission);
     return result;
 #endif
 }
