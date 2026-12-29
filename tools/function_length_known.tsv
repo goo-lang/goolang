@@ -11,7 +11,6 @@ codegen_emit_fmt_value	240
 codegen_emit_lvalue_address	150
 codegen_generate_array_lit	130
 codegen_generate_catch_expr_impl	130
-codegen_generate_defer_stmt_stack	270
 codegen_generate_expression_inner	260
 codegen_generate_func_lit	170
 codegen_generate_function_decl	240
