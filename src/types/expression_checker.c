@@ -365,6 +365,107 @@ static Type* type_check_call(TypeChecker* checker, ASTNode* expr) {
     return type;
 }
 
+// `j++` / `j--`: the type is the operand's type, and it must be numeric.
+// Codegen adds or subtracts one of that type, and it reports an operand that is
+// not an lvalue.
+static Type* type_check_postfix_expr(TypeChecker* checker, ASTNode* expr) {
+    PostfixExprNode* p = (PostfixExprNode*)expr;
+    Type* t = type_check_expression(checker, p->operand);
+    if (!t) {
+        return NULL;
+    }
+    if (!type_is_poison(t) && !type_is_numeric(t)) {
+        type_error(checker, expr->pos, "%s requires a numeric operand, got %s",
+                   p->operator == TOKEN_INCREMENT ? "++" : "--", type_to_string(t));
+        return NULL;
+    }
+    expr->node_type = t;
+    return t;
+}
+
+// `[]byte(s)`. v1 accepts exactly []byte(string): each other `[]T(x)` is
+// refused here, because codegen has no lowering for it.
+static Type* type_check_slice_conversion(TypeChecker* checker, ASTNode* expr) {
+    SliceConvNode* conv = (SliceConvNode*)expr;
+    // conv->slice_type is a type node, not a value expression, so it goes
+    // through type_from_ast: type_check_expression has no AST_SLICE_TYPE case.
+    Type* target = type_from_ast(checker, conv->slice_type);
+    Type* src = type_check_expression(checker, conv->operand);
+    if (!target || !src) {
+        return NULL;
+    }
+    if (target->kind != TYPE_SLICE ||
+        target->data.slice.element_type->kind != TYPE_UINT8) {
+        type_error(checker, expr->pos,
+            "[]T(x) conversion is only supported for []byte(string) in v1");
+        return NULL;
+    }
+    if (src->kind != TYPE_STRING) {
+        type_error(checker, expr->pos,
+            "[]byte(x) requires a string operand, got %s", type_to_string(src));
+        return NULL;
+    }
+    expr->node_type = target;
+    return target;
+}
+
+// A concrete target must implement the interface of the operand, or the
+// assertion can never succeed. False after a message.
+static bool check_assert_possible(TypeChecker* checker, const ASTNode* expr,
+                                  Type* operand_type, Type* target_type) {
+    const char* method = NULL;
+    const char* reason = NULL;
+    if (type_interface_satisfied(checker, operand_type, target_type, &method, &reason)) {
+        return true;
+    }
+    // The "comptime" reason has its own message in one place, which each caller
+    // of type_interface_satisfied uses.
+    if (reason && strcmp(reason, "comptime") == 0) {
+        report_comptime_method_not_satisfied(checker, expr->pos, method);
+        return false;
+    }
+    const char* iname = operand_type->data.interface.name
+                             ? operand_type->data.interface.name : "interface";
+    const char* cname = type_receiver_name(target_type);
+    type_error(checker, expr->pos,
+        "impossible type assertion: %s does not implement %s (%s method %s)",
+        cname ? cname : type_to_string(target_type), iname,
+        reason ? reason : "missing", method ? method : "?");
+    return false;
+}
+
+// `x.(T)`. This gives T, the single-value result type, for the comma-ok form
+// too: type_check_var_decl makes {T, bool} for a short decl with two names.
+static Type* type_check_type_assert(TypeChecker* checker, ASTNode* expr) {
+    TypeAssertNode* ta = (TypeAssertNode*)expr;
+    Type* operand_type = type_check_expression(checker, ta->expr);
+    if (!operand_type) {
+        return NULL;
+    }
+    if (operand_type->kind != TYPE_INTERFACE) {
+        type_error(checker, expr->pos,
+            "invalid type assertion: operand is not an interface type");
+        return NULL;
+    }
+    // ta->asserted_type is a type node, not a value expression.
+    Type* target_type = type_from_ast(checker, ta->asserted_type);
+    if (!target_type) {
+        type_error(checker, expr->pos,
+            "invalid type assertion: cannot resolve target type");
+        return NULL;
+    }
+    // An assertion to an interface is always well-formed on an interface
+    // operand: codegen decides at run time which implementers succeed
+    // (codegen_interface_target_match). The static method set of the operand
+    // says nothing about its dynamic value, so there is no static test.
+    if (target_type->kind != TYPE_INTERFACE &&
+        !check_assert_possible(checker, expr, operand_type, target_type)) {
+        return NULL;
+    }
+    expr->node_type = target_type;
+    return target_type;
+}
+
 static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
     
     switch (expr->type) {
@@ -388,21 +489,8 @@ static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
             return type_check_try_expr(checker, expr);
         case AST_CATCH_EXPR:
             return type_check_catch_expr(checker, expr);
-        case AST_POSTFIX_EXPR: {
-            // `j++` / `j--`: the type is the operand's type, and it must be
-            // numeric. Codegen adds or subtracts one of that type, and it
-            // reports an operand that is not an lvalue.
-            PostfixExprNode* p = (PostfixExprNode*)expr;
-            Type* t = type_check_expression(checker, p->operand);
-            if (!t) return NULL;
-            if (!type_is_poison(t) && !type_is_numeric(t)) {
-                type_error(checker, expr->pos, "%s requires a numeric operand, got %s",
-                           p->operator == TOKEN_INCREMENT ? "++" : "--", type_to_string(t));
-                return NULL;
-            }
-            expr->node_type = t;
-            return t;
-        }
+        case AST_POSTFIX_EXPR:
+            return type_check_postfix_expr(checker, expr);
         case AST_PAREN_EXPR: {
             // MapLitNode — `map[K]V{ … }`. Type is just TYPE_MAP(K,V).
             MapLitNode* lit = (MapLitNode*)expr;
@@ -690,93 +778,10 @@ static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
             return type_check_match_expr(checker, expr);
         case AST_FUNC_LIT:
             return type_check_func_lit(checker, expr);
-        // Task 2 (stdlib unblocker): `[]byte(s)` conversion. v1 scope is
-        // exactly []byte(string) — any other []T(expr) shape (e.g.
-        // []int("x")) is rejected here with a v1-scoped diagnostic rather
-        // than reaching codegen with no lowering.
-        case AST_SLICE_CONVERSION: {
-            SliceConvNode* conv = (SliceConvNode*)expr;
-            // conv->slice_type is an AST_SLICE_TYPE node (a TYPE, not a
-            // value expression) — resolved via type_from_ast, the
-            // established convention for type-node resolution elsewhere in
-            // this file (e.g. make(T)/new(T), slice-literal elem_type).
-            // type_check_expression's switch has no AST_SLICE_TYPE case and
-            // would always fail here.
-            Type* target = type_from_ast(checker, conv->slice_type);
-            Type* src = type_check_expression(checker, conv->operand);
-            if (!target || !src) return NULL;
-            if (target->kind != TYPE_SLICE ||
-                target->data.slice.element_type->kind != TYPE_UINT8) {
-                type_error(checker, expr->pos,
-                    "[]T(x) conversion is only supported for []byte(string) in v1");
-                return NULL;
-            }
-            if (src->kind != TYPE_STRING) {
-                type_error(checker, expr->pos,
-                    "[]byte(x) requires a string operand, got %s", type_to_string(src));
-                return NULL;
-            }
-            expr->node_type = target;
-            return target;
-        }
-        // Task 2 of type assertions: `x.(T)`. The comma-ok vs single-return
-        // form is NOT decided here (mirrors the comma-ok map read) — this
-        // always yields T, the single-value result type; the assignment
-        // site (type_check_var_decl) synthesizes {T, bool} for a 2-name
-        // short decl, exactly like the map-read comma-ok path.
-        case AST_TYPE_ASSERT: {
-            TypeAssertNode* ta = (TypeAssertNode*)expr;
-            Type* operand_type = type_check_expression(checker, ta->expr);
-            if (!operand_type) return NULL;
-            if (operand_type->kind != TYPE_INTERFACE) {
-                type_error(checker, expr->pos,
-                    "invalid type assertion: operand is not an interface type");
-                return NULL;
-            }
-            // ta->asserted_type is a TYPE node (like conv->slice_type above),
-            // resolved via type_from_ast — not a value expression, so
-            // type_check_expression has no case for it.
-            Type* target_type = type_from_ast(checker, ta->asserted_type);
-            if (!target_type) {
-                type_error(checker, expr->pos,
-                    "invalid type assertion: cannot resolve target type");
-                return NULL;
-            }
-            if (target_type->kind == TYPE_INTERFACE) {
-                // Interface target: a runtime-checked assertion (Go semantics).
-                // Always well-formed on an interface operand; success is
-                // decided at runtime by enumerating implementers in codegen
-                // (codegen_interface_target_match). Do NOT require static
-                // satisfaction — unlike a concrete target, there is no single
-                // "the operand's static type must already satisfy I" check
-                // that would make sense here (the OPERAND is itself some
-                // interface type, e.g. `interface{}`, whose static method set
-                // is unrelated to whether its dynamic value implements I).
-                expr->node_type = target_type;
-                return target_type;
-            }
-            const char* method = NULL;
-            const char* reason = NULL;
-            if (!type_interface_satisfied(checker, operand_type, target_type, &method, &reason)) {
-                // Fix 2: the "comptime" sentinel gets the dedicated one-place
-                // diagnostic — see report_comptime_method_not_satisfied's doc
-                // comment (every type_interface_satisfied caller does this).
-                if (reason && strcmp(reason, "comptime") == 0) {
-                    report_comptime_method_not_satisfied(checker, expr->pos, method);
-                    return NULL;
-                }
-                const char* iname = operand_type->data.interface.name
-                                         ? operand_type->data.interface.name : "interface";
-                const char* cname = type_receiver_name(target_type);
-                type_error(checker, expr->pos,
-                    "impossible type assertion: %s does not implement %s (%s method %s)",
-                    cname ? cname : type_to_string(target_type), iname,
-                    reason ? reason : "missing", method ? method : "?");
-                return NULL;
-            }
-            expr->node_type = target_type;
-            return target_type;
-        }
+        case AST_SLICE_CONVERSION:
+            return type_check_slice_conversion(checker, expr);
+        case AST_TYPE_ASSERT:
+            return type_check_type_assert(checker, expr);
         default:
             type_error(checker, expr->pos, "Unknown expression type");
             return NULL;
