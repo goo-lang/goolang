@@ -2909,6 +2909,54 @@ static bool check_error_union_handled(TypeChecker* checker, VarDeclNode* var_dec
     return false;
 }
 
+// The type of each name, or NULL when each name gets `final_type`.
+static Type** destructured_name_types(TypeChecker* checker, const VarDeclNode* var_decl,
+                                      const Type* final_type) {
+    // A struct of at least name_count fields gives each name the type of its
+    // field. The test of `values` keeps `var p, q P` out: it has nothing to
+    // destructure, and p and q have the type P.
+    if (var_decl->name_count > 1 && final_type && final_type->kind == TYPE_STRUCT &&
+        var_decl->values) {
+        if (final_type->data.struct_type.field_count < var_decl->name_count) {
+            return NULL;
+        }
+        Type** types = malloc(sizeof(Type*) * var_decl->name_count);
+        if (types) {
+            for (size_t i = 0; i < var_decl->name_count; i++) {
+                types[i] = final_type->data.struct_type.fields[i].type;
+            }
+        }
+        return types;
+    }
+    // `n, err := <!T>`: n binds the value and err binds `error`. With the whole
+    // union on both names, `err != nil` would not type-check.
+    if (var_decl->name_count == 2 && var_decl->is_short_decl &&
+        final_type && final_type->kind == TYPE_ERROR_UNION) {
+        Type** types = malloc(sizeof(Type*) * 2);
+        if (types) {
+            types[0] = final_type->data.error_union.value_type;
+            types[1] = type_checker_error_type(checker);
+        }
+        return types;
+    }
+    return NULL;
+}
+
+// Adds each name of the declaration to the scope. 0 after a message.
+static int bind_declared_names(TypeChecker* checker, VarDeclNode* var_decl,
+                               Type* final_type, int is_initialized) {
+    Type** per_name_types = destructured_name_types(checker, var_decl, final_type);
+    for (size_t i = 0; i < var_decl->name_count; i++) {
+        Type* t = per_name_types ? per_name_types[i] : final_type;
+        if (!bind_var_decl_name(checker, var_decl, var_decl->names[i], t,
+                                 is_initialized, /*emit_errors=*/1)) {
+            free(per_name_types);
+            return 0;
+        }
+    }
+    return 1;
+}
+
 int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
     if (!checker || !decl || decl->type != AST_VAR_DECL) return 0;
 
@@ -2957,8 +3005,8 @@ int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
     }
 
     // Go's count rule for `a, b, c := f()`: the call must have exactly as
-    // many results as there are names. The comma-ok arms above already
-    // turned their one value into a two-field pair.
+    // many results as there are names. A comma-ok form already turned its one
+    // value into a two-field pair.
     if (var_decl->name_count > 1 && var_decl->is_short_decl && var_decl->values &&
         var_decl->values->next == NULL && final_type &&
         !check_single_value_count(checker, var_decl->values, final_type,
@@ -2970,60 +3018,10 @@ int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
     // Store the type on the AST node for code generation
     var_decl->base.node_type = final_type;
 
-    // Multi-LHS short var decl `a, b := f()` — RHS must produce a
-    // TYPE_STRUCT with at least name_count fields, and each name
-    // binds to the corresponding field's type. Codegen does the
-    // ExtractValue destructuring; the type checker just records
-    // each binding with the right per-field type.
-    //
-    // Guarded on var_decl->values (mirrors codegen_generate_var_decl's
-    // identical guard in function_codegen.c): without it, a plain
-    // no-initializer multi-name decl of a struct TYPE (`var p, q P` — no
-    // RHS to destructure at all) was misread as a destructure, binding p/q
-    // to P's FIELD types instead of P itself. Caught by multivar_probe.goo's
-    // `var p, q P` case (decl-surface breadth task 1).
-    Type** per_name_types = NULL;
-    if (var_decl->name_count > 1 && final_type && final_type->kind == TYPE_STRUCT &&
-        var_decl->values) {
-        if (final_type->data.struct_type.field_count >= var_decl->name_count) {
-            per_name_types = malloc(sizeof(Type*) * var_decl->name_count);
-            if (per_name_types) {
-                for (size_t i = 0; i < var_decl->name_count; i++) {
-                    per_name_types[i] = final_type->data.struct_type.fields[i].type;
-                }
-            }
-        }
-    } else if (var_decl->name_count == 2 && var_decl->is_short_decl &&
-               final_type && final_type->kind == TYPE_ERROR_UNION) {
-        // Go-style error-union destructure: `n, err := <!T>`. name0 binds the
-        // unwrapped value arm; name1 binds `error` — the same nullable pointer
-        // (`?*int8`) that `error` resolves to in type_from_ast (see :1538), so
-        // `err != nil` type-checks. Without this both names would bind to the
-        // whole !T and the nil-compare would reject as `!int vs nil`.
-        per_name_types = malloc(sizeof(Type*) * 2);
-        if (per_name_types) {
-            per_name_types[0] = final_type->data.error_union.value_type;
-            per_name_types[1] = type_checker_error_type(checker);
-        }
-    }
-
-    // Add variables to scope
-    // Variables with an explicit type are zero-initialized at declaration
-    // (Go-style default-value semantics) — even when no explicit
-    // initializer expression is supplied. Without this, `var p Point`
-    // would read as uninitialized when its fields are later accessed,
-    // even though the struct's bytes are zeroed by the alloca.
+    // A variable with a declared type gets its zero value without an
+    // initializer, so `var p Point` is initialized.
     int is_initialized = (var_decl->values != NULL) || (declared_type != NULL);
-    for (size_t i = 0; i < var_decl->name_count; i++) {
-        Type* t = per_name_types ? per_name_types[i] : final_type;
-        if (!bind_var_decl_name(checker, var_decl, var_decl->names[i], t,
-                                 is_initialized, /*emit_errors=*/1)) {
-            free(per_name_types);
-            return 0;
-        }
-    }
-    
-    return 1;
+    return bind_declared_names(checker, var_decl, final_type, is_initialized);
 }
 
 // The node of the first VARIABLE that a const value reads, or NULL. Go
