@@ -1136,7 +1136,9 @@ static bool resolve_instance_callee(CodeGenerator* codegen, TypeChecker* checker
         gid_base) {
         IdentifierNode* gid = gid_base;
         Type** concrete_args = malloc(sizeof(Type*) * call->type_arg_count);
-        if (!concrete_args) return false;
+        if (!concrete_args) {
+            return false;
+        }
         // Same substitution discipline as the generic-only branch below:
         // when this call site sits inside an enclosing generic instance
         // currently being stamped, its own type_args are still expressed in
@@ -1172,7 +1174,9 @@ static bool resolve_instance_callee(CodeGenerator* codegen, TypeChecker* checker
     } else if (call->type_arg_count > 0 && gid_base) {
         IdentifierNode* gid = gid_base;
         Type** concrete_args = malloc(sizeof(Type*) * call->type_arg_count);
-        if (!concrete_args) return false;
+        if (!concrete_args) {
+            return false;
+        }
         for (size_t i = 0; i < call->type_arg_count; i++) {
             concrete_args[i] = type_substitute(call->type_args[i],
                 codegen->active_subst, codegen->active_subst_n);
@@ -1422,7 +1426,9 @@ static bool emit_method_receiver(CodeGenerator* codegen, TypeChecker* checker, A
         // value-receiver signature. Without this, the raw pointer
         // would be handed to a value param and fail LLVM verification.
         ValueInfo* pv = codegen_generate_expression(codegen, checker, msel->expr);
-        if (!pv) return false;
+        if (!pv) {
+            return false;
+        }
         LLVMValueRef ptr = pv->llvm_value;
         // A selector-expression receiver (e.g. `o.P.m()`) arrives as
         // an lvalue: llvm_value is the ADDRESS of the pointer-typed
@@ -1460,7 +1466,9 @@ static bool emit_method_receiver(CodeGenerator* codegen, TypeChecker* checker, A
         // the pointer's bit pattern in place); a value-receiver call
         // would load garbage starting at that address.
         ValueInfo* recv = codegen_generate_expression(codegen, checker, msel->expr);
-        if (!recv) return false;
+        if (!recv) {
+            return false;
+        }
         LLVMValueRef rv = recv->llvm_value;
         if (recv->is_lvalue && recv->goo_type) {
             LLVMTypeRef rt = codegen_type_to_llvm(codegen, recv->goo_type);
@@ -1576,7 +1584,9 @@ static ValueInfo* lower_direct_method_call(CodeGenerator* codegen, TypeChecker* 
         // exactly as the plain-call loop leaves its own `arg`.
         if (method_is_variadic && i >= mfixed_end) break;
         // margc counts the same list, so this is a bound on margs only.
-        if (i >= margc) break;
+        if (i >= margc) {
+            break;
+        }
         Type* param_type = (msig && i < msig_params)
                            ? msig->data.function.param_types[i] : NULL;
 
@@ -3044,7 +3054,9 @@ static bool lower_qir_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode
             *result = lower_qir_rotation(codegen, checker, call, sel);
             return true;
         }
-        if (lower_qir_gate_call(codegen, checker, call, sel, result)) return true;
+        if (lower_qir_gate_call(codegen, checker, call, sel, result)) {
+            return true;
+        }
     }
     return false;
 }
@@ -3067,20 +3079,40 @@ static bool lower_package_call(CodeGenerator* codegen, TypeChecker* checker, AST
             codegen, checker, expr, sel, &handled);
         if (handled) { *result = pv; return true; }
     }
-    if (lower_fmt_call(codegen, checker, expr, sel, dispatch_pkg, result)) return true;
-    if (lower_testing_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
-    if (lower_os_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
-    if (lower_far_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
-    if (lower_math_or_qsim_call(codegen, checker, expr, sel, dispatch_pkg, result)) return true;
-    if (lower_strings_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
-    if (lower_strconv_call(codegen, checker, expr, sel, dispatch_pkg, result)) return true;
-    if (lower_errors_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
+    if (lower_fmt_call(codegen, checker, expr, sel, dispatch_pkg, result)) {
+        return true;
+    }
+    if (lower_testing_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) {
+        return true;
+    }
+    if (lower_os_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) {
+        return true;
+    }
+    if (lower_far_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) {
+        return true;
+    }
+    if (lower_math_or_qsim_call(codegen, checker, expr, sel, dispatch_pkg, result)) {
+        return true;
+    }
+    if (lower_strings_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) {
+        return true;
+    }
+    if (lower_strconv_call(codegen, checker, expr, sel, dispatch_pkg, result)) {
+        return true;
+    }
+    if (lower_errors_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) {
+        return true;
+    }
     if (strcmp(dispatch_pkg, "strings") == 0 && strcmp(sel->selector, "Join") == 0) {
         *result = lower_strings_join(codegen, checker, expr, call);
         return true;
     }
-    if (lower_time_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
-    if (lower_qir_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
+    if (lower_time_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) {
+        return true;
+    }
+    if (lower_qir_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) {
+        return true;
+    }
     return false;
 }
 
@@ -3948,7 +3980,9 @@ static bool lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker, 
         *result = lower_numeric_conversion(codegen, checker, expr, call);
         return true;
     }
-    if (lower_named_conversion(codegen, checker, expr, call, func_name, result)) return true;
+    if (lower_named_conversion(codegen, checker, expr, call, func_name, result)) {
+        return true;
+    }
     if (strcmp(func_name->name, "new") == 0) {
         *result = lower_new(codegen, expr);
         return true;
