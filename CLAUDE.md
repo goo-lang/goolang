@@ -25,7 +25,7 @@ This file holds what the code does not show. Details are in `docs/reference/`:
 - `tools/bazel_local.sh test //tests/probes:<gate_name>` runs one gate, and
   `tools/bazel_local.sh test //examples:golden__<stem>` runs one golden fixture.
   Use the wrapper and not bare `bazel`: it adds the local config and the shared cache.
-- `make verify-core` is the authoritative ccomp-free gate, safe for pre-push. The
+- `make verify-core` is the authoritative gate, safe for pre-push. The
   pre-push hook runs it and `make test`.
 - `make test` is the CLI suite. It is not part of `make verify-core`.
 - `./scripts/grammar-tripwire.sh` must pass before and after a grammar change. If a
