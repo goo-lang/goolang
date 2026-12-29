@@ -46,7 +46,7 @@ LLVMValueRef binary_op_struct_eq(CodeGenerator* codegen, TypeChecker* checker,
                                  Type* type, LLVMValueRef l, LLVMValueRef r,
                                  int want_equal, Position pos);
 // `==` of the values in two nullables that both hold one.
-LLVMValueRef binary_op_nullable_payload_eq(CodeGenerator* codegen, Type* payload_type,
+LLVMValueRef binary_op_nullable_payload_eq(CodeGenerator* codegen, const Type* payload_type,
                                            LLVMValueRef a, LLVMValueRef b, ASTNode* expr);
 
 #endif

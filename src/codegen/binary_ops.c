@@ -21,11 +21,11 @@ static LLVMValueRef int_widen_or_trunc(CodeGenerator* codegen, LLVMValueRef v,
 // bare AST_LITERAL or a unary minus applied to an AST_LITERAL (i.e. `-1`).
 // The parser represents `-1` as AST_UNARY_EXPR(TOKEN_MINUS, AST_LITERAL),
 // so both forms must be recognised as "untyped literal" for coercion.
-static int is_int_literal_node(ASTNode* node) {
+static int is_int_literal_node(const ASTNode* node) {
     if (!node) return 0;
     if (node->type == AST_LITERAL) return 1;
     if (node->type == AST_UNARY_EXPR) {
-        UnaryExprNode* u = (UnaryExprNode*)node;
+        const UnaryExprNode* u = (const UnaryExprNode*)node;
         if (u->operator == TOKEN_MINUS && u->operand &&
             u->operand->type == AST_LITERAL)
             return 1;
@@ -97,18 +97,18 @@ void binary_op_cast_operand(CodeGenerator* codegen, ValueInfo* operand, Type* op
 // float promotion, which stamp-and-compute can't reproduce — the checker
 // rejects those shapes in float contexts, so codegen must not classify
 // them as float-adaptable either).
-static int is_int_rooted_float_context(ASTNode* node) {
+static int is_int_rooted_float_context(const ASTNode* node) {
     if (!node) return 0;
     if (node->type == AST_LITERAL)
-        return ((LiteralNode*)node)->literal_type == TOKEN_INT;
+        return ((const LiteralNode*)node)->literal_type == TOKEN_INT;
     if (node->type == AST_UNARY_EXPR) {
-        UnaryExprNode* u = (UnaryExprNode*)node;
+        const UnaryExprNode* u = (const UnaryExprNode*)node;
         if (u->operator == TOKEN_MINUS || u->operator == TOKEN_PLUS ||
             u->operator == TOKEN_BIT_XOR)
             return is_int_rooted_float_context(u->operand);
     }
     if (node->type == AST_BINARY_EXPR) {
-        BinaryExprNode* b = (BinaryExprNode*)node;
+        const BinaryExprNode* b = (const BinaryExprNode*)node;
         if (b->operator == TOKEN_PLUS || b->operator == TOKEN_MINUS ||
             b->operator == TOKEN_MULTIPLY)
             return is_int_rooted_float_context(b->left) &&
@@ -158,17 +158,17 @@ static int is_int_rooted_float_context(ASTNode* node) {
 // which made `float32(0.1) == 0.1` diverge from Go — the typed conversion
 // was wrongly treated as "may adapt" and got widened to double instead of
 // the untyped `0.1` narrowing to float32.
-static int is_float_literal_node(ASTNode* node) {
+static int is_float_literal_node(const ASTNode* node) {
     if (!node) return 0;
     if (node->type == AST_LITERAL)
-        return ((LiteralNode*)node)->literal_type == TOKEN_FLOAT;
+        return ((const LiteralNode*)node)->literal_type == TOKEN_FLOAT;
     if (node->type == AST_UNARY_EXPR) {
-        UnaryExprNode* u = (UnaryExprNode*)node;
+        const UnaryExprNode* u = (const UnaryExprNode*)node;
         if (u->operator == TOKEN_MINUS || u->operator == TOKEN_PLUS)
             return is_float_literal_node(u->operand);
     }
     if (node->type == AST_BINARY_EXPR) {
-        BinaryExprNode* b = (BinaryExprNode*)node;
+        const BinaryExprNode* b = (const BinaryExprNode*)node;
         if (b->operator == TOKEN_PLUS || b->operator == TOKEN_MINUS ||
             b->operator == TOKEN_MULTIPLY || b->operator == TOKEN_DIVIDE) {
             int left_ok  = is_float_literal_node(b->left)  || is_int_rooted_float_context(b->left);
@@ -367,7 +367,7 @@ void binary_op_widen_narrower(CodeGenerator* codegen,
 // control flow. `payload_type` is one the checker already restricted to
 // int/float/bool/string/pointer (type_nullable_payload_supports_equality);
 // any other kind is unreachable for a program that passed type checking.
-LLVMValueRef binary_op_nullable_payload_eq(CodeGenerator* codegen, Type* payload_type,
+LLVMValueRef binary_op_nullable_payload_eq(CodeGenerator* codegen, const Type* payload_type,
                                            LLVMValueRef a, LLVMValueRef b, ASTNode* expr) {
     if (payload_type->kind == TYPE_STRING) {
         return binary_op_string_eq(codegen, a, b, /*want_equal=*/1, expr);
