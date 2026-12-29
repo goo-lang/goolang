@@ -1,4 +1,6 @@
 id	file	format
+344da34d	const_range.c	constant %s%s overflows %s
+6c3e70e3	const_range.c	constant %s%s truncated to integer
 f5dd6825	expression_checker.c	%s declares %zu type parameters; explicit instantiation with a single bracketed type argument is only supported for single-type-parameter generic functions
 c8c84881	expression_checker.c	%s does not implement %s (%s method %s)
 d868cfce	expression_checker.c	%s expects at least one argument
@@ -108,8 +110,6 @@ a2f2a453	expression_checker.c	clear expects exactly one argument (map or slice)
 0eb92812	expression_checker.c	comptime-length array cannot bind a generic type parameter (not yet supported)
 a254a8ab	expression_checker.c	constant %s (%s) overflows %s
 01239384	expression_checker.c	constant %s overflows %s
-8bcce530	expression_checker.c	constant %s%s overflows %s
-8a404ade	expression_checker.c	constant %s%s truncated to integer
 0827c7e0	expression_checker.c	conversion %s() expects exactly one argument
 8400cb26	expression_checker.c	conversion string() expects exactly one argument
 b7692838	expression_checker.c	copy expects exactly two arguments (dst, src)

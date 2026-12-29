@@ -105,6 +105,7 @@ The three largest functions (`codegen_generate_call_expr`, `type_check_call_expr
 | `:package_exports` | what `sync`, `os`, `qir`, `testing` and `time` export to the type checker | 420 | done |
 | `:const_int` | the arithmetic of integer constants, from `expression_helpers.c` | 270 | done |
 | `:operator_types` | the type rules of the binary operators, from `expression_helpers.c` | 380 | done |
+| `:const_range` | does a constant fit the range of its type, from `expression_checker.c` and `type_checker.c` | 510 | done |
 
 `:package_exports` uses only `:types` and `:tc_context` of this package, so it is in no cycle.
 (`nm` on the objects shows this.)

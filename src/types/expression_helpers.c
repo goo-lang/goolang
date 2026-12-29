@@ -1,3 +1,4 @@
+#include "src/types/const_range.h"
 #include "src/types/const_int.h"
 #include "types.h"
 #include <errno.h>

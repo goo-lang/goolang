@@ -279,6 +279,18 @@ goo_cc_library(
     ],
 )
 
+# Does a constant fit the range of its type?
+goo_cc_library(
+    name = "const_range",
+    srcs = ["const_range.c"],
+    hdrs = ["const_range.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":types",
+        "//include:types_h",
+    ],
+)
+
 # The type rules of the binary operators.
 goo_cc_library(
     name = "operator_types",
@@ -350,6 +362,7 @@ goo_cc_library(
         ":block_escape",
         ":c_abi",
         ":const_int",
+        ":const_range",
         ":embedding",
         ":escape_core",
         ":eval_order",

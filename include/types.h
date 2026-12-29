@@ -1413,10 +1413,6 @@ Variable* goo_lookup_pkg_const(TypeChecker* checker, const ASTNode* expr);
 // call site and type_check_switch_stmt's doc comment (type_checker.c) for
 // the full case tables and the negated/bare_literal conjunction rationale.
 int is_untyped_int_const_expr(ASTNode* node);
-int const_range_is_negated(ASTNode* node);
-int const_range_is_bare_int(ASTNode* node);
-int const_range_int_fits(uint64_t raw, Type* expected, int negated,
-                             int bare_literal);
 
 // Gives an untyped constant that a variable shifts (`1 << n`) the integer type
 // `expected` of its context. Returns 1 when it did so, 0 when `value` has no
