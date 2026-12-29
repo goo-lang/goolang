@@ -466,6 +466,112 @@ static Type* type_check_type_assert(TypeChecker* checker, ASTNode* expr) {
     return target_type;
 }
 
+// Checks key number `index` of a map literal against the declared key type.
+// False after a message.
+static bool check_map_key(TypeChecker* checker, ASTNode* key, Type* want_key, size_t index) {
+    Type* kt = type_check_expression(checker, key);
+    if (!kt) {
+        return false;
+    }
+    // An interface key type accepts each concrete implementer.
+    // check_interface_assign gives its own message.
+    if (want_key->kind == TYPE_INTERFACE) {
+        return check_interface_assign(checker, kt, want_key, key->pos) != 0;
+    }
+    // Keys take the same adaption and range check as values: an untyped `300`
+    // is type_compatible with int8, so without it `map[int8]int{300: 1}` passes
+    // and the raw i64 key reaches the runtime, outside the declared key type. A
+    // key in range is safe: codegen widens a narrow key to the i64 of the
+    // runtime by its signedness, which equals the folded value.
+    kt = adapt_field_init_value(checker, key, want_key, kt);
+    if (!kt) {
+        return false;
+    }
+    if (!type_compatible(kt, want_key)) {
+        type_error(checker, key->pos,
+                   "Map literal key %zu type '%s' is not compatible "
+                   "with declared key type '%s'",
+                   index, type_to_string(kt), type_to_string(want_key));
+        return false;
+    }
+    return true;
+}
+
+// Checks value number `index` of a map literal against the declared value type.
+// False after a message.
+static bool check_map_value(TypeChecker* checker, ASTNode* value, Type* want_val, size_t index) {
+    // An elided composite value `{...}` (`map[string]P{"p": {X: 1}}`) gets the
+    // declared value type, so that type_check_struct_literal can resolve it.
+    // check_slice_elements does the same for slice and array elements.
+    if (value->type == AST_STRUCT_LITERAL &&
+        ((StructLiteralNode*)value)->type_name == NULL) {
+        value->node_type = want_val;
+    }
+    Type* vt = type_check_expression(checker, value);
+    if (!vt) {
+        return false;
+    }
+    // The element adaption and range check of slices and arrays:
+    // `map[string]int8{"a": 300}` is refused and not truncated.
+    vt = adapt_field_init_value(checker, value, want_val, vt);
+    if (!vt) {
+        return false;
+    }
+    // An interface value type accepts each concrete implementer, which codegen
+    // boxes. type_compatible refuses a concrete type here.
+    // check_interface_assign gives its own message.
+    if (want_val->kind == TYPE_INTERFACE) {
+        return check_interface_assign(checker, vt, want_val, value->pos) != 0;
+    }
+    const int width = int_width_mismatch(checker, value, vt, want_val);
+    if (width < 0) {
+        return false;
+    }
+    if (width > 0 || !type_compatible(vt, want_val)) {
+        type_error(checker, value->pos,
+                   "Map literal value %zu type '%s' is not compatible "
+                   "with declared value type '%s'",
+                   index, type_to_string(vt), type_to_string(want_val));
+        return false;
+    }
+    return true;
+}
+
+// `map[K]V{ ... }`. The type is TYPE_MAP(K, V). Each key and each value is
+// checked against the declared types, so that a wrong entry is a type error and
+// not an LLVM failure.
+static Type* type_check_map_lit(TypeChecker* checker, ASTNode* expr) {
+    MapLitNode* lit = (MapLitNode*)expr;
+    Type* mt = type_from_ast(checker, lit->map_type);
+    if (!mt) {
+        return NULL;
+    }
+    if (mt->kind != TYPE_MAP) {
+        // Only a literal of a NAMED type gets here: the parser made a map
+        // literal of `T{"k": v}` because a key is not a field name
+        // (composite_lit_new), and T is not a map type.
+        type_error(checker, expr->pos,
+                   "a composite literal of type '%s' cannot have a key that "
+                   "is not a field name: the type is not a map",
+                   type_to_string(mt));
+        return NULL;
+    }
+    size_t ki = 0;
+    for (ASTNode* k = lit->keys; k; k = k->next, ki++) {
+        if (!check_map_key(checker, k, mt->data.map.key_type, ki)) {
+            return NULL;
+        }
+    }
+    size_t vi = 0;
+    for (ASTNode* v = lit->values; v; v = v->next, vi++) {
+        if (!check_map_value(checker, v, mt->data.map.value_type, vi)) {
+            return NULL;
+        }
+    }
+    expr->node_type = mt;
+    return mt;
+}
+
 static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
     
     switch (expr->type) {
@@ -491,116 +597,9 @@ static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
             return type_check_catch_expr(checker, expr);
         case AST_POSTFIX_EXPR:
             return type_check_postfix_expr(checker, expr);
-        case AST_PAREN_EXPR: {
-            // MapLitNode — `map[K]V{ … }`. Type is just TYPE_MAP(K,V).
-            MapLitNode* lit = (MapLitNode*)expr;
-            Type* mt = type_from_ast(checker, lit->map_type);
-            if (!mt) return NULL;
-            if (mt->kind != TYPE_MAP) {
-                // Only a literal of a NAMED type gets here: the parser made a
-                // map literal of `T{"k": v}` because a key is not a field
-                // name (composite_lit_new), and T is not a map type.
-                type_error(checker, expr->pos,
-                           "a composite literal of type '%s' cannot have a key that "
-                           "is not a field name: the type is not a map",
-                           type_to_string(mt));
-                return NULL;
-            }
-            // Check every key against the declared key type K and every value
-            // against the declared value type V, so a wrong-typed entry (e.g.
-            // map[string]int{"a": "notint"}) is rejected here with a clean
-            // type error instead of leaking to an opaque LLVM failure. (P3-1)
-            Type* want_key = mt->data.map.key_type;
-            Type* want_val = mt->data.map.value_type;
-            size_t ki = 0;
-            for (ASTNode* k = lit->keys; k; k = k->next, ki++) {
-                Type* kt = type_check_expression(checker, k);
-                if (!kt) return NULL;
-                // An interface-typed map key (Task 2) accepts any concrete
-                // implementer — route through check_interface_assign,
-                // mirroring the value check below. It emits its own "does
-                // not implement" diagnostic on failure.
-                if (want_key->kind == TYPE_INTERFACE) {
-                    if (!check_interface_assign(checker, kt, want_key, k->pos)) {
-                        return NULL;
-                    }
-                } else {
-                    // Arc 9 (i): keys take the SAME adaptation + range gate
-                    // as values (adapt_field_init_value below) — an untyped
-                    // `300` IS type_compatible with int8, so without this
-                    // pass `map[int8]int{300: 1}` was accepted and the raw
-                    // folded key (i64 300) reached the runtime: the map
-                    // silently behaved as map[int64] (m[44] missed, m[300]
-                    // hit), violating the declared key domain. Const-ident
-                    // keys are judged by the shared core inside the adapter
-                    // (arc 7). In-range keys are unaffected: codegen widens
-                    // a narrow key to the runtime's i64 by its signedness,
-                    // which equals the raw folded value for every
-                    // representable key.
-                    kt = adapt_field_init_value(checker, k, want_key, kt);
-                    if (!kt) return NULL;
-                    if (!type_compatible(kt, want_key)) {
-                        type_error(checker, k->pos,
-                                   "Map literal key %zu type '%s' is not compatible "
-                                   "with declared key type '%s'",
-                                   ki, type_to_string(kt), type_to_string(want_key));
-                        return NULL;
-                    }
-                }
-            }
-            size_t vi = 0;
-            for (ASTNode* v = lit->values; v; v = v->next, vi++) {
-                // Elided composite VALUE `{...}` (Task 4, e.g. map[string]P{"p":
-                // {X: 1}} or map[string][]int{"a": {1, 2}}): thread the map's
-                // declared value type V into the literal so
-                // type_check_struct_literal can resolve it — same pre-stamp
-                // check_slice_elements does for slice/array elements. V may be
-                // a struct type (struct field elision) or a slice type
-                // (positional element elision); type_check_struct_literal
-                // accepts both for an elided (type_name==NULL) literal.
-                if (v->type == AST_STRUCT_LITERAL &&
-                    ((StructLiteralNode*)v)->type_name == NULL) {
-                    v->node_type = want_val;
-                }
-                Type* vt = type_check_expression(checker, v);
-                if (!vt) return NULL;
-                // Task 3b: same element adaptation + range check as the
-                // slice/array sinks — `map[string]int8{"a": 300}` rejects
-                // instead of silently truncating. Keys take the same pass
-                // above (arc 9) — the old "a wrong-width key literal is a
-                // compatibility mismatch" rationale was false for untyped
-                // literals, which are compatible with every integer width.
-                vt = adapt_field_init_value(checker, v, want_val, vt);
-                if (!vt) return NULL;
-                // An interface-typed map value accepts any concrete
-                // implementer (boxed at codegen via codegen_interface_box —
-                // see the AST_PAREN_EXPR map-literal codegen site). Plain
-                // type_compatible rejects a concrete implementer outright
-                // (it isn't the interface type itself), which used to fall
-                // through to the generic mismatch error below with a NULL-ish
-                // rendering of the interface type; route interface-typed
-                // slots through check_interface_assign instead, mirroring the
-                // slice-literal element check above. It emits its own "does
-                // not implement" diagnostic on failure.
-                if (want_val->kind == TYPE_INTERFACE) {
-                    if (!check_interface_assign(checker, vt, want_val, v->pos)) {
-                        return NULL;
-                    }
-                } else {
-                    const int width = int_width_mismatch(checker, v, vt, want_val);
-                    if (width < 0) { return NULL; }
-                    if (width > 0 || !type_compatible(vt, want_val)) {
-                        type_error(checker, v->pos,
-                                   "Map literal value %zu type '%s' is not compatible "
-                                   "with declared value type '%s'",
-                                   vi, type_to_string(vt), type_to_string(want_val));
-                        return NULL;
-                    }
-                }
-            }
-            expr->node_type = mt;
-            return mt;
-        }
+        // The parser gives a map literal the node type AST_PAREN_EXPR.
+        case AST_PAREN_EXPR:
+            return type_check_map_lit(checker, expr);
         case AST_SLICE_EXPR: {
             SliceLitNode* lit = (SliceLitNode*)expr;
 
