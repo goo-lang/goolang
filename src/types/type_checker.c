@@ -6019,7 +6019,7 @@ static bool lay_out_variant_fields(TypeChecker* checker, Type* payload, ASTNode*
 // The payload TYPE_STRUCT of one variant, built from its fields (same walk
 // as struct_type_from_ast). NULL on failure, with nothing left allocated
 // for the payload itself.
-static Type* variant_payload_type(TypeChecker* checker, const EnumVariantNode* vn) {
+static Type* variant_payload_type(TypeChecker* checker, EnumVariantNode* vn) {
     size_t fcount = 0;
     for (const ASTNode* f = vn->fields; f; f = f->next) {
         if (f->type == AST_VAR_DECL) {
@@ -6045,14 +6045,14 @@ static Type* variant_payload_type(TypeChecker* checker, const EnumVariantNode* v
 
 // Fills the variants of `result`, which has room for all of them, and sets
 // its size and alignment. Returns false on failure.
-static bool lay_out_enum_variants(TypeChecker* checker, Type* result, const ASTNode* variants) {
+static bool lay_out_enum_variants(TypeChecker* checker, Type* result, ASTNode* variants) {
     size_t max_payload = 0, max_align = 4;
     size_t idx = 0;
-    for (const ASTNode* v = variants; v; v = v->next) {
+    for (ASTNode* v = variants; v; v = v->next) {
         if (v->type != AST_ENUM_VARIANT) {
             continue;
         }
-        const EnumVariantNode* vn = (const EnumVariantNode*)v;
+        EnumVariantNode* vn = (EnumVariantNode*)v;
 
         Type* payload = variant_payload_type(checker, vn);
         if (!payload) {
