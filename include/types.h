@@ -322,7 +322,7 @@ typedef struct Variable {
     int is_borrowed;        // Currently borrowed
     int borrow_count;       // Number of active borrows
     int is_initialized;
-    int is_builtin;         // Built-in function/variable
+    int is_builtin;         // Built-in function, or the name of a type or of an enum variant
     Position declared_pos;
     // M11-types-const-integrate: comptime-evaluated value attached to
     // is_comptime constants. NULL for non-comptime variables and for
@@ -1286,6 +1286,10 @@ bool stmt_evaluates_first(const ASTNode* stmt, const ASTNode* call);
 
 // Helper functions
 Type* type_from_ast(TypeChecker* checker, ASTNode* type_node);
+// The type of a parameter or of a named result, while the scope of the function is the
+// current scope. A signature binds its names in that scope, but Go reads its types in the
+// scope around it: `func f(size int, n size)` is valid when `size` is also a type.
+Type* type_from_signature(TypeChecker* checker, ASTNode* type_node);
 
 // Named-return-parameter helper (P3-5): true iff `n` is a synthetic
 // `_0`/`_1`/... placeholder for an anonymous tuple-return field (not a

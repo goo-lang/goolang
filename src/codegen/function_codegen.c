@@ -2123,7 +2123,7 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
         for (ASTNode* p = func_decl->params; p; p = p->next) {
             if (p->type != AST_VAR_DECL) { continue; }
             VarDeclNode* pd = (VarDeclNode*)p;
-            Type* pt = pd->type ? type_from_ast(checker, pd->type)
+            Type* pt = pd->type ? type_from_signature(checker, pd->type)
                                 : type_checker_get_builtin(checker, TYPE_INT32);
             // Task 2: mirror declare_function_signature's []T wrap for a
             // variadic param so re-invoked type-check calls during codegen
@@ -2285,7 +2285,7 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
             if (fd->name_count == 0 || !fd->names) continue;
             if (is_synthetic_result_name(fd->names[0])) continue;
             const char* rname = fd->names[0];
-            Type* ft = fd->type ? type_from_ast(checker, fd->type) : NULL;
+            Type* ft = fd->type ? type_from_signature(checker, fd->type) : NULL;
             if (!ft) continue;
             LLVMTypeRef llvm_ft = codegen_type_to_llvm(codegen, ft);
             if (!llvm_ft) continue;
