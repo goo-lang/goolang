@@ -1886,6 +1886,10 @@ typedef struct {
     const char* symbol_name;  // the name in the LLVM module
     char* mangled;      // `T__m` of a method
     char* pkg_mangled;  // `goo_pkg__<path>__...`
+    Type* return_type;
+    LLVMTypeRef llvm_return_type;
+    bool is_entry_main;
+    const Type* signature;  // the function type of the checker, or NULL
     LLVMTypeRef* param_types;
     int param_count;
     FunctionInfo* func_info;
@@ -1940,6 +1944,66 @@ static void name_function(const CodeGenerator* codegen, TypeChecker* checker, Fu
     if (codegen->symbol_override) { emission->symbol_name = codegen->symbol_override; }
 }
 
+static bool lower_return_type(CodeGenerator* codegen, TypeChecker* checker, FunctionEmission* emission) {
+    FuncDeclNode* func_decl = emission->decl;
+    if (func_decl->return_type) {
+        emission->return_type = type_from_ast(checker, func_decl->return_type);
+    } else {
+        emission->return_type = type_checker_get_builtin(checker, TYPE_VOID);
+    }
+    if (!emission->return_type) {
+        codegen_error(codegen, func_decl->base.pos, "Failed to determine function return type");
+        return false;
+    }
+
+    emission->llvm_return_type = codegen_type_to_llvm(codegen, emission->return_type);
+    if (!emission->llvm_return_type) {
+        codegen_error(codegen, func_decl->base.pos, "Failed to generate LLVM return type");
+        return false;
+    }
+
+    // The Goo `main` is the C program entry point: lower a void main to
+    // `i32 @main` so it returns 0 on normal completion. Otherwise main emitted
+    // `ret void`, leaving the process exit code as a garbage register value.
+    emission->is_entry_main = (!func_decl->receiver &&
+                               strcmp(func_decl->name, "main") == 0 &&
+                               emission->return_type->kind == TYPE_VOID);
+    if (emission->is_entry_main) {
+        emission->llvm_return_type = LLVMInt32TypeInContext(codegen->context);
+    }
+    return true;
+}
+
+// The LLVM types of the parameters, from the signature that the type checker
+// registered. The entry `main` gets argc and argv in addition.
+static bool lower_param_types(CodeGenerator* codegen, TypeChecker* checker, FunctionEmission* emission) {
+    Variable* func_var = type_checker_lookup_variable(checker, emission->emit_name);
+    if (func_var && func_var->type->kind == TYPE_FUNCTION) {
+        emission->signature = func_var->type;
+    }
+    const Type* signature = emission->signature;
+
+    if (signature && signature->data.function.param_count > 0) {
+        emission->param_count = signature->data.function.param_count;
+        emission->param_types = malloc(sizeof(LLVMTypeRef) * emission->param_count);
+
+        for (int i = 0; i < emission->param_count; i++) {
+            emission->param_types[i] = codegen_type_to_llvm(codegen, signature->data.function.param_types[i]);
+            if (!emission->param_types[i]) {
+                codegen_error(codegen, emission->decl->base.pos,
+                              "Failed to generate LLVM type for parameter %d", i);
+                return false;
+            }
+        }
+    }
+
+    if (emission->is_entry_main) {
+        emission->param_types =
+            codegen_append_entry_main_params(codegen, emission->param_types, &emission->param_count);
+    }
+    return true;
+}
+
 // Generates the function of `emission->decl`. 0 means that a step failed.
 static int emit_function(CodeGenerator* codegen, TypeChecker* checker, FunctionEmission* emission) {
     FuncDeclNode* func_decl = emission->decl;
@@ -1949,61 +2013,12 @@ static int emit_function(CodeGenerator* codegen, TypeChecker* checker, FunctionE
     const char* emit_name = emission->emit_name;
     const char* symbol_name = emission->symbol_name;
 
-    // Get function type from AST
-    Type* return_type = NULL;
-    if (func_decl->return_type) {
-        return_type = type_from_ast(checker, func_decl->return_type);
-    } else {
-        return_type = type_checker_get_builtin(checker, TYPE_VOID);
-    }
-    
-    if (!return_type) {
-        codegen_error(codegen, decl->pos, "Failed to determine function return type");
-        return 0;
-    }
-    
-    // Generate LLVM return type
-    LLVMTypeRef llvm_return_type = codegen_type_to_llvm(codegen, return_type);
-    if (!llvm_return_type) {
-        codegen_error(codegen, decl->pos, "Failed to generate LLVM return type");
-        return 0;
-    }
-
-    // The Goo `main` is the C program entry point: lower a void main to
-    // `i32 @main` so it returns 0 on normal completion. Otherwise main emitted
-    // `ret void`, leaving the process exit code as a garbage register value.
-    int is_entry_main = (!func_decl->receiver &&
-                         strcmp(func_decl->name, "main") == 0 &&
-                         return_type->kind == TYPE_VOID);
-    if (is_entry_main) {
-        llvm_return_type = LLVMInt32TypeInContext(codegen->context);
-    }
-    
-    // Get function type info from type checker
-    Variable* func_var = type_checker_lookup_variable(checker, emit_name);
-    Type* func_type_info = NULL;
-    if (func_var && func_var->type->kind == TYPE_FUNCTION) {
-        func_type_info = func_var->type;
-    }
-    
-    // Handle function parameters
-    
-    if (func_type_info && func_type_info->data.function.param_count > 0) {
-        emission->param_count = func_type_info->data.function.param_count;
-        emission->param_types = malloc(sizeof(LLVMTypeRef) * emission->param_count);
-        
-        for (int i = 0; i < emission->param_count; i++) {
-            emission->param_types[i] = codegen_type_to_llvm(codegen, func_type_info->data.function.param_types[i]);
-            if (!emission->param_types[i]) {
-                codegen_error(codegen, decl->pos, "Failed to generate LLVM type for parameter %d", i);
-                return 0;
-            }
-        }
-    }
-
-    if (is_entry_main) {
-        emission->param_types = codegen_append_entry_main_params(codegen, emission->param_types, &emission->param_count);
-    }
+    if (!lower_return_type(codegen, checker, emission)) { return 0; }
+    if (!lower_param_types(codegen, checker, emission)) { return 0; }
+    Type* return_type = emission->return_type;
+    LLVMTypeRef llvm_return_type = emission->llvm_return_type;
+    const bool is_entry_main = emission->is_entry_main;
+    const Type* func_type_info = emission->signature;
 
     LLVMTypeRef function_type = LLVMFunctionType(llvm_return_type, emission->param_types, emission->param_count, 0);
 
