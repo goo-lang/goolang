@@ -5712,7 +5712,7 @@ static bool fmt_emit_segments(FormatSink* sink, const LiteralNode* format, ASTNo
 
 // codegen_generate_printf_call: entry point for fmt.Printf.  Validates that the
 // first argument is a compile-time string literal, then delegates to the shared
-// fmt_emit_segments walker (sprintf_mode=0) to emit goo_print* calls for each
+// fmt_emit_segments walker (to_string false) to emit goo_print* calls for each
 // literal chunk and format verb.
 static ValueInfo* codegen_generate_printf_call(CodeGenerator* codegen,
                                                 TypeChecker* checker,
@@ -5751,7 +5751,7 @@ static ValueInfo* codegen_generate_printf_call(CodeGenerator* codegen,
 
 // codegen_generate_sprintf_call: entry point for fmt.Sprintf.  Validates that
 // the first argument is a compile-time string literal, then delegates to the
-// shared fmt_emit_segments walker (sprintf_mode=1) to accumulate a goo_string_t
+// shared fmt_emit_segments walker (to_string true) to accumulate a goo_string_t
 // result via goo_string_concat.  Returns a ValueInfo of TYPE_STRING.
 static ValueInfo* codegen_generate_sprintf_call(CodeGenerator* codegen,
                                                  TypeChecker* checker,
@@ -5777,7 +5777,7 @@ static ValueInfo* codegen_generate_sprintf_call(CodeGenerator* codegen,
 
     const LiteralNode* format = (const LiteralNode*)fmt_arg;
 
-    // Walk the format string, accumulating a goo_string_t in sprintf_mode=1.
+    // Walk the format string, accumulating a goo_string_t.
     FormatSink sink = { .c = codegen, .tc = checker, .to_string = true, .call_pos = expr->pos };
     if (!fmt_emit_segments(&sink, format, fmt_arg->next)) {
         return NULL;
@@ -5956,7 +5956,7 @@ static ValueInfo* codegen_generate_os_write_file(CodeGenerator* codegen,
 
 // codegen_generate_errorf_call: entry point for fmt.Errorf. Mirrors
 // codegen_generate_sprintf_call (compile-time format walker via
-// fmt_emit_segments, sprintf_mode=1) to build a goo_string_t message, then
+// fmt_emit_segments, to_string true) to build a goo_string_t message, then
 // boxes it into a heap goo_error via goo_error_from_string and wraps the
 // resulting handle into the nullable error representation, matching the
 // errors.New boxing path.
