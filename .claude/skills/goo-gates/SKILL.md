@@ -14,7 +14,7 @@ Background on the build and on `make verify-core` is in `docs/reference/build.md
   `./tools/parity.sh` exits 0 only when every Make gate has a Bazel target of
   the same name or an allowlist entry. The reasons today are, for example, a
   nested `bazel` or `make` (`flip-probe`, `flag-parity-probe`,
-  `no-skip-probe`), podman, CompCert, and a sanitizer build.
+  `no-skip-probe`), podman, and a sanitizer build.
 - **Add a gate as a Bazel target.** (1) Write the target in
   `tests/probes/BUILD` with the macro of its family: `goo_probe`,
   `goo_expect_probe` or `goo_reject_probe` for a fixture probe

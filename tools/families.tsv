@@ -353,7 +353,6 @@ try-nonerru-probe	fixture probe (generated source: reject/abort/behaviour)	//tes
 typeassert-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:typeassert_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 typeswitch-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:typeswitch_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 unbuffered-probe	fixture probe (golden)	//tests/probes:unbuffered_probe	tools/teeth/fixture-probe-golden/unbuffered-probe.patch
-v2-bootstrap-pilot	behaviour probe	-	-
 variadic-range-reject-probe	fixture probe (example)	//tests/probes:variadic_range_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 variadic-reject-probe	fixture probe (example)	//tests/probes:variadic_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 vendor-drift-probe	meta-gate	//tests/probes:vendor_drift_probe	tools/teeth/meta-gate/vendor-drift-probe.patch
