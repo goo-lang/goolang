@@ -4,6 +4,8 @@ const K = 10
 
 const Unit = "scale"
 
+const Rate = 2
+
 var offset = 3
 
 type word int
@@ -59,6 +61,14 @@ func Deferred(comptime n int) (r int) {
 }
 
 func Builtins(comptime n int) int { return max(n, 3)*100 + len(Unit) }
+
+func Block(comptime n int) int {
+	comptime {
+		x := Rate + 1
+		_ = x
+	}
+	return n*10 + Rate
+}
 
 func Convert(comptime n int) int { return int(word(n)) }
 

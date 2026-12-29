@@ -20,6 +20,8 @@ const K2 = 7000
 
 const Unit = "main"
 
+comptime const Rate int = 7
+
 var offset = 900
 
 type pair struct {
@@ -50,4 +52,5 @@ func main() {
 	fmt.Println(scale.Builtins(1), max(1, 2), len("abc"))
 	fmt.Println(scale.Convert(8), word("main"), scale.LocalConst(2))
 	fmt.Println(scale.OtherFile(25), other(1), K2)
+	fmt.Println(scale.Block(4), Rate)
 }
