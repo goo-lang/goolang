@@ -153,7 +153,7 @@ struct Type {
             // func_decl_node back-reference (a fresh Variable — e.g. a var,
             // a parameter, an interface method slot — has none), so
             // type_check_call_expr's per-argument comptime-constant check
-            // (which walks checked_callee->func_decl_node) can never fire
+            // (which walks the callee's func_decl_node) can never fire
             // again for that alias: a runtime value silently reaches the
             // comptime slot. New Type structs are calloc/memset-zeroed
             // (type_new), so every OTHER creation site defaults this to 0

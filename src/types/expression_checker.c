@@ -2025,7 +2025,7 @@ static int slice_or_string_assignable(Type* src_t, Type* dst_t) {
 // against the generic signature's own param_count, every argument is
 // type-checked here, and the substituted return type becomes the call's
 // node_type. Callers must `return` this function's result directly rather
-// than falling through, since the normal check_signature/param_types loop
+// than falling through, since the normal signature/param_types check
 // has no notion of TYPE_PARAM.
 //
 // Inference walks each (declared param type, checked arg type) pair through
@@ -2070,8 +2070,8 @@ static Type* generic_param_constraint(Type* t, int idx) {
 //
 // Moved above type_check_generic_call (sub-project 2): the generic-call loop
 // now needs this same lookup to detect a comptime position, so it must be
-// defined before its first use rather than only before type_check_call_expr's
-// fixed-arity loop further down.
+// defined before its first use rather than only before the non-generic
+// argument check further down.
 static VarDeclNode* func_decl_param_at(FuncDeclNode* fd, size_t idx) {
     if (!fd) return NULL;
     size_t i = 0;
@@ -2084,15 +2084,15 @@ static VarDeclNode* func_decl_param_at(FuncDeclNode* fd, size_t idx) {
 }
 
 // Comptime value params Task 3 (sub-project 2: shared across
-// type_check_call_expr's fixed-arity loop AND type_check_generic_call's
+// capture_comptime_argument AND type_check_generic_call's
 // generic loop — the "3rd near-copy avoided" the composition map calls out).
 // Validates that `arg` is a compile-time-constant int via the same two-tier
 // fold (goo_fold_const_int_ctx, then the comptime engine) sub-project 1
 // established, and appends the resolved value to call->comptime_value_args,
 // growing by one. `param_vd` is the comptime parameter's own VarDeclNode
 // (used only for its name, in diagnostics). Preconditions the CALLER must
-// establish before invoking this (not re-checked here): comptime_first_check
-// holds for `call`'s CallExprNode, and param_vd->is_comptime_param is set —
+// establish before invoking this (not re-checked here): this is the first check
+// of `call`'s CallExprNode, and param_vd->is_comptime_param is set —
 // this helper trusts both and unconditionally attempts the capture.
 //
 // Returns 1 with the value appended on success. On failure it emits the
@@ -2186,7 +2186,7 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
                                            Type** preseeded_bindings) {
     // Comptime+generic composition (sub-project 2): honor the same
     // first-visit contract type_check_call_expr enforces before dispatching
-    // here (its own comptime_first_check/entry-reset, above the callee-kind
+    // here (its own reset_comptime_capture, before the callee-kind
     // dispatch that forwards to this function) — codegen re-invokes
     // type_check_call_expr on the same CallExprNode (call_codegen.c), which
     // re-dispatches here for a generic callee every time. The caller's own
@@ -2252,9 +2252,9 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
         if (!at) { free(bindings); return NULL; }
 
         // Fix 2 (comptime-param functions are not first-class values): a
-        // generic call bypasses type_check_call_expr's argument loop entirely
+        // generic call bypasses check_call_arguments entirely
         // (this function is its replacement for generic callees), so it needs
-        // its own copy of that loop's gate — `Apply(fill, 5)` into
+        // its own copy of that gate — `Apply(fill, 5)` into
         // `func Apply[T any](f func(int, int) int, x T)` captured fill's
         // VALUE into a func-typed parameter with zero diagnostics.
         if (!reject_comptime_function_value(checker, a, at, a->pos,
@@ -2271,7 +2271,7 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
         // rejected) guarantees `pt` here is always a plain concrete type for
         // a comptime position, never a bare/contained TYPE_PARAM. It
         // validates as that concrete type and captures its value via the
-        // same helper type_check_call_expr's fixed-arity loop uses
+        // same helper capture_comptime_argument uses
         // (type_check_capture_comptime_arg), then is EXCLUDED from
         // unify_types entirely — unify_types would otherwise fall to its
         // `type_equals` default-case comparison of `pt` against `at` (the
@@ -2280,7 +2280,7 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
         // "cannot infer type arguments", the wrong diagnostic for this
         // position; the capture helper's own "must be a compile-time
         // constant" is the correct rejection here instead. Gated on
-        // comptime_first_check exactly like the non-generic loop: a
+        // comptime_first_check exactly like the non-generic check: a
         // codegen-phase re-invocation must not re-capture (or re-evaluate,
         // which can even false-fail against defer's rewritten argument
         // nodes) values already captured on the first pass.
@@ -2355,8 +2355,8 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
             // every argument and legitimately wider than an untyped
             // literal's default width/kind. Adapt the literal node in
             // place — the SAME untyped_const_is_int_rooted/adapt_untyped_int_
-            // operand pair the ordinary fixed-arity call-arg loop uses
-            // further down this file (type_check_call_expr) for a
+            // operand pair the ordinary call-argument check uses
+            // further down this file (adapt_constant_argument) for a
             // non-generic parameter — so `at` reflects the adapted type
             // before the conflict check below runs. A non-literal argument
             // (a variable, a call result, ...) is never int-rooted and

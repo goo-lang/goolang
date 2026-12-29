@@ -2291,8 +2291,8 @@ int type_interface_satisfied(TypeChecker* checker, Type* iface,
         // Fix 2 (comptime-param functions are not first-class values): a
         // method with any `comptime` parameter cannot satisfy an interface
         // method — interface dispatch calls (`d.Do(x)`) never resolve a
-        // concrete checked_callee, so type_check_call_expr's per-argument
-        // comptime-constant check (which walks checked_callee->
+        // concrete callee Variable, so the per-argument comptime-constant
+        // check of a call (capture_comptime_argument, which walks the callee's
         // func_decl_node) is never reached for them. Without this gate a
         // comptime-param method structurally satisfied a plain interface
         // method (matched by Type equality alone — is_comptime_param lives
@@ -2396,7 +2396,7 @@ void report_comptime_method_not_satisfied(TypeChecker* checker, Position pos,
 // call->function — every caller of this helper is a VALUE-consuming site
 // (var-decl init, assignment RHS, return expression, a non-callee call
 // argument); the callee position of a direct call is checked separately
-// (type_check_call_expr's existing checked_callee->func_decl_node walk) and
+// (capture_comptime_argument's walk of the callee's func_decl_node) and
 // must keep accepting a flagged type there.
 int reject_comptime_function_value(TypeChecker* checker, ASTNode* src_expr,
                                    Type* t, Position pos, const char* context) {
