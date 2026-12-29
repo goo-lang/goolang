@@ -887,7 +887,7 @@ static ValueInfo* codegen_emit_variadic_pack(CodeGenerator* codegen, TypeChecker
 //   2. evaluate the argument expression (exactly once).
 //   3. comptime array-length enforcement, for the length compatibility the
 //      checker DEFERRED on a comptime-length array argument
-//      (type_check_call_expr's comptime_len_deferred): a genuine mismatch at
+//      (check_plain_argument's comptime_len_deferred): a genuine mismatch at
 //      THIS instance is a clean instance-named failure rather than invalid IR
 //      passing a differently-sized aggregate.
 //   4. nullable auto-wrap then interface box (codegen_coerce_arg_to_param).

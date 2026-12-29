@@ -2025,7 +2025,7 @@ static int slice_or_string_assignable(Type* src_t, Type* dst_t) {
 // against the generic signature's own param_count, every argument is
 // type-checked here, and the substituted return type becomes the call's
 // node_type. Callers must `return` this function's result directly rather
-// than falling through, since the normal check_signature/param_types loop
+// than falling through, since the normal signature/param_types check
 // has no notion of TYPE_PARAM.
 //
 // Inference walks each (declared param type, checked arg type) pair through
@@ -2070,8 +2070,8 @@ static Type* generic_param_constraint(Type* t, int idx) {
 //
 // Moved above type_check_generic_call (sub-project 2): the generic-call loop
 // now needs this same lookup to detect a comptime position, so it must be
-// defined before its first use rather than only before type_check_call_expr's
-// fixed-arity loop further down.
+// defined before its first use rather than only before the non-generic
+// argument check further down.
 static VarDeclNode* func_decl_param_at(FuncDeclNode* fd, size_t idx) {
     if (!fd) return NULL;
     size_t i = 0;
@@ -2084,15 +2084,15 @@ static VarDeclNode* func_decl_param_at(FuncDeclNode* fd, size_t idx) {
 }
 
 // Comptime value params Task 3 (sub-project 2: shared across
-// type_check_call_expr's fixed-arity loop AND type_check_generic_call's
+// capture_comptime_argument AND type_check_generic_call's
 // generic loop — the "3rd near-copy avoided" the composition map calls out).
 // Validates that `arg` is a compile-time-constant int via the same two-tier
 // fold (goo_fold_const_int_ctx, then the comptime engine) sub-project 1
 // established, and appends the resolved value to call->comptime_value_args,
 // growing by one. `param_vd` is the comptime parameter's own VarDeclNode
 // (used only for its name, in diagnostics). Preconditions the CALLER must
-// establish before invoking this (not re-checked here): comptime_first_check
-// holds for `call`'s CallExprNode, and param_vd->is_comptime_param is set —
+// establish before invoking this (not re-checked here): this is the first check
+// of `call`'s CallExprNode, and param_vd->is_comptime_param is set —
 // this helper trusts both and unconditionally attempts the capture.
 //
 // Returns 1 with the value appended on success. On failure it emits the
@@ -2186,7 +2186,7 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
                                            Type** preseeded_bindings) {
     // Comptime+generic composition (sub-project 2): honor the same
     // first-visit contract type_check_call_expr enforces before dispatching
-    // here (its own comptime_first_check/entry-reset, above the callee-kind
+    // here (its own reset_comptime_capture, before the callee-kind
     // dispatch that forwards to this function) — codegen re-invokes
     // type_check_call_expr on the same CallExprNode (call_codegen.c), which
     // re-dispatches here for a generic callee every time. The caller's own
@@ -2252,9 +2252,9 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
         if (!at) { free(bindings); return NULL; }
 
         // Fix 2 (comptime-param functions are not first-class values): a
-        // generic call bypasses type_check_call_expr's argument loop entirely
+        // generic call bypasses check_call_arguments entirely
         // (this function is its replacement for generic callees), so it needs
-        // its own copy of that loop's gate — `Apply(fill, 5)` into
+        // its own copy of that gate — `Apply(fill, 5)` into
         // `func Apply[T any](f func(int, int) int, x T)` captured fill's
         // VALUE into a func-typed parameter with zero diagnostics.
         if (!reject_comptime_function_value(checker, a, at, a->pos,
@@ -2271,7 +2271,7 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
         // rejected) guarantees `pt` here is always a plain concrete type for
         // a comptime position, never a bare/contained TYPE_PARAM. It
         // validates as that concrete type and captures its value via the
-        // same helper type_check_call_expr's fixed-arity loop uses
+        // same helper capture_comptime_argument uses
         // (type_check_capture_comptime_arg), then is EXCLUDED from
         // unify_types entirely — unify_types would otherwise fall to its
         // `type_equals` default-case comparison of `pt` against `at` (the
@@ -2280,7 +2280,7 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
         // "cannot infer type arguments", the wrong diagnostic for this
         // position; the capture helper's own "must be a compile-time
         // constant" is the correct rejection here instead. Gated on
-        // comptime_first_check exactly like the non-generic loop: a
+        // comptime_first_check exactly like the non-generic check: a
         // codegen-phase re-invocation must not re-capture (or re-evaluate,
         // which can even false-fail against defer's rewritten argument
         // nodes) values already captured on the first pass.
@@ -2355,8 +2355,8 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
             // every argument and legitimately wider than an untyped
             // literal's default width/kind. Adapt the literal node in
             // place — the SAME untyped_const_is_int_rooted/adapt_untyped_int_
-            // operand pair the ordinary fixed-arity call-arg loop uses
-            // further down this file (type_check_call_expr) for a
+            // operand pair the ordinary call-argument check uses
+            // further down this file (adapt_constant_argument) for a
             // non-generic parameter — so `at` reflects the adapted type
             // before the conflict check below runs. A non-literal argument
             // (a variable, a call result, ...) is never int-rooted and
@@ -2797,46 +2797,1779 @@ static void qualify_own_shim_call(TypeChecker* checker, CallExprNode* call) {
     call->function = (ASTNode*)selector;
 }
 
+// Comptime value params: comptime_value_args/comptime_value_arg_count
+// are zeroed at every parser.y CallExprNode construction site (see
+// ast.h's field doc comment for the ownership contract), and
+// type_check_call_expr owns them thereafter. It is NOT called exactly
+// once per call node: codegen re-invokes it on the same CallExprNode
+// (call_codegen.c's method-call return-type recomputation and defer
+// re-emission paths), and recapturing there would clobber the values
+// captured on the first pass with a re-evaluation against whatever
+// scope codegen currently has mirrored.
+// `node_type` is the first-visit discriminator: reliably NULL at
+// parse time (every construction site zeroes base.node_type) and set
+// at the end of type_check_call_expr's successful main path — so node_type
+// != NULL means the values were already captured by an earlier full check
+// and the capture/record sites (gated on the returned flag) must leave
+// them untouched.
+static bool reset_comptime_capture(CallExprNode* call) {
+    bool first_visit = (call->base.node_type == NULL);
+    if (first_visit) {
+        // Fields are zeroed from birth, so this free is unconditionally
+        // safe: a true first visit frees NULL (no-op); a re-attempt after
+        // a FAILED first check (node_type still NULL) frees that attempt's
+        // partial capture instead of orphaning it.
+        free(call->comptime_value_args);
+        call->comptime_value_args = NULL;
+        call->comptime_value_arg_count = 0;
+    }
+    return first_visit;
+}
+
+// For the escape and release analyses, which read one file and see no scope.
+// Never cleared: codegen checks some calls again, with other scopes.
+static void mark_declared_callee(TypeChecker* checker, CallExprNode* call) {
+    if (call->function && (call->function->type == AST_IDENTIFIER) &&
+        name_is_user_shadowed(checker, ((const IdentifierNode*)call->function)->name)) {
+        call->callee_is_declared = true;
+    }
+}
+
+// The operand check of string(x). Returns the result type, or NULL after a message.
+static Type* check_string_operand(TypeChecker* checker, CallExprNode* call, ASTNode* expr) {
+    if (!call->args || call->args->next) {
+        type_error(checker, expr->pos,
+                   "conversion string() expects exactly one argument");
+        return NULL;
+    }
+    Type* src = type_check_expression(checker, call->args);
+    if (!src) {
+        return NULL;
+    }
+    // Task 2: string(b) where b is []byte — Go copies on
+    // conversion (see goo_cstr_from_bytes's doc comment in
+    // runtime.h); the result never aliases the source slice.
+    // A []byte source is checked FIRST, ahead of the integer/TYPE_CHAR
+    // check, since a slice is neither.
+    bool is_byte_slice = src->kind == TYPE_SLICE &&
+                         src->data.slice.element_type->kind == TYPE_UINT8;
+    // Only integer-kind sources convert (Go: rune/byte/int.../uint...
+    // and the char/rune literal kind TYPE_CHAR). Floats, bool,
+    // string, and non-byte-slice aggregate sources are NOT
+    // integer-to-string conversions in Go and are rejected here
+    // rather than reaching codegen with no lowering.
+    if (!is_byte_slice && !type_is_integer(src) && src->kind != TYPE_CHAR) {
+        type_error(checker, expr->pos,
+                   "cannot convert %s to string (only integer-kind "
+                   "conversions — rune/byte/int-family — or a "
+                   "[]byte operand are supported)",
+                   type_to_string(src));
+        return NULL;
+    }
+    Type* str_type = type_checker_get_builtin(checker, TYPE_STRING);
+    expr->node_type = str_type;
+    return str_type;
+}
+
+// string(x) where x is ANY integer kind (Task 2, port unblocker):
+// Go-conformant rune/byte->string conversion — the result is x's
+// value interpreted as a Unicode code point and UTF-8-encoded (see
+// goo_string_from_rune's doc comment in runtime.h for the
+// invalid-code-point rule), and (Task 2, stdlib unblocker) string([]byte).
+// Placed AHEAD of check_basic_conversion, which still recognizes
+// "string" as a conversion NAME (so the shadowing/name-recognition
+// logic doesn't need duplicating) but only ever produces NULL for it
+// (builtin_conversion_target has no "string" case) and rejects with
+// "cannot convert to string ... only numeric conversions". This function
+// intercepts "string" first so that generic rejection never fires.
+static bool check_string_conversion(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
+                                    const char* name, Type** result) {
+    if (strcmp(name, "string") != 0 || name_is_user_shadowed(checker, name)) {
+        return false;
+    }
+    *result = check_string_operand(checker, call, expr);
+    return true;
+}
+
+// The check of `T(x)` for a builtin conversion name `name`. Returns the target
+// type, or NULL after a message.
+static Type* check_basic_operand(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
+                                 const char* name) {
+    Type* conv_target = builtin_conversion_target(checker, name);
+    // Recognized-but-unsupported conversion target (`string`/`bool`):
+    // reject cleanly here with a conversion-specific diagnostic. The
+    // name is no longer left to fall through to identifier resolution,
+    // which emitted a misleading "Undefined variable '<name>'" plus a
+    // follow-on cascade. v1 supports numeric conversions only.
+    if (!conv_target) {
+        type_error(checker, expr->pos,
+                   "cannot convert to %s (only numeric conversions "
+                   "are supported in v1)",
+                   name);
+        return NULL;
+    }
+    if (!call->args || call->args->next) {
+        type_error(checker, expr->pos,
+                   "conversion %s() expects exactly one argument",
+                   name);
+        return NULL;
+    }
+    Type* src = type_check_expression(checker, call->args);
+    if (!src) {
+        return NULL;
+    }
+    // Only numeric/char sources are convertible in v1. char (rune)
+    // is an integer value, so it converts like one. string/bool
+    // and aggregate sources are rejected cleanly here rather than
+    // miscompiling at the LLVM verifier.
+    if (!type_is_numeric(src) && src->kind != TYPE_CHAR) {
+        type_error(checker, expr->pos,
+                   "cannot convert %s to %s (only numeric conversions "
+                   "are supported in v1)",
+                   type_to_string(src), name);
+        return NULL;
+    }
+    // Task 3b: reject an out-of-range CONSTANT conversion
+    // (`int8(300)`, `byte(300)`, `float32(1e40)`) — Go-conformant
+    // — while a runtime-value conversion (`int8(x)`) stays legal
+    // truncation. This was the task-3 report's recorded deferral;
+    // wiring it required first migrating examples/conv_probe.goo's
+    // two deliberately-truncating constant-conversion lines
+    // (`int8(200)`, `byte(300)`) to runtime-variable form, which
+    // preserves their SExt/ZExt/Trunc codegen coverage (same
+    // instructions, same output) without tripping this check.
+    // See const_range_check_conversion's doc comment for the
+    // exact checked shapes and the `^`/binop exclusions.
+    if (!const_range_check_conversion(checker, call->args, conv_target, false)
+        || untyped_const_adapt_shift(checker, call->args, conv_target) < 0) {
+        return NULL; // error already emitted
+    }
+    expr->node_type = conv_target;
+    return conv_target;
+}
+
+// Builtin type conversion `T(x)` (F2): a call whose callee names a
+// builtin conversion type is a conversion, not a function call. Gate on
+// the name NOT being shadowed by a user variable OR function (Go
+// permits shadowing predeclared identifiers), so a user `func int` /
+// `var int` still calls/references through. Type names are not
+// registered in scope, so an unshadowed name takes the conversion path,
+// where numeric targets convert and `string`/`bool` are rejected cleanly.
+static bool check_basic_conversion(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
+                                   const char* name, Type** result) {
+    if (!name_is_builtin_conv_name(name) || name_is_user_shadowed(checker, name)) {
+        return false;
+    }
+    *result = check_basic_operand(checker, call, expr, name);
+    return true;
+}
+
+// The check of `T(x)` for the named type `named`, spelled `name`. Returns
+// `named`, or NULL after a message.
+static Type* check_named_operand(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
+                                 const char* name, Type* named) {
+    if (!call->args || call->args->next) {
+        type_error(checker, expr->pos,
+                   "conversion %s() expects exactly one argument",
+                   name);
+        return NULL;
+    }
+    Type* src = type_check_expression(checker, call->args);
+    if (!src) {
+        return NULL;
+    }
+
+    // Go's rule, narrowed to what v1 needs: identical underlying
+    // types convert, and numeric kinds convert among themselves.
+    // type_equals compares slices/maps STRUCTURALLY and ignores
+    // the stamped name, which is exactly the "identical underlying
+    // type" test — so `IntSlice([]int)` passes and
+    // `IntSlice([]string)` does not.
+    int ok = type_equals(named, src) ||
+             (type_is_numeric(named) &&
+              (type_is_numeric(src) || src->kind == TYPE_CHAR));
+    if (!ok) {
+        type_error(checker, expr->pos,
+                   "cannot convert %s to %s",
+                   type_to_string(src), name);
+        return NULL;
+    }
+    // A constant operand meeting a narrower numeric named type
+    // gets the same range gate a builtin conversion gets, so
+    // `MyInt8(300)` cannot slip through where `int8(300)` is
+    // rejected.
+    if (type_is_numeric(named) &&
+        (!const_range_check_conversion(checker, call->args, named, false)
+         || untyped_const_adapt_shift(checker, call->args, named) < 0)) {
+        return NULL; // error already emitted
+    }
+    expr->node_type = named;
+    return named;
+}
+
+// Conversion to a NAMED non-struct type: `IntSlice(xs)`, `MyInt(n)`.
+//
+// type_check_type_decl registers a type name as a Variable whose
+// `type` IS the named Type and whose is_builtin flag marks it "not a
+// real variable" (see its own comment). That flag is the whole
+// discriminator here: it is what separates `IntSlice(xs)` from
+// `x(3)` on an ordinary int variable, which must still be the
+// "Cannot call non-function type" error.
+//
+// Builtin FUNCTIONS (len/append/...) also carry is_builtin, but their
+// Variable's type is TYPE_FUNCTION, which is not a convertible kind.
+//
+// Deliberately NOT handled: a named STRUCT type. `T{...}` is the
+// composite-literal form, and Go's struct-to-struct conversion between
+// identical underlying types is a separate feature with no caller
+// asking for it. A named INTERFACE is excluded for the same reason —
+// `I(x)` is not a conversion in Go, it is an assignment to an
+// interface, and admitting it here would bypass satisfaction checking.
+static bool check_named_conversion(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
+                                   const char* name, Type** result) {
+    if (name_is_user_shadowed(checker, name)) {
+        return false;
+    }
+    const Variable* tv = type_checker_lookup_variable(checker, name);
+    Type* named = (tv && tv->is_builtin && tv->type) ? tv->type : NULL;
+    bool convertible_kind = named &&
+        (named->kind == TYPE_SLICE || named->kind == TYPE_MAP ||
+         named->kind == TYPE_STRING || named->kind == TYPE_BOOL ||
+         type_is_numeric(named));
+    if (!convertible_kind) {
+        return false;
+    }
+    *result = check_named_operand(checker, call, expr, name, named);
+    return true;
+}
+
+// new(T) -> *T. The sole argument is a type name (e.g. `new(int)`),
+// resolved as a type rather than typechecked as a value expression.
+static Type* check_new_call(TypeChecker* checker, CallExprNode* call, ASTNode* expr) {
+    if (!call->args || call->args->next) {
+        type_error(checker, expr->pos, "new expects exactly one type argument");
+        return NULL;
+    }
+    Type* elem = type_from_ast(checker, call->args);
+    if (!elem) {
+        return NULL; // type_from_ast reports the error
+    }
+    Type* ptr = type_pointer(elem);
+    expr->node_type = ptr;
+    return ptr;
+}
+
+static Type* check_make_map(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
+                            Type* made) {
+    // type_from_ast() already rejects a non-comparable or
+    // not-yet-supported map key type with its own clean error
+    // before returning here (the AST_MAP_TYPE gate), so `made`
+    // never carries a rejected key type at this point.
+    size_t hint_count = 0;
+    for (const ASTNode* a = call->args->next; a; a = a->next) {
+        hint_count++;
+    }
+    if (hint_count > 1) {
+        type_error(checker, expr->pos,
+                   "make(map[K]V, ...) takes at most one size hint argument");
+        return NULL;
+    }
+    if (call->args->next) {
+        // Size hint: type-checked and required to be an integer,
+        // but otherwise ignored — the map runtime
+        // has no notion of pre-sizing.
+        Type* hint_t = type_check_expression(checker, call->args->next);
+        if (!hint_t) {
+            return NULL;
+        }
+        if (!type_is_integer(hint_t)) {
+            type_error(checker, call->args->next->pos,
+                       "make: size hint must be an integer, got %s",
+                       type_to_string(hint_t));
+            return NULL;
+        }
+    }
+    expr->node_type = made;
+    return made;
+}
+
+static void record_make_length(TypeChecker* checker, CallExprNode* call, ASTNode* len_arg,
+                               const Type* len_t) {
+    // A comptime parameter has only a placeholder value here, and a
+    // negative length panics at run time. The fold does not wrap at
+    // the width of a narrow type, so it can be wrong for one.
+    uint64_t len = 0;
+    if (len_t->kind == TYPE_INT64
+        && !goo_expr_references_comptime_param(checker, len_arg)
+        && goo_fold_const_int_ctx(checker, len_arg, &len)
+        && len <= (uint64_t)INT64_MAX) {
+        call->make_len_known = true;
+        call->make_len = len;
+    }
+}
+
+static Type* check_make_slice(TypeChecker* checker, CallExprNode* call, ASTNode* expr, Type* made) {
+    // make([]T, n[, cap]): length required, capacity optional,
+    // both integers. No compile-time len<=cap relation is
+    // enforced (Go checks it at runtime; a runtime check here
+    // is a noted follow-up — no panic-with-format infra yet).
+    ASTNode* len_arg = call->args->next;
+    if (!len_arg) {
+        type_error(checker, expr->pos,
+                   "make([]T) requires a length argument");
+        return NULL;
+    }
+    ASTNode* cap_arg = len_arg->next;
+    if (cap_arg && cap_arg->next) {
+        type_error(checker, expr->pos,
+                   "make([]T, len, cap) takes at most three arguments");
+        return NULL;
+    }
+    Type* len_t = type_check_expression(checker, len_arg);
+    if (!len_t) {
+        return NULL;
+    }
+    if (!type_is_integer(len_t)) {
+        type_error(checker, len_arg->pos,
+                   "make: length must be an integer, got %s",
+                   type_to_string(len_t));
+        return NULL;
+    }
+    record_make_length(checker, call, len_arg, len_t);
+    if (cap_arg) {
+        Type* cap_t = type_check_expression(checker, cap_arg);
+        if (!cap_t) {
+            return NULL;
+        }
+        if (!type_is_integer(cap_t)) {
+            type_error(checker, cap_arg->pos,
+                       "make: capacity must be an integer, got %s",
+                       type_to_string(cap_t));
+            return NULL;
+        }
+    }
+    expr->node_type = made;
+    return made;
+}
+
+static Type* check_make_channel(TypeChecker* checker, const CallExprNode* call, ASTNode* expr,
+                                Type* made) {
+    // make(chan T[, capacity]): capacity optional, integer,
+    // defaults to unbuffered (0) — same shape as make_chan(T[,
+    // capacity])'s (type_check_make_chan_call) except
+    // `made` here is already the resolved channel type (the
+    // grammar's chan_type alternative on call->args produced it
+    // directly via type_from_ast), so it is NOT re-wrapped in
+    // another type_channel() call the way make_chan's bare
+    // element-type argument is.
+    ASTNode* cap_arg = call->args->next;
+    if (cap_arg && cap_arg->next) {
+        type_error(checker, expr->pos,
+                   "make(chan T, capacity) takes at most two arguments");
+        return NULL;
+    }
+    if (cap_arg) {
+        Type* cap_t = type_check_expression(checker, cap_arg);
+        if (!cap_t) {
+            return NULL;
+        }
+        if (!type_is_integer(cap_t)) {
+            type_error(checker, cap_arg->pos,
+                       "make: capacity must be an integer, got %s",
+                       type_to_string(cap_t));
+            return NULL;
+        }
+    }
+    expr->node_type = made;
+    return made;
+}
+
+// make(map[K]V[, hint]) -> map value; make([]T, n[, cap]) -> slice
+// value. arg1 is a type — either the map_type/slice_type grammar
+// alternative for `make`, or an identifier naming a type — resolved via
+// type_from_ast rather than typechecked as a value expression, same
+// as `new`.
+static Type* check_make_call(TypeChecker* checker, CallExprNode* call, ASTNode* expr) {
+    if (!call->args) {
+        type_error(checker, expr->pos, "make() requires a map or slice type");
+        return NULL;
+    }
+    Type* made = type_from_ast(checker, call->args);
+    if (!made) {
+        return NULL; // type_from_ast reports the error
+    }
+    if (made->kind == TYPE_MAP) {
+        return check_make_map(checker, call, expr, made);
+    }
+    if (made->kind == TYPE_SLICE) {
+        return check_make_slice(checker, call, expr, made);
+    }
+    if (made->kind == TYPE_CHANNEL) {
+        return check_make_channel(checker, call, expr, made);
+    }
+    type_error(checker, expr->pos, "make() requires a map, slice, or channel type");
+    return NULL;
+}
+
+// append(dst, s...) (Task 4): the second arg is a whole []E
+// (identical elem, not merely compatible) or, when dst's
+// element is byte, a string — instead of a bare element.
+// `has_spread` (the caller's test) is set by the grammar for ANY trailing `expr...`
+// call argument (Task 3); append has its own dedicated path,
+// so it must read the flag itself rather than
+// relying on the generic variadic-pack path Task 3 modified.
+static Type* check_append_spread(TypeChecker* checker, CallExprNode* call,
+                                 ASTNode* expr, Type* slice_t) {
+    Type* src_t = type_check_expression(checker, call->args->next);
+    if (!src_t) {
+        return NULL;
+    }
+    int ok = slice_or_string_assignable(src_t, slice_t);
+    if (!ok) {
+        type_error(checker, expr->pos,
+                   "append: cannot spread %s into %s",
+                   type_to_string(src_t), type_to_string(slice_t));
+        return NULL;
+    }
+    expr->node_type = slice_t;
+    return slice_t;
+}
+
+// append(slice, elem) -> slice. The result type is the first arg's
+// slice type (dynamic), so it can't ride the generic builtin path;
+// codegen lowers it to goo_slice_append (in-place amortized grow).
+static Type* check_append_call(TypeChecker* checker, CallExprNode* call, ASTNode* expr) {
+    if (!call->args || !call->args->next || call->args->next->next) {
+        type_error(checker, expr->pos, "append expects exactly two arguments (slice, element)");
+        return NULL;
+    }
+    Type* slice_t = type_check_expression(checker, call->args);
+    if (!slice_t) {
+        return NULL;
+    }
+    if (slice_t->kind != TYPE_SLICE) {
+        type_error(checker, expr->pos,
+                   "append: first argument must be a slice, got %s", type_to_string(slice_t));
+        return NULL;
+    }
+    if (call->has_spread) {
+        return check_append_spread(checker, call, expr, slice_t);
+    }
+    Type* elem_t = type_check_expression(checker, call->args->next);
+    if (!elem_t) {
+        return NULL;
+    }
+    // Fix 2 (comptime-param functions are not first-class values):
+    // append is special-cased apart from check_call_arguments (it
+    // returns early), so the per-argument gate there never sees its
+    // element — `append(s, fill)` stored fill into a slice with zero
+    // diagnostics. The slice argument (arg 1) and a spread source
+    // (`append(s, s2...)`) need no gate: both must be TYPE_SLICE
+    // (rejected above otherwise), and a slice ELEMENT type is built
+    // by type_from_ast from a type annotation, which never carries
+    // has_comptime_params — only a named function's own declared
+    // signature Type does, and every way of getting one INTO a slice
+    // is gated (composite literal, this element path, index-assign
+    // via the assignment gate).
+    if (!reject_comptime_function_value(checker, call->args->next, elem_t,
+                                        call->args->next->pos,
+                                        "passed as an argument")) {
+        return NULL;
+    }
+    // The element must be assignable to the slice's element type:
+    // codegen sizes the copy from the slice element type, so a
+    // mismatch (e.g. append([]int, "s")) would otherwise miscompile.
+    if (!type_compatible(elem_t, slice_t->data.slice.element_type)) {
+        type_error(checker, expr->pos,
+                   "append: cannot use %s as element of %s",
+                   type_to_string(elem_t), type_to_string(slice_t));
+        return NULL;
+    }
+    expr->node_type = slice_t;
+    return slice_t;
+}
+
+// copy(dst, src) -> int (Go-exact: min(len(dst), len(src)) count).
+// dst must be a slice; src is a slice with an identical element type,
+// or (when dst's element is byte) a string — same acceptance rule
+// as append(dst, s...) above. Result type is always int, unlike
+// append, so this rides a fixed node_type rather than the first
+// arg's dynamic type.
+static Type* check_copy_call(TypeChecker* checker, CallExprNode* call, ASTNode* expr) {
+    if (!call->args || !call->args->next || call->args->next->next) {
+        type_error(checker, expr->pos, "copy expects exactly two arguments (dst, src)");
+        return NULL;
+    }
+    Type* dst_t = type_check_expression(checker, call->args);
+    if (!dst_t) {
+        return NULL;
+    }
+    if (dst_t->kind != TYPE_SLICE) {
+        type_error(checker, expr->pos,
+                   "copy: destination must be a slice, got %s", type_to_string(dst_t));
+        return NULL;
+    }
+    Type* src_t = type_check_expression(checker, call->args->next);
+    if (!src_t) {
+        return NULL;
+    }
+    int ok = slice_or_string_assignable(src_t, dst_t);
+    if (!ok) {
+        type_error(checker, expr->pos,
+                   "copy: cannot copy %s into %s", type_to_string(src_t), type_to_string(dst_t));
+        return NULL;
+    }
+    expr->node_type = checker->builtin_types[TYPE_INT64]; // Go: copy -> int (64-bit)
+    return expr->node_type;
+}
+
+// len(slice|string|map) -> int. Codegen dispatches on the arg's
+// TypeKind (map routes through goo_map_len_sv; slice/string extract
+// the header's length field) — gate the accepted kinds here so an
+// unsupported argument (e.g. an array) is a clean error instead of
+// reaching codegen's ExtractValue path, which assumes an aggregate
+// and segfaults on anything else.
+static Type* check_len_call(TypeChecker* checker, CallExprNode* call, ASTNode* expr) {
+    if (!call->args || call->args->next) {
+        type_error(checker, expr->pos, "len expects exactly one argument");
+        return NULL;
+    }
+    Type* arg_t = type_check_expression(checker, call->args);
+    if (!arg_t) {
+        return NULL;
+    }
+    if (arg_t->kind != TYPE_SLICE && arg_t->kind != TYPE_STRING &&
+        arg_t->kind != TYPE_MAP && arg_t->kind != TYPE_ARRAY) {
+        type_error(checker, expr->pos,
+                   "len() requires an array, slice, string, or map argument");
+        return NULL;
+    }
+    expr->node_type = checker->builtin_types[TYPE_INT64]; // Go: len -> int (64-bit)
+    return checker->builtin_types[TYPE_INT64];
+}
+
+// cap(slice) -> int. The slice's capacity (header field 2). TYPE_MAP
+// falls into the `!= TYPE_SLICE` branch below, which already rejects
+// it cleanly — maps lower to an opaque i8* with no capacity field,
+// so codegen's ExtractValue would segfault if this let one through.
+static Type* check_cap_call(TypeChecker* checker, CallExprNode* call, ASTNode* expr) {
+    if (!call->args || call->args->next) {
+        type_error(checker, expr->pos, "cap expects exactly one argument");
+        return NULL;
+    }
+    Type* slice_t = type_check_expression(checker, call->args);
+    if (!slice_t) {
+        return NULL;
+    }
+    if (slice_t->kind == TYPE_MAP) {
+        type_error(checker, expr->pos, "cap() is not defined for maps");
+        return NULL;
+    }
+    if (slice_t->kind != TYPE_SLICE && slice_t->kind != TYPE_ARRAY) {
+        type_error(checker, expr->pos,
+                   "cap: argument must be a slice or array, got %s", type_to_string(slice_t));
+        return NULL;
+    }
+    expr->node_type = checker->builtin_types[TYPE_INT64]; // Go: cap -> int (64-bit)
+    return checker->builtin_types[TYPE_INT64];
+}
+
+// close(ch) -> void (P3.1). Statement-only builtin (no result value,
+// like delete/panic); codegen lowers it to goo_chan_close.
+// Exactly one argument, which must be a channel — anything else
+// would hand codegen a non-pointer value to pass to goo_chan_close,
+// which unconditionally dereferences it.
+static Type* check_close_call(TypeChecker* checker, CallExprNode* call, ASTNode* expr) {
+    if (!call->args || call->args->next) {
+        type_error(checker, expr->pos, "close expects exactly one argument (channel)");
+        return NULL;
+    }
+    Type* chan_t = type_check_expression(checker, call->args);
+    if (!chan_t) {
+        return NULL;
+    }
+    // P2.8 cascade suppression: a poisoned argument already carries
+    // its diagnostic; don't stringify it into a second one here.
+    if (type_is_poison(chan_t)) {
+        return chan_t;
+    }
+    if (chan_t->kind != TYPE_CHANNEL) {
+        type_error(checker, expr->pos,
+                   "close: argument must be a channel, got %s", type_to_string(chan_t));
+        return NULL;
+    }
+    if (!type_check_can_send(checker, chan_t, "close", expr->pos)) {
+        return NULL;
+    }
+    expr->node_type = checker->builtin_types[TYPE_VOID];
+    return checker->builtin_types[TYPE_VOID];
+}
+
+// recover() — rejected in v1 (P3.5, user decision 2026-07-10:
+// minimum scope). The builtin is registered in scope purely so the
+// call reaches THIS message instead of "Undefined variable
+// 'recover'". Returning NULL routes `r := recover()` through the
+// failed-declaration path, which poisons r (P2.8) — no cascade.
+static Type* check_recover_call(TypeChecker* checker, const ASTNode* expr) {
+    type_error(checker, expr->pos,
+               "recover() is not supported in v1; panics terminate the program "
+               "(use !T error unions for recoverable errors)");
+    return NULL;
+}
+
+// Interface-typed key (Task 2): accept any concrete implementer,
+// mirroring type_check_index_expr's TYPE_MAP arm.
+static bool check_delete_key(TypeChecker* checker, CallExprNode* call, const ASTNode* expr,
+                             Type* map_t) {
+    Type* key_t = type_check_expression(checker, call->args->next);
+    if (!key_t) {
+        return false;
+    }
+    if (map_t->data.map.key_type->kind == TYPE_INTERFACE) {
+        return check_interface_assign(checker, key_t, map_t->data.map.key_type, expr->pos);
+    }
+    // Arc 9 (i): constant keys gate against the declared key
+    // width, same as the index-key choke point — an ungated
+    // `delete(m, 300)` on map[int8]int passed the raw folded
+    // i64 to the runtime and silently no-opped forever.
+    Type* want_key = map_t->data.map.key_type;
+    if (type_is_integer(want_key)) {
+        if (untyped_const_is_int_rooted(checker, call->args->next, 0)) {
+            if (!untyped_const_adapt_int(checker, call->args->next,
+                                         want_key, 0, 1)) {
+                return false;
+            }
+            key_t = want_key;
+        } else if (untyped_const_check_int_fits(checker, call->args->next, want_key) < 0) {
+            return false;
+        }
+    }
+    if (!type_compatible(key_t, want_key)) {
+        type_error(checker, expr->pos,
+                   "delete: cannot use %s as key of %s",
+                   type_to_string(key_t), type_to_string(map_t));
+        return false;
+    }
+    return true;
+}
+
+// delete(m, k) -> void. Removes key k from map m (no-op if absent).
+// Exactly two args: the first must be a map, the second assignable
+// to its key type (any admitted key kind — see the AST_MAP_TYPE
+// comparability gate). Codegen lowers to goo_map_delete_sv, passing
+// the key packed into its i64 slot like every other map-op site.
+static Type* check_delete_call(TypeChecker* checker, CallExprNode* call, ASTNode* expr) {
+    if (!call->args || !call->args->next || call->args->next->next) {
+        type_error(checker, expr->pos, "delete expects exactly two arguments (map, key)");
+        return NULL;
+    }
+    Type* map_t = type_check_expression(checker, call->args);
+    if (!map_t) {
+        return NULL;
+    }
+    if (map_t->kind != TYPE_MAP) {
+        type_error(checker, expr->pos,
+                   "delete() requires a map as its first argument");
+        return NULL;
+    }
+    if (!check_delete_key(checker, call, expr, map_t)) {
+        return NULL;
+    }
+    expr->node_type = checker->builtin_types[TYPE_VOID];
+    return checker->builtin_types[TYPE_VOID];
+}
+
+// clear(m) / clear(s) -> void (Go 1.21). Map: removes every entry
+// (equivalent to deleting every key, but codegen lowers it to one
+// dedicated goo_map_clear_sv pass instead of an entry-by-entry
+// delete loop). Slice: zeroes every element up to len — len and
+// cap are UNCHANGED (this is not a truncation; codegen memsets the
+// backing store, it never touches the header). Exactly one
+// argument, which must be a map or slice — anything else would
+// hand codegen a value with neither a GooMapSV* nor a {ptr,len,cap}
+// header to clear.
+static Type* check_clear_call(TypeChecker* checker, CallExprNode* call, ASTNode* expr) {
+    if (!call->args || call->args->next) {
+        type_error(checker, expr->pos, "clear expects exactly one argument (map or slice)");
+        return NULL;
+    }
+    Type* arg_t = type_check_expression(checker, call->args);
+    if (!arg_t) {
+        return NULL;
+    }
+    // P2.8 cascade suppression, matching close()'s identical guard.
+    if (type_is_poison(arg_t)) {
+        return arg_t;
+    }
+    if (arg_t->kind != TYPE_MAP && arg_t->kind != TYPE_SLICE) {
+        type_error(checker, expr->pos,
+                   "clear: argument must be a map or slice, got %s", type_to_string(arg_t));
+        return NULL;
+    }
+    expr->node_type = checker->builtin_types[TYPE_VOID];
+    return checker->builtin_types[TYPE_VOID];
+}
+
+// min(a, b, ...) / max(a, b, ...) -> the smallest/largest argument
+// (Go 1.21). Real checking (arity, ordered-type gate, untyped-
+// constant adaptation) lives in the shared type_check_minmax_call
+// helper (name-parameterized — the two builtins differ only
+// in which comparison codegen emits, never in their TYPE rule).
+static Type* check_min_call(TypeChecker* checker, CallExprNode* call, ASTNode* expr) {
+    return type_check_minmax_call(checker, expr, call, "min");
+}
+
+static Type* check_max_call(TypeChecker* checker, CallExprNode* call, ASTNode* expr) {
+    return type_check_minmax_call(checker, expr, call, "max");
+}
+
+// One builtin that is called by its name. `can_be_shadowed`: a declaration of the
+// user with that name takes the call in place of the builtin.
+typedef struct {
+    const char* name;
+    bool can_be_shadowed;
+    Type* (*check)(TypeChecker* checker, CallExprNode* call, ASTNode* expr);
+} BuiltinCall;
+
+static const BuiltinCall builtin_calls[] = {
+    {"new", false, check_new_call},
+    {"make", false, check_make_call},
+    {"append", true, check_append_call},
+    {"copy", true, check_copy_call},
+    {"len", true, check_len_call},
+    {"cap", true, check_cap_call},
+    {"close", true, check_close_call},
+    {"delete", true, check_delete_call},
+    {"clear", true, check_clear_call},
+    {"min", true, check_min_call},
+    {"max", true, check_max_call},
+};
+
+// The checks of a call of the builtin `error`. Returns the result type, or NULL
+// after a message.
+static Type* check_error_operand(TypeChecker* checker, CallExprNode* call, ASTNode* expr) {
+    if (!call->args || call->args->next) {
+        type_error(checker, expr->pos, "error expects exactly one string argument");
+        return NULL;
+    }
+    Type* arg_t = type_check_expression(checker, call->args);
+    if (!arg_t) {
+        return NULL;
+    }
+    if (arg_t->kind != TYPE_STRING) {
+        type_error(checker, expr->pos,
+                   "error: argument must be a string, got %s",
+                   type_to_string(arg_t));
+        return NULL;
+    }
+    Type* ret = checker->current_return_type;
+    if (!ret || !type_is_error_union(ret)) {
+        type_error(checker, expr->pos,
+                   "error() can only be used inside a function returning !T");
+        return NULL;
+    }
+    expr->node_type = ret;
+    return ret;
+}
+
+// error(msg) -> !T. Constructs the error case of the enclosing function's
+// return type. The argument must be a string; the call is only valid inside
+// a function whose return type is an error union (!T).
+//
+// Gate on the predeclared `error` builtin actually resolving in scope (it
+// is registered in type_checker.c alongside len/cap/append). This makes the
+// registration load-bearing and keeps `error` Go-faithfully shadowable: a
+// user-declared local `error` (is_builtin == 0, or absent from scope) falls
+// through to ordinary identifier resolution instead of being hijacked here.
+static bool check_error_constructor(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
+                                    const char* name, Type** result) {
+    const Variable* error_builtin = scope_lookup_variable(checker->current_scope, "error");
+    if (strcmp(name, "error") != 0 || !error_builtin || !error_builtin->is_builtin) {
+        return false;
+    }
+    *result = check_error_operand(checker, call, expr);
+    return true;
+}
+
+// A call whose callee is an identifier that names a conversion or a builtin.
+// The order of the forms is fixed.
+static bool check_builtin_call(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
+                               Type** result) {
+    if (!call->function || call->function->type != AST_IDENTIFIER) {
+        return false;
+    }
+    const char* name = ((const IdentifierNode*)call->function)->name;
+    // Special handling for make_chan
+    if (strcmp(name, "make_chan") == 0) {
+        *result = type_check_make_chan_call(checker, call, expr);
+        return true;
+    }
+    if (check_string_conversion(checker, call, expr, name, result) ||
+        check_basic_conversion(checker, call, expr, name, result) ||
+        check_named_conversion(checker, call, expr, name, result)) {
+        return true;
+    }
+    // Not in the table: every form of the call is rejected, so it reads neither
+    // the call nor writes the node.
+    if (strcmp(name, "recover") == 0) {
+        *result = check_recover_call(checker, expr);
+        return true;
+    }
+    for (size_t i = 0; i < sizeof(builtin_calls) / sizeof(builtin_calls[0]); i++) {
+        const BuiltinCall* builtin = &builtin_calls[i];
+        if (strcmp(name, builtin->name) != 0) {
+            continue;
+        }
+        if (builtin->can_be_shadowed && name_is_user_shadowed(checker, name)) {
+            break;
+        }
+        *result = builtin->check(checker, call, expr);
+        return true;
+    }
+    return check_error_constructor(checker, call, expr, name, result);
+}
+
+// Task C: explicit generic instantiation `f[T](...)` parses as
+// CallExpr(IndexExpr(f, T), args) — Go's own grammar shape (no parser work;
+// see the goo-grammar tripwire). Recognize it BEFORE check_callee, whose
+// type_check_expression(checker, call->function) would otherwise recurse into
+// type_check_index_expr and type-check the bracketed TYPE as a VALUE
+// expression — a bare type name like `int` has no Variable binding, so that
+// path failed with "Undefined variable 'int'" (the manifest-documented gap
+// this task closes).
+//
+// Disambiguation safety: this fires only when the index base identifier
+// resolves to a Variable that is a FUNCTION — an ordinary index expression
+// `arr[i]()` (calling an element of a function-slice) can never satisfy that,
+// since `arr` there is a TYPE_SLICE/TYPE_ARRAY/TYPE_MAP Variable, not
+// TYPE_FUNCTION — so this is a purely syntactic dispatch with zero risk of
+// misclassifying real indexing. type_from_ast (inside
+// type_check_generic_call_explicit) is only ever invoked once this gate has
+// already confirmed the base names a function, so a genuine index expression
+// never reaches it and never risks a spurious "Unknown type" diagnostic on its
+// index operand.
+static bool check_explicit_instance(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
+                                    Type** result) {
+    if (!call->function || call->function->type != AST_INDEX_EXPR) {
+        return false;
+    }
+    IndexExprNode* idx_expr = (IndexExprNode*)call->function;
+    if (!idx_expr->expr || idx_expr->expr->type != AST_IDENTIFIER) {
+        return false;
+    }
+    const IdentifierNode* base_ident = (const IdentifierNode*)idx_expr->expr;
+    Variable* base_var = type_checker_lookup_variable(checker, base_ident->name);
+    if (base_var && base_var->is_generic) {
+        init_order_use(checker, base_var);
+        *result = type_check_generic_call_explicit(checker, expr, call, base_var, base_ident->name,
+                                                   idx_expr->index);
+        return true;
+    }
+    // A NON-generic function indexed (`notGeneric[int](...)`): Go's own
+    // grammar shape again, but there is no generic instantiation to perform.
+    // Reject cleanly here, with a single diagnostic regardless of what the
+    // bracketed content happens to be — rather than falling through to the
+    // ordinary index-expr path, which gives an inconsistent diagnostic
+    // depending on the bracket's content (a bare type name like `int` fails as
+    // "Undefined variable"; a real in-scope value fails later as "Cannot index
+    // type function(...)").
+    if (base_var && base_var->type && base_var->type->kind == TYPE_FUNCTION) {
+        type_error(checker, expr->pos,
+                   "%s is not generic; it cannot be explicitly "
+                   "instantiated with a type argument",
+                   base_ident->name);
+        *result = NULL;
+        return true;
+    }
+    return false;
+}
+
+// A type in call-argument position (map_type/slice_type/chan_type — the
+// grammar alternative added for `make(...)`) only means something when the
+// callee is the `make` builtin. Any other callee with one (e.g.
+// `foo(map[string]int)`, `foo(chan int)`) is rejected here with a clean,
+// specific diagnostic. Without this guard the argument would fall through to
+// the generic type_check_expression() call of check_call_argument, whose
+// switch has no case for AST_MAP_TYPE/AST_SLICE_TYPE/AST_CHAN_TYPE and would
+// instead emit the far less useful "Unknown expression type".
+// Returns true when it gave the message.
+static bool reject_type_argument(TypeChecker* checker, const CallExprNode* call,
+                                 const ASTNode* expr) {
+    if (!call->args || (call->args->type != AST_MAP_TYPE && call->args->type != AST_SLICE_TYPE &&
+                        call->args->type != AST_CHAN_TYPE)) {
+        return false;
+    }
+    if (call->function && call->function->type == AST_IDENTIFIER &&
+        strcmp(((const IdentifierNode*)call->function)->name, "make") == 0) {
+        return false;
+    }
+    type_error(checker, expr->pos, "type used as value");
+    return true;
+}
+
+// The type of the callee expression.
+//
+// P3.6 (method values): if the callee is a selector expression, tell
+// type_check_selector_expr that ITS result feeds this call directly —
+// it must keep splicing the receiver into params[0] (the existing wire
+// format the recv_offset arity/arg-type logic of the call check depends
+// on, unchanged). Every OTHER selector — a value position like
+// `f := c.get`, a function argument, a struct field initializer — never
+// sets this flag and gets the receiver-STRIPPED type instead (see
+// type_check_selector_expr's method-lookup arm). Cleared right after so
+// it doesn't leak into unrelated selector checks of the argument loop
+// (each argument is independently call-position-neutral: an argument that
+// is itself a method selector in non-call position, e.g. `f(c.get)`, must
+// also be stripped).
+static Type* check_callee(TypeChecker* checker, CallExprNode* call) {
+    bool selector_callee = call->function && call->function->type == AST_SELECTOR_EXPR;
+    if (selector_callee) {
+        checker->selector_call_position = 1;
+    }
+    Type* func_type = type_check_expression(checker, call->function);
+    if (selector_callee) {
+        checker->selector_call_position = 0;
+    }
+    return func_type;
+}
+
+// error.Error() -> string (Phase 6 Task 3). `e.Error` resolves (via the
+// selector special case) to TYPE_STRING, so the TYPE_FUNCTION check of the
+// callee would reject the call. Recognize it here using the receiver type
+// already computed during check_callee (no re-evaluation — avoids double
+// type-checking/double-diagnostics).
+static bool check_error_method_call(TypeChecker* checker, const CallExprNode* call, ASTNode* expr,
+                                    Type* func_type, Type** result) {
+    if (call->function->type != AST_SELECTOR_EXPR || func_type->kind != TYPE_STRING) {
+        return false;
+    }
+    const SelectorExprNode* esel = (const SelectorExprNode*)call->function;
+    const Type* erecv_t = esel->expr->node_type;
+    if (!type_is_error(erecv_t) || strcmp(esel->selector, "Error") != 0) {
+        return false;
+    }
+    if (call->args) {
+        type_error(checker, expr->pos, "error.Error() takes no arguments");
+        *result = NULL;
+        return true;
+    }
+    expr->node_type = func_type; // string
+    *result = func_type;
+    return true;
+}
+
+// The writer of an fmt.Fprint call, and the format of fmt.Fprintf. Returns false
+// when the call ends here.
+//
+// The writer test is STRUCTURAL, not "does it satisfy io.Writer". Go does
+// not make `fmt.Fprintln(os.Stdout, ...)` require an `import "io"`, so
+// neither can this. When a program DOES import io, an io.Writer value
+// arrives here as an interface and passes on its declared Write.
+static bool check_writer_arguments(TypeChecker* checker, const CallExprNode* call,
+                                   const ASTNode* expr, const char* function) {
+    ASTNode* w = call->args;
+    if (!w) {
+        type_error(checker, expr->pos,
+                   "fmt.%s: missing writer argument", function);
+        return false;
+    }
+    Type* wt = type_check_expression(checker, w);
+    if (!wt) {
+        return false;
+    }
+    if (!type_has_write_method(checker, wt)) {
+        type_error(checker, w->pos,
+                   "fmt.%s: %s is not a writer "
+                   "(needs a Write([]byte) (int, error) method)",
+                   function, type_to_string(wt));
+        return false;
+    }
+    if (strcmp(function, "Fprintf") == 0) {
+        ASTNode* f = w->next;
+        Type* ft = f ? type_check_expression(checker, f) : NULL;
+        if (!f || !ft || ft->kind != TYPE_STRING) {
+            type_error(checker, f ? f->pos : expr->pos,
+                       "fmt.Fprintf: the format must be a string");
+            return false;
+        }
+    }
+    return true;
+}
+
+// The fmt.Fprint family takes a WRITER, checked HERE rather than with the
+// signature of the callee.
+//
+// The signature checks are gated on `!skip_variadic_builtin`, and the Fprint
+// rows now declare ZERO fixed params (ShimParamKind is a closed enum of scalar
+// kinds and cannot spell an interface), which puts them in exactly that
+// skip class. Leaving the check there made a shim-table edit silently
+// disable a checker diagnostic and hand the job to codegen — caught only by
+// the golden-reject fixture, which is the rule that no backend noise
+// reaches users.
+//
+// Returns true when the writer check ended the call: the result is then void.
+static bool check_print_writer(TypeChecker* checker, CallExprNode* call,
+                               const ASTNode* expr, Type** result) {
+    if (call->function->type != AST_SELECTOR_EXPR) {
+        return false;
+    }
+    SelectorExprNode* wsel = (SelectorExprNode*)call->function;
+    if (!wsel->expr || wsel->expr->type != AST_IDENTIFIER || !wsel->selector ||
+        (strcmp(wsel->selector, "Fprint") != 0 &&
+         strcmp(wsel->selector, "Fprintln") != 0 &&
+         strcmp(wsel->selector, "Fprintf") != 0)) {
+        return false;
+    }
+    const Package* wpkg = type_checker_selector_package(checker, wsel);
+    if (!wpkg || strcmp(wpkg->import_path, "fmt") != 0) {
+        return false;
+    }
+    if (check_writer_arguments(checker, call, expr, wsel->selector)) {
+        return false;
+    }
+    *result = type_checker_get_builtin(checker, TYPE_VOID);
+    return true;
+}
+
+// Where the parameter list of a call comes from, when it is checked.
+typedef struct {
+    const char* name; // the callee as the arity messages spell it
+    // Comptime value params Task 2: the resolved callee Variable, captured
+    // for an identifier, struct-method, or source-package-function call, so
+    // the per-argument check can walk its func_decl_node (FuncDeclNode) to
+    // find each parameter's is_comptime_param flag. Stays NULL for
+    // interface-method calls (no concrete Variable to resolve to) — comptime
+    // params on an interface method are simply not checked.
+    Variable* callee;
+    size_t recv_offset; // 1 when params[0] is the spliced receiver
+    bool check;         // validate arity and argument types
+} CalleeSignature;
+
+// `main()` is the process ENTRY POINT here, not an ordinary function.
+// Codegen gives it the C entry signature — an i32 return plus
+// (argc, argv) appended by codegen_append_entry_main_params — so a
+// Goo-level call emits a 0-argument call to a 2-parameter function and
+// dies in the LLVM verifier with "Incorrect number of arguments passed
+// to called function". That is exactly the raw backend noise the
+// golden-reject harness forbids reaching users.
+//
+// Rejected rather than supported, and the divergence is deliberate: Go
+// permits calling main. Passing dummy argc/argv instead would be WORSE
+// than the current failure, because the entry prologue re-runs
+// goo_os_args_init on every call (function_codegen.c), so a recursive
+// call would silently wipe os.Args — a quiet wrong answer in place of a
+// loud one. Supporting it properly means emitting the body under a
+// non-entry symbol and making the C main a thin wrapper; that is the
+// right fix, and it changes emission for every program, so it is not
+// worth the blast radius for a construct this rare.
+static bool is_entry_point(const Variable* callee, const char* name) {
+    return !callee->is_builtin && strcmp(name, "main") == 0 &&
+           callee->type && callee->type->kind == TYPE_FUNCTION &&
+           callee->type->data.function.param_count == 0 &&
+           callee->type->data.function.return_type &&
+           callee->type->data.function.return_type->kind == TYPE_VOID;
+}
+
+// A callee that is a bare name. Returns true when the call ends here: a generic
+// function, or a call of main.
+static bool resolve_identifier_callee(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
+                                      CalleeSignature* sig, Type** result) {
+    const IdentifierNode* callee_ident = (const IdentifierNode*)call->function;
+    Variable* callee = type_checker_lookup_variable(checker, callee_ident->name);
+    // Function generics Task 6: a call through a generic Variable is
+    // handled ENTIRELY by type_check_generic_call — arity, per-argument
+    // type-checking, inference, and the result type all happen there,
+    // bypassing the fixed-arity signature/param_types path (which knows
+    // nothing about TYPE_PARAM and would either false-reject every call or,
+    // worse, silently pass one through with the wrong result type). Must
+    // come before the `!callee->is_builtin` test: a generic function is
+    // never is_builtin, but is also not meant to fall into the ordinary
+    // signature path.
+    if (callee && callee->is_generic) {
+        *result = type_check_generic_call(checker, expr, call, callee, callee_ident->name);
+        return true;
+    }
+    if (callee && is_entry_point(callee, callee_ident->name)) {
+        type_error(checker, expr->pos,
+            "main is the program entry point and cannot be called");
+        *result = type_checker_get_builtin(checker, TYPE_VOID);
+        return true;
+    }
+    if (callee && !callee->is_builtin) {
+        sig->check = true;
+        sig->name = callee_ident->name;
+        sig->callee = callee;
+    }
+    return false;
+}
+
+// A method of the struct type `st`: the receiver is spliced into params[0].
+//
+// Confirm the selector names a METHOD, not a struct field that happens to hold
+// a function value, by re-resolving the mangled method name exactly as the
+// selector checker does and demanding it yields THIS func_type. This
+// precision avoids over-rejecting a function-valued field call (which has no
+// receiver to offset).
+static void resolve_method_callee(TypeChecker* checker, const SelectorExprNode* sel,
+                                  const Type* st, const Type* func_type, CalleeSignature* sig) {
+    const char* tn = type_receiver_name(st);
+    if (!tn) {
+        return;
+    }
+    char* mangled = type_method_mangled_name(tn, sel->selector);
+    // P4.3: st may be a package-owned receiver type whose
+    // method Variable only lives in that package's exports
+    // scope (see type_checker_lookup_method's doc comment).
+    Variable* m = mangled
+        ? type_checker_lookup_method(checker, st, sel->selector, mangled)
+        : NULL;
+    free(mangled);
+    if (m && m->type == func_type && !m->is_builtin) {
+        sig->check = true;
+        sig->recv_offset = 1;
+        sig->name = sel->selector;
+        sig->callee = m;
+    }
+}
+
+// Interface method call (P4-4): the method type carries no
+// receiver, so check args directly (recv_offset = 0).
+static void resolve_interface_callee(const SelectorExprNode* sel, const Type* st,
+                                     const Type* func_type, CalleeSignature* sig) {
+    for (const InterfaceMethod* im = st->data.interface.methods; im; im = im->next) {
+        if (im->name && strcmp(im->name, sel->selector) == 0 && im->type == func_type) {
+            sig->check = true;
+            sig->name = sel->selector;
+            return;
+        }
+    }
+}
+
+// Source-compiled package function call (stdlib Phase 1):
+// `pkg.Fn(args)`. Unlike the hardcoded stdlib shims — whose
+// markers carry no Package* (or an empty exports scope) and
+// whose func_type is a param-less stub that must NOT be
+// arity-checked (else `fmt.Println("x")` would false-reject) —
+// a source-package export carries a real signature. Without
+// this function a `pkg.Fn` selector matches neither the struct-
+// method nor interface-method case, so its args slip past
+// type checking and a width mismatch (int32 arg into an int64
+// param) reaches the LLVM verifier as invalid IR. Enable
+// checking only when the selector resolves in the package's
+// exports scope to THIS func_type (identity) — true for source
+// exports, false for shim lookups (which are not in exports).
+// recv_offset=0: package functions carry no spliced receiver.
+static void resolve_package_callee(TypeChecker* checker, SelectorExprNode* sel,
+                                   const Type* func_type, CalleeSignature* sig) {
+    Package* package = type_checker_selector_package(checker, sel);
+    if (!package) {
+        return;
+    }
+    Variable* exp = scope_lookup_variable(package->exports, sel->selector);
+    if (exp && exp->type == func_type) {
+        sig->check = true;
+        sig->name = sel->selector;
+        sig->callee = exp;
+    }
+    // P4.1: no source export matched (true for every shim symbol —
+    // the seeded shim Package carries an empty exports scope, per
+    // the comment of this function) — fall back to the declarative shim
+    // table. shim_signature_lookup already built func_type's real
+    // param list (see stdlib_package_lookup), so this only needs
+    // to confirm (package, name) names a known shim CALLABLE
+    // before setting sig->check; no re-lookup of the
+    // Type itself, and no Variable to record as sig->callee
+    // (shim functions never have comptime params to walk).
+    if (!sig->check &&
+        shim_signature_is_known_call(package->import_path, sel->selector)) {
+        sig->check = true;
+        sig->name = sel->selector;
+    }
+}
+
+// A callee that is a selector: a method, an interface method or a package
+// function.
+static void resolve_selector_callee(TypeChecker* checker, CallExprNode* call,
+                                    const Type* func_type, CalleeSignature* sig) {
+    SelectorExprNode* sel = (SelectorExprNode*)call->function;
+    Type* st = sel->expr ? sel->expr->node_type : NULL;
+    if (!st) {
+        return;
+    }
+    if (st->kind == TYPE_POINTER &&
+        st->data.pointer.pointee_type &&
+        st->data.pointer.pointee_type->kind == TYPE_STRUCT) {
+        st = st->data.pointer.pointee_type;
+    }
+    if (st->kind == TYPE_STRUCT) {
+        resolve_method_callee(checker, sel, st, func_type, sig);
+    } else if (st->kind == TYPE_INTERFACE) {
+        resolve_interface_callee(sel, st, func_type, sig);
+    } else if (st->kind == TYPE_PACKAGE && sel->expr->type == AST_IDENTIFIER) {
+        resolve_package_callee(checker, sel, func_type, sig);
+    }
+}
+
+// Decide whether to validate arity/arg types against the callee's
+// declared parameter list. We do so for ordinary *user* functions called
+// by their bare name, AND for user *method* calls (selectors that resolve
+// to a method). Two wrinkles:
+//   - Builtins (println/print/len/cap/append/error/make_chan/new) carry
+//     param_types=NULL/param_count=0 and are variadic or special-cased,
+//     so checking them against their stub signature would false-reject
+//     (e.g. len("x")). They are flagged is_builtin — skip them.
+//   - A method's func_type carries the spliced receiver as params[0]
+//     while the call's arg list omits it. So for methods we offset every
+//     comparison by recv_offset=1: arg i is matched against params[i+1]
+//     and the expected user-visible arity is (param_count - 1).
+//   - Variadic user functions have no fixed arity to check.
+// Package functions (fmt.Println) are also selectors but resolve through
+// TYPE_PACKAGE, not a struct receiver, so the method case skips
+// them; their variadic flag would skip them regardless.
+// Task 2: a user-defined variadic function (param_types non-NULL — its
+// last entry is the TYPE_SLICE the checker built in
+// declare_function_signature) DOES get its signature checked, just
+// with variadic-aware arity/element-type rules. Only the NULL-param
+// builtins (println/print/panic, which are separately excluded via
+// is_builtin) rely on skipping this entirely — gating on
+// param_types instead of a blanket is_variadic exclusion preserves that
+// special case while covering the new feature.
+//
+// Returns true when the call ends here, with its type in `*result`.
+static bool resolve_callee_signature(TypeChecker* checker, ASTNode* expr, const Type* func_type,
+                                     CalleeSignature* sig, Type** result) {
+    CallExprNode* call = (CallExprNode*)expr;
+    bool skip_variadic_builtin = func_type->data.function.is_variadic &&
+                                 !func_type->data.function.param_types;
+    if (skip_variadic_builtin || !call->function) {
+        return false;
+    }
+    if (call->function->type == AST_IDENTIFIER) {
+        return resolve_identifier_callee(checker, call, expr, sig, result);
+    }
+    if (call->function->type == AST_SELECTOR_EXPR) {
+        resolve_selector_callee(checker, call, func_type, sig);
+    }
+    return false;
+}
+
+// Task 3 (spread `f(s...)`): validated BEFORE the per-argument loop,
+// which would otherwise misread the spread's slice-typed final
+// argument against the variadic slot's UNWRAPPED element type (producing
+// a confusing "cannot use []int as int" instead of the precise
+// diagnostics here). Go spread rules: the callee must be variadic, and
+// the call must supply exactly the fixed arguments then one slice — no
+// extra/missing args. The final argument's element-type match (no
+// coercion) is checked by check_spread_argument, at the variadic slot
+// position, once we know that position is reached exactly once.
+//
+// Both checks are gated on `func_type->data.function.param_types`
+// (non-NULL), NOT on the signature's `check`. That flag exists to guard
+// the OLD per-arg diagnostics, whose name-based resolution (re-looking-up
+// the callee by mangled name/exports scope) can be unreliable for
+// non-identifier callees. These two spread checks don't need that: they
+// read param_count/param_types/is_variadic directly off func_type, the
+// callee EXPRESSION's own static type (already validated TYPE_FUNCTION),
+// which is reliable regardless of how the callee resolved — the
+// `is_variadic` check is exactly this pattern. Gating these on `check`
+// left a call through a function-valued struct field (e.g. `o.Sum(s...)`,
+// no name-based resolution match, `check` stays false) completely
+// unchecked: a width/arity mismatch reached call_codegen's spread branch,
+// which passes the raw {ptr,len,cap} through with no per-element coercion —
+// a latent heap-OOB read in the callee, and for a missing fixed arg, a
+// silent codegen failure with zero diagnostic output.
+static bool check_spread_shape(TypeChecker* checker, const CallExprNode* call, const ASTNode* expr,
+                               const Type* func_type, size_t recv_offset) {
+    if (!call->has_spread) {
+        return true;
+    }
+    if (!func_type->data.function.is_variadic) {
+        type_error(checker, expr->pos,
+                   "spread argument requires a variadic function");
+        return false;
+    }
+    if (!func_type->data.function.param_types) {
+        return true;
+    }
+    size_t arg_total = 0;
+    for (const ASTNode* a = call->args; a; a = a->next) {
+        arg_total++;
+    }
+    size_t declared_total = func_type->data.function.param_count - recv_offset;
+    if (arg_total != declared_total) {
+        type_error(checker, expr->pos,
+            "spread call must supply exactly the fixed arguments then one slice (want %zu args, got %zu)",
+            declared_total, arg_total);
+        return false;
+    }
+    return true;
+}
+
+// What the check of each argument reads: the call, the source of its signature,
+// and the parameter list of the callee's type.
+typedef struct {
+    CallExprNode* call;
+    CalleeSignature* sig;
+    Type** param_types;
+    size_t param_count;
+    bool variadic;
+    bool first_visit; // the first full check of this call node
+} ArgumentContext;
+
+// Comptime value params Task 2: a `comptime name T` parameter demands
+// a compile-time-constant argument — evaluate it through the
+// comptime engine and require an int result. Independent of (and
+// checked before) the type-compatibility logic: this is a
+// constness requirement, not a type mismatch, so it gets its own
+// diagnostic rather than falling through to "cannot use T as U".
+// Only reachable when the callee's real FuncDeclNode is known
+// (identifier/struct-method/source-package calls); an interface
+// method call has no concrete Variable to resolve is_comptime_param
+// from and is not checked here.
+//
+// Gated on first_visit — on a codegen-phase RE-invocation of the call
+// check over the same node, the values were already validated and captured
+// by the first pass; re-appending would duplicate them, and re-EVALUATING
+// can even false-fail (defer's re-emission path rewrites argument nodes to
+// synthetic identifiers the comptime engine can't evaluate).
+static bool capture_comptime_argument(TypeChecker* checker, ArgumentContext* ctx,
+                                      ASTNode* arg, size_t index) {
+    Variable* callee = ctx->sig->callee;
+    if (!ctx->first_visit || !callee || !callee->func_decl_node ||
+        callee->func_decl_node->type != AST_FUNC_DECL) {
+        return true;
+    }
+    VarDeclNode* param_vd = func_decl_param_at((FuncDeclNode*)callee->func_decl_node,
+                                               index + ctx->sig->recv_offset);
+    if (!param_vd || !param_vd->is_comptime_param) {
+        return true;
+    }
+    // Extracted (sub-project 2) into type_check_capture_comptime_arg,
+    // shared with type_check_generic_call's per-arg loop — see its
+    // doc comment for the two-tier fold and the ownership/
+    // error-path contract: on failure the helper has already emitted the
+    // diagnostic and reset call->comptime_value_args to (NULL,0).
+    return type_check_capture_comptime_arg(checker, ctx->call, arg, param_vd);
+}
+
+// Whether the argument is the slice of `f(s...)`, at the variadic slot.
+static bool argument_is_spread_operand(const ArgumentContext* ctx, size_t index) {
+    return ctx->call->has_spread && ctx->param_types && ctx->variadic && ctx->param_count > 0 &&
+           (index + ctx->sig->recv_offset) >= ctx->param_count - 1;
+}
+
+// The element type of the variadic slot of a parameter list, or NULL.
+static Type* variadic_element_type(const ArgumentContext* ctx) {
+    const Type* slice_t = ctx->param_types[ctx->param_count - 1];
+    return (slice_t && slice_t->kind == TYPE_SLICE) ? slice_t->data.slice.element_type : NULL;
+}
+
+// The parameter type that an argument is checked against, or NULL for no check.
+// For methods, recv_offset=1 skips the spliced receiver in params[0].
+//
+// Task 2 (variadic): once the argument index reaches the variadic
+// param's position (param_count - 1 — the LAST entry, guaranteed by
+// declare_function_signature's "must be final" check), every
+// remaining trailing argument checks/adapts against that param's
+// ELEMENT type instead of indexing further into param_types (which
+// has no per-arg entries beyond the slice itself). This is what lets
+// `small(300)` into `func small(bs ...int8)` hit the same
+// untyped_const_is_int_rooted/untyped_const_adapt_int path that
+// "constant 300 overflows int8" already comes from for non-variadic
+// narrow params.
+//
+// A spread call reaches the variadic branch even when the signature is not
+// checked: see check_spread_shape for why that is safe to trust off the
+// callee's type alone. A fixed position still requires `check` before it
+// indexes param_types.
+static Type* argument_parameter_type(const ArgumentContext* ctx, size_t index) {
+    const CalleeSignature* sig = ctx->sig;
+    size_t slot = index + sig->recv_offset;
+    if ((sig->check || ctx->call->has_spread) && ctx->param_types && ctx->variadic &&
+        ctx->param_count > 0) {
+        if (slot < ctx->param_count - 1) {
+            return sig->check ? ctx->param_types[slot] : NULL;
+        }
+        return variadic_element_type(ctx);
+    }
+    if (sig->check && slot < ctx->param_count && ctx->param_types) {
+        return ctx->param_types[slot];
+    }
+    return NULL;
+}
+
+// Task 3: the variadic slot's sole argument IS the spread
+// operand ([]E), not a single element — compare the WHOLE
+// slice type's element against the variadic slot's element
+// with strict identity (type_equals, no coercion: Go
+// requires E to match exactly, unlike the per-element path's
+// type_compatible which would let []int32 slip into
+// ...int64). The arg-count check of check_spread_shape guarantees
+// this position is reached exactly once, by the final arg.
+static bool check_spread_argument(TypeChecker* checker, const ASTNode* arg, const Type* arg_type,
+                                  const Type* elem_want) {
+    if (arg_type->kind != TYPE_SLICE || !elem_want ||
+        !type_equals(arg_type->data.slice.element_type, elem_want)) {
+        type_error(checker, arg->pos,
+                   "cannot spread %s into variadic parameter ...%s",
+                   type_to_string(arg_type),
+                   elem_want ? type_to_string(elem_want) : "?");
+        return false;
+    }
+    return true;
+}
+
+// Narrow integer-literal adaptation: an untyped integer literal
+// adapts to an integer parameter's type (Go's untyped-constant rule,
+// restricted to literals). Retype the literal node so codegen emits
+// it at the parameter's width and signedness (see the node_type-
+// honoring path in codegen_generate_literal); the width guard of
+// check_numeric_argument then sees matching types. This is what lets
+// `RotateLeft64(1, 4)` pass `1` to a uint64 parameter.
+// Returns the type of the argument after it, or NULL after a message.
+static Type* adapt_constant_argument(TypeChecker* checker, ASTNode* arg, Type* arg_type,
+                                     Type* param_type) {
+    // for_float_context=0: integer param, shifts and /,% stay valid
+    if (type_is_integer(param_type) && untyped_const_is_int_rooted(checker, arg, 0)) {
+        if (!untyped_const_adapt_int(checker, arg, param_type, 0, 1)) {
+            return NULL;
+        }
+        return param_type;
+    }
+    return untyped_const_to_float(checker, arg, arg_type, param_type);
+}
+
+// type_compatible() no longer permits ANY numeric->numeric pair —
+// it now rejects float->int specifically (T3's asymmetric fix for
+// the silent bit-store), while still permitting int<->int width
+// mismatches and int->float. call_codegen's user-call arg loop
+// (T4) now coerces a numeric argument to the callee's declared
+// parameter width/signedness before the call, so a mismatch that
+// slips past this checker (signature not checked, e.g. a
+// call through a function-valued struct field) no longer crashes
+// the LLVM verifier. That codegen coercion doesn't relax THIS
+// diagnostic, though: for a call we CAN verify by signature
+// identity, a clean type error beats silently reinterpreting bits at a
+// different width. Reject those here, mirroring P2-1's return guard. (An
+// integer LITERAL is exempt — it was just adapted to the parameter type by
+// adapt_constant_argument, and codegen emits it at that width.)
+// Returns the type of the argument after it, or NULL after a message.
+static Type* check_numeric_argument(TypeChecker* checker, ASTNode* arg, Type* arg_type,
+                                    Type* param_type, size_t index) {
+    bool same_kind = (type_is_float(arg_type) == type_is_float(param_type));
+    bool same_width = (type_size(arg_type) == type_size(param_type));
+    // Arc 10 (o) rider: a SAME-width, differently-SIGNED pair
+    // (uint64 const into an int64 param) slid past this guard
+    // untouched and bit-reinterpreted — enter the gate for the
+    // sign mismatch too, so a foldable constant is judged by
+    // the shared core; a non-constant (fit == 0) sign-only
+    // mismatch keeps the pre-existing acceptance (the plain-var
+    // laxness wall) rather than becoming a new rejection.
+    bool sign_differs = type_is_integer(arg_type) &&
+                        type_is_integer(param_type) &&
+                        type_is_signed(arg_type) != type_is_signed(param_type);
+    if (same_kind && same_width && !sign_differs) {
+        return arg_type;
+    }
+    // Arc 10 (o): a const-IDENT-bearing constant argument is
+    // representable, not a width mismatch — `f(K)` with
+    // K = 5 into an int8 parameter must be accepted (Go),
+    // and K = 300 must reject as overflow, not as "cannot
+    // use int64 as int8". Literal-rooted shapes never reach
+    // here (adapted before, so same_kind/same_width hold);
+    // this leg sees only ident-bearing constants and
+    // non-constants. Fit (1): accept — call_codegen's arg
+    // loop (T4) coerces the value to the declared parameter
+    // width, exact for a representable constant. Reject
+    // (-1): the shared core already emitted the overflow
+    // diagnostic. Not applicable (0): plain variables keep
+    // this clean width mismatch.
+    int fit = type_is_integer(param_type)
+              ? untyped_const_check_int_fits(checker, arg, param_type)
+              : 0;
+    if (fit == 0 && !same_width && type_is_integer(param_type)) {
+        fit = untyped_const_adapt_named_shift(checker, arg, param_type);
+    }
+    if (fit < 0) {
+        return NULL;
+    }
+    if (fit > 0) {
+        return param_type;
+    }
+    if (!same_kind || !same_width) {
+        type_error(checker, arg->pos,
+                   "argument %zu: cannot use %s as %s",
+                   index + 1,
+                   type_to_string(arg_type), type_to_string(param_type));
+        return NULL;
+    }
+    // fit == 0 with same kind and width (sign-only
+    // mismatch, non-constant): pre-existing acceptance.
+    return arg_type;
+}
+
+// Interface parameter (P4-3/P4-5): a concrete implementer, or an
+// interface with the same methods or more, may be passed where an
+// interface is expected. Check satisfaction here so
+// `f(Sq{})` into `func f(s Shape)` is accepted; codegen boxes it.
+//
+// F3 fix: this call-arg site duplicates check_interface_assign's
+// logic inline (to keep the "argument %zu:" message prefix)
+// rather than calling it, so it needs its own copy of the same
+// bare-nil short-circuit: `take(nil)` must not be routed into
+// type_interface_satisfied as if nil were a concrete type.
+static bool check_interface_argument(TypeChecker* checker, const ASTNode* arg, Type* arg_type,
+                                     Type* param_type, size_t index) {
+    if (arg_type->kind == TYPE_UNKNOWN) {
+        // accepted: nil is Go's sixth nilable kind for interfaces —
+        // codegen_interface_box already boxes a TYPE_UNKNOWN concrete
+        // to the zero {NULL,NULL} interface value.
+        return true;
+    }
+    const char* method = NULL;
+    const char* reason = NULL;
+    if (type_interface_satisfied(checker, param_type, arg_type, &method, &reason)) {
+        return true;
+    }
+    if (reason && strcmp(reason, "comptime") == 0) {
+        report_comptime_method_not_satisfied(checker, arg->pos, method);
+        return false;
+    }
+    const char* iname = param_type->data.interface.name
+                            ? param_type->data.interface.name : "interface";
+    const char* cname = type_receiver_name(arg_type);
+    type_error(checker, arg->pos,
+               "argument %zu: %s does not implement %s (%s method %s)",
+               index + 1, cname ? cname : type_to_string(arg_type),
+               iname, reason ? reason : "missing", method ? method : "?");
+    return false;
+}
+
+// A parameter that is not an interface.
+static bool check_plain_argument(TypeChecker* checker, const ASTNode* arg, const Type* arg_type,
+                                 const Type* param_type, size_t index) {
+    if (type_compatible(arg_type, param_type)) {
+        return true;
+    }
+    // Fix round 6 (M-r5a): a comptime-length array ARGUMENT
+    // (`sum4(a)` with a: [n]int into a [4]int param) — the
+    // template-time length here is the placeholder, so the
+    // length comparison is meaningless until instance time.
+    // Same deferral as assignment (type_check_assignment_op,
+    // fix round 5): element types must still match now; the
+    // call codegen's argument loop enforces the real
+    // per-instance lengths (instance-named rejection on a
+    // genuine mismatch). Ordinary array arguments reject here
+    // exactly as before.
+    bool comptime_len_deferred =
+        arg_type->kind == TYPE_ARRAY &&
+        param_type->kind == TYPE_ARRAY &&
+        (arg_type->data.array.comptime_length ||
+         param_type->data.array.comptime_length) &&
+        type_equals(arg_type->data.array.element_type,
+                    param_type->data.array.element_type);
+    if (comptime_len_deferred) {
+        return true;
+    }
+    type_error(checker, arg->pos,
+               "argument %zu: cannot use %s as %s",
+               index + 1,
+               type_to_string(arg_type), type_to_string(param_type));
+    return false;
+}
+
+// Argument type compatibility: position-named so the diagnostic
+// points at the offending argument rather than the LLVM verifier.
+static bool check_argument_type(TypeChecker* checker, ASTNode* arg, Type* arg_type,
+                                Type* param_type, size_t index) {
+    arg_type = adapt_constant_argument(checker, arg, arg_type, param_type);
+    if (!arg_type) {
+        return false;
+    }
+    if (type_is_numeric(arg_type) && type_is_numeric(param_type)) {
+        arg_type = check_numeric_argument(checker, arg, arg_type, param_type, index);
+        if (!arg_type) {
+            return false;
+        }
+    }
+    if (param_type->kind == TYPE_INTERFACE) {
+        return check_interface_argument(checker, arg, arg_type, param_type, index);
+    }
+    return check_plain_argument(checker, arg, arg_type, param_type, index);
+}
+
+// One argument of the call, at position `index`. Returns false after a message.
+static bool check_call_argument(TypeChecker* checker, ArgumentContext* ctx, ASTNode* arg,
+                                size_t index) {
+    Type* arg_type = type_check_expression(checker, arg);
+    if (!arg_type) {
+        return false;
+    }
+
+    if (arg_type->kind == TYPE_VOID) {
+        type_error(checker, arg->pos, "used as value");
+        return false;
+    }
+
+    // P2.8 FIX F1 (cascade-suppression completeness): an argument bound
+    // to a previously failed declaration (see
+    // register_declared_names_after_failure) must not spawn a SECOND
+    // diagnostic here. Mirrors the return-statement guard's placement
+    // (type_checker.c) and the binary-op choke point's (this file,
+    // type_check_binary_expr) — skip every check for this
+    // argument (comptime-function-value, comptime-param capture, and
+    // the type-compatibility comparisons that stringify arg_type).
+    if (type_is_poison(arg_type)) {
+        return true;
+    }
+
+    // Fix 2 (comptime-param functions are not first-class values):
+    // `takesFunc(fill)` would capture fill's VALUE into takesFunc's
+    // func-typed parameter — a Variable with no func_decl_node on the
+    // other side, the same bypass the var-decl/assignment/return guards
+    // close, for the argument-passing channel. `arg` here is a VALUE
+    // argument, never the callee itself (call->function is checked
+    // separately, by check_callee), so this cannot false-reject a direct
+    // call's callee.
+    if (!reject_comptime_function_value(checker, arg, arg_type, arg->pos,
+                                        "passed as an argument")) {
+        return false;
+    }
+    if (!capture_comptime_argument(checker, ctx, arg, index)) {
+        return false;
+    }
+    if (argument_is_spread_operand(ctx, index)) {
+        return check_spread_argument(checker, arg, arg_type, variadic_element_type(ctx));
+    }
+    Type* param_type = argument_parameter_type(ctx, index);
+    return !param_type || check_argument_type(checker, arg, arg_type, param_type, index);
+}
+
+// Each argument in order. `*arg_count` gets the number of arguments.
+static bool check_call_arguments(TypeChecker* checker, ArgumentContext* ctx,
+                                 size_t* arg_count) {
+    for (ASTNode* arg = ctx->call->args; arg; arg = arg->next) {
+        if (!check_call_argument(checker, ctx, arg, *arg_count)) {
+            return false;
+        }
+        (*arg_count)++;
+    }
+    return true;
+}
+
+// Argument count against the declared parameter list (minus the spliced
+// receiver for methods: param_count >= 1 whenever recv_offset == 1, so the
+// subtraction never underflows).
+static bool check_argument_count(TypeChecker* checker, const ASTNode* expr, const Type* func_type,
+                                 const CalleeSignature* sig, size_t arg_count) {
+    if (!sig->check) {
+        return true;
+    }
+    size_t declared = func_type->data.function.param_count - sig->recv_offset;
+    if (func_type->data.function.is_variadic) {
+        // The variadic param itself (declared's last slot) has no fixed
+        // arity — zero or more trailing args pack into it (`sum()` is
+        // valid: an empty slice). Only the FIXED prefix before it is
+        // required. declared >= 1 normally holds (a variadic signature
+        // carries at least the slice param), but the shim table's
+        // zero-fixed-param variadic rows (fmt.Println family) encode
+        // param_types=NULL/param_count=0 and rely on the
+        // skip_variadic_builtin path never reaching here — an implicit
+        // coupling (P4.1 review). Guard the subtraction so a future
+        // table row that breaks that coupling degrades to min_args=0
+        // instead of a size_t underflow that requires SIZE_MAX args.
+        size_t min_args = declared > 0 ? declared - 1 : 0;
+        if (arg_count < min_args) {
+            type_error(checker, expr->pos,
+                       "call to %s: not enough arguments (have %zu, want at least %zu)",
+                       sig->name, arg_count, min_args);
+            return false;
+        }
+    } else if (arg_count != declared) {
+        type_error(checker, expr->pos,
+                   "call to %s: wrong number of arguments (have %zu, want %zu)",
+                   sig->name, arg_count, declared);
+        return false;
+    }
+    return true;
+}
+
+// The arguments of the call against the parameter list of the callee's type.
+static bool check_parameter_list(TypeChecker* checker, ASTNode* expr, const Type* func_type,
+                                 CalleeSignature* sig, bool first_visit) {
+    CallExprNode* call = (CallExprNode*)expr;
+    if (!check_spread_shape(checker, call, expr, func_type, sig->recv_offset)) {
+        return false;
+    }
+    ArgumentContext args = {
+        .call = call,
+        .sig = sig,
+        .param_types = func_type->data.function.param_types,
+        .param_count = func_type->data.function.param_count,
+        .variadic = func_type->data.function.is_variadic,
+        .first_visit = first_visit,
+    };
+    size_t arg_count = 0;
+    return check_call_arguments(checker, &args, &arg_count) &&
+           check_argument_count(checker, expr, func_type, sig, arg_count);
+}
+
+// Comptime value params Task 3: record this call site as a
+// monomorphization seed once every argument (including each comptime
+// one) has validated — mirrors type_check_record_instantiation's
+// generic-axis recording (type_check_generic_call) but keyed on int64_t
+// comptime VALUES instead of concrete Types. Two callee shapes reach here
+// with comptime values: a plain identifier callee (a local comptime-param
+// function) and — since the P6 M1 wall lift — a package-function SELECTOR
+// (`pkg.Fill(4, ...)`), whose sig->callee is the surviving export copy.
+// A struct-method selector never does (declare_function_signature rejects
+// comptime params on methods), and an interface-method call has a NULL
+// sig->callee — so gating on sig->callee alone (rather than the
+// callee's AST shape) is exact. The caller gates on the first visit so a
+// codegen-phase re-invocation doesn't append duplicate seeds after the
+// monomorphizer already ran (see reset_comptime_capture).
+static bool record_comptime_call(TypeChecker* checker, const CallExprNode* call, ASTNode* expr,
+                                 CalleeSignature* sig) {
+    if (call->comptime_value_arg_count == 0 || !call->function || !sig->callee) {
+        return true;
+    }
+    // P6 M1 (comptime-wall lift, front (b)): reject a SAME-package INTERNAL
+    // comptime call. Its bare-name callee is the package's own Variable, which
+    // has no owner_pkg, so the instance would get the symbol and the names of
+    // a function of main. A cross-package `pkg.Fill(...)` call binds the EXPORT
+    // COPY (owner_pkg set), and a call of main has current_package == NULL.
+    if (checker->current_package && !sig->callee->owner_pkg) {
+        type_error(checker, expr->pos,
+            "comptime call to '%s' from within a package is not yet supported",
+            sig->name ? sig->name : "?");
+        return false;
+    }
+    int64_t* rec_values = malloc(call->comptime_value_arg_count * sizeof(int64_t));
+    if (!rec_values) {
+        // A silent skip here would surface much later as an
+        // undefined-symbol failure at the (never-stamped) instance's call
+        // site — fail loudly at the point of the actual problem instead,
+        // mirroring the capture-site realloc error.
+        type_error(checker, expr->pos,
+            "out of memory recording comptime instantiation of '%s'",
+            sig->name ? sig->name : "?");
+        return false;
+    }
+    memcpy(rec_values, call->comptime_value_args,
+           call->comptime_value_arg_count * sizeof(int64_t));
+    type_check_record_comptime_instantiation(checker, sig->callee,
+        rec_values, call->comptime_value_arg_count, expr);
+    return true;
+}
+
 Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
     if (!checker || !expr || expr->type != AST_CALL_EXPR) return NULL;
 
     CallExprNode* call = (CallExprNode*)expr;
 
-    // Comptime value params: comptime_value_args/comptime_value_arg_count
-    // are zeroed at every parser.y CallExprNode construction site (fix
-    // round 3 — see ast.h's field doc comment for the ownership contract),
-    // and this function owns them thereafter. It is NOT called exactly
-    // once per call node: codegen re-invokes it on the same CallExprNode
-    // (call_codegen.c's method-call return-type recomputation and defer
-    // re-emission paths), and recapturing there would clobber the values
-    // captured on the first pass with a re-evaluation against whatever
-    // scope codegen currently has mirrored (fix round 1, finding 4).
-    // `expr->node_type` is the first-visit discriminator: reliably NULL at
-    // parse time (every construction site zeroes base.node_type) and set
-    // at the end of this function's successful main path — so node_type !=
-    // NULL means the values were already captured by an earlier full check
-    // and the capture/record sites below (gated on this same flag) must
-    // leave them untouched.
-    int comptime_first_check = (expr->node_type == NULL);
-    if (comptime_first_check) {
-        // Fields are zeroed from birth, so this free is unconditionally
-        // safe: a true first visit frees NULL (no-op); a re-attempt after
-        // a FAILED first check (node_type still NULL) frees that attempt's
-        // partial capture instead of orphaning it (closes fix round 2's
-        // residual transient leak completely).
-        free(call->comptime_value_args);
-        call->comptime_value_args = NULL;
-        call->comptime_value_arg_count = 0;
-    }
-
+    bool comptime_first_check = reset_comptime_capture(call);
     qualify_own_shim_call(checker, call);
-
-    // For the escape and release analyses, which read one file and see no scope.
-    // Never cleared: codegen checks some calls again, with other scopes.
-    if (call->function && (call->function->type == AST_IDENTIFIER) &&
-        name_is_user_shadowed(checker, ((const IdentifierNode*)call->function)->name)) {
-        call->callee_is_declared = true;
-    }
+    mark_declared_callee(checker, call);
 
     // A C function has its own rules, also when its name is that of a builtin.
     const Variable* extern_function = type_check_extern_callee(checker, call->function);
@@ -2844,1381 +4577,50 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
         return type_check_extern_call(checker, expr, extern_function);
     }
 
-    // Task C: explicit generic instantiation `f[T](...)` parses as
-    // CallExpr(IndexExpr(f, T), args) — Go's own grammar shape, unchanged
-    // here (no parser work; see the goo-grammar tripwire). Recognize it
-    // BEFORE the ordinary callee check further down (`func_type =
-    // type_check_expression(checker, call->function)`), which would
-    // otherwise recurse into type_check_index_expr and type-check the
-    // bracketed TYPE as a VALUE expression — a bare type name like `int`
-    // has no Variable binding, so that path failed with "Undefined
-    // variable 'int'" (the manifest-documented gap this task closes).
-    //
-    // Disambiguation safety: this block fires only when the index base
-    // identifier resolves to a Variable that is a FUNCTION — an ordinary
-    // index expression `arr[i]()` (calling an element of a function-slice)
-    // can never satisfy that, since `arr` there is a TYPE_SLICE/TYPE_ARRAY/
-    // TYPE_MAP Variable, not TYPE_FUNCTION — so this is a purely syntactic
-    // dispatch with zero risk of misclassifying real indexing.
-    // type_from_ast (inside type_check_generic_call_explicit) is only ever
-    // invoked once this gate has already confirmed the base names a
-    // function, so a genuine index expression never reaches it and never
-    // risks a spurious "Unknown type" diagnostic on its index operand.
-    if (call->function && call->function->type == AST_INDEX_EXPR) {
-        IndexExprNode* idx_expr = (IndexExprNode*)call->function;
-        if (idx_expr->expr && idx_expr->expr->type == AST_IDENTIFIER) {
-            IdentifierNode* base_ident = (IdentifierNode*)idx_expr->expr;
-            Variable* base_var = type_checker_lookup_variable(checker, base_ident->name);
-            if (base_var && base_var->is_generic) {
-                init_order_use(checker, base_var);
-                return type_check_generic_call_explicit(checker, expr, call,
-                                                         base_var, base_ident->name,
-                                                         idx_expr->index);
-            }
-            // A NON-generic function indexed (`notGeneric[int](...)`): Go's
-            // own grammar shape again, but there is no generic
-            // instantiation to perform. Reject cleanly here, with a single
-            // diagnostic regardless of what the bracketed content happens
-            // to be — rather than falling through to the ordinary
-            // index-expr path, which gives an inconsistent diagnostic
-            // depending on the bracket's content (a bare type name like
-            // `int` fails as "Undefined variable"; a real in-scope value
-            // fails later as "Cannot index type function(...)").
-            if (base_var && base_var->type && base_var->type->kind == TYPE_FUNCTION) {
-                type_error(checker, expr->pos,
-                           "%s is not generic; it cannot be explicitly "
-                           "instantiated with a type argument",
-                           base_ident->name);
-                return NULL;
-            }
-        }
+    Type* result = NULL;
+    if (check_explicit_instance(checker, call, expr, &result)) {
+        return result;
+    }
+    if (reject_type_argument(checker, call, expr)) {
+        return NULL;
     }
 
-    // A type in call-argument position (map_type/slice_type/chan_type — the
-    // grammar alternative added for `make(...)`) only means something when
-    // the callee is the `make` builtin. Any other callee reaching here with
-    // one (e.g. `foo(map[string]int)`, `foo(chan int)`) is rejected here
-    // with a clean, specific diagnostic. Without this guard the argument
-    // would fall through to the generic type_check_expression() call in the
-    // argument-checking loop below, whose switch has no case for
-    // AST_MAP_TYPE/AST_SLICE_TYPE/AST_CHAN_TYPE and would instead emit the
-    // far less useful "Unknown expression type".
-    if (call->args && (call->args->type == AST_MAP_TYPE || call->args->type == AST_SLICE_TYPE
-                        || call->args->type == AST_CHAN_TYPE)) {
-        int callee_is_make = call->function && call->function->type == AST_IDENTIFIER &&
-                              strcmp(((IdentifierNode*)call->function)->name, "make") == 0;
-        if (!callee_is_make) {
-            type_error(checker, expr->pos, "type used as value");
-            return NULL;
-        }
+    if (check_builtin_call(checker, call, expr, &result)) {
+        return result;
     }
 
-    // Special handling for make_chan
-    if (call->function && call->function->type == AST_IDENTIFIER) {
-        IdentifierNode* func_ident = (IdentifierNode*)call->function;
-        if (strcmp(func_ident->name, "make_chan") == 0) {
-            return type_check_make_chan_call(checker, call, expr);
-        }
-        // string(x) where x is ANY integer kind (Task 2, port unblocker):
-        // Go-conformant rune/byte->string conversion — the result is x's
-        // value interpreted as a Unicode code point and UTF-8-encoded (see
-        // goo_string_from_rune's doc comment in runtime.h for the
-        // invalid-code-point rule). Placed AHEAD of the generic
-        // name_is_builtin_conv_name gate below, which still recognizes
-        // "string" as a conversion NAME (so the shadowing/name-recognition
-        // logic doesn't need duplicating) but only ever produces NULL for it
-        // (builtin_conversion_target has no "string" case) and rejects with
-        // "cannot convert to string ... only numeric conversions". This arm
-        // intercepts "string" first so that generic rejection never fires.
-        // Scope: rune/byte->string, AND (Task 2, stdlib unblocker)
-        // string([]byte) — a []byte source is checked FIRST, below, ahead
-        // of the integer/TYPE_CHAR check, since a slice is neither.
-        if (strcmp(func_ident->name, "string") == 0 &&
-            !name_is_user_shadowed(checker, func_ident->name)) {
-            if (!call->args || call->args->next) {
-                type_error(checker, expr->pos,
-                           "conversion string() expects exactly one argument");
-                return NULL;
-            }
-            Type* src = type_check_expression(checker, call->args);
-            if (!src) return NULL;
-            // Task 2: string(b) where b is []byte — Go copies on
-            // conversion (see goo_cstr_from_bytes's doc comment in
-            // runtime.h); the result never aliases the source slice.
-            if (src->kind == TYPE_SLICE &&
-                src->data.slice.element_type->kind == TYPE_UINT8) {
-                Type* str_type = type_checker_get_builtin(checker, TYPE_STRING);
-                expr->node_type = str_type;
-                return str_type;
-            }
-            // Only integer-kind sources convert (Go: rune/byte/int.../uint...
-            // and the char/rune literal kind TYPE_CHAR). Floats, bool,
-            // string, and non-byte-slice aggregate sources are NOT
-            // integer-to-string conversions in Go and are rejected here
-            // rather than reaching codegen with no lowering.
-            if (!type_is_integer(src) && src->kind != TYPE_CHAR) {
-                type_error(checker, expr->pos,
-                           "cannot convert %s to string (only integer-kind "
-                           "conversions — rune/byte/int-family — or a "
-                           "[]byte operand are supported)",
-                           type_to_string(src));
-                return NULL;
-            }
-            Type* str_type = type_checker_get_builtin(checker, TYPE_STRING);
-            expr->node_type = str_type;
-            return str_type;
-        }
-        // Builtin type conversion `T(x)` (F2): a call whose callee names a
-        // builtin conversion type is a conversion, not a function call. Gate on
-        // the name NOT being shadowed by a user variable OR function (Go
-        // permits shadowing predeclared identifiers), so a user `func int` /
-        // `var int` still calls/references through. Type names are not
-        // registered in scope, so an unshadowed name takes the conversion path,
-        // where numeric targets convert and `string`/`bool` are rejected cleanly.
-        if (name_is_builtin_conv_name(func_ident->name) &&
-            !name_is_user_shadowed(checker, func_ident->name)) {
-            {
-                Type* conv_target = builtin_conversion_target(checker, func_ident->name);
-                // Recognized-but-unsupported conversion target (`string`/`bool`):
-                // reject cleanly here with a conversion-specific diagnostic. The
-                // name is no longer left to fall through to identifier resolution,
-                // which emitted a misleading "Undefined variable '<name>'" plus a
-                // follow-on cascade. v1 supports numeric conversions only.
-                if (!conv_target) {
-                    type_error(checker, expr->pos,
-                               "cannot convert to %s (only numeric conversions "
-                               "are supported in v1)",
-                               func_ident->name);
-                    return NULL;
-                }
-                if (!call->args || call->args->next) {
-                    type_error(checker, expr->pos,
-                               "conversion %s() expects exactly one argument",
-                               func_ident->name);
-                    return NULL;
-                }
-                Type* src = type_check_expression(checker, call->args);
-                if (!src) return NULL;
-                // Only numeric/char sources are convertible in v1. char (rune)
-                // is an integer value, so it converts like one. string/bool
-                // and aggregate sources are rejected cleanly here rather than
-                // miscompiling at the LLVM verifier.
-                if (!type_is_numeric(src) && src->kind != TYPE_CHAR) {
-                    type_error(checker, expr->pos,
-                               "cannot convert %s to %s (only numeric conversions "
-                               "are supported in v1)",
-                               type_to_string(src), func_ident->name);
-                    return NULL;
-                }
-                // Task 3b: reject an out-of-range CONSTANT conversion
-                // (`int8(300)`, `byte(300)`, `float32(1e40)`) — Go-conformant
-                // — while a runtime-value conversion (`int8(x)`) stays legal
-                // truncation. This was the task-3 report's recorded deferral;
-                // wiring it required first migrating examples/conv_probe.goo's
-                // two deliberately-truncating constant-conversion lines
-                // (`int8(200)`, `byte(300)`) to runtime-variable form, which
-                // preserves their SExt/ZExt/Trunc codegen coverage (same
-                // instructions, same output) without tripping this check.
-                // See const_range_check_conversion's doc comment for the
-                // exact checked shapes and the `^`/binop exclusions.
-                if (!const_range_check_conversion(checker, call->args,
-                                                    conv_target, false)
-                    || untyped_const_adapt_shift(checker, call->args, conv_target) < 0) {
-                    return NULL; // error already emitted
-                }
-                expr->node_type = conv_target;
-                return conv_target;
-            }
-        }
-        // Conversion to a NAMED non-struct type: `IntSlice(xs)`, `MyInt(n)`.
-        //
-        // type_check_type_decl registers a type name as a Variable whose
-        // `type` IS the named Type and whose is_builtin flag marks it "not a
-        // real variable" (see its own comment). That flag is the whole
-        // discriminator here: it is what separates `IntSlice(xs)` from
-        // `x(3)` on an ordinary int variable, which must still be the
-        // "Cannot call non-function type" error.
-        //
-        // Builtin FUNCTIONS (len/append/...) also carry is_builtin, but their
-        // Variable's type is TYPE_FUNCTION and they are dispatched long before
-        // this point, so they cannot reach here.
-        //
-        // Deliberately NOT handled: a named STRUCT type. `T{...}` is the
-        // composite-literal form, and Go's struct-to-struct conversion between
-        // identical underlying types is a separate feature with no caller
-        // asking for it. A named INTERFACE is excluded for the same reason —
-        // `I(x)` is not a conversion in Go, it is an assignment to an
-        // interface, and admitting it here would bypass satisfaction checking.
-        if (!name_is_user_shadowed(checker, func_ident->name)) {
-            Variable* tv = type_checker_lookup_variable(checker, func_ident->name);
-            Type* named = (tv && tv->is_builtin && tv->type) ? tv->type : NULL;
-            int convertible_kind = named &&
-                (named->kind == TYPE_SLICE || named->kind == TYPE_MAP ||
-                 named->kind == TYPE_STRING || named->kind == TYPE_BOOL ||
-                 type_is_numeric(named));
-            if (convertible_kind) {
-                if (!call->args || call->args->next) {
-                    type_error(checker, expr->pos,
-                               "conversion %s() expects exactly one argument",
-                               func_ident->name);
-                    return NULL;
-                }
-                Type* src = type_check_expression(checker, call->args);
-                if (!src) return NULL;
-
-                // Go's rule, narrowed to what v1 needs: identical underlying
-                // types convert, and numeric kinds convert among themselves.
-                // type_equals compares slices/maps STRUCTURALLY and ignores
-                // the stamped name, which is exactly the "identical underlying
-                // type" test — so `IntSlice([]int)` passes and
-                // `IntSlice([]string)` does not.
-                int ok = type_equals(named, src) ||
-                         (type_is_numeric(named) &&
-                          (type_is_numeric(src) || src->kind == TYPE_CHAR));
-                if (!ok) {
-                    type_error(checker, expr->pos,
-                               "cannot convert %s to %s",
-                               type_to_string(src), func_ident->name);
-                    return NULL;
-                }
-                // A constant operand meeting a narrower numeric named type
-                // gets the same range gate a builtin conversion gets, so
-                // `MyInt8(300)` cannot slip through where `int8(300)` is
-                // rejected.
-                if (type_is_numeric(named) &&
-                    (!const_range_check_conversion(checker, call->args, named, false)
-                     || untyped_const_adapt_shift(checker, call->args, named) < 0)) {
-                    return NULL; // error already emitted
-                }
-                expr->node_type = named;
-                return named;
-            }
-        }
-        // new(T) -> *T. The sole argument is a type name (e.g. `new(int)`),
-        // resolved as a type rather than typechecked as a value expression.
-        if (strcmp(func_ident->name, "new") == 0) {
-            if (!call->args || call->args->next) {
-                type_error(checker, expr->pos, "new expects exactly one type argument");
-                return NULL;
-            }
-            Type* elem = type_from_ast(checker, call->args);
-            if (!elem) return NULL; // type_from_ast reports the error
-            Type* ptr = type_pointer(elem);
-            expr->node_type = ptr;
-            return ptr;
-        }
-        // make(map[K]V[, hint]) -> map value; make([]T, n[, cap]) -> slice
-        // value. arg1 is a type — either the map_type/slice_type grammar
-        // alternative above, or an identifier naming a type — resolved via
-        // type_from_ast rather than typechecked as a value expression, same
-        // as `new`.
-        if (strcmp(func_ident->name, "make") == 0) {
-            if (!call->args) {
-                type_error(checker, expr->pos, "make() requires a map or slice type");
-                return NULL;
-            }
-            Type* made = type_from_ast(checker, call->args);
-            if (!made) return NULL; // type_from_ast reports the error
-            if (made->kind == TYPE_MAP) {
-                // type_from_ast() already rejects a non-comparable or
-                // not-yet-supported map key type with its own clean error
-                // before returning here (the AST_MAP_TYPE gate), so `made`
-                // never carries a rejected key type at this point.
-                size_t hint_count = 0;
-                for (ASTNode* a = call->args->next; a; a = a->next) hint_count++;
-                if (hint_count > 1) {
-                    type_error(checker, expr->pos,
-                               "make(map[K]V, ...) takes at most one size hint argument");
-                    return NULL;
-                }
-                if (call->args->next) {
-                    // Size hint: type-checked and required to be an integer,
-                    // but otherwise ignored — the map runtime
-                    // has no notion of pre-sizing.
-                    Type* hint_t = type_check_expression(checker, call->args->next);
-                    if (!hint_t) return NULL;
-                    if (!type_is_integer(hint_t)) {
-                        type_error(checker, call->args->next->pos,
-                                   "make: size hint must be an integer, got %s",
-                                   type_to_string(hint_t));
-                        return NULL;
-                    }
-                }
-                expr->node_type = made;
-                return made;
-            }
-            if (made->kind == TYPE_SLICE) {
-                // make([]T, n[, cap]): length required, capacity optional,
-                // both integers. No compile-time len<=cap relation is
-                // enforced (Go checks it at runtime; a runtime check here
-                // is a noted follow-up — no panic-with-format infra yet).
-                ASTNode* len_arg = call->args->next;
-                if (!len_arg) {
-                    type_error(checker, expr->pos,
-                               "make([]T) requires a length argument");
-                    return NULL;
-                }
-                ASTNode* cap_arg = len_arg->next;
-                if (cap_arg && cap_arg->next) {
-                    type_error(checker, expr->pos,
-                               "make([]T, len, cap) takes at most three arguments");
-                    return NULL;
-                }
-                Type* len_t = type_check_expression(checker, len_arg);
-                if (!len_t) return NULL;
-                if (!type_is_integer(len_t)) {
-                    type_error(checker, len_arg->pos,
-                               "make: length must be an integer, got %s",
-                               type_to_string(len_t));
-                    return NULL;
-                }
-                // A comptime parameter has only a placeholder value here, and a
-                // negative length panics at run time. The fold does not wrap at
-                // the width of a narrow type, so it can be wrong for one.
-                uint64_t len = 0;
-                if (len_t->kind == TYPE_INT64
-                    && !goo_expr_references_comptime_param(checker, len_arg)
-                    && goo_fold_const_int_ctx(checker, len_arg, &len)
-                    && len <= (uint64_t)INT64_MAX) {
-                    call->make_len_known = true;
-                    call->make_len = len;
-                }
-                if (cap_arg) {
-                    Type* cap_t = type_check_expression(checker, cap_arg);
-                    if (!cap_t) return NULL;
-                    if (!type_is_integer(cap_t)) {
-                        type_error(checker, cap_arg->pos,
-                                   "make: capacity must be an integer, got %s",
-                                   type_to_string(cap_t));
-                        return NULL;
-                    }
-                }
-                expr->node_type = made;
-                return made;
-            }
-            if (made->kind == TYPE_CHANNEL) {
-                // make(chan T[, capacity]): capacity optional, integer,
-                // defaults to unbuffered (0) — same shape as make_chan(T[,
-                // capacity])'s (type_check_make_chan_call above) except
-                // `made` here is already the resolved channel type (the
-                // grammar's chan_type alternative on call->args produced it
-                // directly via type_from_ast), so it is NOT re-wrapped in
-                // another type_channel() call the way make_chan's bare
-                // element-type argument is.
-                ASTNode* cap_arg = call->args->next;
-                if (cap_arg && cap_arg->next) {
-                    type_error(checker, expr->pos,
-                               "make(chan T, capacity) takes at most two arguments");
-                    return NULL;
-                }
-                if (cap_arg) {
-                    Type* cap_t = type_check_expression(checker, cap_arg);
-                    if (!cap_t) return NULL;
-                    if (!type_is_integer(cap_t)) {
-                        type_error(checker, cap_arg->pos,
-                                   "make: capacity must be an integer, got %s",
-                                   type_to_string(cap_t));
-                        return NULL;
-                    }
-                }
-                expr->node_type = made;
-                return made;
-            }
-            type_error(checker, expr->pos, "make() requires a map, slice, or channel type");
-            return NULL;
-        }
-        // append(slice, elem) -> slice. The result type is the first arg's
-        // slice type (dynamic), so it can't ride the generic builtin path;
-        // codegen lowers it to goo_slice_append (in-place amortized grow).
-        if (strcmp(func_ident->name, "append") == 0 &&
-            !name_is_user_shadowed(checker, func_ident->name)) {
-            if (!call->args || !call->args->next || call->args->next->next) {
-                type_error(checker, expr->pos, "append expects exactly two arguments (slice, element)");
-                return NULL;
-            }
-            Type* slice_t = type_check_expression(checker, call->args);
-            if (!slice_t) return NULL;
-            if (slice_t->kind != TYPE_SLICE) {
-                type_error(checker, expr->pos,
-                           "append: first argument must be a slice, got %s", type_to_string(slice_t));
-                return NULL;
-            }
-            // append(dst, s...) (Task 4): the second arg is a whole []E
-            // (identical elem, not merely compatible) or, when dst's
-            // element is byte, a string — instead of a bare element.
-            // `has_spread` is set by the grammar for ANY trailing `expr...`
-            // call argument (Task 3); append has its own dedicated arm
-            // (this one), so it must read the flag itself rather than
-            // relying on the generic variadic-pack path Task 3 modified.
-            if (call->has_spread) {
-                Type* src_t = type_check_expression(checker, call->args->next);
-                if (!src_t) return NULL;
-                int ok = slice_or_string_assignable(src_t, slice_t);
-                if (!ok) {
-                    type_error(checker, expr->pos,
-                               "append: cannot spread %s into %s",
-                               type_to_string(src_t), type_to_string(slice_t));
-                    return NULL;
-                }
-                expr->node_type = slice_t;
-                return slice_t;
-            }
-            Type* elem_t = type_check_expression(checker, call->args->next);
-            if (!elem_t) return NULL;
-            // Fix 2 (comptime-param functions are not first-class values):
-            // append is special-cased ABOVE the generic argument loop (it
-            // returns early), so the loop's per-argument gate never sees its
-            // element — `append(s, fill)` stored fill into a slice with zero
-            // diagnostics. The slice argument (arg 1) and a spread source
-            // (`append(s, s2...)`) need no gate: both must be TYPE_SLICE
-            // (rejected above otherwise), and a slice ELEMENT type is built
-            // by type_from_ast from a type annotation, which never carries
-            // has_comptime_params — only a named function's own declared
-            // signature Type does, and every way of getting one INTO a slice
-            // is gated (composite literal, this element path, index-assign
-            // via the assignment gate).
-            if (!reject_comptime_function_value(checker, call->args->next, elem_t,
-                                                call->args->next->pos,
-                                                "passed as an argument")) {
-                return NULL;
-            }
-            // The element must be assignable to the slice's element type:
-            // codegen sizes the copy from the slice element type, so a
-            // mismatch (e.g. append([]int, "s")) would otherwise miscompile.
-            if (!type_compatible(elem_t, slice_t->data.slice.element_type)) {
-                type_error(checker, expr->pos,
-                           "append: cannot use %s as element of %s",
-                           type_to_string(elem_t), type_to_string(slice_t));
-                return NULL;
-            }
-            expr->node_type = slice_t;
-            return slice_t;
-        }
-        // copy(dst, src) -> int (Go-exact: min(len(dst), len(src)) count).
-        // dst must be a slice; src is a slice with an identical element type,
-        // or (when dst's element is byte) a string — same acceptance rule
-        // as append(dst, s...) above. Result type is always int, unlike
-        // append, so this rides a fixed node_type rather than the first
-        // arg's dynamic type.
-        if (strcmp(func_ident->name, "copy") == 0 &&
-            !name_is_user_shadowed(checker, func_ident->name)) {
-            if (!call->args || !call->args->next || call->args->next->next) {
-                type_error(checker, expr->pos, "copy expects exactly two arguments (dst, src)");
-                return NULL;
-            }
-            Type* dst_t = type_check_expression(checker, call->args);
-            if (!dst_t) return NULL;
-            if (dst_t->kind != TYPE_SLICE) {
-                type_error(checker, expr->pos,
-                           "copy: destination must be a slice, got %s", type_to_string(dst_t));
-                return NULL;
-            }
-            Type* src_t = type_check_expression(checker, call->args->next);
-            if (!src_t) return NULL;
-            int ok = slice_or_string_assignable(src_t, dst_t);
-            if (!ok) {
-                type_error(checker, expr->pos,
-                           "copy: cannot copy %s into %s", type_to_string(src_t), type_to_string(dst_t));
-                return NULL;
-            }
-            expr->node_type = checker->builtin_types[TYPE_INT64]; // Go: copy -> int (64-bit)
-            return expr->node_type;
-        }
-        // len(slice|string|map) -> int. Codegen dispatches on the arg's
-        // TypeKind (map routes through goo_map_len_sv; slice/string extract
-        // the header's length field) — gate the accepted kinds here so an
-        // unsupported argument (e.g. an array) is a clean error instead of
-        // reaching codegen's ExtractValue path, which assumes an aggregate
-        // and segfaults on anything else.
-        if (strcmp(func_ident->name, "len") == 0 &&
-            !name_is_user_shadowed(checker, func_ident->name)) {
-            if (!call->args || call->args->next) {
-                type_error(checker, expr->pos, "len expects exactly one argument");
-                return NULL;
-            }
-            Type* arg_t = type_check_expression(checker, call->args);
-            if (!arg_t) return NULL;
-            if (arg_t->kind != TYPE_SLICE && arg_t->kind != TYPE_STRING &&
-                arg_t->kind != TYPE_MAP && arg_t->kind != TYPE_ARRAY) {
-                type_error(checker, expr->pos,
-                           "len() requires an array, slice, string, or map argument");
-                return NULL;
-            }
-            expr->node_type = checker->builtin_types[TYPE_INT64]; // Go: len -> int (64-bit)
-            return checker->builtin_types[TYPE_INT64];
-        }
-        // cap(slice) -> int. The slice's capacity (header field 2). TYPE_MAP
-        // falls into the `!= TYPE_SLICE` branch below, which already rejects
-        // it cleanly — maps lower to an opaque i8* with no capacity field,
-        // so codegen's ExtractValue would segfault if this let one through.
-        if (strcmp(func_ident->name, "cap") == 0 &&
-            !name_is_user_shadowed(checker, func_ident->name)) {
-            if (!call->args || call->args->next) {
-                type_error(checker, expr->pos, "cap expects exactly one argument");
-                return NULL;
-            }
-            Type* slice_t = type_check_expression(checker, call->args);
-            if (!slice_t) return NULL;
-            if (slice_t->kind == TYPE_MAP) {
-                type_error(checker, expr->pos, "cap() is not defined for maps");
-                return NULL;
-            }
-            if (slice_t->kind != TYPE_SLICE && slice_t->kind != TYPE_ARRAY) {
-                type_error(checker, expr->pos,
-                           "cap: argument must be a slice or array, got %s", type_to_string(slice_t));
-                return NULL;
-            }
-            expr->node_type = checker->builtin_types[TYPE_INT64]; // Go: cap -> int (64-bit)
-            return checker->builtin_types[TYPE_INT64];
-        }
-        // close(ch) -> void (P3.1). Statement-only builtin (no result value,
-        // like delete/panic below); codegen lowers it to goo_chan_close.
-        // Exactly one argument, which must be a channel — anything else
-        // would hand codegen a non-pointer value to pass to goo_chan_close,
-        // which unconditionally dereferences it.
-        if (strcmp(func_ident->name, "close") == 0 &&
-            !name_is_user_shadowed(checker, func_ident->name)) {
-            if (!call->args || call->args->next) {
-                type_error(checker, expr->pos, "close expects exactly one argument (channel)");
-                return NULL;
-            }
-            Type* chan_t = type_check_expression(checker, call->args);
-            if (!chan_t) return NULL;
-            // P2.8 cascade suppression: a poisoned argument already carries
-            // its diagnostic; don't stringify it into a second one here.
-            if (type_is_poison(chan_t)) return chan_t;
-            if (chan_t->kind != TYPE_CHANNEL) {
-                type_error(checker, expr->pos,
-                           "close: argument must be a channel, got %s", type_to_string(chan_t));
-                return NULL;
-            }
-            if (!type_check_can_send(checker, chan_t, "close", expr->pos)) {
-                return NULL;
-            }
-            expr->node_type = checker->builtin_types[TYPE_VOID];
-            return checker->builtin_types[TYPE_VOID];
-        }
-        // recover() — rejected in v1 (P3.5, user decision 2026-07-10:
-        // minimum scope). The builtin is registered in scope purely so the
-        // call reaches THIS message instead of "Undefined variable
-        // 'recover'". Returning NULL routes `r := recover()` through the
-        // failed-declaration path, which poisons r (P2.8) — no cascade.
-        if (strcmp(func_ident->name, "recover") == 0) {
-            type_error(checker, expr->pos,
-                       "recover() is not supported in v1; panics terminate the program "
-                       "(use !T error unions for recoverable errors)");
-            return NULL;
-        }
-        // delete(m, k) -> void. Removes key k from map m (no-op if absent).
-        // Exactly two args: the first must be a map, the second assignable
-        // to its key type (any admitted key kind — see the AST_MAP_TYPE
-        // comparability gate). Codegen lowers to goo_map_delete_sv, passing
-        // the key packed into its i64 slot like every other map-op site.
-        if (strcmp(func_ident->name, "delete") == 0 &&
-            !name_is_user_shadowed(checker, func_ident->name)) {
-            if (!call->args || !call->args->next || call->args->next->next) {
-                type_error(checker, expr->pos, "delete expects exactly two arguments (map, key)");
-                return NULL;
-            }
-            Type* map_t = type_check_expression(checker, call->args);
-            if (!map_t) return NULL;
-            if (map_t->kind != TYPE_MAP) {
-                type_error(checker, expr->pos,
-                           "delete() requires a map as its first argument");
-                return NULL;
-            }
-            Type* key_t = type_check_expression(checker, call->args->next);
-            if (!key_t) return NULL;
-            // Interface-typed key (Task 2): accept any concrete implementer,
-            // mirroring type_check_index_expr's TYPE_MAP arm.
-            if (map_t->data.map.key_type->kind == TYPE_INTERFACE) {
-                if (!check_interface_assign(checker, key_t, map_t->data.map.key_type, expr->pos)) {
-                    return NULL;
-                }
-            } else {
-                // Arc 9 (i): constant keys gate against the declared key
-                // width, same as the index-key choke point — an ungated
-                // `delete(m, 300)` on map[int8]int passed the raw folded
-                // i64 to the runtime and silently no-opped forever.
-                Type* want_key = map_t->data.map.key_type;
-                if (type_is_integer(want_key)) {
-                    if (untyped_const_is_int_rooted(checker, call->args->next, 0)) {
-                        if (!untyped_const_adapt_int(checker, call->args->next,
-                                                       want_key, 0, 1))
-                            return NULL;
-                        key_t = want_key;
-                    } else if (untyped_const_check_int_fits(checker, call->args->next,
-                                                         want_key) < 0) {
-                        return NULL;
-                    }
-                }
-                if (!type_compatible(key_t, want_key)) {
-                    type_error(checker, expr->pos,
-                               "delete: cannot use %s as key of %s",
-                               type_to_string(key_t), type_to_string(map_t));
-                    return NULL;
-                }
-            }
-            expr->node_type = checker->builtin_types[TYPE_VOID];
-            return checker->builtin_types[TYPE_VOID];
-        }
-        // clear(m) / clear(s) -> void (Go 1.21). Map: removes every entry
-        // (equivalent to deleting every key, but codegen lowers it to one
-        // dedicated goo_map_clear_sv pass instead of an entry-by-entry
-        // delete loop). Slice: zeroes every element up to len — len and
-        // cap are UNCHANGED (this is not a truncation; codegen memsets the
-        // backing store, it never touches the header). Exactly one
-        // argument, which must be a map or slice — anything else would
-        // hand codegen a value with neither a GooMapSV* nor a {ptr,len,cap}
-        // header to clear.
-        if (strcmp(func_ident->name, "clear") == 0 &&
-            !name_is_user_shadowed(checker, func_ident->name)) {
-            if (!call->args || call->args->next) {
-                type_error(checker, expr->pos, "clear expects exactly one argument (map or slice)");
-                return NULL;
-            }
-            Type* arg_t = type_check_expression(checker, call->args);
-            if (!arg_t) return NULL;
-            // P2.8 cascade suppression, matching close()'s identical guard.
-            if (type_is_poison(arg_t)) return arg_t;
-            if (arg_t->kind != TYPE_MAP && arg_t->kind != TYPE_SLICE) {
-                type_error(checker, expr->pos,
-                           "clear: argument must be a map or slice, got %s", type_to_string(arg_t));
-                return NULL;
-            }
-            expr->node_type = checker->builtin_types[TYPE_VOID];
-            return checker->builtin_types[TYPE_VOID];
-        }
-        // min(a, b, ...) / max(a, b, ...) -> the smallest/largest argument
-        // (Go 1.21). Real checking (arity, ordered-type gate, untyped-
-        // constant adaptation) lives in the shared type_check_minmax_call
-        // helper above (name-parameterized — the two builtins differ only
-        // in which comparison codegen emits, never in their TYPE rule).
-        if (strcmp(func_ident->name, "min") == 0 &&
-            !name_is_user_shadowed(checker, func_ident->name)) {
-            return type_check_minmax_call(checker, expr, call, "min");
-        }
-        if (strcmp(func_ident->name, "max") == 0 &&
-            !name_is_user_shadowed(checker, func_ident->name)) {
-            return type_check_minmax_call(checker, expr, call, "max");
-        }
-        // error(msg) -> !T. Constructs the error case of the enclosing function's
-        // return type. The argument must be a string; the call is only valid inside
-        // a function whose return type is an error union (!T).
-        //
-        // Gate on the predeclared `error` builtin actually resolving in scope (it
-        // is registered in type_checker.c alongside len/cap/append). This makes the
-        // registration load-bearing and keeps `error` Go-faithfully shadowable: a
-        // user-declared local `error` (is_builtin == 0, or absent from scope) falls
-        // through to ordinary identifier resolution instead of being hijacked here.
-        Variable* error_builtin = scope_lookup_variable(checker->current_scope, "error");
-        if (strcmp(func_ident->name, "error") == 0 && error_builtin && error_builtin->is_builtin) {
-            if (!call->args || call->args->next) {
-                type_error(checker, expr->pos, "error expects exactly one string argument");
-                return NULL;
-            }
-            Type* arg_t = type_check_expression(checker, call->args);
-            if (!arg_t) return NULL;
-            if (arg_t->kind != TYPE_STRING) {
-                type_error(checker, expr->pos,
-                           "error: argument must be a string, got %s",
-                           type_to_string(arg_t));
-                return NULL;
-            }
-            Type* ret = checker->current_return_type;
-            if (!ret || !type_is_error_union(ret)) {
-                type_error(checker, expr->pos,
-                           "error() can only be used inside a function returning !T");
-                return NULL;
-            }
-            expr->node_type = ret;
-            return ret;
-        }
+    Type* func_type = check_callee(checker, call);
+    if (!func_type) {
+        return NULL;
     }
-
-    // Check function expression.
-    //
-    // P3.6 (method values): if the callee is a selector expression, tell
-    // type_check_selector_expr that ITS result feeds this call directly —
-    // it must keep splicing the receiver into params[0] (the existing wire
-    // format the recv_offset arity/arg-type logic below this point depends
-    // on, unchanged). Every OTHER selector — a value position like
-    // `f := c.get`, a function argument, a struct field initializer — never
-    // sets this flag and gets the receiver-STRIPPED type instead (see
-    // type_check_selector_expr's method-lookup arm). Cleared right after so
-    // it doesn't leak into unrelated selector checks later in this
-    // function's own argument loop (each argument is independently
-    // call-position-neutral: an argument that is itself a method selector
-    // in non-call position, e.g. `f(c.get)`, must also be stripped).
-    int selector_callee = call->function && call->function->type == AST_SELECTOR_EXPR;
-    if (selector_callee) checker->selector_call_position = 1;
-    Type* func_type = type_check_expression(checker, call->function);
-    if (selector_callee) checker->selector_call_position = 0;
-    if (!func_type) return NULL;
-
-    // error.Error() -> string (Phase 6 Task 3). `e.Error` resolves (via the
-    // selector special case) to TYPE_STRING, so the generic TYPE_FUNCTION
-    // check below would reject the call. Recognize it here using the receiver
-    // type already computed during the call->function check above (no
-    // re-evaluation — avoids double type-checking/double-diagnostics).
-    if (call->function->type == AST_SELECTOR_EXPR && func_type->kind == TYPE_STRING) {
-        SelectorExprNode* esel = (SelectorExprNode*)call->function;
-        Type* erecv_t = esel->expr->node_type;
-        if (type_is_error(erecv_t) &&
-            strcmp(esel->selector, "Error") == 0) {
-            if (call->args) {
-                type_error(checker, expr->pos, "error.Error() takes no arguments");
-                return NULL;
-            }
-            expr->node_type = func_type; // string
-            return func_type;
-        }
+    if (check_error_method_call(checker, call, expr, func_type, &result)) {
+        return result;
     }
-
     if (func_type->kind != TYPE_FUNCTION) {
         // P2.8 cascade suppression: a poisoned callee (bound by a failed
         // declaration, e.g. the rejected `f := i.m` interface method value)
         // already carries its diagnostic — propagate silently instead of
         // stringifying "<poisoned>" into a second one.
-        if (type_is_poison(func_type)) return func_type;
+        if (type_is_poison(func_type)) {
+            return func_type;
+        }
         type_error(checker, expr->pos,
                   "Cannot call non-function type %s", type_to_string(func_type));
         return NULL;
     }
-    
-    // The fmt.Fprint family takes a WRITER, checked HERE rather than inside
-    // the selector block below.
-    //
-    // That block is gated on `!skip_variadic_builtin`, and the Fprint rows now
-    // declare ZERO fixed params (ShimParamKind is a closed enum of scalar kinds
-    // and cannot spell an interface), which puts them in exactly that
-    // skip class. Leaving the check there made a shim-table edit silently
-    // disable a checker diagnostic and hand the job to codegen — caught only by
-    // the golden-reject fixture, which is the rule that no backend noise
-    // reaches users.
-    //
-    // The writer test is STRUCTURAL, not "does it satisfy io.Writer". Go does
-    // not make `fmt.Fprintln(os.Stdout, ...)` require an `import "io"`, so
-    // neither can this. When a program DOES import io, an io.Writer value
-    // arrives here as an interface and passes on its declared Write.
-    if (call->function->type == AST_SELECTOR_EXPR) {
-        SelectorExprNode* wsel = (SelectorExprNode*)call->function;
-        if (wsel->expr && wsel->expr->type == AST_IDENTIFIER && wsel->selector &&
-            (strcmp(wsel->selector, "Fprint") == 0 ||
-             strcmp(wsel->selector, "Fprintln") == 0 ||
-             strcmp(wsel->selector, "Fprintf") == 0)) {
-            const Package* wpkg = type_checker_selector_package(checker, wsel);
-            if (wpkg && strcmp(wpkg->import_path, "fmt") == 0) {
-                ASTNode* w = call->args;
-                if (!w) {
-                    type_error(checker, expr->pos,
-                               "fmt.%s: missing writer argument", wsel->selector);
-                    return type_checker_get_builtin(checker, TYPE_VOID);
-                }
-                Type* wt = type_check_expression(checker, w);
-                if (!wt) return type_checker_get_builtin(checker, TYPE_VOID);
-                if (!type_has_write_method(checker, wt)) {
-                    type_error(checker, w->pos,
-                               "fmt.%s: %s is not a writer "
-                               "(needs a Write([]byte) (int, error) method)",
-                               wsel->selector, type_to_string(wt));
-                    return type_checker_get_builtin(checker, TYPE_VOID);
-                }
-                if (strcmp(wsel->selector, "Fprintf") == 0) {
-                    ASTNode* f = w->next;
-                    Type* ft = f ? type_check_expression(checker, f) : NULL;
-                    if (!f || !ft || ft->kind != TYPE_STRING) {
-                        type_error(checker, f ? f->pos : expr->pos,
-                                   "fmt.Fprintf: the format must be a string");
-                        return type_checker_get_builtin(checker, TYPE_VOID);
-                    }
-                }
-            }
-        }
+    if (check_print_writer(checker, call, expr, &result)) {
+        return result;
     }
 
-    // Decide whether to validate arity/arg types against the callee's
-    // declared parameter list. We do so for ordinary *user* functions called
-    // by their bare name, AND for user *method* calls (selectors that resolve
-    // to a method). Two wrinkles:
-    //   - Builtins (println/print/len/cap/append/error/make_chan/new) carry
-    //     param_types=NULL/param_count=0 and are variadic or special-cased,
-    //     so checking them against their stub signature would false-reject
-    //     (e.g. len("x")). They are flagged is_builtin — skip them.
-    //   - A method's func_type carries the spliced receiver as params[0]
-    //     while the call's arg list omits it. So for methods we offset every
-    //     comparison by recv_offset=1: arg i is matched against params[i+1]
-    //     and the expected user-visible arity is (param_count - 1).
-    //   - Variadic user functions have no fixed arity to check.
-    // Package functions (fmt.Println) are also selectors but resolve through
-    // TYPE_PACKAGE, not a struct receiver, so the method branch below skips
-    // them; their variadic flag would skip them regardless.
-    // Task 2: a user-defined variadic function (param_types non-NULL — its
-    // last entry is the TYPE_SLICE the checker built in
-    // declare_function_signature) DOES get its signature checked below, just
-    // with variadic-aware arity/element-type rules. Only the NULL-param
-    // builtins (println/print/panic, which are separately excluded via
-    // is_builtin below) rely on skipping this entirely — gating on
-    // param_types instead of a blanket is_variadic exclusion preserves that
-    // special case while covering the new feature.
-    int callee_is_variadic = func_type->data.function.is_variadic;
-    int skip_variadic_builtin = callee_is_variadic && !func_type->data.function.param_types;
-    int check_signature = 0;
-    size_t recv_offset = 0;
-    const char* callee_name = NULL;
-    // Comptime value params Task 2: the resolved callee Variable, captured
-    // whenever check_signature is set below (identifier, struct-method, or
-    // source-package-function call), so the per-argument loop can walk its
-    // func_decl_node (FuncDeclNode) to find each parameter's
-    // is_comptime_param flag. Stays NULL for interface-method calls (no
-    // concrete Variable to resolve to) — comptime params on an interface
-    // method are simply not checked here.
-    Variable* checked_callee = NULL;
-    if (call->function && call->function->type == AST_IDENTIFIER
-        && !skip_variadic_builtin) {
-        IdentifierNode* callee_ident = (IdentifierNode*)call->function;
-        Variable* callee = type_checker_lookup_variable(checker, callee_ident->name);
-        // Function generics Task 6: a call through a generic Variable is
-        // handled ENTIRELY by type_check_generic_call — arity, per-argument
-        // type-checking, inference, and the result type all happen there,
-        // bypassing the fixed-arity check_signature/param_types path below
-        // (which knows nothing about TYPE_PARAM and would either false-reject
-        // every call or, worse, silently pass one through with the wrong
-        // result type). Must come before the `!callee->is_builtin` arm below:
-        // a generic function is never is_builtin, but is also not meant to
-        // fall into the ordinary check_signature path.
-        if (callee && callee->is_generic) {
-            return type_check_generic_call(checker, expr, call, callee,
-                                            callee_ident->name);
-        }
-        // `main()` is the process ENTRY POINT here, not an ordinary function.
-        // Codegen gives it the C entry signature — an i32 return plus
-        // (argc, argv) appended by codegen_append_entry_main_params — so a
-        // Goo-level call emits a 0-argument call to a 2-parameter function and
-        // dies in the LLVM verifier with "Incorrect number of arguments passed
-        // to called function". That is exactly the raw backend noise the
-        // golden-reject harness forbids reaching users.
-        //
-        // Rejected rather than supported, and the divergence is deliberate: Go
-        // permits calling main. Passing dummy argc/argv instead would be WORSE
-        // than the current failure, because the entry prologue re-runs
-        // goo_os_args_init on every call (function_codegen.c), so a recursive
-        // call would silently wipe os.Args — a quiet wrong answer in place of a
-        // loud one. Supporting it properly means emitting the body under a
-        // non-entry symbol and making the C main a thin wrapper; that is the
-        // right fix, and it changes emission for every program, so it is not
-        // worth the blast radius for a construct this rare.
-        if (callee && !callee->is_builtin &&
-            strcmp(callee_ident->name, "main") == 0 &&
-            callee->type && callee->type->kind == TYPE_FUNCTION &&
-            callee->type->data.function.param_count == 0 &&
-            callee->type->data.function.return_type &&
-            callee->type->data.function.return_type->kind == TYPE_VOID) {
-            type_error(checker, expr->pos,
-                "main is the program entry point and cannot be called");
-            return type_checker_get_builtin(checker, TYPE_VOID);
-        }
-        if (callee && !callee->is_builtin) {
-            check_signature = 1;
-            callee_name = callee_ident->name;
-            checked_callee = callee;
-        }
-    } else if (call->function && call->function->type == AST_SELECTOR_EXPR
-               && !skip_variadic_builtin) {
-        // Confirm the selector names a METHOD (receiver spliced into
-        // params[0]), not a struct field that happens to hold a function
-        // value, by re-resolving the mangled method name exactly as the
-        // selector checker does and demanding it yields THIS func_type. This
-        // precision avoids over-rejecting a function-valued field call (which
-        // has no receiver to offset) and skips package functions cleanly.
-        SelectorExprNode* sel = (SelectorExprNode*)call->function;
-        Type* recv_t = sel->expr ? sel->expr->node_type : NULL;
-        if (recv_t) {
-            Type* st = recv_t;
-            if (st->kind == TYPE_POINTER &&
-                st->data.pointer.pointee_type &&
-                st->data.pointer.pointee_type->kind == TYPE_STRUCT) {
-                st = st->data.pointer.pointee_type;
-            }
-            if (st->kind == TYPE_STRUCT) {
-                const char* tn = type_receiver_name(st);
-                if (tn) {
-                    char* mangled = type_method_mangled_name(tn, sel->selector);
-                    // P4.3: st may be a package-owned receiver type whose
-                    // method Variable only lives in that package's exports
-                    // scope (see type_checker_lookup_method's doc comment).
-                    Variable* m = mangled
-                        ? type_checker_lookup_method(checker, st, sel->selector, mangled)
-                        : NULL;
-                    free(mangled);
-                    if (m && m->type == func_type && !m->is_builtin) {
-                        check_signature = 1;
-                        recv_offset = 1;
-                        callee_name = sel->selector;
-                        checked_callee = m;
-                    }
-                }
-            } else if (st->kind == TYPE_INTERFACE) {
-                // Interface method call (P4-4): the method type carries no
-                // receiver, so check args directly (recv_offset = 0).
-                for (InterfaceMethod* im = st->data.interface.methods; im; im = im->next) {
-                    if (im->name && strcmp(im->name, sel->selector) == 0 &&
-                        im->type == func_type) {
-                        check_signature = 1;
-                        recv_offset = 0;
-                        callee_name = sel->selector;
-                        break;
-                    }
-                }
-            } else if (st->kind == TYPE_PACKAGE &&
-                       sel->expr->type == AST_IDENTIFIER) {
-                // Source-compiled package function call (stdlib Phase 1):
-                // `pkg.Fn(args)`. Unlike the hardcoded stdlib shims — whose
-                // markers carry no Package* (or an empty exports scope) and
-                // whose func_type is a param-less stub that must NOT be
-                // arity-checked (else `fmt.Println("x")` would false-reject) —
-                // a source-package export carries a real signature. Without
-                // this branch a `pkg.Fn` selector matches neither the struct-
-                // method nor interface-method case above, so its args slip past
-                // type checking and a width mismatch (int32 arg into an int64
-                // param) reaches the LLVM verifier as invalid IR. Enable
-                // checking only when the selector resolves in the package's
-                // exports scope to THIS func_type (identity) — true for source
-                // exports, false for shim lookups (which are not in exports).
-                // recv_offset=0: package functions carry no spliced receiver.
-                Package* package = type_checker_selector_package(checker, sel);
-                if (package) {
-                    Variable* exp = scope_lookup_variable(
-                        package->exports, sel->selector);
-                    if (exp && exp->type == func_type) {
-                        check_signature = 1;
-                        recv_offset = 0;
-                        callee_name = sel->selector;
-                        checked_callee = exp;
-                    }
-                }
-                // P4.1: no source export matched (true for every shim symbol —
-                // the seeded shim Package carries an empty exports scope, per
-                // the comment above) — fall back to the declarative shim
-                // table. shim_signature_lookup already built func_type's real
-                // param list (see stdlib_package_lookup), so this only needs
-                // to confirm (package, name) names a known shim CALLABLE
-                // before flipping check_signature on; no re-lookup of the
-                // Type itself, and no Variable to record as checked_callee
-                // (shim functions never have comptime params to walk).
-                if (!check_signature && package &&
-                    shim_signature_is_known_call(package->import_path, sel->selector)) {
-                    check_signature = 1;
-                    recv_offset = 0;
-                    callee_name = sel->selector;
-                }
-
-            }
-        }
+    CalleeSignature sig = {0};
+    if (resolve_callee_signature(checker, expr, func_type, &sig, &result)) {
+        return result;
     }
-
-    // Task 3 (spread `f(s...)`): validated BEFORE the per-argument loop
-    // below, which would otherwise misread the spread's slice-typed final
-    // argument against the variadic slot's UNWRAPPED element type (producing
-    // a confusing "cannot use []int as int" instead of the precise
-    // diagnostics here). Go spread rules: the callee must be variadic, and
-    // the call must supply exactly the fixed arguments then one slice — no
-    // extra/missing args. The final argument's element-type match (no
-    // coercion) is checked inside the loop below, at the variadic slot
-    // position, once we know that position is reached exactly once.
-    //
-    // Both checks below are gated on `func_type->data.function.param_types`
-    // (non-NULL), NOT on `check_signature`. check_signature exists to guard
-    // the OLD per-arg diagnostics, whose name-based resolution (re-looking-up
-    // the callee by mangled name/exports scope) can be unreliable for
-    // non-identifier callees. These two spread checks don't need that: they
-    // read param_count/param_types/is_variadic directly off func_type, the
-    // callee EXPRESSION's own static type (already validated TYPE_FUNCTION
-    // above), which is reliable regardless of how the callee resolved — the
-    // unconditional `!callee_is_variadic` check just below is exactly this
-    // pattern. Gating these on check_signature left a call through a
-    // function-valued struct field (e.g. `o.Sum(s...)`, no name-based
-    // resolution match, check_signature stays 0) completely unchecked: a
-    // width/arity mismatch reached call_codegen's spread branch, which passes
-    // the raw {ptr,len,cap} through with no per-element coercion — a latent
-    // heap-OOB read in the callee, and for a missing fixed arg, a silent
-    // codegen failure with zero diagnostic output.
-    if (call->has_spread && !callee_is_variadic) {
-        type_error(checker, expr->pos,
-                   "spread argument requires a variadic function");
+    if (!check_parameter_list(checker, expr, func_type, &sig, comptime_first_check)) {
         return NULL;
     }
-    if (call->has_spread && func_type->data.function.param_types) {
-        size_t arg_total = 0;
-        for (ASTNode* a = call->args; a; a = a->next) arg_total++;
-        size_t declared_total = func_type->data.function.param_count - recv_offset;
-        if (arg_total != declared_total) {
-            type_error(checker, expr->pos,
-                "spread call must supply exactly the fixed arguments then one slice (want %zu args, got %zu)",
-                declared_total, arg_total);
-            return NULL;
-        }
-    }
-
-    // Check arguments
-    ASTNode* arg = call->args;
-    size_t arg_count = 0;
-    size_t param_count = func_type->data.function.param_count;
-    Type** param_types = func_type->data.function.param_types;
-    while (arg) {
-        Type* arg_type = type_check_expression(checker, arg);
-        if (!arg_type) return NULL;
-
-        if (arg_type->kind == TYPE_VOID) {
-            type_error(checker, arg->pos, "used as value");
-            return NULL;
-        }
-
-        // P2.8 FIX F1 (cascade-suppression completeness): an argument bound
-        // to a previously failed declaration (see
-        // register_declared_names_after_failure) must not spawn a SECOND
-        // diagnostic here. Mirrors the return-statement guard's placement
-        // (type_checker.c) and the binary-op choke point's (this file,
-        // type_check_binary_expr) — skip every check below for this
-        // argument (comptime-function-value, comptime-param capture, and
-        // the type-compatibility comparisons that stringify arg_type) and
-        // move on to the next one.
-        if (type_is_poison(arg_type)) {
-            arg_count++;
-            arg = arg->next;
-            continue;
-        }
-
-        // Fix 2 (comptime-param functions are not first-class values):
-        // `takesFunc(fill)` would capture fill's VALUE into takesFunc's
-        // func-typed parameter — a Variable with no func_decl_node on the
-        // other side, the same bypass the var-decl/assignment/return guards
-        // close, for the argument-passing channel. `arg` here is a VALUE
-        // argument, never the callee itself (call->function is checked
-        // separately, above this loop), so this cannot false-reject a direct
-        // call's callee.
-        if (!reject_comptime_function_value(checker, arg, arg_type, arg->pos,
-                                            "passed as an argument")) {
-            return NULL;
-        }
-
-        // Comptime value params Task 2: a `comptime name T` parameter demands
-        // a compile-time-constant argument — evaluate it through the
-        // comptime engine and require an int result. Independent of (and
-        // checked before) the type-compatibility logic below: this is a
-        // constness requirement, not a type mismatch, so it gets its own
-        // diagnostic rather than falling through to "cannot use T as U".
-        // Only reachable when checked_callee's real FuncDeclNode is known
-        // (identifier/struct-method/source-package calls); an interface
-        // method call has no concrete Variable to resolve is_comptime_param
-        // from and is not checked here.
-        //
-        // Fix round 1 (finding 4): gated on comptime_first_check — on a
-        // codegen-phase RE-invocation of this function over the same node,
-        // the values were already validated and captured by the first pass;
-        // re-appending would duplicate them, and re-EVALUATING can even
-        // false-fail (defer's re-emission path rewrites argument nodes to
-        // synthetic identifiers the comptime engine can't evaluate).
-        if (comptime_first_check &&
-            checked_callee && checked_callee->func_decl_node &&
-            checked_callee->func_decl_node->type == AST_FUNC_DECL) {
-            VarDeclNode* param_vd = func_decl_param_at(
-                (FuncDeclNode*)checked_callee->func_decl_node, arg_count + recv_offset);
-            if (param_vd && param_vd->is_comptime_param) {
-                // Extracted (sub-project 2) into type_check_capture_comptime_arg,
-                // shared with type_check_generic_call's per-arg loop — see its
-                // doc comment above for the two-tier fold and the ownership/
-                // error-path contract. Behavior here is unchanged: on failure
-                // the helper has already emitted the diagnostic and reset
-                // call->comptime_value_args to (NULL,0).
-                if (!type_check_capture_comptime_arg(checker, call, arg, param_vd))
-                    return NULL;
-            }
-        }
-
-        // Argument type compatibility: position-named so the diagnostic
-        // points at the offending argument rather than the LLVM verifier.
-        // For methods, recv_offset=1 skips the spliced receiver in params[0].
-        //
-        // Task 2 (variadic): once the argument index reaches the variadic
-        // param's position (param_count - 1 — the LAST entry, guaranteed by
-        // declare_function_signature's "must be final" check), every
-        // remaining trailing argument checks/adapts against that param's
-        // ELEMENT type instead of indexing further into param_types (which
-        // has no per-arg entries beyond the slice itself). This is what lets
-        // `small(300)` into `func small(bs ...int8)` hit the same
-        // untyped_const_is_int_rooted/untyped_const_adapt_int path below that
-        // "constant 300 overflows int8" already comes from for non-variadic
-        // narrow params.
-        Type* param_type = NULL;
-        // Reachable when check_signature is true (unchanged from before), OR
-        // when call->has_spread is true regardless of check_signature — the
-        // has_spread branch below (Task 3's strict element-identity check)
-        // must run for a spread call through an unresolved-name callee (e.g.
-        // a function-valued struct field) too; see the comment above the
-        // pre-loop spread checks for why that's safe to trust off func_type
-        // alone. The fixed-position sub-branch immediately below still
-        // requires check_signature itself before indexing param_types — it
-        // is the OLD per-arg diagnostic and stays exactly as reliable/
-        // unreliable as before.
-        if ((check_signature || call->has_spread) && param_types && callee_is_variadic && param_count > 0) {
-            size_t last_idx = param_count - 1;
-            if ((arg_count + recv_offset) < last_idx) {
-                if (check_signature) {
-                    param_type = param_types[arg_count + recv_offset];
-                }
-            } else if (call->has_spread) {
-                // Task 3: the variadic slot's sole argument IS the spread
-                // operand ([]E), not a single element — compare the WHOLE
-                // slice type's element against the variadic slot's element
-                // with strict identity (type_equals, no coercion: Go
-                // requires E to match exactly, unlike the per-element path's
-                // type_compatible below which would let []int32 slip into
-                // ...int64). The pre-loop arg-count check above guarantees
-                // this position is reached exactly once, by the final arg.
-                Type* slice_t = param_types[last_idx];
-                Type* elem_want = (slice_t && slice_t->kind == TYPE_SLICE)
-                    ? slice_t->data.slice.element_type : NULL;
-                if (arg_type->kind != TYPE_SLICE || !elem_want ||
-                    !type_equals(arg_type->data.slice.element_type, elem_want)) {
-                    type_error(checker, arg->pos,
-                               "cannot spread %s into variadic parameter ...%s",
-                               type_to_string(arg_type),
-                               elem_want ? type_to_string(elem_want) : "?");
-                    return NULL;
-                }
-                arg_count++;
-                arg = arg->next;
-                continue;
-            } else {
-                Type* slice_t = param_types[last_idx];
-                param_type = (slice_t && slice_t->kind == TYPE_SLICE)
-                    ? slice_t->data.slice.element_type : NULL;
-            }
-        } else if (check_signature && (arg_count + recv_offset) < param_count && param_types) {
-            param_type = param_types[arg_count + recv_offset];
-        }
-        if (param_type) {
-            // Narrow integer-literal adaptation: an untyped integer literal
-            // adapts to an integer parameter's type (Go's untyped-constant rule,
-            // restricted to literals). Retype the literal node so codegen emits
-            // it at the parameter's width and signedness (see the node_type-
-            // honoring path in codegen_generate_literal); the width guard below
-            // then sees matching types. This is what lets `RotateLeft64(1, 4)`
-            // pass `1` to a uint64 parameter.
-            if (arg && param_type && type_is_integer(param_type) &&
-                untyped_const_is_int_rooted(checker, arg, 0)) { // for_float_context=0: integer param, shifts and /,% stay valid
-                if (!untyped_const_adapt_int(checker, arg, param_type, 0, 1)) return NULL;
-                arg_type = param_type;
-            } else {
-                arg_type = untyped_const_to_float(checker, arg, arg_type, param_type);
-                if (!arg_type) { return NULL; }
-            }
-
-            // type_compatible() no longer permits ANY numeric->numeric pair —
-            // it now rejects float->int specifically (T3's asymmetric fix for
-            // the silent bit-store), while still permitting int<->int width
-            // mismatches and int->float. call_codegen's user-call arg loop
-            // (T4) now coerces a numeric argument to the callee's declared
-            // parameter width/signedness before the call, so a mismatch that
-            // slips past this checker (check_signature false above, e.g. a
-            // call through a function-valued struct field) no longer crashes
-            // the LLVM verifier. That codegen coercion doesn't relax THIS
-            // diagnostic, though: for a call we CAN verify by signature
-            // identity (check_signature true, this block), a clean type error
-            // beats silently reinterpreting bits at a different width. Reject
-            // those here, mirroring P2-1's return guard. (An integer LITERAL
-            // is exempt — it was just adapted to the parameter type above,
-            // and codegen emits it at that width.)
-            if (param_type && type_is_numeric(arg_type) && type_is_numeric(param_type)) {
-                int same_kind  = (type_is_float(arg_type) == type_is_float(param_type));
-                int same_width = (type_size(arg_type) == type_size(param_type));
-                // Arc 10 (o) rider: a SAME-width, differently-SIGNED pair
-                // (uint64 const into an int64 param) slid past this guard
-                // untouched and bit-reinterpreted — enter the gate for the
-                // sign mismatch too, so a foldable constant is judged by
-                // the shared core; a non-constant (fit == 0) sign-only
-                // mismatch keeps the pre-existing acceptance (the plain-var
-                // laxness wall) rather than becoming a new rejection.
-                int sign_differs = type_is_integer(arg_type) &&
-                                   type_is_integer(param_type) &&
-                                   type_is_signed(arg_type) !=
-                                       type_is_signed(param_type);
-                if (!same_kind || !same_width || sign_differs) {
-                    // Arc 10 (o): a const-IDENT-bearing constant argument is
-                    // representable, not a width mismatch — `f(K)` with
-                    // K = 5 into an int8 parameter must be accepted (Go),
-                    // and K = 300 must reject as overflow, not as "cannot
-                    // use int64 as int8". Literal-rooted shapes never reach
-                    // here (adapted above, so same_kind/same_width hold);
-                    // this leg sees only ident-bearing constants and
-                    // non-constants. Fit (1): accept — call_codegen's arg
-                    // loop (T4) coerces the value to the declared parameter
-                    // width, exact for a representable constant. Reject
-                    // (-1): the shared core already emitted the overflow
-                    // diagnostic. Not applicable (0): plain variables keep
-                    // this clean width mismatch.
-                    int fit = type_is_integer(param_type)
-                              ? untyped_const_check_int_fits(checker, arg, param_type)
-                              : 0;
-                    if (fit == 0 && !same_width && type_is_integer(param_type)) {
-                        fit = untyped_const_adapt_named_shift(checker, arg, param_type);
-                    }
-                    if (fit < 0) return NULL;
-                    if (fit > 0) {
-                        arg_type = param_type;
-                    } else if (!same_kind || !same_width) {
-                        type_error(checker, arg->pos,
-                                   "argument %zu: cannot use %s as %s",
-                                   arg_count + 1,
-                                   type_to_string(arg_type), type_to_string(param_type));
-                        return NULL;
-                    }
-                    // fit == 0 with same kind and width (sign-only
-                    // mismatch, non-constant): pre-existing acceptance.
-                }
-            }
-
-            // Interface parameter (P4-3/P4-5): a concrete implementer, or an
-            // interface with the same methods or more, may be passed where an
-            // interface is expected. Check satisfaction here so
-            // `f(Sq{})` into `func f(s Shape)` is accepted; codegen boxes it.
-            //
-            // F3 fix: this call-arg site duplicates check_interface_assign's
-            // logic inline (to keep the "argument %zu:" message prefix)
-            // rather than calling it, so it needs its own copy of the same
-            // bare-nil short-circuit: `take(nil)` must not be routed into
-            // type_interface_satisfied as if nil were a concrete type.
-            if (param_type && param_type->kind == TYPE_INTERFACE &&
-                arg_type && arg_type->kind == TYPE_UNKNOWN) {
-                // accepted: nil is Go's sixth nilable kind for interfaces —
-                // codegen_interface_box already boxes a TYPE_UNKNOWN concrete
-                // to the zero {NULL,NULL} interface value.
-            } else if (param_type && param_type->kind == TYPE_INTERFACE && arg_type) {
-                const char* method = NULL;
-                const char* reason = NULL;
-                if (!type_interface_satisfied(checker, param_type, arg_type,
-                                              &method, &reason)) {
-                    if (reason && strcmp(reason, "comptime") == 0) {
-                        report_comptime_method_not_satisfied(checker, arg->pos, method);
-                        return NULL;
-                    }
-                    const char* iname = param_type->data.interface.name
-                                            ? param_type->data.interface.name : "interface";
-                    const char* cname = type_receiver_name(arg_type);
-                    type_error(checker, arg->pos,
-                               "argument %zu: %s does not implement %s (%s method %s)",
-                               arg_count + 1, cname ? cname : type_to_string(arg_type),
-                               iname, reason ? reason : "missing", method ? method : "?");
-                    return NULL;
-                }
-            } else if (param_type && !type_compatible(arg_type, param_type)) {
-                // Fix round 6 (M-r5a): a comptime-length array ARGUMENT
-                // (`sum4(a)` with a: [n]int into a [4]int param) — the
-                // template-time length here is the placeholder, so the
-                // length comparison is meaningless until instance time.
-                // Same deferral as assignment (type_check_assignment_op,
-                // fix round 5): element types must still match now; the
-                // call codegen's argument loop enforces the real
-                // per-instance lengths (instance-named rejection on a
-                // genuine mismatch). Ordinary array arguments reject here
-                // exactly as before.
-                int comptime_len_deferred =
-                    arg_type && arg_type->kind == TYPE_ARRAY &&
-                    param_type->kind == TYPE_ARRAY &&
-                    (arg_type->data.array.comptime_length ||
-                     param_type->data.array.comptime_length) &&
-                    type_equals(arg_type->data.array.element_type,
-                                param_type->data.array.element_type);
-                if (!comptime_len_deferred) {
-                    type_error(checker, arg->pos,
-                               "argument %zu: cannot use %s as %s",
-                               arg_count + 1,
-                               type_to_string(arg_type), type_to_string(param_type));
-                    return NULL;
-                }
-            }
-        }
-
-        arg_count++;
-        arg = arg->next;
-    }
-
-    // Argument count against the declared parameter list (minus the spliced
-    // receiver for methods: param_count >= 1 whenever recv_offset == 1, so the
-    // subtraction never underflows).
-    if (check_signature) {
-        size_t declared = param_count - recv_offset;
-        if (callee_is_variadic) {
-            // The variadic param itself (declared's last slot) has no fixed
-            // arity — zero or more trailing args pack into it (`sum()` is
-            // valid: an empty slice). Only the FIXED prefix before it is
-            // required. declared >= 1 normally holds (a variadic signature
-            // carries at least the slice param), but the shim table's
-            // zero-fixed-param variadic rows (fmt.Println family) encode
-            // param_types=NULL/param_count=0 and rely on the
-            // skip_variadic_builtin path never reaching here — an implicit
-            // coupling (P4.1 review). Guard the subtraction so a future
-            // table row that breaks that coupling degrades to min_args=0
-            // instead of a size_t underflow that requires SIZE_MAX args.
-            size_t min_args = declared > 0 ? declared - 1 : 0;
-            if (arg_count < min_args) {
-                type_error(checker, expr->pos,
-                           "call to %s: not enough arguments (have %zu, want at least %zu)",
-                           callee_name, arg_count, min_args);
-                return NULL;
-            }
-        } else if (arg_count != declared) {
-            type_error(checker, expr->pos,
-                       "call to %s: wrong number of arguments (have %zu, want %zu)",
-                       callee_name, arg_count, declared);
-            return NULL;
-        }
-    }
-
-    // Comptime value params Task 3: record this call site as a
-    // monomorphization seed once every argument (including each comptime
-    // one, above) has validated — mirrors type_check_record_instantiation's
-    // generic-axis recording (type_check_generic_call) but keyed on int64_t
-    // comptime VALUES instead of concrete Types. Two callee shapes reach here
-    // with comptime values: a plain identifier callee (a local comptime-param
-    // function) and — since the P6 M1 wall lift — a package-function SELECTOR
-    // (`pkg.Fill(4, ...)`), whose checked_callee is the surviving export copy.
-    // A struct-method selector never does (declare_function_signature rejects
-    // comptime params on methods), and an interface-method call has a NULL
-    // checked_callee — so gating on checked_callee alone (rather than the
-    // callee's AST shape) is exact. Gated on comptime_first_check so a
-    // codegen-phase re-invocation doesn't append duplicate seeds after the
-    // monomorphizer already ran (see the entry-reset comment at the top of
-    // this function).
-    if (comptime_first_check &&
-        call->comptime_value_arg_count > 0 && call->function && checked_callee) {
-        // P6 M1 (comptime-wall lift, front (b)): reject a SAME-package INTERNAL
-        // comptime call. Its bare-name callee is the package's own Variable, which
-        // has no owner_pkg, so the instance would get the symbol and the names of
-        // a function of main. A cross-package `pkg.Fill(...)` call binds the EXPORT
-        // COPY (owner_pkg set), and a call of main has current_package == NULL.
-        if (checker->current_package && !checked_callee->owner_pkg) {
-            type_error(checker, expr->pos,
-                "comptime call to '%s' from within a package is not yet supported",
-                callee_name ? callee_name : "?");
-            return NULL;
-        }
-        int64_t* rec_values = malloc(call->comptime_value_arg_count * sizeof(int64_t));
-        if (!rec_values) {
-            // Fix round 1 (finding 5): a silent skip here would surface much
-            // later as an undefined-symbol failure at the (never-stamped)
-            // instance's call site — fail loudly at the point of the actual
-            // problem instead, mirroring the capture-site realloc error above.
-            type_error(checker, expr->pos,
-                "out of memory recording comptime instantiation of '%s'",
-                callee_name ? callee_name : "?");
-            return NULL;
-        }
-        memcpy(rec_values, call->comptime_value_args,
-               call->comptime_value_arg_count * sizeof(int64_t));
-        type_check_record_comptime_instantiation(checker, checked_callee,
-            rec_values, call->comptime_value_arg_count, expr);
+    if (comptime_first_check && !record_comptime_call(checker, call, expr, &sig)) {
+        return NULL;
     }
 
     expr->node_type = func_type->data.function.return_type;
