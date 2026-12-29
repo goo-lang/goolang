@@ -4949,7 +4949,12 @@ static int codegen_emit_fmt_value(CodeGenerator* codegen, TypeChecker* checker,
         codegen_error(codegen, pos, "goo_print function not found in module");
         return 0;
     }
-    const FmtPrint p = { codegen, checker, pos, depth, print_func };
+    FmtPrint p;
+    p.codegen = codegen;
+    p.checker = checker;
+    p.pos = pos;
+    p.depth = depth;
+    p.print_func = print_func;
 
     // A value with `String() string` prints through that method (Go's
     // Stringer rule). A caller passes stringer_ok = 0 for an unexported struct

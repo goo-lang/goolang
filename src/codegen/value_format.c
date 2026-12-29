@@ -400,7 +400,13 @@ LLVMValueRef codegen_build_fmt_value_string(CodeGenerator* codegen, TypeChecker*
         return NULL;
     }
     LLVMTypeRef string_llvm = codegen_get_basic_type(codegen, TYPE_STRING);
-    const FmtBuild f = { codegen, checker, pos, depth, concat_fn, string_llvm };
+    FmtBuild f;
+    f.codegen = codegen;
+    f.checker = checker;
+    f.pos = pos;
+    f.depth = depth;
+    f.concat_fn = concat_fn;
+    f.string_llvm = string_llvm;
 
     // Recursion cap (REQUIRED, see codegen_emit_fmt_value's doc comment
     // in call_codegen.c for why): mirrors that cap exactly so Sprintf agrees with
