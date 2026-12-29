@@ -31,7 +31,7 @@
 
 #define CI_SIGN_BIT 0x8000000000000000ULL
 
-static GooConstInt ci_make(uint64_t bits, int sign) {
+GooConstInt const_int_make(uint64_t bits, int sign) {
     GooConstInt c = { bits, sign };
     return c;
 }
@@ -41,7 +41,7 @@ static uint64_t ci_negate_bits(uint64_t v) {
     return ~v + 1ULL;
 }
 
-static bool ci_known(GooConstInt a) {
+bool const_int_known(GooConstInt a) {
     return a.sign != GOO_CONST_SIGN_UNKNOWN;
 }
 
@@ -62,33 +62,33 @@ static uint64_t ci_mag(GooConstInt a) {
 // past 2^63, gives UNKNOWN with the supplied modular bits.
 static GooConstInt ci_pack(bool neg, uint64_t mag, bool overflow, uint64_t modular) {
     if (overflow) {
-        return ci_make(modular, GOO_CONST_SIGN_UNKNOWN);
+        return const_int_make(modular, GOO_CONST_SIGN_UNKNOWN);
     }
     if (!neg || mag == 0U) {
-        return ci_make(mag, GOO_CONST_NONNEG);
+        return const_int_make(mag, GOO_CONST_NONNEG);
     }
     if (mag <= CI_SIGN_BIT) {
-        return ci_make(ci_negate_bits(mag), GOO_CONST_NEG);
+        return const_int_make(ci_negate_bits(mag), GOO_CONST_NEG);
     }
-    return ci_make(modular, GOO_CONST_SIGN_UNKNOWN);
+    return const_int_make(modular, GOO_CONST_SIGN_UNKNOWN);
 }
 
 // Finish a bitwise result. `ext` is the value of every bit above bit 63 in
 // infinite two's complement: true for a negative value, false otherwise.
 static GooConstInt ci_from_bits_ext(uint64_t bits, bool ext) {
     if (!ext) {
-        return ci_make(bits, GOO_CONST_NONNEG);
+        return const_int_make(bits, GOO_CONST_NONNEG);
     }
     if ((bits & CI_SIGN_BIT) != 0U) {
-        return ci_make(bits, GOO_CONST_NEG);
+        return const_int_make(bits, GOO_CONST_NEG);
     }
-    return ci_make(bits, GOO_CONST_SIGN_UNKNOWN);
+    return const_int_make(bits, GOO_CONST_SIGN_UNKNOWN);
 }
 
 static GooConstInt ci_addsub(GooConstInt a, GooConstInt b, bool is_sub) {
     uint64_t modular = is_sub ? a.bits - b.bits : a.bits + b.bits;
-    if (!ci_known(a) || !ci_known(b)) {
-        return ci_make(modular, GOO_CONST_SIGN_UNKNOWN);
+    if (!const_int_known(a) || !const_int_known(b)) {
+        return const_int_make(modular, GOO_CONST_SIGN_UNKNOWN);
     }
     bool an = ci_is_neg(a);
     bool bn = ci_is_neg(b) != is_sub;
@@ -106,8 +106,8 @@ static GooConstInt ci_addsub(GooConstInt a, GooConstInt b, bool is_sub) {
 
 static GooConstInt ci_mul(GooConstInt a, GooConstInt b) {
     uint64_t modular = a.bits * b.bits;
-    if (!ci_known(a) || !ci_known(b)) {
-        return ci_make(modular, GOO_CONST_SIGN_UNKNOWN);
+    if (!const_int_known(a) || !const_int_known(b)) {
+        return const_int_make(modular, GOO_CONST_SIGN_UNKNOWN);
     }
     uint64_t am = ci_mag(a);
     uint64_t bm = ci_mag(b);
@@ -118,7 +118,7 @@ static GooConstInt ci_mul(GooConstInt a, GooConstInt b) {
 // Division and remainder: a zero divisor, or an operand of unknown sign
 // (whose true value is lost), fails the fold.
 static bool ci_divmod(GooConstInt a, GooConstInt b, bool is_mod, GooConstInt* out) {
-    if (!ci_known(a) || !ci_known(b)) {
+    if (!const_int_known(a) || !const_int_known(b)) {
         return false;
     }
     uint64_t am = ci_mag(a);
@@ -140,17 +140,17 @@ static bool ci_shift_count_ok(GooConstInt r) {
     if (ci_is_neg(r)) {
         return false;
     }
-    return ci_known(r) || (int64_t)r.bits >= 0;
+    return const_int_known(r) || (int64_t)r.bits >= 0;
 }
 
 static GooConstInt ci_lshift(GooConstInt l, GooConstInt r) {
     uint64_t modular = (r.bits >= 64U) ? 0U : (l.bits << r.bits);
-    if (!ci_known(l) || !ci_known(r)) {
-        return ci_make(modular, GOO_CONST_SIGN_UNKNOWN);
+    if (!const_int_known(l) || !const_int_known(r)) {
+        return const_int_make(modular, GOO_CONST_SIGN_UNKNOWN);
     }
     uint64_t lm = ci_mag(l);
     if (lm == 0U) {
-        return ci_make(0U, GOO_CONST_NONNEG);
+        return const_int_make(0U, GOO_CONST_NONNEG);
     }
     bool overflow = r.bits >= 64U || (r.bits > 0U && (lm >> (64U - r.bits)) != 0U);
     uint64_t mag = overflow ? 0U : (lm << r.bits);
@@ -158,12 +158,12 @@ static GooConstInt ci_lshift(GooConstInt l, GooConstInt r) {
 }
 
 static bool ci_rshift(GooConstInt l, GooConstInt r, GooConstInt* out) {
-    if (!ci_known(l) || !ci_known(r)) {
+    if (!const_int_known(l) || !const_int_known(r)) {
         return false;
     }
     uint64_t lm = ci_mag(l);
     if (!ci_is_neg(l)) {
-        *out = ci_make(r.bits >= 64U ? 0U : lm >> r.bits, GOO_CONST_NONNEG);
+        *out = const_int_make(r.bits >= 64U ? 0U : lm >> r.bits, GOO_CONST_NONNEG);
         return true;
     }
     // Arithmetic shift rounds toward minus infinity: -(((m-1) >> r) + 1).
@@ -174,8 +174,8 @@ static bool ci_rshift(GooConstInt l, GooConstInt r, GooConstInt* out) {
 
 // Compare two values; falls back to the old signed-int64 reading of the raw
 // bits when a sign is unknown.
-static bool ci_less(GooConstInt a, GooConstInt b) {
-    if (!ci_known(a) || !ci_known(b)) {
+bool const_int_less(GooConstInt a, GooConstInt b) {
+    if (!const_int_known(a) || !const_int_known(b)) {
         return (int64_t)a.bits < (int64_t)b.bits;
     }
     bool an = ci_is_neg(a);
@@ -188,13 +188,13 @@ static bool ci_less(GooConstInt a, GooConstInt b) {
     return an ? (am > bm) : (am < bm);
 }
 
-static bool ci_fold_unary(int op, GooConstInt v, GooConstInt* out) {
+bool const_int_unary(int op, GooConstInt v, GooConstInt* out) {
     switch (op) {
         case TOKEN_MINUS:
-            if (ci_known(v)) {
+            if (const_int_known(v)) {
                 *out = ci_pack(!ci_is_neg(v), ci_mag(v), false, ci_negate_bits(v.bits));
             } else {
-                *out = ci_make(ci_negate_bits(v.bits), GOO_CONST_SIGN_UNKNOWN);
+                *out = const_int_make(ci_negate_bits(v.bits), GOO_CONST_SIGN_UNKNOWN);
             }
             return true;
         case TOKEN_PLUS:
@@ -202,10 +202,10 @@ static bool ci_fold_unary(int op, GooConstInt v, GooConstInt* out) {
             return true;
         case TOKEN_BIT_XOR: // ^x complement
         case TOKEN_BIT_NOT: // ~x
-            if (ci_known(v)) {
+            if (const_int_known(v)) {
                 *out = ci_from_bits_ext(~v.bits, !ci_is_neg(v));
             } else {
-                *out = ci_make(~v.bits, GOO_CONST_SIGN_UNKNOWN);
+                *out = const_int_make(~v.bits, GOO_CONST_SIGN_UNKNOWN);
             }
             return true;
         default:
@@ -238,15 +238,15 @@ static bool ci_fold_bitwise(int op, GooConstInt l, GooConstInt r, GooConstInt* o
         default:
             return false;
     }
-    if (ci_known(l) && ci_known(r)) {
+    if (const_int_known(l) && const_int_known(r)) {
         *out = ci_from_bits_ext(bits, ext);
     } else {
-        *out = ci_make(bits, GOO_CONST_SIGN_UNKNOWN);
+        *out = const_int_make(bits, GOO_CONST_SIGN_UNKNOWN);
     }
     return true;
 }
 
-static bool ci_apply_binary(int op, GooConstInt l, GooConstInt r, GooConstInt* out) {
+bool const_int_binary(int op, GooConstInt l, GooConstInt r, GooConstInt* out) {
     switch (op) {
         case TOKEN_PLUS:
             *out = ci_addsub(l, r, false);
@@ -279,7 +279,7 @@ static bool ci_fold(TypeChecker* checker, ASTNode* expr, GooConstInt* out);
 static bool ci_fold_binary(TypeChecker* checker, BinaryExprNode* b, GooConstInt* out) {
     GooConstInt l;
     GooConstInt r;
-    return ci_fold(checker, b->left, &l) && ci_fold(checker, b->right, &r) && ci_apply_binary(b->operator, l, r, out);
+    return ci_fold(checker, b->left, &l) && ci_fold(checker, b->right, &r) && const_int_binary(b->operator, l, r, out);
 }
 
 // min(a, b, ...) / max(a, b, ...) (Go 1.21): a call to the builtin, never a
@@ -309,8 +309,8 @@ static bool ci_fold_minmax(TypeChecker* checker, CallExprNode* call, GooConstInt
         if (!ci_fold(checker, a, &v)) {
             return false;
         }
-        bool take = is_min ? ci_less(v, acc) : ci_less(acc, v);
-        bool known = ci_known(acc) && ci_known(v);
+        bool take = is_min ? const_int_less(v, acc) : const_int_less(acc, v);
+        bool known = const_int_known(acc) && const_int_known(v);
         if (take) {
             acc = v;
         }
@@ -346,7 +346,7 @@ static bool ci_fold(TypeChecker* checker, ASTNode* expr, GooConstInt* out) {
                 return false;
             }
             // A literal past 2^64 saturates to MaxUint64, as before.
-            *out = ci_make(strtoull(lit->value, NULL, 0), GOO_CONST_NONNEG);
+            *out = const_int_make(strtoull(lit->value, NULL, 0), GOO_CONST_NONNEG);
             return true;
         }
         case AST_IDENTIFIER: {
@@ -362,7 +362,7 @@ static bool ci_fold(TypeChecker* checker, ASTNode* expr, GooConstInt* out) {
             if (var->type && type_is_float(var->type)) {
                 return false;
             }
-            *out = ci_make(var->const_int_value, var->const_int_sign);
+            *out = const_int_make(var->const_int_value, var->const_int_sign);
             return true;
         }
         case AST_SELECTOR_EXPR: {
@@ -370,13 +370,13 @@ static bool ci_fold(TypeChecker* checker, ASTNode* expr, GooConstInt* out) {
             if (!exp || !exp->has_const_int_value) {
                 return false;
             }
-            *out = ci_make(exp->const_int_value, exp->const_int_sign);
+            *out = const_int_make(exp->const_int_value, exp->const_int_sign);
             return true;
         }
         case AST_UNARY_EXPR: {
             UnaryExprNode* u = (UnaryExprNode*)expr;
             GooConstInt v;
-            return ci_fold(checker, u->operand, &v) && ci_fold_unary(u->operator, v, out);
+            return ci_fold(checker, u->operand, &v) && const_int_unary(u->operator, v, out);
         }
         case AST_BINARY_EXPR:
             return ci_fold_binary(checker, (BinaryExprNode*)expr, out);
@@ -763,14 +763,14 @@ static UntypedConst untyped_unary(int op, UntypedConst v) {
         }
     }
     GooConstInt value = UNTYPED_NOTHING.integer;
-    const bool folded = v.kind == GOO_UNTYPED_INT && ci_fold_unary(op, v.integer, &value);
+    const bool folded = v.kind == GOO_UNTYPED_INT && const_int_unary(op, v.integer, &value);
     return untyped_of_int(folded, value);
 }
 
 static UntypedConst untyped_binary(int op, UntypedConst l, UntypedConst r) {
     if (l.kind == GOO_UNTYPED_INT && r.kind == GOO_UNTYPED_INT) {
         GooConstInt value = UNTYPED_NOTHING.integer;
-        const bool folded = ci_apply_binary(op, l.integer, r.integer, &value);
+        const bool folded = const_int_binary(op, l.integer, r.integer, &value);
         return untyped_of_int(folded, value);
     }
     const double a = untyped_as_float(l);
