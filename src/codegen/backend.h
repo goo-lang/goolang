@@ -3,6 +3,8 @@
 #ifndef BACKEND_H
 #define BACKEND_H
 
+#include <stdbool.h>
+
 #include "codegen.h"
 
 // Target configuration
@@ -18,9 +20,13 @@ int codegen_optimize(CodeGenerator* codegen, int level);
 int codegen_verify_module(CodeGenerator* codegen);
 
 int codegen_emit_llvm_ir(CodeGenerator* codegen, const char* filename);
+// Remove the functions and variables that nothing outside the module can reach. False: LLVM
+// refused, and there is a diagnostic.
+bool codegen_remove_unused(CodeGenerator* codegen);
 // Write the module as an object file. With --target, a symbol outside the contract of
 // freestanding.h is an error, and then no file is written.
 int codegen_emit_object_file(CodeGenerator* codegen, const char* filename);
+// It removes the unused functions from the module first.
 int codegen_emit_executable(CodeGenerator* codegen, const char* filename);
 
 #endif

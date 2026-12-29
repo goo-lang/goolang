@@ -4,7 +4,6 @@
 #include "src/codegen/backend.h"
 #include "src/codegen/extern_symbols.h"
 
-#include <llvm-c/Transforms/PassBuilder.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -296,26 +295,13 @@ static void set_attributes(CodeGenerator* codegen, LLVMValueRef function) {
     }
 }
 
-// Without this, an unused function of an imported package brings its symbols along.
-static bool remove_unused(CodeGenerator* codegen) {
-    LLVMPassBuilderOptionsRef options = LLVMCreatePassBuilderOptions();
-    LLVMErrorRef error = LLVMRunPasses(codegen->module, "globaldce", NULL, options);
-    LLVMDisposePassBuilderOptions(options);
-    if (error) {
-        char* message = LLVMGetErrorMessage(error);
-        codegen_error(codegen, (Position){0}, "cannot remove the unused functions: %s", message);
-        LLVMDisposeErrorMessage(message);
-        return false;
-    }
-    return true;
-}
-
 bool freestanding_prepare(CodeGenerator* codegen, TypeChecker* checker, ASTNode* const* files, size_t file_count) {
     if (!check_names(codegen, files, file_count)) {
         return false;
     }
     set_linkage(codegen, checker, files, file_count);
-    if (!remove_unused(codegen)) {
+    // Without this, an unused function of an imported package brings its symbols along.
+    if (!codegen_remove_unused(codegen)) {
         return false;
     }
     for (LLVMValueRef f = LLVMGetFirstFunction(codegen->module); f; f = LLVMGetNextFunction(f)) {
