@@ -1,14 +1,8 @@
-// V2-bootstrap-pilot: a Goo program that emits LLVM IR for a
-// hello-world program. Build with bin/goo-ccomp (the CompCert-
-// built compiler), pipe its stdout to a .ll file, then clang
-// assembles + links into a working binary that prints
-// "hello from tinygoo v2".
+// tinygoo_v2: a Goo program that emits the LLVM IR of a hello-world program.
+// Send its output to a .ll file. clang then makes a program from that file,
+// which prints "hello from tinygoo v2".
 //
-// This is the smallest meaningful self-host artifact: a Goo program,
-// built via CompCert, generating valid LLVM IR that an external
-// toolchain turns into a runnable binary. It's not a real compiler —
-// it ignores stdin and always emits the same hard-coded IR — but
-// it proves the chain Goo→ccomp-built→IR-emitter→clang→working binary.
+// It is not a compiler: it ignores stdin and always emits the same IR.
 //
 // IR uses [N x i8] byte-array form instead of c"..." string form
 // because goolang's string lexer doesn't unescape \" into a literal

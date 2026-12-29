@@ -10,12 +10,12 @@
 // type_check_switch_stmt (type_checker.c): an untyped-int-constant case
 // expression now unifies with the tag's type, gated by the same
 // representability rule Task 1 added for `return` (see that fix's
-// int_const_fits_expected).
+// const_range_int_fits).
 //
 // Second shape: a tagged switch on an int8 tag, with case constants that
 // fit (including a negative one) — the SAME width-unification path, at a
 // narrower width than rune/int32, and exercising a negative literal case
-// (is_negated_int_const_expr's shape) alongside positive ones.
+// (const_range_is_negated's shape) alongside positive ones.
 package main
 
 import "fmt"

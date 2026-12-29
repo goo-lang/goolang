@@ -3261,7 +3261,7 @@ literal:
            corrupted any literal needing more precision — 1e70 > 1e69
            computed false. Over-range literals still arrive here as inf
            (lexer atof saturation) and format as "inf"/"-inf"; the checker's
-           finiteness rejection (float64_is_finite) owns that case. */
+           finiteness rejection (const_range_is_finite) owns that case. */
         char float_str[32];
         for (int prec = 15; prec <= 17; prec++) {
             snprintf(float_str, sizeof(float_str), "%.*g", prec, $1);

@@ -5,6 +5,7 @@
 #include "qir_ownership.h"
 #include "ownership_checker.h"
 #include "diagnostic.h"
+#include "src/types/const_fold.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

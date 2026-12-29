@@ -831,7 +831,7 @@ static int src_append(char** buf, size_t* len, size_t* cap, const char* s) {
 }
 
 // Operator spellings. Deliberately covers exactly the operators
-// goo_fold_const_int (expression_helpers.c) can fold, since constant-fold
+// goo_fold_const_int (const_fold.c) can fold, since constant-fold
 // diagnostics are the only caller — anything else returns NULL and makes the
 // whole render fail, so the caller falls back to a value-only message rather
 // than printing something wrong.

@@ -160,8 +160,8 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   that depend on time 20 times each under the address sanitizer. To run one of these
   jobs on a branch: `gh workflow run nightly.yml --ref <branch> -f jobs=random-programs`
   (or `jobs=timing-tests`).
-- `make verify-core` - Full probe net, no CompCert required. Authoritative
-  ccomp-free gate; safe for pre-push on a Linux machine that has the required
+- `make verify-core` - Full probe net. Authoritative
+  gate; safe for pre-push on a Linux machine that has the required
   tools and allows unprivileged user namespaces (the hermetic sandbox).
   It has two halves, run in order. `verify-core-bazel` runs
   `tools/bazel_local.sh test //:verify_core`, the Bazel suite. Then
@@ -189,12 +189,11 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   (`no-skip-probe` proves it for the 15 gates that once skipped). Required
   tools: valgrind, clang, go, cmake, bison, python3, cppcheck, clang-tidy.
   The `llvm-config` is the downloaded one (no host LLVM is needed).
-- `make verify-nightly` - `verify` minus the CompCert pilot: `verify-core` plus
-  the podman reproducible-build gates. Run daily by `.github/workflows/nightly.yml`.
-- `make verify` - `verify-core` plus the CompCert bootstrap pilot
-  (`v2-bootstrap-pilot`) plus the podman reproducible-build gates
-  (`repro-build-probe`, `podman-image-probe`); requires an opam CompCert
-  switch and podman.
+- `make verify` - `verify-core` plus the podman reproducible-build gates
+  (`repro-build-probe`, `podman-image-probe`) and `stdlib-api-ratchet-selftest`,
+  which needs about 225 s. Requires podman.
+- `make verify-nightly` - the same as `make verify`. `.github/workflows/nightly.yml`
+  runs it each day.
 
 Note: `bin/goo` links only the reachable set (`GOO_OBJS`, P5.6). Since the
 2026-08-17 quarantine, `OBJS` and `GOO_OBJS` are nearly the same set — the

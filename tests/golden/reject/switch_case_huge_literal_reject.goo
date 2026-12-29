@@ -4,7 +4,7 @@ package main
 // signed switch tag width, int8 included — companion to
 // return_huge_literal_signed_reject.goo, pinning the SAME fix (round 4,
 // correctness-burndown arc) on the switch-case call site of
-// int_const_fits_expected (type_check_switch_stmt's untyped-constant-case
+// const_range_int_fits (type_check_switch_stmt's untyped-constant-case
 // unification path, not just type_check_return_stmt's).
 func f(x int8) int {
 	switch x {

@@ -1,6 +1,6 @@
 // The arithmetic of an integer constant with the rules of Go: a GooConstInt is a 64-bit
 // pattern and a sign (types.h). It knows no expression and no scope. The fold of an
-// expression is in expression_helpers.c.
+// expression is in const_fold.c.
 #ifndef GOO_TYPES_CONST_INT_H
 #define GOO_TYPES_CONST_INT_H
 

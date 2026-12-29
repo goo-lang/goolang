@@ -6,8 +6,11 @@
 #include "embedding.h"
 #include "lane_ownership.h"
 #include "qir_ownership.h"
+#include "src/types/const_fold.h"
+#include "src/types/const_range.h"
 #include "src/types/operator_types.h"
 #include "src/types/package_exports.h"
+#include "src/types/untyped_const.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -53,6 +56,7 @@ TypeChecker* type_checker_new(void) {
     TypeChecker* checker = xcalloc(1, sizeof(TypeChecker));
     if (!checker) return NULL;
 
+    checker->resolve_pending_decl = type_checker_resolve_pending_decl;
     checker->current_scope = scope_new(NULL);
     checker->next_scope_id = 1;
     checker->builtin_types = NULL;
@@ -2497,25 +2501,6 @@ int check_interface_assign(TypeChecker* checker, Type* src, Type* target,
     return 0;
 }
 
-// Task 3 (constant representability): bridge into expression_checker.c's
-// untyped-constant-literal adapters — see that file's adapt_var_decl_
-// initializer doc comment for why a var-decl initializer needs its own
-// entry point (it doesn't already route through the adapters the way a
-// binary-expr operand, struct-literal field, or call argument does).
-// Forward-declared here with its own `extern` prototype instead of via a
-// shared header — this task's constraint set excludes header/parser
-// changes, and this is the only external caller.
-extern int adapt_var_decl_initializer(TypeChecker* checker, ASTNode* value, Type* declared);
-
-// Arc 14 (f/g) bridges into expression_checker.c's untyped-float-constant
-// adapters — see that file's adapt_switch_case_float_into_int and
-// adapt_constant_to_float doc comments. Same forward-declared-`extern`
-// convention as adapt_var_decl_initializer just above (one external caller
-// each, no header change).
-extern int adapt_switch_case_float_into_int(TypeChecker* checker, ASTNode* case_expr,
-                                             Type* tag_type);
-extern Type* type_check_constant_to_float(TypeChecker* checker, ASTNode* value, Type* type, Type* target);
-
 // Registers a single var-decl name in scope, mirroring the bindings the
 // success path has always set (ownership, is_initialized). Both the
 // success path and the Task 3 failure-recovery path (below) construct a
@@ -2824,7 +2809,7 @@ int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
         // on (a var-decl'd Variable is never built from a FuncDeclNode), so a
         // later call through `f` would silently accept a runtime argument
         // into the comptime slot. Reject the capture itself, before that
-        // Variable is ever bound. Checked before adapt_var_decl_initializer
+        // Variable is ever bound. Checked before untyped_const_adapt_initializer
         // below since that path is numeric-only and would no-op on a
         // function type anyway.
         if (!reject_comptime_function_value(checker, var_decl->values, inferred_type,
@@ -2840,13 +2825,13 @@ int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
         // NULL here (a `:=` short decl with no annotation) — nothing sized to
         // check against in that case.
         if (declared_type) {
-            if (!adapt_var_decl_initializer(checker, var_decl->values, declared_type)) {
+            if (!untyped_const_adapt_initializer(checker, var_decl->values, declared_type)) {
                 // Task 3: this is the cascade probe's exact failure path
                 // (`var b int8 = 300`; examples/cascade_reject.goo) —
                 // register `b:int8` before failing so `fmt.Println(int(b))`
                 // and `c := b` on later lines don't cascade.
                 register_declared_names_after_failure(checker, var_decl, declared_type);
-                return 0; // range violation; adapt_var_decl_initializer already emitted the error
+                return 0; // range violation; untyped_const_adapt_initializer already emitted the error
             }
             // Adaptation may have re-stamped the initializer's node_type to a
             // narrower/wider type than the checker-default INT64/FLOAT64
@@ -3260,17 +3245,17 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
         // decls already rejected the literal shape (adapt_untyped_int_
         // operand's range check) — const decls were the asymmetric hole.
         // Judge the FOLDED RHS against the declared type via the shared
-        // core (see check_const_int_expr_fits): unlike the chan-send gate
+        // core (see untyped_const_check_int_fits): unlike the chan-send gate
         // there is no kind-difference precondition, because `const k int64
         // = 18446744073709551615` is a same-kind, value-level hole (the
         // same bare-huge-literal rule the return gate enforces). Not-
         // applicable (0) — non-integer target, unfoldable RHS, comptime-
         // param-tainted — falls through unchanged.
-        if (check_const_int_expr_fits(checker, const_decl->values,
+        if (untyped_const_check_int_fits(checker, const_decl->values,
                                       declared_type) < 0) {
             return 0;
         }
-        if (!type_check_constant_to_float(checker, const_decl->values, value_type, declared_type)) {
+        if (!untyped_const_to_float(checker, const_decl->values, value_type, declared_type)) {
             return 0;
         }
         value_type = declared_type;
@@ -3864,7 +3849,7 @@ static int type_check_multi_assign_body(TypeChecker* checker, MultiAssignNode* m
                 // ma->values must be re-walked (linear in the name count).
                 ASTNode* v = ma->values;
                 for (size_t vi = 0; v && vi < i; vi++) v = v->next;
-                if (v && check_const_int_expr_fits(checker, v, tt) < 0) {
+                if (v && untyped_const_check_int_fits(checker, v, tt) < 0) {
                     return 0;
                 }
             }
@@ -4485,206 +4470,6 @@ int type_check_for_stmt(TypeChecker* checker, ASTNode* stmt) {
     return result;
 }
 
-// Returns non-zero if `node` is an untyped integer constant expression: a bare
-// integer literal, a unary minus applied to one (`-1`), or a binary/shift
-// expression whose operands are themselves untyped integer constant
-// expressions (`1 + 1`, `1 << 3`). Codegen materializes all of these as an
-// integer constant and then coerces it to the declared integer return type
-// (SExt to widen, constant-rebuild to narrow — see the return-coercion path in
-// statement_codegen.c). Such a return coerces into any integer return type in
-// which the constant is representable (Go representability rule); the caller
-// (`int_const_coerce`) accepts both widening and narrowing targets, but only
-// after int_const_fits_expected confirms the folded value fits — see there.
-int is_untyped_int_const_expr(ASTNode* node) {
-    if (!node) return 0;
-    if (node->type == AST_LITERAL)
-        return ((LiteralNode*)node)->literal_type == TOKEN_INT;
-    if (node->type == AST_UNARY_EXPR) {
-        UnaryExprNode* u = (UnaryExprNode*)node;
-        return u->operator == TOKEN_MINUS && u->operand &&
-               is_untyped_int_const_expr(u->operand);
-    }
-    if (node->type == AST_BINARY_EXPR) {
-        BinaryExprNode* b = (BinaryExprNode*)node;
-        return b->left && b->right &&
-               is_untyped_int_const_expr(b->left) &&
-               is_untyped_int_const_expr(b->right);
-    }
-    return 0;
-}
-
-// Genuinely negative-rooted, per the AST SHAPE, not the fold's sign: is
-// `node` a top-level unary MINUS? Sibling to is_untyped_int_const_expr just
-// above and to expression_checker.c's check_conversion_operand_range /
-// adapt_untyped_int_operand `negated` convention, but deliberately shallower
-// — it does NOT recurse through nested unary or binary structure the way
-// those adapters do, because it exists for exactly one purpose: telling
-// int_const_fits_expected's uint64 arm apart from a same-bit-pattern
-// non-negative fold (see that function's doc comment). `-1` (UnaryExprNode
-// wrapping the literal) is negated; `0 - 1` (BinaryExprNode) is NOT, even
-// though goo_fold_const_int folds both to the identical 64-bit pattern —
-// that gap is `int_const_fits_expected`'s documented deviation.
-int is_negated_int_const_expr(ASTNode* node) {
-    return node && node->type == AST_UNARY_EXPR &&
-           ((UnaryExprNode*)node)->operator == TOKEN_MINUS;
-}
-
-// Is `node` (the ORIGINAL, unfolded expression handed to int_const_fits_
-// expected) a bare integer-literal LEAF — no unary negation, no binary
-// arithmetic wrapping it? Sibling to is_negated_int_const_expr; feeds
-// int_const_fits_expected's signed-target bare-huge-literal reject (fix
-// round 4, correctness-burndown arc — see that function's doc comment for
-// the full rationale). The discriminator has to be this AST-SHAPE check, not
-// "folded raw > INT64_MAX" alone: legal constant arithmetic can fold into
-// that identical 64-bit range (`0 - 5` -> raw = 0xFFFFFFFFFFFFFFFB, since
-// -5's two's-complement encoding also has its top bit set) without being an
-// unrepresentable value — Go accepts int8(0 - 5) == -5. Only a literal
-// actually WRITTEN >= 2^63 in source (`18446744073709551615`) is
-// unrepresentable in every signed width, including int64.
-int is_bare_int_literal(ASTNode* node) {
-    return node && node->type == AST_LITERAL &&
-           ((LiteralNode*)node)->literal_type == TOKEN_INT;
-}
-
-// Go representability rule for return_stmt's int_const_coerce gate: `raw` is
-// the constant's folded value (goo_fold_const_int's two's-complement 64-bit
-// encoding — decoding it back through int64_t is well-defined on a C23
-// two's-complement target, which this project requires). Returns non-zero iff
-// that value fits `expected`'s [min,max] range: signed [-2^(w-1), 2^(w-1)-1]
-// or unsigned [0, 2^w-1]. Mirrors expression_checker.c's literal_fits_type
-// (same bounds, same Go-conformant "constant N overflows T" shape) but keyed
-// off an already-folded 64-bit value rather than a single literal's text, so
-// it also covers constant arithmetic (`1 + 200`) that is_untyped_int_const_expr
-// admits but literal_fits_type cannot parse. int64 targets are satisfied by
-// every value EXCEPT a bare literal >= 2^63 (see `bare_literal` below and the
-// signed case table) — raw is already the exact 64-bit value for anything an
-// int64 can hold, but a literal actually written >= 2^63 cannot be held by
-// ANY signed width, int64 included. uint64 is NOT unconditionally satisfied
-// either — see `negated` below.
-//
-// `negated` (is_negated_int_const_expr on the ORIGINAL, unfolded return
-// expression — see the caller) feeds the uint/uint64 arm's rejection rule
-// below: reject iff `sval < 0 && negated` — the fold's sign AND the AST
-// shape, a CONJUNCTION, not either alone (fix round 3, correctness-burndown
-// arc; round 2 used `negated` alone and over-rejected — see below).
-//
-// `bare_literal` (is_bare_int_literal on that same original, unfolded
-// expression) feeds the SIGNED arms' rejection rule (fix round 4): reject
-// unconditionally iff `bare_literal && raw > INT64_MAX` — see the signed
-// case table and int_const_fits_expected's body below for the full
-// rationale (in short: only a literal actually written >= 2^63 in source is
-// unrepresentable in every signed width; arithmetic that folds into that
-// same raw range, e.g. `0 - 5`, is legal and must not be caught by this).
-//
-// Why the conjunction, and why it's safe: goo_fold_const_int is 64-bit
-// MODULAR (documented at its definition), so `sval < 0` alone is ambiguous
-// ONLY inside [2^63, 2^64) — that's the one region where a legal top-of-range
-// uint64 literal (e.g. `18446744073709551615`, MaxUint64) and a genuinely
-// negative constant (e.g. `-1`) can share the identical bit pattern
-// (0xFFFFFFFFFFFFFFFF) and thus the same negative `sval`. `negated` (a
-// top-level-unary-minus AST check) is the one signal that disambiguates
-// exactly there. Outside that region (`sval >= 0`) the fold is authoritative
-// on its own and the shape check is never consulted — a double or
-// parenthesized negation that folds back to non-negative (`- -1`, `-(1 - 2)`,
-// both folding to +1) is accepted regardless of its unary-minus shape,
-// fixing round 2's over-reject (round 2 checked `negated` alone, so any
-// unary-minus-rooted expression rejected even when its fold was positive).
-//
-// Case table (uint64 target):
-//   -1                      -> sval<0, negated     -> REJECT (correct)
-//   18446744073709551615    -> sval<0, NOT negated -> ACCEPT (correct; MaxUint64)
-//   - -1, -(1 - 2)          -> sval=+1 (>=0)        -> ACCEPT (correct; shape
-//                                                      never consulted)
-//   -(9223372036854775808)  -> folds to INT64_MIN's bit pattern (negating
-//                              2^63 wraps to itself under 64-bit modular
-//                              arithmetic), sval<0, negated -> REJECT
-//                              (correct: mathematically negative)
-//   0 - 1                   -> sval<0, NOT negated -> ACCEPT-and-wraps to
-//                              18446744073709551615 — the ONE remaining
-//                              documented deviation (under-reject only; Go
-//                              would still reject this). Round 2's
-//                              over-reject deviation (rejecting `- -1` etc.)
-//                              is gone; only this pre-existing under-reject
-//                              gap remains.
-//
-// Case table (SIGNED target, e.g. int8/int64 — fix round 4):
-//   18446744073709551615    -> bare literal, raw > INT64_MAX -> REJECT (every
-//                              signed width, including int64: no signed type
-//                              can hold a value >= 2^63)
-//   0 - 5 (-> int8)         -> raw = 0xFFFF...FB (> INT64_MAX!) but NOT a
-//                              bare literal (BinaryExprNode) -> skips the new
-//                              check, falls through to sval=-5 range test ->
-//                              ACCEPT (correct: Go accepts int8(0 - 5) == -5;
-//                              same documented-deviation class as the uint64
-//                              `0 - 1` row above — arithmetic that folds into
-//                              the huge-raw range is not itself huge)
-//   -(9223372036854775808)  -> UnaryExprNode, not a bare literal -> skips the
-//                              new check; sval=INT64_MIN accepted for int64,
-//                              rejected for narrower widths (unchanged)
-//
-// Documented deviation (same class as this file's existing `^`-rooted
-// deviation — see check_conversion_operand_range's doc comment):
-// `is_negated_int_const_expr` only recognizes a top-level unary minus, so a
-// PURE-ARITHMETIC negative result with no such literal minus sign — e.g.
-// `return 0 - 1` into a uint64 — is not flagged `negated` and slips through
-// as its two's-complement reinterpretation (18446744073709551615), where Go
-// would still reject it (goo_fold_const_int's 64-bit-modular fold is what
-// produces that reinterpretation). Out of scope for this fix, same as the
-// `^`-rooted gap; narrower (uint8/16/32) targets are unaffected since they
-// keep the unconditional `sval < 0` rejection below. The SAME class of gap
-// exists in reverse for signed targets — a pure-arithmetic expression that
-// folds to a value >= 2^63 (there is no such legal Go constant expression at
-// this integer width without an explicit huge literal, so this is currently
-// unreachable in practice, but is called out here for completeness) would
-// likewise not be flagged by `bare_literal` and would fall through to the
-// ordinary sval range checks below.
-int int_const_fits_expected(uint64_t raw, Type* expected, int negated,
-                             int bare_literal) {
-    int64_t sval = (int64_t)raw;
-    if (type_is_signed(expected)) {
-        // A bare literal >= 2^63 as WRITTEN IN SOURCE (e.g.
-        // `18446744073709551615`) folds to a negative `sval` under 64-bit
-        // modular arithmetic (its top bit is set), which would otherwise
-        // slip past every per-width range check below and reinterpret as a
-        // small negative number (`return 18446744073709551615` into int8
-        // returning -1) — a reject->accept regression vs. base dd11713's old
-        // width gate (fix round 4, correctness-burndown arc, fable final
-        // review). No signed width, not even int64, can represent a value
-        // >= 2^63, so reject unconditionally here — before the per-width
-        // switch, since every arm would need the identical guard otherwise.
-        // Gated on `bare_literal` (an AST-shape check — see its doc comment)
-        // rather than `!negated`, so compound arithmetic that folds into the
-        // identical bit-pattern range (`0 - 5`) stays on the ordinary
-        // sval-range path below instead of being wrongly rejected — see the
-        // case table above.
-        if (bare_literal && raw > (uint64_t)INT64_MAX) return 0;
-        switch (expected->kind) {
-            case TYPE_INT8:  return sval >= INT8_MIN  && sval <= INT8_MAX;
-            case TYPE_INT16: return sval >= INT16_MIN && sval <= INT16_MAX;
-            case TYPE_INT32: return sval >= INT32_MIN && sval <= INT32_MAX;
-            default:         return 1; // int / int64
-        }
-    }
-    switch (expected->kind) {
-        // A negative constant can never satisfy a NARROWER unsigned target,
-        // at any width — Go rejects `var x uint8 = -1` regardless of how the
-        // negative value was produced (fold sign is trustworthy here: no
-        // narrower unsigned width can ever legitimately reach 2^63+, so
-        // there's no same-bit-pattern ambiguity to resolve via `negated`).
-        case TYPE_UINT8:  return sval >= 0 && (uint64_t)sval <= UINT8_MAX;
-        case TYPE_UINT16: return sval >= 0 && (uint64_t)sval <= UINT16_MAX;
-        case TYPE_UINT32: return sval >= 0 && (uint64_t)sval <= UINT32_MAX;
-        default:
-            // uint / uint64: reject iff BOTH the fold is negative AND the
-            // constant is syntactically negative-rooted (`sval < 0 &&
-            // negated`) — see the conjunction rationale and case table
-            // above. Otherwise the fold is authoritative and the full 64-bit
-            // range [0, 2^64-1] is representable, including values >= 2^63
-            // like MaxUint64.
-            return !(sval < 0 && negated);
-    }
-}
-
 static int check_result_count(TypeChecker* checker, size_t have, size_t want, Position pos) {
     if (have == want) {
         return 1;
@@ -4741,7 +4526,7 @@ static int check_result_values(TypeChecker* checker, ASTNode* values, const Type
     size_t i = 0;
     for (ASTNode* v = values; v; v = v->next, i++) {
         Type* want = results->data.struct_type.fields[i].type;
-        Type* have = type_check_constant_to_float(checker, v, v->node_type, want);
+        Type* have = untyped_const_to_float(checker, v, v->node_type, want);
         if (!have && v->node_type) {
             return 0;
         }
@@ -4900,7 +4685,7 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
         Type* expected = checker->current_return_type;
         if (expected && type_is_error_union(expected)) {
             Type* value_type = expected->data.error_union.value_type;
-            return_type = type_check_constant_to_float(checker, ret_stmt->values, return_type, value_type);
+            return_type = untyped_const_to_float(checker, ret_stmt->values, return_type, value_type);
             if (!return_type) { return 0; }
             int is_error_or_forward = type_equals(return_type, expected);
             const int width = int_width_mismatch(checker, ret_stmt->values, return_type, value_type);
@@ -4930,7 +4715,7 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
                                                ret_stmt->values->pos);
             }
 
-            return_type = type_check_constant_to_float(checker, ret_stmt->values, return_type, expected);
+            return_type = untyped_const_to_float(checker, ret_stmt->values, return_type, expected);
             if (!return_type) { return 0; }
 
             // A value returned from a function with no declared return type
@@ -4969,7 +4754,7 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
             // (e.g. `return 65` into a byte) gets no trunc and must still be
             // rejected here — gate the exemption on expected being no narrower
             // than the operand, mirroring codegen's widen-only behavior.
-            const int shift_adapted = adapt_int_shift(checker, ret_stmt->values, expected);
+            const int shift_adapted = untyped_const_adapt_shift(checker, ret_stmt->values, expected);
             if (shift_adapted < 0) { return 0; }
             if (shift_adapted > 0) { return_type = expected; }
             if (type_is_numeric(return_type) && type_is_numeric(expected)) {
@@ -4994,7 +4779,7 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
                 // the illusion of cross-decl poisoning.
                 int int_const_coerce =
                     type_is_integer(expected) &&
-                    is_untyped_int_const_expr(ret_stmt->values);
+                    untyped_const_is_int_expr(ret_stmt->values);
 
                 // Representability gate: an untyped constant's default type
                 // has no fixed width, but its VALUE does need to fit the
@@ -5010,10 +4795,10 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
                 // out of scope for this gate.
                 if (int_const_coerce) {
                     uint64_t raw;
-                    int negated = is_negated_int_const_expr(ret_stmt->values);
-                    int bare_literal = is_bare_int_literal(ret_stmt->values);
+                    int negated = const_range_is_negated(ret_stmt->values);
+                    int bare_literal = const_range_is_bare_int(ret_stmt->values);
                     if (goo_fold_const_int(ret_stmt->values, &raw) &&
-                        !int_const_fits_expected(raw, expected, negated,
+                        !const_range_int_fits(raw, expected, negated,
                                                   bare_literal)) {
                         type_error(checker, ret_stmt->values->pos,
                                    "constant %lld overflows %s",
@@ -5046,7 +4831,7 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
                     // non-constants. Not applicable (0) keeps the clean
                     // width-mismatch diagnostic below.
                     int ident_fit = type_is_integer(expected)
-                                    ? check_const_int_expr_fits(
+                                    ? untyped_const_check_int_fits(
                                           checker, ret_stmt->values, expected)
                                     : 0;
                     if (ident_fit < 0) return 0;
@@ -5085,183 +4870,6 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
         }
     }
 
-    return 1;
-}
-
-// Retype an untyped-int-constant-rooted case expression — is_untyped_int_
-// const_expr's exact shape (a bare literal, a unary MINUS through to one, or
-// a binary op whose sides are both recursively const-rooted) — to `target`
-// at EVERY level, not just the leaf literal. Mirrors expression_checker.c's
-// adapt_untyped_int_operand (that function is `static` to its own file and
-// wired only into binary-expr checking, so this is a same-shape companion
-// kept local rather than a header edit for this one call site — same
-// rationale as this file's pre-existing is_untyped_int_const_expr/
-// int_const_fits_expected staying local instead of reaching into
-// expression_checker.c). Only ever called AFTER int_const_fits_expected has
-// confirmed representability (see type_check_switch_stmt below), so no
-// range check happens here — pure stamping. codegen_generate_literal reads
-// node_type off exactly the literal leaf to pick the emitted constant's
-// LLVM width (see expression_codegen.c's TOKEN_INT arm), so stamping the
-// whole subtree — not just top-level — is what makes a compound case
-// expression (`-5`, `1+2`) emit at the switch tag's width, matching a bare
-// literal case (`'\n'`, `300`).
-//
-// A part can be larger than the target although the whole fits it, so the node gets the
-// literal of its result also.
-static void stamp_parts(ASTNode* node, Type* target) {
-    if (!node) { return; }
-    node->node_type = target;
-    if (node->type == AST_UNARY_EXPR) {
-        stamp_parts(((UnaryExprNode*)node)->operand, target);
-    } else if (node->type == AST_BINARY_EXPR) {
-        BinaryExprNode* b = (BinaryExprNode*)node;
-        stamp_parts(b->left, target);
-        stamp_parts(b->right, target);
-    } else {
-        // A leaf has no parts.
-    }
-}
-
-void stamp_int_const_expr_type(TypeChecker* checker, ASTNode* node, Type* target) {
-    (void)store_int_constant(checker, node, target);
-    stamp_parts(node, target);
-}
-
-// Correctness arc 4 (j): the shared chan-send representability gate, deduped
-// from the two send sinks that each carried an inline copy of arc 3's
-// literal-only gate (type_check_channel_send_op in expression_checker.c and
-// the select-comm send path in type_check_select_stmt below) — and extended
-// to close the const-IDENTIFIER fail-open both copies shared: their
-// is_untyped_int_const_expr admission is an AST-shape predicate that never
-// matches AST_IDENTIFIER, so `const k = 300; ch <- k` into a chan int8 fell
-// through to the blanket any-int type_compatible and the receiver printed 44.
-// Admission is now "does the checker-aware folder fold it": goo_fold_const_
-// int_ctx succeeds exactly when the expression is built entirely from integer
-// literals and cached-const identifiers, a superset of the old shape
-// predicate (it also folds ^/~ unaries the shape walk never admitted — those
-// now get the same representability treatment instead of silently wrapping).
-//
-// int_const_fits_expected wants the negated/bare_literal AST-shape signals of
-// the ORIGINAL expression (see its doc comment), which a folded identifier no
-// longer has — reconstruction is by shape class:
-//   - bare identifier: the resolved const's own type is authoritative (the
-//     arc-4 T1 decl fix is what makes its signedness trustworthy for
-//     negative folds): a signed const folding negative IS genuinely negative
-//     (negated=1); an unsigned const holding a raw > INT64_MAX IS a huge
-//     positive, unrepresentable in every signed width (bare_literal=1).
-//   - pure literal shape (is_untyped_int_const_expr): arc 3's exact
-//     conventions, bit-compatible — including the subtree stamp that makes
-//     codegen emit the constant at the element width.
-//   - compound with identifier leaves (`k + 100`): top-level shape checks
-//     only, bare_literal=0 — inheriting the same documented under-reject
-//     deviation class as `0 - 1` (a fold that lands in [2^63, 2^64) via
-//     arithmetic reads as huge-positive). NOT stamped: identifier leaves
-//     load at their variable's own width, so stamping the literal leaves
-//     would fight adapt_untyped_int_operand's earlier stamp and hand binary
-//     codegen mixed-width operands. Unstamped is safe — codegen_generate_
-//     channel_send coerces the send value to the element width regardless,
-//     and truncation of a representable value is exact.
-//
-// Returns 0 if the gate does not apply (caller falls through to its ordinary
-// type_compatible check), 1 if the send is representable and handled, -1 if
-// rejected (diagnostic already reported at value_expr's position).
-//
-// Arc 5 (h): the screen->fold->reconstruct->fit core moved to
-// check_const_int_expr_fits below when the typed-const/var decl gates became
-// its second and third consumers; this wrapper keeps only what is genuinely
-// send-specific — the kind-DIFFERENCE precondition (a same-kind send cannot
-// be unrepresentable: the decl gates have no such precondition because
-// `const k int64 = 18446744073709551615` is a same-kind, value-level hole)
-// and the pure-literal-shape stamp that makes codegen emit the constant at
-// the element width.
-int chan_send_const_int_gate(TypeChecker* checker, ASTNode* value_expr,
-                             Type* value_type, Type* elem_type) {
-    if (!checker || !value_expr || !value_type || !elem_type) return 0;
-    if (!type_is_integer(elem_type) || !type_is_integer(value_type) ||
-        elem_type->kind == value_type->kind)
-        return 0;
-    int fit = check_const_int_expr_fits(checker, value_expr, elem_type);
-    if (fit > 0 && is_untyped_int_const_expr(value_expr))
-        stamp_int_const_expr_type(checker, value_expr, elem_type);
-    return fit;
-}
-
-// The shared representability core for every ident-aware constant sink
-// (chan-send gate above; typed-const and var decl gates, arc 5 item (h)):
-// does `expr`, IF it is a compile-time integer constant the checker-aware
-// folder can resolve, fit integer type `target`? Returns 0 when the gate
-// simply does not apply — not a foldable constant, a non-integer target, or
-// comptime-param-tainted — so callers fall back to their ordinary path; 1
-// when the folded value fits; -1 when it does not (the "constant %lld
-// overflows %s" diagnostic is emitted here, at expr's position, so all
-// consumers report identically).
-//
-// Comptime-value-param screen (arc-4 review fix): inside a comptime
-// function's TEMPLATE body the param is a Variable with a PLACEHOLDER
-// const_int_value (1, bound purely for type-validity), which goo_fold_
-// const_int_ctx resolves like any cached const — so without this screen
-// the gate judged `ch <- 1000000 / n` from n=1 (hard-rejecting valid
-// instances, or blessing invalid ones). Same guard the folder's other
-// consumers use (see goo_expr_references_comptime_param's doc comment);
-// such expressions fall back to the caller's path, judged per-instance by
-// codegen as before these gates existed.
-//
-// int_const_fits_expected wants the negated/bare_literal AST-shape signals
-// of the ORIGINAL expression (see its doc comment), which a folded
-// identifier no longer has — reconstruction is by shape class:
-//   - bare identifier: the resolved const's own type is authoritative (the
-//     arc-4 T1 decl fix is what makes its signedness trustworthy for
-//     negative folds): a signed const folding negative IS genuinely
-//     negative (negated=1); an unsigned const holding a raw > INT64_MAX IS
-//     a huge positive, unrepresentable in every signed width
-//     (bare_literal=1).
-//   - pure literal shape (is_untyped_int_const_expr): the arc-3
-//     conventions, bit-compatible.
-//   - compound with identifier leaves (`k + 100`): top-level shape checks
-//     only, bare_literal=0 — inheriting the same documented under-reject
-//     deviation class as `0 - 1` (a fold that lands in [2^63, 2^64) via
-//     arithmetic reads as huge-positive).
-int check_const_int_expr_fits(TypeChecker* checker, ASTNode* expr,
-                              Type* target) {
-    if (!checker || !expr || !target || !type_is_integer(target)) return 0;
-    if (goo_expr_references_comptime_param(checker, expr)) return 0;
-    GooConstInt folded;
-    if (!goo_fold_const_int_signed(checker, expr, &folded)) {
-        return 0;
-    }
-    const uint64_t raw = folded.bits;
-
-    int negated, bare_literal;
-    Variable* pkg_const = goo_lookup_pkg_const(checker, expr);
-    if (expr->type == AST_IDENTIFIER || pkg_const) {
-        // Arc 12 (p): a `pkg.K` selector const reconstructs its shape
-        // signals exactly like a bare local const identifier — the
-        // resolved const's own type is authoritative for signedness.
-        Variable* var = pkg_const
-            ? pkg_const
-            : type_checker_lookup_variable(
-                  checker, ((IdentifierNode*)expr)->name);
-        int var_signed = var && var->type && type_is_signed(var->type);
-        negated = var_signed && (int64_t)raw < 0;
-        bare_literal = !var_signed && raw > (uint64_t)INT64_MAX;
-    } else if (is_untyped_int_const_expr(expr)) {
-        negated = is_negated_int_const_expr(expr);
-        bare_literal = is_bare_int_literal(expr);
-    } else {
-        negated = is_negated_int_const_expr(expr);
-        bare_literal = 0;
-    }
-    // The folded sign is exact, so it beats the AST-shape guess: `3 - 10`
-    // and `-7 / 2` are negative though neither is a top-level unary minus.
-    if (folded.sign == GOO_CONST_NEG) {
-        negated = 1;
-    }
-
-    if (!int_const_fits_expected(raw, target, negated, bare_literal)) {
-        type_error(checker, expr->pos, "constant %lld overflows %s",
-                   (long long)(int64_t)raw, type_to_string(target));
-        return -1;
-    }
     return 1;
 }
 
@@ -5314,7 +4922,7 @@ static bool check_switch_pair(TypeChecker* checker, Type* tag, Type* value, Posi
 // only, matching goo_fold_const_int's own literal-only reach:
 //   - STRING case duplicates (`case "a" + "b":` vs `case "ab":`) are NOT
 //     detected here even though a value-level folder exists
-//     (goo_fold_const_string, expression_helpers.c) — extending it would
+//     (goo_fold_const_string_ctx, const_fold.c) — extending it would
 //     need its own collision table (string equality, not integer identity)
 //     and its own diagnostic shape, both outside this task's explicit
 //     ask (the `%lld`-valued "duplicate case value" message below). Go
@@ -5446,12 +5054,12 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
             }
 
             if (type_is_integer(tag_type) && type_is_integer(e_type)) {
-                if (is_untyped_int_const_expr(e)) {
+                if (untyped_const_is_int_expr(e)) {
                     uint64_t raw;
-                    int negated = is_negated_int_const_expr(e);
-                    int bare_literal = is_bare_int_literal(e);
+                    int negated = const_range_is_negated(e);
+                    int bare_literal = const_range_is_bare_int(e);
                     if (goo_fold_const_int(e, &raw) &&
-                        !int_const_fits_expected(raw, tag_type, negated,
+                        !const_range_int_fits(raw, tag_type, negated,
                                                   bare_literal)) {
                         type_error(checker, e->pos, "constant %lld overflows %s",
                                    (long long)(int64_t)raw, type_to_string(tag_type));
@@ -5464,10 +5072,10 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
                     // case-expr subtree to the tag's type so codegen emits
                     // the constant at that width directly, closing the
                     // width-mismatched ICmp this fix targets.
-                    stamp_int_const_expr_type(checker, e, tag_type);
+                    untyped_const_stamp_int(checker, e, tag_type);
                     continue;
                 }
-                const int shift_adapted = adapt_int_shift(checker, e, tag_type);
+                const int shift_adapted = untyped_const_adapt_shift(checker, e, tag_type);
                 if (shift_adapted < 0) { ok = 0; }
                 if (shift_adapted != 0) { continue; }
                 // Non-constant int-kind mismatch (e.g. a typed int64
@@ -5487,7 +5095,7 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
             // An untyped constant takes the type of a FLOAT tag, or of the
             // number in a ?float tag, so that codegen compares two floats of
             // the same width.
-            e_type = type_check_constant_to_float(checker, e, e_type, tag_type);
+            e_type = untyped_const_to_float(checker, e, e_type, tag_type);
             if (!e_type) { ok = 0; continue; }
 
             // Untyped float-literal case against an INTEGER tag (`switch n {
@@ -5496,14 +5104,14 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
             // unguarded, this fell through to type_check_comparison_op
             // (which accepts a float-vs-int comparison) and codegen's
             // switch lowering built an ICmp with a float operand, crashing
-            // the LLVM verifier. Bridges into expression_checker.c's
-            // conversion-operand range check so the diagnostic and
+            // the LLVM verifier. untyped_const_adapt_float_case uses the
+            // conversion-operand range check, so the diagnostic and
             // representability rule match int(2.5)'s own rejection.
             // Tri-state: 0 = e is not float-rooted, fall through to the
             // ordinary comparison-op path below; >0 = fits, stamped to
             // tag_type; <0 = rejected (already reported at e->pos).
             if (type_is_integer(tag_type)) {
-                int adapted = adapt_switch_case_float_into_int(checker, e, tag_type);
+                int adapted = untyped_const_adapt_float_case(checker, e, tag_type);
                 if (adapted < 0) { ok = 0; continue; }
                 if (adapted > 0) continue;
             }
@@ -5738,12 +5346,12 @@ int type_check_select_stmt(TypeChecker* checker, ASTNode* stmt) {
                     // never routes through type_check_channel_send_op either
                     // (see the comment above this block), so it calls the
                     // same shared representability gate that site does —
-                    // chan_send_const_int_gate, deduped from the two former
+                    // untyped_const_gate_send, deduped from the two former
                     // inline copies (see its doc comment for the case
                     // classes). Not-applicable (0) falls through to the
                     // select-specific type_compatible diagnostic below.
                     } else {
-                        int gate = chan_send_const_int_gate(checker, send->right,
+                        int gate = untyped_const_gate_send(checker, send->right,
                                                             val_t, elem_t);
                         if (gate < 0) {
                             ok = 0;
