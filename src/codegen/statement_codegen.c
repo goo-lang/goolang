@@ -3731,6 +3731,224 @@ static bool defer_build_env(CodeGenerator* codegen, Position pos, const Function
     return true;
 }
 
+// The state of the code generator and of the checker that the emission of a
+// thunk changes.
+typedef struct {
+    LLVMValueRef function;
+    FunctionInfo* function_info;
+    LLVMBasicBlockRef block;
+    size_t vtab_start;
+    Scope* scope;
+    ControlFlowContext cfctx;
+} DeferThunkSaved;
+
+// The identifiers that stand for the stored values in the call that the thunk
+// makes. `number` is that of the defer statement in its function.
+typedef struct {
+    size_t number;
+    Position pos;
+    ASTNode* callee;
+    ASTNode* recv;
+    ASTNode* args;
+    ASTNode* last_arg;
+} DeferSynth;
+
+// Save every piece of ambient state this nested emission touches
+// (mirrors codegen_generate_func_lit's save/restore block exactly —
+// function_codegen.c). Must happen BEFORE codegen_enter_function.
+static void defer_thunk_save(CodeGenerator* codegen, const TypeChecker* checker,
+                             DeferThunkSaved* saved) {
+    saved->function = codegen->current_function;
+    saved->function_info = codegen->current_function_info;
+    saved->block = LLVMGetInsertBlock(codegen->builder);
+    saved->vtab_start = codegen->value_table_function_start;
+    saved->scope = checker->current_scope;
+    cfctx_save(&saved->cfctx, &codegen->cfctx);
+    codegen->cfctx.loop_depth = 0;
+}
+
+// Restore ambient state, mirror order of the save.
+static void defer_thunk_restore(CodeGenerator* codegen, TypeChecker* checker,
+                                FunctionInfo* thunk_fi, const DeferThunkSaved* saved) {
+    scope_pop(checker);
+    checker->current_scope = saved->scope;
+
+    codegen_exit_function(codegen);
+    function_info_free(thunk_fi);
+
+    codegen->value_table_function_start = saved->vtab_start;
+    codegen->current_function = saved->function;
+    codegen->current_function_info = saved->function_info;
+    if (saved->block) {
+        codegen_set_insert_point(codegen, saved->block);
+    }
+    cfctx_restore(&codegen->cfctx, &saved->cfctx);
+}
+
+// Declare the synthetic name `nm` for the value in `slot`, in the value table
+// and in the checker.
+static void defer_declare_synth(CodeGenerator* codegen, TypeChecker* checker, const char* nm,
+                                LLVMValueRef slot, Type* type) {
+    ValueInfo* vi = value_info_new(nm, slot, type);
+    if (vi) {
+        vi->is_lvalue = 1;
+        vi->is_initialized = 1;
+        vscope_add(codegen, vi);
+    }
+    type_checker_declare_synthetic(checker, nm, type);
+}
+
+// Load env field `i` into a fresh entry alloca of the thunk.
+static LLVMValueRef defer_load_field(CodeGenerator* codegen, const DeferSnapshot* snap, size_t i) {
+    LLVMTypeRef field_llvm = snap->field_types[i];
+    LLVMValueRef env_param = LLVMGetParam(codegen->current_function, 0);
+    LLVMValueRef field_ptr = LLVMBuildStructGEP2(codegen->builder, snap->env_ty, env_param,
+                                                 (unsigned)i, "sdefer_thunk_field");
+    LLVMValueRef field_val =
+        LLVMBuildLoad2(codegen->builder, field_llvm, field_ptr, "sdefer_thunk_load");
+    LLVMValueRef slot = codegen_create_entry_alloca(codegen, field_llvm, "sdefer_thunk_slot");
+    LLVMBuildStore(codegen->builder, field_val, slot);
+    return slot;
+}
+
+// Unpack each env field into a fresh entry alloca inside the THUNK
+// (codegen_create_entry_alloca now targets the entry block of the thunk, since
+// codegen->current_function_info was just repointed at it), bind a
+// synthetic identifier to it exactly the way the static path's
+// codegen_generate_defer_stmt does for its own entry-alloca snapshots —
+// same naming scheme (`__goo_defer<N>_recv`/`_arg<M>`, plus `_fn` for a
+// snapshotted callee); safe to reuse verbatim because a function is
+// EITHER fully static or fully stack-mode, never mixed, so there is no
+// cross-mode collision risk. A snapshotted CALLEE binds as a func-typed
+// lvalue, which is precisely the shape call_codegen's indirect-funcval
+// arm expects — the spliced call of defer_thunk_call goes through the same
+// nil-check + env-first indirect call any `f()` on a func-typed local takes.
+static void defer_bind_synths(CodeGenerator* codegen, TypeChecker* checker,
+                              const DeferSnapshot* snap, DeferSynth* synth) {
+    for (size_t i = 0; i < snap->total; i++) {
+        LLVMValueRef slot = defer_load_field(codegen, snap, i);
+
+        const bool is_callee = (snap->callee && i == 0);
+        const bool is_recv = (snap->recv && i == 0);  // exclusive with is_callee
+        char nm[64];
+        if (is_callee) {
+            snprintf(nm, sizeof(nm), "__goo_defer%zu_fn", synth->number);
+        } else if (is_recv) {
+            snprintf(nm, sizeof(nm), "__goo_defer%zu_recv", synth->number);
+        } else {
+            size_t argi = i - ((snap->recv || snap->callee) ? 1 : 0);
+            snprintf(nm, sizeof(nm), "__goo_defer%zu_arg%zu", synth->number, argi);
+        }
+
+        defer_declare_synth(codegen, checker, nm, slot, snap->types[i]);
+
+        ASTNode* idn = (ASTNode*)ast_identifier_new(nm, synth->pos);
+        idn->node_type = snap->types[i];
+        if (is_callee) {
+            synth->callee = idn;
+        } else if (is_recv) {
+            synth->recv = idn;
+        } else {
+            if (synth->last_arg) {
+                synth->last_arg->next = idn;
+            } else {
+                synth->args = idn;
+            }
+            synth->last_arg = idn;
+        }
+    }
+}
+
+// Splice the synthetic nodes into the ORIGINAL (shared template) call
+// node for exactly this one emission, restoring the originals right
+// after — same transactional pattern codegen_emit_deferred_calls uses,
+// just performed once (at thunk-build time) instead of once per exit
+// site, since the call is emitted exactly once here (inside the
+// thunk), not re-emitted at every function exit. A snapshotted callee
+// splices call->function itself (the whole callee expression is
+// replaced by the synthetic identifier); a method receiver splices only
+// the selector's base, leaving the selector node in place.
+static void defer_thunk_call(CodeGenerator* codegen, TypeChecker* checker, CallExprNode* call,
+                             const DeferSynth* synth) {
+    ASTNode* saved_args = call->args;
+    ASTNode* saved_fn = NULL;
+    SelectorExprNode* sel = NULL;
+    ASTNode* saved_recv = NULL;
+    if (synth->callee) {
+        saved_fn = call->function;
+        call->function = synth->callee;
+    } else if (synth->recv && call->function && call->function->type == AST_SELECTOR_EXPR) {
+        sel = (SelectorExprNode*)call->function;
+        saved_recv = sel->expr;
+        sel->expr = synth->recv;
+    }
+    if (synth->args) {
+        call->args = synth->args;
+    }
+
+    ValueInfo* result = codegen_generate_expression(codegen, checker, (ASTNode*)call);
+    if (result) {
+        value_info_free(result);
+    }
+
+    call->args = saved_args;
+    if (synth->callee) {
+        call->function = saved_fn;
+    }
+    if (sel) {
+        sel->expr = saved_recv;
+    }
+}
+
+// Synthesize the per-statement thunk `void @<fn>.defer<N>_thunk(ptr
+// env)` as its own LLVM function. `fi->deferred_count` is reused purely
+// as a per-function defer-statement counter here (stack mode never
+// touches any other per-defer array — the
+// path's own bookkeeping) so every thunk name is unique within this
+// function, and fi->name is already unique per instantiation (mangled
+// per monomorphized instance), so the full thunk symbol is unique
+// module-wide too.
+//
+// Returns NULL after a message; the state of the code generator is then not
+// restored.
+static LLVMValueRef defer_build_thunk(CodeGenerator* codegen, TypeChecker* checker, Position pos,
+                                      const FunctionInfo* fi, const DeferSnapshot* snap) {
+    LLVMContextRef ctx = codegen->context;
+    LLVMTypeRef ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
+    char thunk_name[300];
+    snprintf(thunk_name, sizeof(thunk_name), "%s.defer%zu_thunk",
+             fi->name ? fi->name : "fn", fi->deferred_count);
+    LLVMTypeRef thunk_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), &ptr_ty, 1, 0);
+    LLVMValueRef thunk_fn = LLVMAddFunction(codegen->module, thunk_name, thunk_ty);
+    LLVMSetLinkage(thunk_fn, LLVMInternalLinkage);
+
+    DeferThunkSaved saved;
+    defer_thunk_save(codegen, checker, &saved);
+
+    FunctionInfo* thunk_fi = function_info_new(thunk_name, thunk_fn, NULL);
+    if (!thunk_fi) {
+        codegen_error(codegen, pos, "out of memory building defer thunk");
+        return NULL;
+    }
+    thunk_fi->entry_block = LLVMAppendBasicBlockInContext(ctx, thunk_fn, "entry");
+    codegen_enter_function(codegen, thunk_fi);
+    codegen_set_insert_point(codegen, thunk_fi->entry_block);
+
+    scope_push(checker);
+    checker->current_scope->is_function_boundary = 1;
+
+    DeferSynth synth = {.number = fi->deferred_count, .pos = pos};
+    defer_bind_synths(codegen, checker, snap, &synth);
+    defer_thunk_call(codegen, checker, snap->call, &synth);
+
+    if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
+        LLVMBuildRetVoid(codegen->builder);
+    }
+
+    defer_thunk_restore(codegen, checker, thunk_fi, &saved);
+    return thunk_fn;
+}
+
 static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker* checker,
                                              ASTNode* stmt, FunctionInfo* fi,
                                              CallExprNode* call) {
@@ -3755,147 +3973,11 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
         return 0;
     }
 
-    // Synthesize the per-statement thunk `void @<fn>.defer<N>_thunk(ptr
-    // env)` as its own LLVM function. `fi->deferred_count` is reused purely
-    // as a per-function defer-statement counter here (stack mode never
-    // touches any other per-defer array — the
-    // path's own bookkeeping) so every thunk name is unique within this
-    // function, and fi->name is already unique per instantiation (mangled
-    // per monomorphized instance), so the full thunk symbol is unique
-    // module-wide too.
-    char thunk_name[300];
-    snprintf(thunk_name, sizeof(thunk_name), "%s.defer%zu_thunk",
-             fi->name ? fi->name : "fn", fi->deferred_count);
-    LLVMTypeRef thunk_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), &ptr_ty, 1, 0);
-    LLVMValueRef thunk_fn = LLVMAddFunction(codegen->module, thunk_name, thunk_ty);
-    LLVMSetLinkage(thunk_fn, LLVMInternalLinkage);
-
-    // --- Save every piece of ambient state this nested emission touches
-    // (mirrors codegen_generate_func_lit's save/restore block exactly —
-    // function_codegen.c). Must happen BEFORE codegen_enter_function. ---
-    LLVMValueRef       saved_function = codegen->current_function;
-    FunctionInfo*      saved_function_info = codegen->current_function_info;
-    LLVMBasicBlockRef  saved_block = LLVMGetInsertBlock(codegen->builder);
-    size_t             saved_vtab_start = codegen->value_table_function_start;
-    Scope*             enclosing_scope = checker->current_scope;
-    ControlFlowContext saved_cfctx;
-    cfctx_save(&saved_cfctx, &codegen->cfctx);
-    codegen->cfctx.loop_depth = 0;
-
-    FunctionInfo* thunk_fi = function_info_new(thunk_name, thunk_fn, NULL);
-    if (!thunk_fi) {
-        codegen_error(codegen, stmt->pos, "out of memory building defer thunk");
-        defer_snapshot_free(&snap);
+    LLVMValueRef thunk_fn = defer_build_thunk(codegen, checker, stmt->pos, fi, &snap);
+    defer_snapshot_free(&snap);
+    if (!thunk_fn) {
         return 0;
     }
-    thunk_fi->entry_block = LLVMAppendBasicBlockInContext(ctx, thunk_fn, "entry");
-    codegen_enter_function(codegen, thunk_fi);
-    codegen_set_insert_point(codegen, thunk_fi->entry_block);
-
-    scope_push(checker);
-    checker->current_scope->is_function_boundary = 1;
-
-    LLVMValueRef env_param = LLVMGetParam(thunk_fn, 0);
-
-    // Unpack each env field into a fresh entry alloca inside the THUNK
-    // (codegen_create_entry_alloca now targets thunk_fi's entry block, since
-    // codegen->current_function_info was just repointed at it), bind a
-    // synthetic identifier to it exactly the way the static path's
-    // codegen_generate_defer_stmt does for its own entry-alloca snapshots —
-    // same naming scheme (`__goo_defer<N>_recv`/`_arg<M>`, plus `_fn` for a
-    // snapshotted callee); safe to reuse verbatim because a function is
-    // EITHER fully static or fully stack-mode, never mixed, so there is no
-    // cross-mode collision risk. A snapshotted CALLEE binds as a func-typed
-    // lvalue, which is precisely the shape call_codegen's indirect-funcval
-    // arm expects — the spliced call below goes through the same nil-check +
-    // env-first indirect call any `f()` on a func-typed local takes.
-    ASTNode* callee_synth = NULL;
-    ASTNode* recv_synth = NULL;
-    ASTNode* args_synth_head = NULL;
-    ASTNode* prev_synth = NULL;
-    for (size_t i = 0; i < snap.total; i++) {
-        LLVMTypeRef field_llvm = snap.field_types[i];
-        LLVMValueRef field_ptr = LLVMBuildStructGEP2(codegen->builder, snap.env_ty, env_param,
-                                                      (unsigned)i, "sdefer_thunk_field");
-        LLVMValueRef field_val = LLVMBuildLoad2(codegen->builder, field_llvm, field_ptr, "sdefer_thunk_load");
-        LLVMValueRef slot = codegen_create_entry_alloca(codegen, field_llvm, "sdefer_thunk_slot");
-        LLVMBuildStore(codegen->builder, field_val, slot);
-
-        int is_callee = (snap.callee && i == 0);
-        int is_recv = (snap.recv && i == 0);  // exclusive with is_callee
-        char nm[64];
-        if (is_callee) {
-            snprintf(nm, sizeof(nm), "__goo_defer%zu_fn", fi->deferred_count);
-        } else if (is_recv) {
-            snprintf(nm, sizeof(nm), "__goo_defer%zu_recv", fi->deferred_count);
-        } else {
-            size_t argi = i - ((snap.recv || snap.callee) ? 1 : 0);
-            snprintf(nm, sizeof(nm), "__goo_defer%zu_arg%zu", fi->deferred_count, argi);
-        }
-
-        ValueInfo* vi = value_info_new(nm, slot, snap.types[i]);
-        if (vi) { vi->is_lvalue = 1; vi->is_initialized = 1; vscope_add(codegen, vi); }
-        type_checker_declare_synthetic(checker, nm, snap.types[i]);
-
-        IdentifierNode* id = ast_identifier_new(nm, stmt->pos);
-        ((ASTNode*)id)->node_type = snap.types[i];
-        if (is_callee) {
-            callee_synth = (ASTNode*)id;
-        } else if (is_recv) {
-            recv_synth = (ASTNode*)id;
-        } else {
-            ASTNode* idn = (ASTNode*)id;
-            if (prev_synth) prev_synth->next = idn; else args_synth_head = idn;
-            prev_synth = idn;
-        }
-    }
-    defer_snapshot_free(&snap);
-
-    // Splice the synthetic nodes into the ORIGINAL (shared template) call
-    // node for exactly this one emission, restoring the originals right
-    // after — same transactional pattern codegen_emit_deferred_calls uses,
-    // just performed once (at thunk-build time) instead of once per exit
-    // site, since the call is emitted exactly once here (inside the
-    // thunk), not re-emitted at every function exit. A snapshotted callee
-    // splices call->function itself (the whole callee expression is
-    // replaced by the synthetic identifier); a method receiver splices only
-    // the selector's base, leaving the selector node in place.
-    ASTNode* saved_args = call->args;
-    ASTNode* saved_fn = NULL;
-    SelectorExprNode* sel = NULL;
-    ASTNode* saved_recv = NULL;
-    if (callee_synth) {
-        saved_fn = call->function;
-        call->function = callee_synth;
-    } else if (recv_synth && call->function && call->function->type == AST_SELECTOR_EXPR) {
-        sel = (SelectorExprNode*)call->function;
-        saved_recv = sel->expr;
-        sel->expr = recv_synth;
-    }
-    if (args_synth_head) call->args = args_synth_head;
-
-    ValueInfo* result = codegen_generate_expression(codegen, checker, (ASTNode*)call);
-    if (result) value_info_free(result);
-
-    call->args = saved_args;
-    if (callee_synth) call->function = saved_fn;
-    if (sel) sel->expr = saved_recv;
-
-    if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder)))
-        LLVMBuildRetVoid(codegen->builder);
-
-    // --- Restore ambient state, mirror order of the save above. ---
-    scope_pop(checker);
-    checker->current_scope = enclosing_scope;
-
-    codegen_exit_function(codegen);
-    function_info_free(thunk_fi);
-
-    codegen->value_table_function_start = saved_vtab_start;
-    codegen->current_function = saved_function;
-    codegen->current_function_info = saved_function_info;
-    if (saved_block) codegen_set_insert_point(codegen, saved_block);
-    cfctx_restore(&codegen->cfctx, &saved_cfctx);
 
     // Back in the outer (original) function: push {thunk, env}. THIS call
     // site is what runs once per dynamic execution (once per loop
