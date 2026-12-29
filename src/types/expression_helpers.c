@@ -62,7 +62,8 @@ static bool ci_fold_minmax(TypeChecker* checker, CallExprNode* call, GooConstInt
 // checked at once then, as in type_check_identifier.
 static const Variable* declared_value(TypeChecker* checker, const IdentifierNode* ident) {
     const Variable* var = type_checker_lookup_variable(checker, ident->name);
-    if (!var && (type_checker_resolve_pending_decl(checker, ident->name, ident->base.pos) > 0)) {
+    if (!var && checker->resolve_pending_decl &&
+        (checker->resolve_pending_decl(checker, ident->name, ident->base.pos) > 0)) {
         var = type_checker_lookup_variable(checker, ident->name);
     }
     return var;

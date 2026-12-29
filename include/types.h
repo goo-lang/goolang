@@ -926,6 +926,11 @@ struct TypeChecker {
     // binding that the first check had, and a lookup then finds an outer constant
     // of the same name. So only the first check attaches a constant to a node.
     bool in_codegen;
+
+    // type_checker_resolve_pending_decl, set by type_checker_new. It is a pointer
+    // because the fold of a constant is below the checker: a direct call makes a
+    // cycle. NULL means that no declaration is pending.
+    int (*resolve_pending_decl)(TypeChecker* checker, const char* name, Position use_pos);
 };
 
 // Type creation functions

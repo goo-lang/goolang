@@ -54,6 +54,7 @@ TypeChecker* type_checker_new(void) {
     TypeChecker* checker = xcalloc(1, sizeof(TypeChecker));
     if (!checker) return NULL;
 
+    checker->resolve_pending_decl = type_checker_resolve_pending_decl;
     checker->current_scope = scope_new(NULL);
     checker->next_scope_id = 1;
     checker->builtin_types = NULL;
