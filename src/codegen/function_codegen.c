@@ -332,8 +332,8 @@ static void escape_note_receiver(SelectorExprNode* sel, bool called, bool runs_l
         if (!rp || rp->kind != TYPE_POINTER) { return; }  // a value receiver copies
         const bool keeps =
             runs_later || param_escape_method_keeps_receiver(
-                              g_escape.codegen ? g_escape.codegen->param_escape : NULL, recv,
-                              sel->selector);
+                              g_escape.codegen ? g_escape.codegen->param_escape : NULL,
+                              mv->func_decl_node);
         if (!called) { escape_add(root, keeps); return; }
         if (keeps) { escape_add(root, true); }
         return;

@@ -175,6 +175,19 @@ length while the block count holds. The figures in this section are for a progra
   pointer-receiver and `go` triggers use the same allocation path and were NOT
   measured separately.
   docs/adr/0005-measurements/2026-11-24-addr-promotion.md.
+  **The summary of a method is found by its declaration, never by its name**
+  (#656, 2026-12-26). The analysis covers one file at a time. A method of another
+  file or of another package has no summary there, so its receiver goes to the
+  heap. The lookup used the bare name before, and a method of the same name on a
+  different type answered for it: with `T.reg` in one file and `U.reg` in the
+  other, `t.reg()` left a dangling pointer to `t`. In one file, the methods of a
+  name no longer share one answer. Fixture: examples/method_two_files.goo.
+  **The name `len` is not always the builtin** (#656). A program can declare a
+  function named `len`, `cap`, `append`, `byte` and so on. The escape and release
+  rules for a builtin apply only when `CallExprNode.callee_is_declared` is false.
+  The type checker sets it, because an analysis of one file does not see a
+  declaration in another. Fixtures: examples/builtin_name_two_files.goo and
+  tests/arc_uaf/builtin_name_callee.goo.
   **The facts of a standard function are found by the path of its package**
   (#657, 2026-12-26). The table in `shim_signatures.c` says that `fmt.Println`
   keeps no argument and that `strings.Split` gives new memory. The analyses read
@@ -316,15 +329,20 @@ length while the block count holds. The figures in this section are for a progra
   copy that holds p. Now each method value marks its base, and everything that
   the base holds, unless `param_escape_method_keeps_receiver` proves that the
   method keeps and returns nothing. That proof covers the methods of the analysed
-  package only. It keeps the release of p, and the stack slot of h, for a method
+  file only. It keeps the release of p, and the stack slot of h, for a method
   that only reads. param_escape itself asks for no proof: the parameter in
   `func f(h H) { g := h.read; g() }` counts as kept.
   COSTS: a method that calls another method of its receiver has no proof, because
   each method call marks its receiver. So with
   `func (a A) calls() int { return a.size() }`, `g := a.calls` refuses the release
-  of what a holds. One method that keeps its receiver also takes the proof from
-  every method with the same name. Both only leak.
-  Fixtures: `method_value_through_pointer`, `method_value_contents`.
+  of what a holds. This only leaks.
+  Until 2026-12-29 the proof went by the name of the method. The analysis covers one
+  file, so a harmless method of the same name there was a proof for a method that
+  another file declares, and an `arena` freed an object that the method kept (#656).
+  Now `SelectorExprNode.method_decl` names the declaration, and a method that the file
+  does not declare has no proof.
+  Fixtures: `method_value_through_pointer`, `method_value_contents`,
+  `method_value_arena`.
 - **A call in the target of an assignment has the sinks of any other call
   (escape_core.c, mark_lvalue_parts).** In `*hold(p) = 7`, `*hold(p) += 6`,
   `*p.num() = 7` and `table(p)["a"] = 1` the call can keep p, and until 2026-12-28
