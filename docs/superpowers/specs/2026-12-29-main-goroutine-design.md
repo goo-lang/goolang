@@ -5,13 +5,12 @@ follows before the owner approves this page.
 
 ## Problem
 
-Generated `main` is an OS thread and not a goroutine. Three effects follow.
+Generated `main` is an OS thread and not a goroutine. Two effects follow.
 
 1. An exchange with `main` on an unbuffered channel needs the kernel. `main` waits on a condition
    variable, so each exchange is a handover between two OS threads.
 2. A program whose `main` waits, while every goroutine is parked, hangs with no message. Go reports
    `all goroutines are asleep - deadlock!`.
-3. Each wait function of the runtime has two forms, one for a goroutine and one for a thread.
 
 Measured on 2026-12-29, 100,000 items to an echo goroutine and back, `-O 2`, time in ms:
 
@@ -48,89 +47,122 @@ These four programs were run with Goo and with Go 1.27, with `GOMAXPROCS` 1, 2 a
 
 Programs a, b and c are the reason that this is not a small change. The scheduler of Goo is
 cooperative, and Go interrupts a goroutine after 10 ms. Today `main` has its own OS thread, so `main`
-and `GOMAXPROCS` goroutines can always run at the same time. The design keeps this guarantee.
+and `GOMAXPROCS` goroutines can always run at the same time. The design keeps this guarantee, with a
+delay of 10 to 20 ms when every worker is busy.
 
 ## Alternatives
 
 | Option | For | Against |
 |---|---|---|
-| **A. `main` is a goroutine on the process stack (recommended)** | Full gain. Keeps the stack of `main` (`ulimit -s`, it grows on demand). A program with no `go` statement does not change | `main` can continue on another OS thread. Needs the guard below |
-| B. `main` is a goroutine on a new stack | The same code path as each goroutine | A fixed size for the stack, also for a program with no `go` statement. Each program starts a scheduler |
+| **A. `main` is a goroutine from its start, with a stack of the size of `ulimit -s`, and only in a program that can start a goroutine (recommended)** | Full gain. Two clean modes: a program with no goroutine does not change at all. All workers stay equal | `main` can continue on another OS thread. Needs the monitor below |
+| B. `main` keeps the process stack, and its thread becomes a worker at the first `go` statement | No second stack | `main` changes its kind while it runs. Each wait before the first `go` statement, the first park, the worker slots and the shutdown need special cases |
 | C. `main` stays a thread and spins for some µs before it sleeps | Small. No change of behaviour, stack or simulator | Uses CPU time while it waits. Does not repair program d. No gain on one CPU. The gain is not measured |
 | D. `main` is a goroutine that only the first OS thread may run | C libraries that need the first thread continue to work | With more workers, a wake of `main` needs the kernel again, so the default setting gains little |
-| E. No change | No risk | Problems 1 to 3 stay |
+| E. No change | No risk | Both problems stay |
+
+Option B was the first draft of this page. It is possible: in a C test a second thread continued
+`main` on the process stack, the stack grew to 7,000 KiB, and `longjmp` and `exit` worked. A review
+found five errors that come only from the change of kind, so option A replaced it.
 
 Option C is the realistic second choice. If the stop rule below ends option A, measure C.
 
 ## Design of option A
 
-### The object
+### Two modes
 
-The runtime has one static `goo_goroutine_t` for `main`. The entry code of `main` calls
-`goo_os_args_init` first, before the global initialisers. A new entry function takes its place. It
-sets `goo_os_tls()->current` to this object, and then it stores the arguments.
+The compiler writes the entry function last, when it knows the whole module.
 
-From that point the defer chain and the quantum register of `main` are in the object and not in the
-thread state. So they have one address for the whole run. `testing.c` depends on that: `T.Fatal`
-compares the address of the defer state.
+- **No goroutine is possible:** the module calls neither `goo_go` nor `goo_time_after`. No other
+  function starts a goroutine. The entry is the one of today. `main` is a thread, and nothing in this
+  page applies to the program.
+- **A goroutine is possible:** the C function `main` calls `goo_run_main(argc, argv, body)`. This
+  function starts the scheduler, makes a goroutine for `body`, and waits for ever on a condition
+  variable. The body holds what `main` holds today, with the global initialisers and `init()`.
 
-A C program that uses the runtime directly (the tests in `tests/concurrency`) does not call the entry
-function. Its threads stay threads, and the thread form of each wait stays for them.
+In the second mode each line of Goo code runs on a goroutine. So there is no state in which `main` has
+a goroutine object and no scheduler. The compiler decides after it removes the unused functions. If
+it does not, a program that only imports `lanes` gets the second mode without need.
+
+A C program that uses the runtime directly (the tests in `tests/concurrency`) does not call
+`goo_run_main`. Its threads stay threads, and the thread form of each wait stays for them.
 
 ### The stack
 
-`main` keeps the process stack. `main` starts as today: no scheduler, no second thread. The first
-`go` statement starts the scheduler, and there the first OS thread becomes a worker:
+The stack of `main` has the size of the soft limit of `ulimit -s`, and 64 MiB if there is no limit.
+It is one `mmap` with `MAP_NORESERVE` and a guard, as for each goroutine. So memory is used only when
+`main` touches it, as on the process stack. An overflow now gives the message
+`fatal error: stack overflow`, which `main` does not give today.
 
-1. The runtime maps one more goroutine stack, for the worker loop of this thread.
-2. `main` continues to run on the process stack.
-3. When `main` parks the first time, the switch goes to the worker loop on the new stack.
-4. Any worker can continue `main` later. Its frames are still on the process stack.
+### The monitor: one more run token while `main` needs it
 
-A C test shows that step 4 is legal on Linux: a second thread continued the context of the first one,
-the process stack grew to 7,000 KiB, `longjmp` worked, and `exit` ran the `atexit` functions. At
-9,000 KiB, above `ulimit -s`, it stopped with `SIGSEGV`, as today.
+At most `GOMAXPROCS` goroutines hold a run token. A new field `tokens_total` starts with that number
+and replaces `gomaxprocs` in each formula of the scheduler. It can be one higher, and only for `main`.
 
-The first OS thread never retires, because the end of the first thread is not the end of a process.
+**Grant.** A grant occurs only if `tokens_total` is equal to `GOMAXPROCS`, so there is at most one
+extra token. There are three cases:
 
-### The guarantee for `main`: one more run token
+1. `main` is ready, and it did not start for one full tick of 10 ms (program a). `main` goes to the
+   head of the ready queue, and `tokens_total` and `tokens_free` rise by one. Then
+   `sched_kick_locked` finds or starts a thread.
+2. `main` runs, and the head of the ready queue did not change for one full tick (program b). The two
+   counts rise by one, and `sched_kick_locked` runs. A thread takes the token and runs the head.
+3. `main` comes back from a foreign call, for example `os.ReadLine`, and no token is free.
+   `tokens_total` rises by one and `main` takes the token at once, on the thread that it already has.
 
-There are `GOMAXPROCS` ordinary tokens, as today, and one token that only `main` can use.
+**End.** This part applies only if `tokens_total` is above `GOMAXPROCS`. When `main` parks, ends or
+enters a foreign call, its worker gives up its token, and `tokens_total` falls by one. `tokens_free`
+does not change. The worker is then a spare thread, and it ends after 100 ms as today. The rule is
+also correct when another goroutine holds the extra token.
 
-- **Normal case.** The worker that parks a goroutine takes `main` from the ready queue with its
-  ordinary token. No kernel call. This is the case that becomes fast.
-- **`main` is ready and every worker is busy (program a).** After 10 ms a spare thread takes the
-  token of `main` and runs `main`.
-- **`main` runs with an ordinary token and a goroutine waits for one (program b).** After 10 ms the
-  runtime changes the token of `main` to the special one. The ordinary token is free, and a worker
-  takes it.
+There is one kind of token and one ready queue, so no other rule changes. The thread limit rises from
+144 to 145.
 
-10 ms is the time after which Go interrupts a goroutine. The timer thread does this check. It makes no
-kernel call at each wake: a push of `main` with no free token writes a time into a variable. The timer
-thread ticks each 10 ms while such a push occurred since the last tick, and then sleeps again. So a
-program that waits uses no CPU time.
+**The tick.** One monitor thread waits on its own condition variable with the scheduler mutex. So a
+wake of it needs no second lock.
+
+- It sleeps with no time limit while no case 1 or 2 is possible.
+- Two events wake it from that sleep: a push to the ready queue while no token is free and `main` is
+  ready or runs, and a start of `main` while the ready queue is not empty.
+- An event signals it only if it sleeps with no time limit. A monitor that ticks needs no signal.
+- It then ticks each 10 ms while `main` is ready, or while `main` runs and a goroutine is ready.
+- "Did not change for one full tick" compares a counter that each start of a goroutine increases. A
+  push reads no clock.
+
+So a program that waits uses no CPU time. A fast exchange pays for a maximum of 100 ticks in each
+second, and for a maximum of one wake for each tick.
 
 ### The end of the program
 
-`return` from `main` ends the process and does not wait for goroutines, as today. `main` can be on
-another OS thread at that point. So the generated code calls a new function `goo_main_return(status)`,
-which calls `exit(status)`. It does not go back into the start code of the C library. `os.Exit`, a
-panic and a stack overflow do not change.
+`return` from `main` ends the process and does not wait for goroutines, as today. The body calls
+`goo_main_return(status)`, a function of the OS layer:
+
+- In production it calls `exit(status)` on the current thread, as `os.Exit` does in a goroutine today.
+- Under `--sim` it calls `sim_exit_program(status)`, so the trace still says that `main` returned.
+
+`main` never reaches `goo_goroutine_exit`. `os.Exit` and a panic do not change.
 
 ### The deadlock report
 
-`main` is in `num_goroutines` and in the blocked set. The check runs when a goroutine parks and the
-ready queue is empty. The program is dead if the blocked set holds every goroutine. Three kinds of
-goroutine are not in the blocked set: one that sleeps, one that polls in a `select`, and one in a
-foreign call. So none of them gives a false report.
-This repairs program d and the known limit "A main that blocks while every other goroutine is parked"
-in `docs/reference/scheduler.md`. The model `tests/models/deadlock_detector.pml` gets `main` as one
-more goroutine, and it must pass before the C code changes.
+`main` is in `num_goroutines` and in the blocked set. The check runs when a goroutine parks and when a
+goroutine ends. The program is dead if the ready queue is empty and the blocked set holds every
+goroutine. Three kinds of goroutine are not in the blocked set: one that sleeps, one that polls in a
+`select`, and one in a foreign call. So none of them gives a false report.
+
+- This repairs program d and the known limit of `main` in `docs/reference/scheduler.md`.
+- A dead `select` with no `default` still hangs in production, as today. `--sim` reports it.
+- A C thread that `extern "C"` code started is not known to the check. If it calls the channel
+  functions of the runtime, the report can be false. Goo has no documented way to do that.
+
+The model `tests/models/deadlock_detector.pml` gets `main` as one more goroutine and the check at the
+end of a goroutine. The model must pass before the C code changes.
 
 ### The simulator
 
-The program runs as coroutine 0 of the simulator, with a stack of 256 KiB, and that stays. The first
-`go` statement makes coroutine 0 a worker, as in production.
+The program runs as coroutine 0 of the simulator. Coroutine 0 calls `goo_run_main` and then waits.
+Two counts of the check for no progress must change, or the check never fires:
+
+- `threads_waiting` includes coroutine 0.
+- The count of the threads outside the scheduler excludes the monitor, as it excludes the timer.
 
 **Each seed gives another run after this change.** `main` takes part in the ready queue, so the order
 of the steps changes. A seed is only valid for the release that printed it.
@@ -146,21 +178,22 @@ of the steps changes. A seed is only valid for the release that printed it.
 
 ### C code
 
-A C function that `main` calls through `extern "C"` can run on another OS thread after `main` waited.
-Goroutines have this property today, and `main` does not. Libraries for windows and OpenGL need the
-first thread. Go has `runtime.LockOSThread` for them. This change adds the limit to
-`docs/reference/scheduler.md`. A lock function is a later feature.
+A C function that `main` calls through `extern "C"` runs on a worker thread, and after a wait on
+another one. Goroutines have this property today, and `main` does not. Libraries for windows and
+OpenGL need the first thread. Go has `runtime.LockOSThread` for them. This change adds the limit to
+`docs/reference/scheduler.md`. A lock function is a later feature. A program with no goroutine keeps
+the first thread.
 
 ## Order of the work
 
 Each step is one PR, for review only, with its red control.
 
 1. **Pins, no runtime change.** Programs a, b and c become fixtures with one worker, and so does
-   `main_exit_probe`. More fixtures: a `defer`, a `T.Fatal` and a quantum register that start before
-   the first `go` statement and end after it.
-2. **The object.** `main` has its goroutine object from the start and still waits as a thread.
-3. **The model.** `main` in the SPIN model, with the special token.
-4. **The change.** The first thread becomes a worker, with the guard. Programs a, b and c stay green.
+   `main_exit_probe`. More fixtures: a `T.Fatal`, a `defer` with a panic, and a quantum register in
+   `main`, each in a program that also starts a goroutine.
+2. **The model.** `main` and the monitor in the SPIN model.
+3. **The monitor.** `tokens_total` and the grant rules, with a C test. No program uses them yet.
+4. **The entry.** `goo_run_main` and the two modes. Programs a, b and c stay green.
 5. **The report.** Program d ends with status 2 and the message.
 6. **Documents.** `scheduler.md`, `simulation.md`, and each document with a seed.
 
@@ -168,8 +201,13 @@ Each step is one PR, for review only, with its red control.
 
 - The fixtures of steps 1 and 5, in production with 1, 2 and 8 workers, and under `--sim` with 200 seeds.
 - `//tests/concurrency/...` and `//tests/sim/...`, 20 runs each, with no cached result.
-- AddressSanitizer, UndefinedBehaviorSanitizer and valgrind on the fixtures.
-- Two red controls: without the guard, program a must hang and program b must print last.
+- AddressSanitizer, UndefinedBehaviorSanitizer and valgrind on the fixtures. The `T.Fatal` fixture
+  must give no warning of AddressSanitizer about `longjmp`.
+- A fixture for each hang that the review found in the drafts: `main` that parks many times with no
+  grant, and `main` that starts while another goroutine is ready and a third one is in `os.ReadLine`.
+- Three red controls: without grant 1, program a must hang. Without grant 2, program b must print
+  last. Without the check at the end of a goroutine, a program must hang whose last goroutine ends
+  while `main` waits on a `WaitGroup`.
 - The measurement above, before and after, five runs on a quiet computer.
 
 ## Stop rule
@@ -177,8 +215,8 @@ Each step is one PR, for review only, with its red control.
 Stop after step 4 and report, if one of these is true:
 
 - The loop in `main` with one worker is not at least 4 times faster (1,666 ms to 416 ms or less).
-- A program with no `go` statement starts slower, or uses more memory.
-- The guard needs more than one tick of the timer thread each 10 ms.
+- The IR text or the speed of a program with no goroutine changes.
+- A program that waits uses CPU time, or an exchange causes more than 100 ticks in a second.
 
 ## Decisions for the owner
 
