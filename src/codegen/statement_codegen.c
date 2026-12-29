@@ -3949,12 +3949,66 @@ static LLVMValueRef defer_build_thunk(CodeGenerator* codegen, TypeChecker* check
     return thunk_fn;
 }
 
+// At most 4 defer statements, each run at most once: the entry goes
+// straight into the frame's own array. The runtime push would be a
+// call that costs more than the rest of a small deferred call.
+static void defer_push_inline(CodeGenerator* codegen, const FunctionInfo* fi, LLVMValueRef thunk_fn,
+                              LLVMValueRef env_ptr, LLVMValueRef env_heap_val) {
+    LLVMBuilderRef bld = codegen->builder;
+    LLVMTypeRef frame_ty = codegen_get_defer_frame_type(codegen);
+    LLVMTypeRef i64_ty = LLVMInt64TypeInContext(codegen->context);
+    LLVMValueRef len_p = LLVMBuildStructGEP2(bld, frame_ty, fi->defer_frame, 3, "defer_len_p");
+    LLVMValueRef len = LLVMBuildLoad2(bld, i64_ty, len_p, "defer_len");
+    LLVMValueRef inl =
+        LLVMBuildStructGEP2(bld, frame_ty, fi->defer_frame, 5, "defer_inline_p");
+    LLVMValueRef gep_idx[] = { LLVMConstInt(i64_ty, 0, 0), len };
+    LLVMValueRef slot = LLVMBuildInBoundsGEP2(bld, LLVMStructGetTypeAtIndex(frame_ty, 5), inl,
+                                              gep_idx, 2, "defer_slot");
+    LLVMTypeRef entry_ty = LLVMGetElementType(LLVMStructGetTypeAtIndex(frame_ty, 5));
+    LLVMBuildStore(bld, thunk_fn, LLVMBuildStructGEP2(bld, entry_ty, slot, 0, "defer_fn_p"));
+    LLVMBuildStore(bld, env_ptr, LLVMBuildStructGEP2(bld, entry_ty, slot, 1, "defer_env_p"));
+    LLVMBuildStore(bld, env_heap_val, LLVMBuildStructGEP2(bld, entry_ty, slot, 2, "defer_heap_p"));
+    LLVMBuildStore(bld, LLVMBuildAdd(bld, len, LLVMConstInt(i64_ty, 1, 0), "defer_len_next"),
+                   len_p);
+}
+
+static void defer_push_runtime(CodeGenerator* codegen, const FunctionInfo* fi,
+                               LLVMValueRef thunk_fn, LLVMValueRef env_ptr,
+                               LLVMValueRef env_heap_val) {
+    LLVMContextRef ctx = codegen->context;
+    LLVMTypeRef ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
+    LLVMTypeRef push_params[] = { ptr_ty, ptr_ty, ptr_ty, LLVMInt32TypeInContext(ctx) };
+    LLVMTypeRef push_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), push_params, 4, 0);
+    LLVMValueRef push_fn = LLVMGetNamedFunction(codegen->module, "goo_defer_push");
+    if (!push_fn) {
+        push_fn = LLVMAddFunction(codegen->module, "goo_defer_push", push_ty);
+    }
+    LLVMValueRef push_args[] = { fi->defer_frame, thunk_fn, env_ptr, env_heap_val };
+    LLVMBuildCall2(codegen->builder, push_ty, push_fn, push_args, 4, "");
+}
+
+// Back in the outer (original) function: push {thunk, env}. THIS call
+// site is what runs once per dynamic execution (once per loop
+// iteration), giving Go's per-iteration defer semantics — the thunk
+// itself is emitted only once, at compile time.
+static void defer_register(CodeGenerator* codegen, const FunctionInfo* fi, LLVMValueRef thunk_fn,
+                           const DeferSnapshot* snap) {
+    LLVMTypeRef i32_ty = LLVMInt32TypeInContext(codegen->context);
+    LLVMValueRef env_heap_val = LLVMConstInt(i32_ty, (unsigned long long)snap->env_heap, 0);
+    // fi->deferred_count < 4 is a second bound on the same fact: the pre-pass
+    // counts the defer statements of the body, and this counts the emissions.
+    // A statement emitted more than the pre-pass counted falls to the runtime
+    // push, which grows the array, so the direct store never writes past it.
+    if (fi->defer_inline_push && fi->deferred_count < 4) {
+        defer_push_inline(codegen, fi, thunk_fn, snap->env_ptr, env_heap_val);
+    } else {
+        defer_push_runtime(codegen, fi, thunk_fn, snap->env_ptr, env_heap_val);
+    }
+}
+
 static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker* checker,
                                              ASTNode* stmt, FunctionInfo* fi,
                                              CallExprNode* call) {
-    LLVMContextRef ctx = codegen->context;
-    LLVMTypeRef ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
-
     if (!fi->defer_frame) {
         codegen_error(codegen, stmt->pos, "internal: function has no defer frame");
         return 0;
@@ -3979,42 +4033,7 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
         return 0;
     }
 
-    // Back in the outer (original) function: push {thunk, env}. THIS call
-    // site is what runs once per dynamic execution (once per loop
-    // iteration), giving Go's per-iteration defer semantics — the thunk
-    // itself is emitted only once, at compile time.
-    LLVMTypeRef i32_ty = LLVMInt32TypeInContext(ctx);
-    LLVMValueRef env_heap_val = LLVMConstInt(i32_ty, (unsigned long long)snap.env_heap, 0);
-    // fi->deferred_count < 4 is a second bound on the same fact: the pre-pass
-    // counts the defer statements of the body, and this counts the emissions.
-    // A statement emitted more than the pre-pass counted falls to the runtime
-    // push, which grows the array, so the direct store never writes past it.
-    if (fi->defer_inline_push && fi->deferred_count < 4) {
-        // At most 4 defer statements, each run at most once: the entry goes
-        // straight into the frame's own array. The runtime push would be a
-        // call that costs more than the rest of a small deferred call.
-        LLVMBuilderRef bld = codegen->builder;
-        LLVMTypeRef frame_ty = codegen_get_defer_frame_type(codegen);
-        LLVMTypeRef i64_ty = LLVMInt64TypeInContext(ctx);
-        LLVMValueRef len_p = LLVMBuildStructGEP2(bld, frame_ty, fi->defer_frame, 3, "defer_len_p");
-        LLVMValueRef len = LLVMBuildLoad2(bld, i64_ty, len_p, "defer_len");
-        LLVMValueRef inl = LLVMBuildStructGEP2(bld, frame_ty, fi->defer_frame, 5, "defer_inline_p");
-        LLVMValueRef gep_idx[] = { LLVMConstInt(i64_ty, 0, 0), len };
-        LLVMValueRef slot = LLVMBuildInBoundsGEP2(bld, LLVMStructGetTypeAtIndex(frame_ty, 5), inl, gep_idx, 2, "defer_slot");
-        LLVMTypeRef entry_ty = LLVMGetElementType(LLVMStructGetTypeAtIndex(frame_ty, 5));
-        LLVMBuildStore(bld, thunk_fn, LLVMBuildStructGEP2(bld, entry_ty, slot, 0, "defer_fn_p"));
-        LLVMBuildStore(bld, snap.env_ptr, LLVMBuildStructGEP2(bld, entry_ty, slot, 1, "defer_env_p"));
-        LLVMBuildStore(bld, env_heap_val, LLVMBuildStructGEP2(bld, entry_ty, slot, 2, "defer_heap_p"));
-        LLVMBuildStore(bld, LLVMBuildAdd(bld, len, LLVMConstInt(i64_ty, 1, 0), "defer_len_next"), len_p);
-    } else {
-        LLVMTypeRef push_params[] = { ptr_ty, ptr_ty, ptr_ty, i32_ty };
-        LLVMTypeRef push_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), push_params, 4, 0);
-        LLVMValueRef push_fn = LLVMGetNamedFunction(codegen->module, "goo_defer_push");
-        if (!push_fn) push_fn = LLVMAddFunction(codegen->module, "goo_defer_push", push_ty);
-        LLVMValueRef push_args[] = { fi->defer_frame, thunk_fn, snap.env_ptr, env_heap_val };
-        LLVMBuildCall2(codegen->builder, push_ty, push_fn, push_args, 4, "");
-    }
-
+    defer_register(codegen, fi, thunk_fn, &snap);
     fi->deferred_count++;  // per-function thunk/synthetic-name uniquifier only
     return 1;
 }
