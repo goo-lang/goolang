@@ -16,10 +16,12 @@ load("//tools:defs.bzl", "goo_cc_library")
 #   :interfaces                                        interface values, and the %v format
 #   :nullable                                          the value of a ?T, on :interfaces
 #   :map_slots                                         a key or a value of a map, on :nullable
+#   :arc_locals                                        the release of the objects of locals
+#   :value_scope                                       the scope of a local, on :arc_locals
 #   :backend                                           module -> IR, object, executable
 #   :freestanding                                      --target
 #   :qasm3                                             --emit-qasm3, --emit-mlir, --emit-sv
-#   :codegen                                           the lowering, 12 files
+#   :codegen                                           the lowering, 11 files
 #
 # C has no namespaces, so a function that a module exports has the prefix of the module.
 #
@@ -302,6 +304,38 @@ goo_cc_library(
     ],
 )
 
+# The release of the heap objects that the locals of a function own (ARC). It asks the escape
+# pre-pass of :codegen one question, through a pointer in CodeGenerator.
+goo_cc_library(
+    name = "arc_locals",
+    srcs = ["arc_locals.c"],
+    hdrs = ["arc_locals.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":codegen_context",
+        ":type_mapping",
+        "//include:codegen_h",
+        "//include:escape_core_h",
+        "//include:release_decision_h",
+        "//include:types_h",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# The scope of a local: the mark in the value table, and the note for its release.
+goo_cc_library(
+    name = "value_scope",
+    srcs = ["value_scope.c"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":arc_locals",
+        ":values",
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
 goo_cc_library(
     name = "codegen",
     srcs = [
@@ -316,7 +350,6 @@ goo_cc_library(
         "lowlevel_codegen.c",
         "monomorphize.c",
         "statement_codegen.c",
-        "value_scope.c",
     ],
     visibility = [
         "//src/compiler:__pkg__",
@@ -324,6 +357,7 @@ goo_cc_library(
     ],
     deps = [
         ":alloc",
+        ":arc_locals",
         ":cfctx",
         ":codegen_context",
         ":coerce",
@@ -337,6 +371,7 @@ goo_cc_library(
         ":runtime_integration",
         ":symbols",
         ":type_mapping",
+        ":value_scope",
         ":values",
         ":wasm",
         "//include:block_escape_h",

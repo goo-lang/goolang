@@ -51,13 +51,18 @@ stay in `include/` until their module moves.
 ## 4. The cycles
 
 Before this work, 17 files of `src/codegen` were in one cycle. After the leaves there were 16, and
-after `:interfaces` 13. After `:nullable` there are 12. But a cycle of files is a coarse fact. At
+after `:interfaces` 13. After `:nullable` there were 12, and after `:arc_locals` 11. But a cycle of files is a coarse fact. At
 the level of functions, the recursive core is only 115 of 554 functions, in 9 files. 427 functions
 cannot reach it. (The count comes from the text of the code, with a name as a call, so a function
 pointer counts too.)
 
-`value_scope.c` has no function of the core. The notes for ARC in `statement_codegen.c` keep it in
-the cycle.
+`value_scope.c` has no function of the core. The notes for ARC in `statement_codegen.c` kept it in
+the cycle. They are in `:arc_locals` now, and `value_scope.c` is its own target.
+
+`:arc_locals` asks the escape pre-pass of `function_codegen.c` one question: can an address in the
+object live longer than the variable? It asks through a pointer in `CodeGenerator`
+(`object_address_lives_on`), and it releases nothing without an answer. When the pre-pass is a
+module, a call can replace the pointer.
 
 `nullable_codegen.c` was in the cycle because of one function that nothing called. Look for a
 caller before you move a function.
@@ -93,6 +98,8 @@ This is the last step of a package, because each earlier step makes it smaller.
 | `:interfaces` | `interface_codegen.c`, `interface_convert.c` and `value_format.c` | 1,970 | done |
 | `:nullable` | `nullable_codegen.c`: the value of a `?T` | 180 | done |
 | `:map_slots` | keys and values of a map | 340 | done |
+| `:arc_locals` | the release of the objects that locals own, from `statement_codegen.c` | 760 | done |
+| `:value_scope` | the scope of a local in the value table | 45 | done |
 | `:codegen` | the program driver, then the lowering | 700 | stays |
 
 The three largest functions (`codegen_generate_call_expr`, `type_check_call_expr`,
