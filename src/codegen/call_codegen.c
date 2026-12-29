@@ -3757,6 +3757,81 @@ static ValueInfo* lower_copy(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     return value_info_new(NULL, n, type_checker_get_builtin(checker, TYPE_INT64));
 }
 
+static ValueInfo* lower_close(CodeGenerator* codegen, TypeChecker* checker, CallExprNode* call) {
+    // close(ch) -> goo_chan_close(ptr) (P3.1). An IDENTIFIER channel
+    // operand's own expression codegen already yields the runtime
+    // pointer value (codegen_generate_identifier auto-loads an
+    // lvalue) — but a struct-field or index channel operand
+    // (`close(b.ch)`) returns the field's storage ADDRESS instead
+    // (is_lvalue=1), same as any other field. Task #9: load through
+    // it here, mirroring the identical guard
+    // codegen_generate_channel_recv/send apply to their own channel
+    // argument (lowlevel_codegen.c) — this call site was the one
+    // spot that still assumed "no extra load needed".
+    ValueInfo* chan_arg = codegen_generate_expression(codegen, checker, call->args);
+    if (!chan_arg) return NULL;
+    if (chan_arg->is_lvalue && chan_arg->goo_type) {
+        LLVMTypeRef ct = codegen_type_to_llvm(codegen, chan_arg->goo_type);
+        if (ct) {
+            chan_arg->llvm_value = LLVMBuildLoad2(codegen->builder, ct,
+                                                  chan_arg->llvm_value, "chan_close_load");
+            chan_arg->is_lvalue = 0;
+        }
+    }
+    LLVMTypeRef void_ptr_type = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
+    LLVMTypeRef close_param_types[] = { void_ptr_type };
+    LLVMTypeRef close_func_type = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context),
+                                                    close_param_types, 1, 0);
+    LLVMValueRef close_fn = LLVMGetNamedFunction(codegen->module, "goo_chan_close");
+    if (!close_fn) {
+        close_fn = LLVMAddFunction(codegen->module, "goo_chan_close", close_func_type);
+    }
+    LLVMValueRef close_arg = chan_arg->llvm_value;
+    LLVMBuildCall2(codegen->builder, close_func_type, close_fn, &close_arg, 1, "");
+    value_info_free(chan_arg);
+    return value_info_new(NULL, NULL, type_checker_get_builtin(checker, TYPE_VOID));
+}
+
+static ValueInfo* lower_delete(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                               CallExprNode* call) {
+    // delete(m, k) — unlink the entry for k from m via
+    // goo_map_delete_sv. Map handling mirrors the len() arm above
+    // (load the map pointer if it's an lvalue); the key is packed
+    // into its i64 slot via codegen_map_key_to_slot, same as every
+    // other map op site (m[k] = v, src/codegen/expression_codegen.c).
+    ValueInfo* map_arg = codegen_generate_expression(codegen, checker, call->args);
+    if (!map_arg) return NULL;
+    LLVMValueRef map_raw = map_arg->llvm_value;
+    if (map_arg->is_lvalue && map_arg->goo_type) {
+        LLVMTypeRef mt = codegen_type_to_llvm(codegen, map_arg->goo_type);
+        if (mt) map_raw = LLVMBuildLoad2(codegen->builder, mt, map_raw, "delete_map_load");
+    }
+    ValueInfo* key_arg = codegen_generate_expression(codegen, checker, call->args->next);
+    if (!key_arg) { value_info_free(map_arg); return NULL; }
+    Type* del_key_type = (map_arg->goo_type && map_arg->goo_type->kind == TYPE_MAP)
+        ? map_arg->goo_type->data.map.key_type : key_arg->goo_type;
+    // Box a concrete key into an interface-typed map key BEFORE
+    // slot-packing (Task 2) — no-op for every non-interface-keyed map.
+    if (!codegen_box_map_key_if_needed(codegen, checker, key_arg, del_key_type, expr->pos)) {
+        value_info_free(map_arg);
+        value_info_free(key_arg);
+        return NULL;
+    }
+    LLVMValueRef key_ptr = codegen_map_key_to_slot(codegen, checker, key_arg, del_key_type);
+    LLVMValueRef del_fn = LLVMGetNamedFunction(codegen->module, "goo_map_delete_sv");
+    if (!del_fn) {
+        codegen_error(codegen, expr->pos, "delete: goo_map_delete_sv unavailable");
+        value_info_free(map_arg);
+        value_info_free(key_arg);
+        return NULL;
+    }
+    LLVMValueRef args[2] = { map_raw, key_ptr };
+    LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(del_fn), del_fn, args, 2, "");
+    value_info_free(map_arg);
+    value_info_free(key_arg);
+    return value_info_new(NULL, NULL, type_checker_get_builtin(checker, TYPE_VOID));
+}
+
 static bool lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
                                   CallExprNode* call, ValueInfo** result) {
     IdentifierNode* func_name = (IdentifierNode*)call->function;
@@ -3798,80 +3873,12 @@ static bool lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker, 
     }
     if (strcmp(func_name->name, "close") == 0 && call->args
         && !call_codegen_name_is_user_shadowed(checker, func_name->name)) {
-        // close(ch) -> goo_chan_close(ptr) (P3.1). An IDENTIFIER channel
-        // operand's own expression codegen already yields the runtime
-        // pointer value (codegen_generate_identifier auto-loads an
-        // lvalue) — but a struct-field or index channel operand
-        // (`close(b.ch)`) returns the field's storage ADDRESS instead
-        // (is_lvalue=1), same as any other field. Task #9: load through
-        // it here, mirroring the identical guard
-        // codegen_generate_channel_recv/send apply to their own channel
-        // argument (lowlevel_codegen.c) — this call site was the one
-        // spot that still assumed "no extra load needed".
-        ValueInfo* chan_arg = codegen_generate_expression(codegen, checker, call->args);
-        if (!chan_arg) { *result = NULL; return true; }
-        if (chan_arg->is_lvalue && chan_arg->goo_type) {
-            LLVMTypeRef ct = codegen_type_to_llvm(codegen, chan_arg->goo_type);
-            if (ct) {
-                chan_arg->llvm_value = LLVMBuildLoad2(codegen->builder, ct,
-                                                      chan_arg->llvm_value, "chan_close_load");
-                chan_arg->is_lvalue = 0;
-            }
-        }
-        LLVMTypeRef void_ptr_type = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
-        LLVMTypeRef close_param_types[] = { void_ptr_type };
-        LLVMTypeRef close_func_type = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context),
-                                                        close_param_types, 1, 0);
-        LLVMValueRef close_fn = LLVMGetNamedFunction(codegen->module, "goo_chan_close");
-        if (!close_fn) {
-            close_fn = LLVMAddFunction(codegen->module, "goo_chan_close", close_func_type);
-        }
-        LLVMValueRef close_arg = chan_arg->llvm_value;
-        LLVMBuildCall2(codegen->builder, close_func_type, close_fn, &close_arg, 1, "");
-        value_info_free(chan_arg);
-        *result = value_info_new(NULL, NULL, type_checker_get_builtin(checker, TYPE_VOID));
+        *result = lower_close(codegen, checker, call);
         return true;
     }
     if (strcmp(func_name->name, "delete") == 0 && call->args && call->args->next
         && !call_codegen_name_is_user_shadowed(checker, func_name->name)) {
-        // delete(m, k) — unlink the entry for k from m via
-        // goo_map_delete_sv. Map handling mirrors the len() arm above
-        // (load the map pointer if it's an lvalue); the key is packed
-        // into its i64 slot via codegen_map_key_to_slot, same as every
-        // other map op site (m[k] = v, src/codegen/expression_codegen.c).
-        ValueInfo* map_arg = codegen_generate_expression(codegen, checker, call->args);
-        if (!map_arg) { *result = NULL; return true; }
-        LLVMValueRef map_raw = map_arg->llvm_value;
-        if (map_arg->is_lvalue && map_arg->goo_type) {
-            LLVMTypeRef mt = codegen_type_to_llvm(codegen, map_arg->goo_type);
-            if (mt) map_raw = LLVMBuildLoad2(codegen->builder, mt, map_raw, "delete_map_load");
-        }
-        ValueInfo* key_arg = codegen_generate_expression(codegen, checker, call->args->next);
-        if (!key_arg) { value_info_free(map_arg); *result = NULL; return true; }
-        Type* del_key_type = (map_arg->goo_type && map_arg->goo_type->kind == TYPE_MAP)
-            ? map_arg->goo_type->data.map.key_type : key_arg->goo_type;
-        // Box a concrete key into an interface-typed map key BEFORE
-        // slot-packing (Task 2) — no-op for every non-interface-keyed map.
-        if (!codegen_box_map_key_if_needed(codegen, checker, key_arg, del_key_type, expr->pos)) {
-            value_info_free(map_arg);
-            value_info_free(key_arg);
-            *result = NULL;
-            return true;
-        }
-        LLVMValueRef key_ptr = codegen_map_key_to_slot(codegen, checker, key_arg, del_key_type);
-        LLVMValueRef del_fn = LLVMGetNamedFunction(codegen->module, "goo_map_delete_sv");
-        if (!del_fn) {
-            codegen_error(codegen, expr->pos, "delete: goo_map_delete_sv unavailable");
-            value_info_free(map_arg);
-            value_info_free(key_arg);
-            *result = NULL;
-            return true;
-        }
-        LLVMValueRef args[2] = { map_raw, key_ptr };
-        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(del_fn), del_fn, args, 2, "");
-        value_info_free(map_arg);
-        value_info_free(key_arg);
-        *result = value_info_new(NULL, NULL, type_checker_get_builtin(checker, TYPE_VOID));
+        *result = lower_delete(codegen, checker, expr, call);
         return true;
     }
     if (strcmp(func_name->name, "clear") == 0 && call->args
