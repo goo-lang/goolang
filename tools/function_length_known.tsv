@@ -13,7 +13,6 @@ codegen_generate_array_lit	130
 codegen_generate_catch_expr_impl	130
 codegen_generate_expression_inner	260
 codegen_generate_func_lit	170
-codegen_generate_function_decl	240
 codegen_generate_index_expr	170
 codegen_generate_map_range_loop	110
 codegen_generate_match	140
