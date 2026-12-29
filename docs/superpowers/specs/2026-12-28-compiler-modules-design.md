@@ -99,6 +99,7 @@ This is the last step of a package, because each earlier step makes it smaller.
 | `:nullable` | `nullable_codegen.c`: the value of a `?T` | 180 | done |
 | `:map_slots` | keys and values of a map | 340 | done |
 | `:arc_locals` | the release of the objects that locals own, from `statement_codegen.c` | 760 | done |
+| `:binary_ops` | the operands of a binary operation, and guarded division and comparison, from `expression_codegen.c` | 420 | done |
 | `:value_scope` | the scope of a local in the value table | 45 | done |
 | `:codegen` | the program driver, then the lowering | 700 | stays |
 

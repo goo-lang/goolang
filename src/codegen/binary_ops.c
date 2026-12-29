@@ -183,7 +183,7 @@ static int is_float_literal_node(ASTNode* node) {
 // With the checker now adapting an untyped float literal's stamped type to
 // match its typed operand (expression_checker.c's
 // is_untyped_float_rooted/adapt_untyped_float_operand, run before this
-// codegen pass), the TOKEN_FLOAT literal arm above already emits the
+// codegen pass), codegen_generate_literal already emits the
 // literal at the RIGHT width in the common literal-vs-typed case — so by
 // the time we get here `lk == rk` and this function returns early. What's
 // left for this function to handle is the backstop case the checker does
@@ -330,7 +330,7 @@ LLVMValueRef binary_op_signed_divrem(CodeGenerator* codegen, LLVMValueRef left,
 }
 
 // T3 (P2.5): widen the narrower of an int/float pair to match the wider —
-// the same widen-narrower-to-wider rule the ordinary binary-expr path below
+// the same widen-narrower-to-wider rule codegen_binary_op_on (expression_codegen.c)
 // applies to its two operands, but standalone: the nullable-equality path
 // extracts its operands from struct fields (a payload) rather than the
 // plain evaluated-expression shape that inline logic operates on, so it
@@ -360,7 +360,7 @@ void binary_op_widen_narrower(CodeGenerator* codegen,
 
 // T3 (P2.5): compare two already-extracted payload values for equality per
 // their Goo kind, mirroring the scalar arms of the TOKEN_EQ case in the
-// generic switch further below (int ICmp, float FCmp, bool ICmp, string via
+// switch of codegen_binary_op_on (int ICmp, float FCmp, bool ICmp, string via
 // goo_string_eq, pointer ICmp) — duplicated in miniature here because this
 // call site needs a single i1 "payload equal" answer BEFORE it can combine
 // it with the tag comparison, rather than falling out of the switch's own
