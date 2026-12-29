@@ -257,16 +257,21 @@ static int adapt_untyped_int_rec(TypeChecker* checker, ASTNode* n, Type* target,
             n->node_type = target;
         } else if (u->operator == TOKEN_PLUS || u->operator == TOKEN_BIT_XOR) {
             // `^`-rooted literals are excluded from range checking (never
-            // re-enabled once excluded, hence `checkable && ...` rather than
-            // an unconditional 0) — see this function's doc comment and the
+            // re-enabled once excluded, hence it starts from `checkable`
+            // and not from a constant) — see this function's doc comment and the
             // task-3 deviation note. The stamping side effect is unchanged
             // for `^`, matching pre-task-3 behavior exactly. In `^(300 << n)`
             // the 300 is an operand of the shift, so its check stays.
-            int child_checkable = (checkable && (u->operator != TOKEN_BIT_XOR || u->takes_context_type)) ? 1 : 0;
+            int child_checkable = checkable;
+            if (u->operator == TOKEN_BIT_XOR && !u->takes_context_type) {
+                child_checkable = 0;
+            }
             if (!adapt_untyped_int_rec(checker, u->operand, target, negated, child_checkable)) {
                 return 0;
             }
             n->node_type = target;
+        } else {
+            // Another operator: the node keeps its type.
         }
     }
     if (n->type == AST_BINARY_EXPR) {
@@ -415,8 +420,8 @@ int untyped_const_is_float_rooted(ASTNode* n) {
         BinaryExprNode* b = (BinaryExprNode*)n;
         if (b->operator == TOKEN_PLUS || b->operator == TOKEN_MINUS ||
             b->operator == TOKEN_MULTIPLY || b->operator == TOKEN_DIVIDE) {
-            int left_ok  = (untyped_const_is_float_rooted(b->left)  || untyped_const_is_int_rooted(NULL, b->left, 1)) ? 1 : 0;
-            int right_ok = (untyped_const_is_float_rooted(b->right) || untyped_const_is_int_rooted(NULL, b->right, 1)) ? 1 : 0;
+            const bool left_ok  = untyped_const_is_float_rooted(b->left)  || untyped_const_is_int_rooted(NULL, b->left, 1);
+            const bool right_ok = untyped_const_is_float_rooted(b->right) || untyped_const_is_int_rooted(NULL, b->right, 1);
             return left_ok && right_ok &&
                    (untyped_const_is_float_rooted(b->left) || untyped_const_is_float_rooted(b->right));
         }
@@ -458,7 +463,10 @@ int untyped_const_adapt_float(TypeChecker* checker, ASTNode* n, Type* target,
     if (n->type == AST_UNARY_EXPR) {
         UnaryExprNode* u = (UnaryExprNode*)n;
         if (u->operator == TOKEN_MINUS || u->operator == TOKEN_PLUS) {
-            int child_negated = (u->operator == TOKEN_MINUS) ? !negated : negated;
+            int child_negated = negated;
+            if (u->operator == TOKEN_MINUS) {
+                child_negated = 1 - negated;  // negated is 0 or 1
+            }
             if (!untyped_const_adapt_float(checker, u->operand, target, child_negated)) {  // unary result = operand type
                 return 0;
             }
@@ -814,13 +822,19 @@ int untyped_const_check_int_fits(TypeChecker* checker, ASTNode* expr,
         // Arc 12 (p): a `pkg.K` selector const reconstructs its shape
         // signals exactly like a bare local const identifier — the
         // resolved const's own type is authoritative for signedness.
-        Variable* var = pkg_const
+        const Variable* var = pkg_const
             ? pkg_const
             : type_checker_lookup_variable(
                   checker, ((IdentifierNode*)expr)->name);
         const bool var_signed = var && var->type && type_is_signed(var->type);
-        negated = (var_signed && (int64_t)raw < 0) ? 1 : 0;
-        bare_literal = (!var_signed && raw > (uint64_t)INT64_MAX) ? 1 : 0;
+        negated = 0;
+        if (var_signed && (int64_t)raw < 0) {
+            negated = 1;
+        }
+        bare_literal = 0;
+        if (!var_signed && raw > (uint64_t)INT64_MAX) {
+            bare_literal = 1;
+        }
     } else if (untyped_const_is_int_expr(expr)) {
         negated = const_range_is_negated(expr);
         bare_literal = const_range_is_bare_int(expr);

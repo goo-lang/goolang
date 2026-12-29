@@ -5106,8 +5106,8 @@ Type* type_check_match_expr(TypeChecker* checker, ASTNode* expr) {
 
     int is_enum = (scrut->kind == TYPE_ENUM);
     size_t vcount = is_enum ? scrut->data.enum_type.variant_count : 0;
-    // covered[i] tracks whether variant i has an arm; calloc zeroes it.
-    int* covered = vcount ? calloc(vcount, sizeof(int)) : NULL;
+    // covered[i] tracks whether variant i has an arm; xcalloc zeroes it.
+    int* covered = vcount ? xcalloc(vcount, sizeof(int)) : NULL;
     int has_default = 0;
 
     for (ASTNode* c = m->cases; c; c = c->next) {

@@ -143,7 +143,7 @@ Package* type_checker_find_package(TypeChecker* checker, const char* import_path
 // (avoids the silent miscompile where the checker calls through but codegen
 // still converts).
 int name_is_user_shadowed(TypeChecker* checker, const char* name) {
-    if (!checker || !name) return 0;
+    if (!checker || !name) { return 0; }
     // fix/builtin-shadow-seeding: exclude is_builtin matches. Type-conversion
     // names (int/string/...) are never registered in scope at all, so any
     // scope_lookup_variable hit for those was already guaranteed to be a real
@@ -154,13 +154,14 @@ int name_is_user_shadowed(TypeChecker* checker, const char* name) {
     // UNSHADOWED len/cap/append/... would "find itself" via scope_lookup_
     // variable and be misreported as user-shadowed, skipping the builtin
     // arm's real type checking for every ordinary (non-shadowing) call.
-    Variable* existing = scope_lookup_variable(checker->current_scope, name);
-    if (existing && !existing->is_builtin) return 1;
+    const Variable* existing = scope_lookup_variable(checker->current_scope, name);
+    if (existing && !existing->is_builtin) { return 1; }
     if (checker->comptime_type_ctx && checker->comptime_type_ctx->comptime_ctx) {
         ASTNode* fn = comptime_context_lookup_func(
             checker->comptime_type_ctx->comptime_ctx, name);
-        if (fn && fn->type == AST_FUNC_DECL && !((FuncDeclNode*)fn)->receiver)
+        if (fn && fn->type == AST_FUNC_DECL && !((FuncDeclNode*)fn)->receiver) {
             return 1;
+        }
     }
     return 0;
 }

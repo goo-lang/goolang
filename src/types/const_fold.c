@@ -79,7 +79,7 @@ static bool ci_fold(TypeChecker* checker, ASTNode* expr, GooConstInt* out) {
     }
     switch (expr->type) {
         case AST_LITERAL: {
-            LiteralNode* lit = (LiteralNode*)expr;
+            const LiteralNode* lit = (const LiteralNode*)expr;
             if (lit->literal_type != TOKEN_INT) {
                 return false;
             }
@@ -586,7 +586,7 @@ int goo_fold_const_string_ctx(TypeChecker* checker, ASTNode* expr, char** out, s
             return 1;
         }
         case AST_LITERAL: {
-            LiteralNode* lit = (LiteralNode*)expr;
+            const LiteralNode* lit = (const LiteralNode*)expr;
             if (lit->literal_type != TOKEN_STRING) { return 0; }
             char* buf = (char*)malloc(lit->length + 1U);
             if (!buf) { return 0; }

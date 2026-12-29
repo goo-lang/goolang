@@ -224,7 +224,7 @@ int goo_type_contains_comptime_array(const Type* t) {
     while (t) {
         switch (t->kind) {
             case TYPE_ARRAY:
-                if (t->data.array.comptime_length) return 1;
+                if (t->data.array.comptime_length) { return 1; }
                 t = t->data.array.element_type;
                 break;
             case TYPE_SLICE:
