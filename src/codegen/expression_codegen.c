@@ -1303,9 +1303,9 @@ static int is_int_literal_node(ASTNode* node) {
 // coerce the literal to the other operand's integer type. Go-faithful: only
 // untyped literals adapt; two mismatched typed variables are left alone (that
 // mismatch is a type error surfaced earlier, not silently coerced here).
-static void coerce_int_literal_operand(CodeGenerator* codegen,
-                                       ASTNode* left_ast, ValueInfo* left,
-                                       ASTNode* right_ast, ValueInfo* right) {
+void binary_op_fit_int_literal(CodeGenerator* codegen,
+                               ASTNode* left_ast, ValueInfo* left,
+                               ASTNode* right_ast, ValueInfo* right) {
     if (!left || !right || !left->goo_type || !right->goo_type) return;
     if (!type_is_integer(left->goo_type) || !type_is_integer(right->goo_type))
         return;
@@ -1332,7 +1332,7 @@ static void coerce_int_literal_operand(CodeGenerator* codegen,
 
 // Convert an integer operand to the type of its operation, for a node with
 // takes_context_type.
-static void take_operation_type(CodeGenerator* codegen, ValueInfo* operand, Type* operation) {
+void binary_op_cast_operand(CodeGenerator* codegen, ValueInfo* operand, Type* operation) {
     if (!operand->goo_type || !type_is_integer(operation) || !type_is_integer(operand->goo_type)
         || operation->kind == operand->goo_type->kind) {
         return;
@@ -1383,7 +1383,7 @@ static int is_int_rooted_float_context(ASTNode* node) {
     return 0;
 }
 
-// Float analogue of coerce_int_literal_operand: unify float32/float64 operand
+// Float analogue of binary_op_fit_int_literal: unify float32/float64 operand
 // widths so LLVM float binary ops (fadd/fcmp/...) get two operands of the SAME
 // LLVM FP type — required for the instruction to verify at all (a bare
 // `g == 2.5` with g float32 built `fcmp oeq float %g, double 2.5` and failed
@@ -1458,9 +1458,9 @@ static int is_float_literal_node(ASTNode* node) {
 // narrower to the wider (documented Go-rejects-this-case above). The
 // AST-untypedness predicate (vs. LLVMIsConstant) is what keeps a typed
 // `float32(0.1)` conversion OUT of the "may adapt" path in that comparison.
-static void coerce_float_operand_widths(CodeGenerator* codegen,
-                                        ASTNode* left_ast, ValueInfo* left,
-                                        ASTNode* right_ast, ValueInfo* right) {
+void binary_op_fit_float_widths(CodeGenerator* codegen,
+                                ASTNode* left_ast, ValueInfo* left,
+                                ASTNode* right_ast, ValueInfo* right) {
     if (!left || !right || !left->goo_type || !right->goo_type) return;
     if (!type_is_float(left->goo_type) || !type_is_float(right->goo_type)) return;
     LLVMTypeRef lt = LLVMTypeOf(left->llvm_value);
@@ -1502,9 +1502,9 @@ static void coerce_float_operand_widths(CodeGenerator* codegen,
 // goo_string_eq returns i32 (0/1); `want_equal` selects `== `(true iff equal,
 // eqi != 0) vs `!=` (true iff not equal, eqi == 0). Returns NULL (after a
 // source-located error) if the runtime symbol is missing.
-static LLVMValueRef codegen_string_eq_to_i1(CodeGenerator* codegen,
-                                            LLVMValueRef a, LLVMValueRef b,
-                                            int want_equal, ASTNode* expr) {
+LLVMValueRef binary_op_string_eq(CodeGenerator* codegen,
+                                 LLVMValueRef a, LLVMValueRef b,
+                                 int want_equal, ASTNode* expr) {
     LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_string_eq");
     if (!fn) {
         codegen_error(codegen, expr->pos, "goo_string_eq not found in module");
@@ -1521,9 +1521,9 @@ static LLVMValueRef codegen_string_eq_to_i1(CodeGenerator* codegen,
 // P1-2: lower a string ordering comparison to goo_string_cmp (returns
 // -1/0/1) followed by `<pred> 0`, where pred is SLT/SLE/SGT/SGE for
 // < / <= / > / >= respectively.
-static LLVMValueRef codegen_string_cmp_to_i1(CodeGenerator* codegen,
-                                             LLVMValueRef a, LLVMValueRef b,
-                                             LLVMIntPredicate pred, ASTNode* expr) {
+LLVMValueRef binary_op_string_cmp(CodeGenerator* codegen,
+                                  LLVMValueRef a, LLVMValueRef b,
+                                  LLVMIntPredicate pred, ASTNode* expr) {
     LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_string_cmp");
     if (!fn) {
         codegen_error(codegen, expr->pos, "goo_string_cmp not found in module");
@@ -1540,8 +1540,8 @@ static LLVMValueRef codegen_string_cmp_to_i1(CodeGenerator* codegen,
 // divisor is 0, call goo_panic('integer divide by zero') (which aborts) and
 // mark the block unreachable; otherwise fall through to `divzero.cont`, where
 // the builder is left positioned so the division is emitted on the safe path.
-static void codegen_emit_divzero_check(CodeGenerator* codegen, LLVMValueRef divisor,
-                                       ASTNode* expr) {
+void binary_op_check_divisor(CodeGenerator* codegen, LLVMValueRef divisor,
+                             ASTNode* expr) {
     (void)expr;
     LLVMValueRef panic_fn = LLVMGetNamedFunction(codegen->module, "goo_panic");
     if (!panic_fn) return;  // no panic symbol: emit the div unguarded
@@ -1564,8 +1564,8 @@ static void codegen_emit_divzero_check(CodeGenerator* codegen, LLVMValueRef divi
 // H3: signed MinInt / -1 and MinInt % -1 trap on x86 (SIGFPE) and are poison in
 // LLVM IR. Go defines them: x / -1 wraps to 0 - x, and x % -1 is 0. Branch on
 // divisor == -1 and join the two results with a phi, for every signed width.
-static LLVMValueRef codegen_emit_signed_divrem(CodeGenerator* codegen, LLVMValueRef left,
-                                               LLVMValueRef right, bool is_div) {
+LLVMValueRef binary_op_signed_divrem(CodeGenerator* codegen, LLVMValueRef left,
+                                     LLVMValueRef right, bool is_div) {
     LLVMTypeRef ty = LLVMTypeOf(right);
     LLVMValueRef neg1 = LLVMConstAllOnes(ty);
     LLVMValueRef is_neg1 = LLVMBuildICmp(codegen->builder, LLVMIntEQ, right, neg1, "divneg1");
@@ -1605,9 +1605,9 @@ static LLVMValueRef codegen_emit_signed_divrem(CodeGenerator* codegen, LLVMValue
 // doesn't apply to (pointer, bool-as-i1, string aggregate) — those always
 // arrive with matching LLVM types already (the checker's
 // type_nullable_bases_comparable requires an exact type_equals for them).
-static void codegen_widen_narrower_operand(CodeGenerator* codegen,
-                                           LLVMValueRef* a, int a_signed,
-                                           LLVMValueRef* b, int b_signed) {
+void binary_op_widen_narrower(CodeGenerator* codegen,
+                              LLVMValueRef* a, int a_signed,
+                              LLVMValueRef* b, int b_signed) {
     LLVMTypeRef at = LLVMTypeOf(*a), bt = LLVMTypeOf(*b);
     if (at == bt) return;
     LLVMTypeKind ak = LLVMGetTypeKind(at), bk = LLVMGetTypeKind(bt);
@@ -1633,10 +1633,10 @@ static void codegen_widen_narrower_operand(CodeGenerator* codegen,
 // control flow. `payload_type` is one the checker already restricted to
 // int/float/bool/string/pointer (type_nullable_payload_supports_equality);
 // any other kind is unreachable for a program that passed type checking.
-static LLVMValueRef codegen_nullable_payload_eq(CodeGenerator* codegen, Type* payload_type,
-                                                LLVMValueRef a, LLVMValueRef b, ASTNode* expr) {
+LLVMValueRef binary_op_nullable_payload_eq(CodeGenerator* codegen, Type* payload_type,
+                                           LLVMValueRef a, LLVMValueRef b, ASTNode* expr) {
     if (payload_type->kind == TYPE_STRING) {
-        return codegen_string_eq_to_i1(codegen, a, b, /*want_equal=*/1, expr);
+        return binary_op_string_eq(codegen, a, b, /*want_equal=*/1, expr);
     }
     if (payload_type->kind == TYPE_BOOL) {
         return LLVMBuildICmp(codegen->builder, LLVMIntEQ, a, b, "nulleq.booleq");
@@ -1658,9 +1658,9 @@ static LLVMValueRef codegen_nullable_payload_eq(CodeGenerator* codegen, Type* pa
 // here has a comparator. That comparator takes the two operands by address, so
 // each aggregate is spilled to an entry-block slot first. Returns an i1, or
 // NULL after reporting an error.
-static LLVMValueRef codegen_struct_eq_to_i1(CodeGenerator* codegen, TypeChecker* checker,
-                                            Type* type, LLVMValueRef l, LLVMValueRef r,
-                                            int want_equal, Position pos) {
+LLVMValueRef binary_op_struct_eq(CodeGenerator* codegen, TypeChecker* checker,
+                                 Type* type, LLVMValueRef l, LLVMValueRef r,
+                                 int want_equal, Position pos) {
     GOO_ASSERT(codegen && type && type->kind == TYPE_STRUCT);
     LLVMTypeRef llty = codegen_type_to_llvm(codegen, type);
     LLVMValueRef cmp_fn = codegen_get_or_emit_struct_key_eq(codegen, checker, type);
@@ -2335,13 +2335,13 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
                 Type* l_base = lt->data.nullable.base_type;
                 Type* r_base = rt->data.nullable.base_type;
 
-                codegen_widen_narrower_operand(codegen, &l_payload, type_is_signed(l_base),
-                                               &r_payload, type_is_signed(r_base));
+                binary_op_widen_narrower(codegen, &l_payload, type_is_signed(l_base),
+                                         &r_payload, type_is_signed(r_base));
                 // Widening may have swapped which side is now the wider
                 // LLVM type; either base's Goo kind is equally valid for
-                // codegen_nullable_payload_eq's kind dispatch (the checker
+                // binary_op_nullable_payload_eq's kind dispatch (the checker
                 // already required the same category).
-                LLVMValueRef payload_eq = codegen_nullable_payload_eq(codegen, l_base, l_payload, r_payload, expr);
+                LLVMValueRef payload_eq = binary_op_nullable_payload_eq(codegen, l_base, l_payload, r_payload, expr);
                 if (!payload_eq) { value_info_free(lv); value_info_free(rv); return NULL; }
 
                 LLVMValueRef both_nil = LLVMBuildAnd(codegen->builder, l_null, r_null, "nulleq.bothnil");
@@ -2362,10 +2362,10 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
                 LLVMValueRef n_payload = LLVMBuildExtractValue(codegen->builder, nv->llvm_value, 1, "nulleq.npayload");
                 LLVMValueRef p_value = pv->llvm_value;
 
-                codegen_widen_narrower_operand(codegen, &n_payload, type_is_signed(payload_type),
-                                               &p_value, plain_type && type_is_signed(plain_type));
+                binary_op_widen_narrower(codegen, &n_payload, type_is_signed(payload_type),
+                                         &p_value, plain_type && type_is_signed(plain_type));
 
-                LLVMValueRef payload_eq = codegen_nullable_payload_eq(codegen, payload_type, n_payload, p_value, expr);
+                LLVMValueRef payload_eq = binary_op_nullable_payload_eq(codegen, payload_type, n_payload, p_value, expr);
                 if (!payload_eq) { value_info_free(lv); value_info_free(rv); return NULL; }
 
                 LLVMValueRef n_notnull = LLVMBuildNot(codegen->builder, n_null, "nulleq.nnotnull");
@@ -2499,16 +2499,16 @@ static ValueInfo* codegen_binary_op_on(CodeGenerator* codegen, TypeChecker* chec
     // The count of a shift has a type of its own (issue #582).
     const bool is_shift = op == TOKEN_LSHIFT || op == TOKEN_RSHIFT;
     if (!is_shift) {
-        coerce_int_literal_operand(codegen, binary->left, left_val,
-                                   binary->right, right_val);
+        binary_op_fit_int_literal(codegen, binary->left, left_val,
+                                  binary->right, right_val);
     }
 
     // Float analogue: reconcile float32/float64 operand widths (untyped
     // literal adapts to typed operand; typed-vs-typed extends the narrower)
     // so e.g. `g == 2.5` (g float32) compares float-to-float, not
     // float-to-double.
-    coerce_float_operand_widths(codegen, binary->left, left_val,
-                                binary->right, right_val);
+    binary_op_fit_float_widths(codegen, binary->left, left_val,
+                               binary->right, right_val);
 
     // CHANGE-TOGETHER (task 2, checker/codegen hygiene): read the checker's
     // recording instead of re-invoking it here. This USED TO be `Type*
@@ -2539,7 +2539,7 @@ static ValueInfo* codegen_binary_op_on(CodeGenerator* codegen, TypeChecker* chec
     
     // The left operand decides the sign of the operation, and the width of a shift.
     // The code below converts the width of the right operand.
-    if (binary->takes_context_type) { take_operation_type(codegen, left_val, result_type); }
+    if (binary->takes_context_type) { binary_op_cast_operand(codegen, left_val, result_type); }
 
     LLVMValueRef result = NULL;
     LLVMValueRef left_llvm = left_val->llvm_value;
@@ -2699,9 +2699,9 @@ static ValueInfo* codegen_binary_op_on(CodeGenerator* codegen, TypeChecker* chec
             
         case TOKEN_DIVIDE:
             if (type_is_integer(left_val->goo_type)) {
-                codegen_emit_divzero_check(codegen, right_llvm, expr); // P1-7
+                binary_op_check_divisor(codegen, right_llvm, expr); // P1-7
                 if (type_is_signed(left_val->goo_type)) {
-                    result = codegen_emit_signed_divrem(codegen, left_llvm, right_llvm, true);
+                    result = binary_op_signed_divrem(codegen, left_llvm, right_llvm, true);
                 } else {
                     result = LLVMBuildUDiv(codegen->builder, left_llvm, right_llvm, "udiv");
                 }
@@ -2712,9 +2712,9 @@ static ValueInfo* codegen_binary_op_on(CodeGenerator* codegen, TypeChecker* chec
             
         case TOKEN_MODULO:
             if (type_is_integer(left_val->goo_type)) {
-                codegen_emit_divzero_check(codegen, right_llvm, expr); // P1-7
+                binary_op_check_divisor(codegen, right_llvm, expr); // P1-7
                 if (type_is_signed(left_val->goo_type)) {
-                    result = codegen_emit_signed_divrem(codegen, left_llvm, right_llvm, false);
+                    result = binary_op_signed_divrem(codegen, left_llvm, right_llvm, false);
                 } else {
                     result = LLVMBuildURem(codegen->builder, left_llvm, right_llvm, "urem");
                 }
@@ -2733,12 +2733,12 @@ static ValueInfo* codegen_binary_op_on(CodeGenerator* codegen, TypeChecker* chec
             } else if (left_val->goo_type && left_val->goo_type->kind == TYPE_STRING) {
                 // P1-1: string value equality via goo_string_eq (returns i32
                 // 0/1); convert to i1 with `!= 0` (true iff equal).
-                result = codegen_string_eq_to_i1(codegen, left_llvm, right_llvm,
-                                                 /*want_equal=*/1, expr);
+                result = binary_op_string_eq(codegen, left_llvm, right_llvm,
+                                             /*want_equal=*/1, expr);
                 if (!result) { value_info_free(left_val); value_info_free(right_val); return NULL; }
             } else if (left_val->goo_type && left_val->goo_type->kind == TYPE_STRUCT) {
-                result = codegen_struct_eq_to_i1(codegen, checker, left_val->goo_type,
-                                                 left_llvm, right_llvm, 1, expr->pos);
+                result = binary_op_struct_eq(codegen, checker, left_val->goo_type,
+                                             left_llvm, right_llvm, 1, expr->pos);
             } else if (left_val->goo_type &&
                        (left_val->goo_type->kind == TYPE_POINTER ||
                         left_val->goo_type->kind == TYPE_CHANNEL)) {
@@ -2768,12 +2768,12 @@ static ValueInfo* codegen_binary_op_on(CodeGenerator* codegen, TypeChecker* chec
                 result = LLVMBuildICmp(codegen->builder, LLVMIntNE, left_llvm, right_llvm, "boolne");
             } else if (left_val->goo_type && left_val->goo_type->kind == TYPE_STRING) {
                 // P1-1: string inequality — true iff goo_string_eq == 0.
-                result = codegen_string_eq_to_i1(codegen, left_llvm, right_llvm,
-                                                 /*want_equal=*/0, expr);
+                result = binary_op_string_eq(codegen, left_llvm, right_llvm,
+                                             /*want_equal=*/0, expr);
                 if (!result) { value_info_free(left_val); value_info_free(right_val); return NULL; }
             } else if (left_val->goo_type && left_val->goo_type->kind == TYPE_STRUCT) {
-                result = codegen_struct_eq_to_i1(codegen, checker, left_val->goo_type,
-                                                 left_llvm, right_llvm, 0, expr->pos);
+                result = binary_op_struct_eq(codegen, checker, left_val->goo_type,
+                                             left_llvm, right_llvm, 0, expr->pos);
             } else if (left_val->goo_type &&
                        (left_val->goo_type->kind == TYPE_POINTER ||
                         left_val->goo_type->kind == TYPE_CHANNEL)) {
@@ -2794,7 +2794,7 @@ static ValueInfo* codegen_binary_op_on(CodeGenerator* codegen, TypeChecker* chec
             } else if (type_is_float(left_val->goo_type)) {
                 result = LLVMBuildFCmp(codegen->builder, LLVMRealOLT, left_llvm, right_llvm, "flt");
             } else if (left_val->goo_type && left_val->goo_type->kind == TYPE_STRING) {
-                result = codegen_string_cmp_to_i1(codegen, left_llvm, right_llvm, LLVMIntSLT, expr);
+                result = binary_op_string_cmp(codegen, left_llvm, right_llvm, LLVMIntSLT, expr);
                 if (!result) { value_info_free(left_val); value_info_free(right_val); return NULL; }
             }
             break;
@@ -2809,7 +2809,7 @@ static ValueInfo* codegen_binary_op_on(CodeGenerator* codegen, TypeChecker* chec
             } else if (type_is_float(left_val->goo_type)) {
                 result = LLVMBuildFCmp(codegen->builder, LLVMRealOLE, left_llvm, right_llvm, "fle");
             } else if (left_val->goo_type && left_val->goo_type->kind == TYPE_STRING) {
-                result = codegen_string_cmp_to_i1(codegen, left_llvm, right_llvm, LLVMIntSLE, expr);
+                result = binary_op_string_cmp(codegen, left_llvm, right_llvm, LLVMIntSLE, expr);
                 if (!result) { value_info_free(left_val); value_info_free(right_val); return NULL; }
             }
             break;
@@ -2824,7 +2824,7 @@ static ValueInfo* codegen_binary_op_on(CodeGenerator* codegen, TypeChecker* chec
             } else if (type_is_float(left_val->goo_type)) {
                 result = LLVMBuildFCmp(codegen->builder, LLVMRealOGT, left_llvm, right_llvm, "fgt");
             } else if (left_val->goo_type && left_val->goo_type->kind == TYPE_STRING) {
-                result = codegen_string_cmp_to_i1(codegen, left_llvm, right_llvm, LLVMIntSGT, expr);
+                result = binary_op_string_cmp(codegen, left_llvm, right_llvm, LLVMIntSGT, expr);
                 if (!result) { value_info_free(left_val); value_info_free(right_val); return NULL; }
             }
             break;
@@ -2839,7 +2839,7 @@ static ValueInfo* codegen_binary_op_on(CodeGenerator* codegen, TypeChecker* chec
             } else if (type_is_float(left_val->goo_type)) {
                 result = LLVMBuildFCmp(codegen->builder, LLVMRealOGE, left_llvm, right_llvm, "fge");
             } else if (left_val->goo_type && left_val->goo_type->kind == TYPE_STRING) {
-                result = codegen_string_cmp_to_i1(codegen, left_llvm, right_llvm, LLVMIntSGE, expr);
+                result = binary_op_string_cmp(codegen, left_llvm, right_llvm, LLVMIntSGE, expr);
                 if (!result) { value_info_free(left_val); value_info_free(right_val); return NULL; }
             }
             break;
