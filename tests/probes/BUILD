@@ -748,8 +748,8 @@ goo_valgrind_probe(
 # arena-goto fix (2026-07-09): arena_goto_probe added to this list purely
 # for arena-valgrind-probe's UAF/double-free gate below — a regression
 # fence for "goto backward into an arena{} block double-frees" (a fixed
-# arena depth off-by-one in codegen_emit_arena_frees_to_depth,
-# statement_codegen.c, would show up here as an invalid free/UAF even
+# arena depth off-by-one in scope_exit_free_arenas_to_depth,
+# scope_exit.c, would show up here as an invalid free/UAF even
 # though the probe's own output would still happen to look right). NOT a
 # meaningful addition to arena-rss-probe's PROBES list (scripts/
 # arena_rss_probe.sh) — see the probe file's own header comment: any
@@ -3693,7 +3693,7 @@ goo_fixture(
 # TOKEN_MODULO arm is integer-only). Go-conformant: go run rejects the same
 # program too ("invalid operation: operator % not defined on g (variable of
 # type float64)"). See examples/floatmod_reject.goo and
-# type_check_arithmetic_op's `%` gate in expression_helpers.c.
+# type_check_arithmetic_op's `%` gate in operator_types.c.
 #
 # floatmod-reject-probe: g % 2.0 (g float64) must reject (Go-conformant)
 goo_fixture(
@@ -3789,7 +3789,7 @@ goo_fixture(
 # `var f func(int) int` is the {NULL,NULL} fat pointer, so `f == nil` reads
 # its fn-ptr word and is true; after `f = dbl` it is false and `f != nil` is
 # true, and the assigned value still calls. Exercises the typecheck exception
-# (expression_helpers.c) and the codegen fn-ptr compare (expression_codegen.c).
+# (operator_types.c) and the codegen fn-ptr compare (expression_codegen.c).
 # The probe panics on any wrong answer, so a clean rc=0 is the pass signal.
 #
 # funcval-nilcmp-probe: funcval == nil / != nil must be correct (exit 0)

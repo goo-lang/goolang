@@ -100,7 +100,10 @@ This is the last step of a package, because each earlier step makes it smaller.
 | `:nullable` | `nullable_codegen.c`: the value of a `?T` | 180 | done |
 | `:map_slots` | keys and values of a map | 340 | done |
 | `:arc_locals` | the release of the objects that locals own, from `statement_codegen.c` | 760 | done |
+| `:scope_exit` | the cleanup before a `return`, a `break`, a `continue` or a `goto`, from `statement_codegen.c` | 250 | done |
+| `:binary_ops` | the operands of a binary operation, and guarded division and comparison, from `expression_codegen.c` | 420 | done |
 | `:value_scope` | the scope of a local in the value table | 45 | done |
+| `:runtime_functions` | the declarations of the C runtime, from one table that the C compiler checks | 310 | done |
 | `:codegen` | the program driver, then the lowering | 700 | stays |
 
 The three largest functions (`codegen_generate_call_expr`, `type_check_call_expr`,
@@ -112,6 +115,8 @@ The three largest functions (`codegen_generate_call_expr`, `type_check_call_expr
 |---|---|---|---|
 | `:package_exports` | what `sync`, `os`, `qir`, `testing` and `time` export to the type checker | 420 | done |
 | `:package_scope` | the current package, its scope and its comptime functions | 45 | done |
+| `:const_int` | the arithmetic of integer constants, from `expression_helpers.c` | 270 | done |
+| `:operator_types` | the type rules of the binary operators, from `expression_helpers.c` | 380 | done |
 
 `:package_exports` uses only `:types` and `:tc_context` of this package, so it is in no cycle.
 (`nm` on the objects shows this.)

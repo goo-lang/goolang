@@ -609,7 +609,7 @@ void goo_map_clear_sv(GooMapSV* m);
 // Zero-initialized backing store for make([]T, n[, cap]). Returns a bare
 // pointer (never NULL, even for count 0) rather than a goo_slice_t: the
 // 24-byte header cannot cross the codegen<->C boundary by value (SysV
-// MEMORY class — see the goo_slice_new warning in runtime_integration.c),
+// MEMORY class — see the goo_slice_new warning in runtime_functions.def),
 // so codegen builds the {ptr,len,cap} aggregate itself in IR.
 void* goo_slice_alloc(int64_t count, int64_t elem_size);
 goo_slice_t goo_slice_new(size_t element_size, size_t capacity);

@@ -1,0 +1,170 @@
+// The functions of the runtime library that each module declares, in this order.
+//
+//   RUNTIME_FUNCTION(name, result, parameters...)
+//   RUNTIME_FAILURE(name, result, parameters...)   a call on a path that must stay cold
+//
+// The types are those of the C prototype, and PTR(T) is T*. runtime_functions.c does not
+// compile when a row and the header of the runtime differ. No include guard: that file
+// reads the rows twice.
+//
+// RUNTIME_FAILURE adds noreturn, cold and nounwind. Nothing checks that choice: use it only
+// for a function that never returns.
+//
+// To add a function: put its prototype in a header that runtime_functions.c includes, then
+// add a row. A new C type that is not a pointer also needs an enumerator in AbiType and an
+// entry in `types`, both in runtime_functions.c.
+
+// The program and `goo test`.
+RUNTIME_FUNCTION(goo_init, void, int, PTR(char*))
+RUNTIME_FUNCTION(goo_exit, void, int)
+RUNTIME_FUNCTION(goo_testing_run, void, goo_string_t, TestBody, PTR(void))
+RUNTIME_FUNCTION(goo_testing_fail, void, PTR(void))
+RUNTIME_FUNCTION(goo_testing_failnow, void, PTR(void))
+RUNTIME_FUNCTION(goo_testing_log, void, PTR(void), goo_string_t, int64_t, goo_string_t)
+RUNTIME_FUNCTION(goo_testing_summary, void, void)
+
+// Memory. alloc.c selects goo_alloc or goo_arena_alloc.
+RUNTIME_FUNCTION(goo_alloc, PTR(void), size_t)
+RUNTIME_FUNCTION(goo_realloc, PTR(void), PTR(void), size_t)
+RUNTIME_FUNCTION(goo_arena_new, PTR(GooArena), size_t)
+RUNTIME_FUNCTION(goo_arena_alloc, PTR(void), PTR(GooArena), size_t)
+RUNTIME_FUNCTION(goo_arena_free, void, PTR(GooArena))
+
+// A string that is a parameter of a file, panic or strings function is a (pointer, length)
+// pair: a substring has no NUL byte after it (#529).
+RUNTIME_FUNCTION(goo_sys_read_byte, int, PTR(const char), int64_t, int64_t)
+RUNTIME_FUNCTION(goo_sys_file_size, int64_t, PTR(const char), int64_t)
+RUNTIME_FUNCTION(goo_free, void, PTR(void))
+
+// Panics and errors.
+RUNTIME_FUNCTION(goo_panic, void, PTR(const char))
+RUNTIME_FUNCTION(goo_panic_n, void, PTR(const char), int64_t)
+RUNTIME_FUNCTION(goo_new_error, PTR(goo_error_t), PTR(const char))
+
+// Print. The caller widens an integer to 64 bits, a bool to int and a float32 to double.
+// An unsigned integer has its own functions, because one above INT64_MAX has the sign bit set.
+RUNTIME_FUNCTION(goo_print, void, PTR(const char))
+RUNTIME_FUNCTION(goo_println, void, PTR(const char))
+RUNTIME_FUNCTION(goo_print_string, void, goo_string_t)
+RUNTIME_FUNCTION(goo_println_string, void, goo_string_t)
+RUNTIME_FUNCTION(goo_println_int, void, int64_t)
+RUNTIME_FUNCTION(goo_println_bool, void, int)
+RUNTIME_FUNCTION(goo_println_float, void, double)
+RUNTIME_FUNCTION(goo_print_int, void, int64_t)
+RUNTIME_FUNCTION(goo_print_uint, void, uint64_t)
+RUNTIME_FUNCTION(goo_println_uint, void, uint64_t)
+RUNTIME_FUNCTION(goo_print_bool, void, int)
+RUNTIME_FUNCTION(goo_print_float, void, double, int32_t)
+
+// Strings, and conversions for fmt and strconv.
+RUNTIME_FUNCTION(goo_string_new, goo_string_t, PTR(const char))
+RUNTIME_FUNCTION(goo_string_concat, goo_string_t, goo_string_t, goo_string_t)
+RUNTIME_FUNCTION(goo_string_free, void, goo_string_t)
+RUNTIME_FUNCTION(goo_string_eq, int, goo_string_t, goo_string_t)
+RUNTIME_FUNCTION(goo_string_cmp, int, goo_string_t, goo_string_t)
+RUNTIME_FUNCTION(goo_int_to_string, goo_string_t, int64_t)
+RUNTIME_FUNCTION(goo_uint_to_string, goo_string_t, uint64_t)
+RUNTIME_FUNCTION(goo_float_to_string, goo_string_t, double, int32_t)
+RUNTIME_FUNCTION(goo_format_float, goo_string_t, double, int32_t, int32_t, int32_t)
+RUNTIME_FUNCTION(goo_bool_to_string, goo_string_t, int)
+RUNTIME_FUNCTION(goo_string_to_int, int, goo_string_t, PTR(int64_t))
+RUNTIME_FUNCTION(goo_error_from_string, PTR(goo_error_t), goo_string_t)
+RUNTIME_FUNCTION(goo_error_message, goo_string_t, PTR(goo_error_t))
+RUNTIME_FUNCTION(goo_error_wrap, PTR(goo_error_t), goo_string_t, PTR(goo_error_t))
+RUNTIME_FUNCTION(goo_error_unwrap, PTR(goo_error_t), PTR(goo_error_t))
+RUNTIME_FUNCTION(goo_error_is, int, PTR(goo_error_t), PTR(goo_error_t))
+
+// The shims of strings and os. A slice crosses by pointer; see goo_slice_new below.
+RUNTIME_FUNCTION(goo_strings_contains, int, PTR(const char), int64_t, PTR(const char), int64_t)
+RUNTIME_FUNCTION(goo_strings_to_upper, goo_string_t, PTR(const char), int64_t)
+RUNTIME_FUNCTION(goo_strings_to_lower, goo_string_t, PTR(const char), int64_t)
+RUNTIME_FUNCTION(goo_strings_trim_space, goo_string_t, PTR(const char), int64_t)
+RUNTIME_FUNCTION(goo_strings_split, void, PTR(goo_slice_t), PTR(const char), int64_t, PTR(const char), int64_t)
+RUNTIME_FUNCTION(goo_os_write_file, PTR(goo_error_t), PTR(const char), int64_t, PTR(const goo_slice_t), int64_t)
+RUNTIME_FUNCTION(goo_strings_join, goo_string_t, PTR(const goo_slice_t), PTR(const char), int64_t)
+RUNTIME_FUNCTION(goo_os_getenv, goo_string_t, PTR(const char), int64_t)
+RUNTIME_FUNCTION(goo_os_read_file, int, PTR(const char), int64_t, PTR(goo_string_t))
+RUNTIME_FUNCTION(goo_os_read_line, int, PTR(goo_string_t))
+
+// The far transport of lanes (far_transport.h).
+RUNTIME_FUNCTION(goo_far_listen, int, PTR(const char), int64_t, PTR(int64_t), PTR(goo_string_t))
+RUNTIME_FUNCTION(goo_far_dial, int, PTR(const char), int64_t, PTR(int64_t), PTR(goo_string_t))
+RUNTIME_FUNCTION(goo_far_send_f64, void, int64_t, double)
+RUNTIME_FUNCTION(goo_far_recv_f64, int, int64_t, PTR(double), PTR(goo_string_t))
+RUNTIME_FUNCTION(goo_far_close, void, int64_t)
+RUNTIME_FUNCTION(goo_far_close_after_peer, void, int64_t)
+
+// The entry function of the program calls goo_os_args_init once.
+RUNTIME_FUNCTION(goo_os_args_init, void, int, PTR(char*))
+RUNTIME_FUNCTION(goo_os_args, void, PTR(goo_slice_t))
+
+// The math shim.
+RUNTIME_FUNCTION(goo_math_sqrt, double, double)
+RUNTIME_FUNCTION(goo_math_abs, double, double)
+RUNTIME_FUNCTION(goo_math_exp, double, double)
+RUNTIME_FUNCTION(goo_math_log, double, double)
+RUNTIME_FUNCTION(goo_math_sin, double, double)
+RUNTIME_FUNCTION(goo_math_cos, double, double)
+RUNTIME_FUNCTION(goo_math_pow, double, double, double)
+
+// The quantum simulator (qsim.h). It keeps no argument.
+RUNTIME_FUNCTION(goo_qsim_new, int64_t, int64_t)
+RUNTIME_FUNCTION(goo_qsim_free, void, int64_t)
+RUNTIME_FUNCTION(goo_qsim_gate, void, int64_t, int64_t, int64_t, int64_t, double)
+RUNTIME_FUNCTION(goo_qsim_sample, int64_t, int64_t, int64_t)
+RUNTIME_FUNCTION(goo_qsim_outcome, int64_t, int64_t, int64_t)
+RUNTIME_FUNCTION(goo_qsim_count, int64_t, int64_t, int64_t)
+RUNTIME_FUNCTION(goo_qsim_prob, double, int64_t, int64_t)
+
+// The keys of a map (map_key.c). Codegen takes the address of goo_iface_key_eq and never
+// calls it. The hash function of a struct key calls goo_hash_word and goo_hash_bytes.
+RUNTIME_FUNCTION(goo_map_new_sv, PTR(GooMapSV), int32_t, GooKeyEqFn, GooKeyHashFn)
+RUNTIME_FUNCTION(goo_hash_word, uint64_t, uint64_t, uint64_t)
+RUNTIME_FUNCTION(goo_hash_bytes, uint64_t, uint64_t, PTR(const char), int64_t)
+RUNTIME_FUNCTION(goo_iface_key_eq, int, int64_t, int64_t)
+
+// Interfaces.
+RUNTIME_FUNCTION(goo_iface_convert, PTR(void), PTR(void), int64_t)
+RUNTIME_FUNCTION(goo_iface_format, goo_string_t, PTR(void), PTR(void))
+RUNTIME_FUNCTION(goo_panic_iface_conversion, void, PTR(const char), PTR(void), PTR(const char))
+RUNTIME_FUNCTION(goo_panic_iface_notimpl, void, PTR(void), PTR(const char))
+
+RUNTIME_FUNCTION(goo_panic_makeslice_len, void, void)
+RUNTIME_FUNCTION(goo_panic_makeslice_cap, void, void)
+
+// The operations of a map. A key and a value are 8-byte slots (map_slots.h).
+// release_decision selects goo_map_set_sv_owning and goo_slice_release_elems, only where it
+// proves that the map or the slice owns the operand.
+RUNTIME_FUNCTION(goo_map_set_sv, void, PTR(GooMapSV), int64_t, int64_t)
+RUNTIME_FUNCTION(goo_map_set_sv_owning, void, PTR(GooMapSV), int64_t, int64_t)
+RUNTIME_FUNCTION(goo_slice_release_elems, void, PTR(void), int64_t, int64_t)
+RUNTIME_FUNCTION(goo_map_get_sv, int64_t, PTR(const GooMapSV), int64_t)
+RUNTIME_FUNCTION(goo_map_get_sv_ok, void, PTR(const GooMapSV), int64_t, PTR(int64_t), PTR(int))
+RUNTIME_FUNCTION(goo_map_len_sv, int64_t, PTR(const GooMapSV))
+RUNTIME_FUNCTION(goo_map_delete_sv, void, PTR(GooMapSV), int64_t)
+RUNTIME_FUNCTION(goo_map_clear_sv, void, PTR(GooMapSV))
+
+// Slices.
+RUNTIME_FUNCTION(goo_slice_alloc, PTR(void), int64_t, int64_t)
+// WARNING: goo_slice_new, goo_slice_free and goo_slice_get pass a goo_slice_t by value, and
+// codegen must not call them. The 24 bytes of a slice go through memory in the C ABI, and
+// the IR of codegen does not do that. Change the function to take a pointer first, as
+// goo_slice_append does, or the call gives garbage with no message.
+RUNTIME_FUNCTION(goo_slice_new, goo_slice_t, size_t, size_t)
+RUNTIME_FUNCTION(goo_slice_free, void, goo_slice_t)
+RUNTIME_FUNCTION(goo_slice_get, PTR(void), goo_slice_t, size_t, size_t)
+// append takes the slice by pointer because growth changes its data, length and capacity.
+RUNTIME_FUNCTION(goo_slice_append, int, PTR(goo_slice_t), PTR(void), size_t)
+RUNTIME_FUNCTION(goo_slice_copy_raw, int64_t, PTR(void), int64_t, PTR(const void), int64_t, int64_t)
+RUNTIME_FUNCTION(goo_slice_append_bulk, void, PTR(goo_slice_t), PTR(const void), int64_t, int64_t)
+
+// Checks. Codegen compares in line and calls one of the three failures on the cold edge. The
+// two *_check functions stay for older objects, and codegen does not call them.
+RUNTIME_FUNCTION(goo_bounds_check, void, size_t, size_t, PTR(const char), int)
+RUNTIME_FUNCTION(goo_slice_bounds_check, void, int64_t, int64_t, int64_t, PTR(const char), int)
+RUNTIME_FAILURE(goo_bounds_fail, void, size_t, size_t, PTR(const char), int)
+RUNTIME_FAILURE(goo_slice_bounds_fail, void, int64_t, int64_t, int64_t, PTR(const char), int)
+RUNTIME_FAILURE(goo_nil_deref_fail, void, PTR(const char), int)
+
+// A range loop over a string.
+RUNTIME_FUNCTION(goo_utf8_decode, int32_t, PTR(const char), int64_t, int64_t, PTR(int32_t))

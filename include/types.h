@@ -1303,8 +1303,6 @@ Type* type_check_try_expr(TypeChecker* checker, ASTNode* expr);
 Type* type_check_catch_expr(TypeChecker* checker, ASTNode* expr);
 
 // Expression helper functions
-Type* type_check_arithmetic_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos);
-Type* type_check_comparison_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos);
 // `value_expr` is the RHS expression node (Task 1, correctness-followups arc
 // 3: needed to detect an untyped-int-constant send and representability-gate
 // it against the channel's element type — see the definition's doc comment);
@@ -1316,8 +1314,6 @@ Type* type_check_channel_receive_op(TypeChecker* checker, Type* channel_type, Po
 // `use` is the verb, for example "send to" or "close".
 bool type_check_can_send(TypeChecker* checker, const Type* channel, const char* use, Position pos);
 bool type_check_can_receive(TypeChecker* checker, const Type* channel, const char* use, Position pos);
-Type* type_check_logical_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos);
-Type* type_check_bitwise_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos);
 // `value_expr` is the RHS expression node (Fix 2: supplies a captured
 // comptime-parameterized function's declared name for its rejection
 // diagnostic — see reject_comptime_function_value); pass NULL if unavailable.

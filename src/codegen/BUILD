@@ -8,17 +8,19 @@ load("//tools:defs.bzl", "goo_cc_library")
 # and layering_check refuses the header of a target that deps does not name. Neither sees a call
 # to a function that codegen.h declares: nm on the archives shows those.
 #
-#   :codegen_context, :extern_symbols, :coerce, :wasm,
+#   :codegen_context, :extern_symbols, :coerce, :wasm, :runtime_functions,
 #   :alloc, :symbols, :values, :nil_check              the leaves
-#   :type_mapping, :cfctx, :runtime_integration        on :codegen_context
+#   :type_mapping, :cfctx                              on :codegen_context
 #   :equality                                          on :type_mapping
 #   :map_key                                           on :equality
 #   :package_values                                    the value table of each package, on :values
+#   :binary_ops                                        the parts of a binary operation, on :equality
 #   :interfaces                                        interface values, and the %v format
 #   :nullable                                          the value of a ?T, on :interfaces
 #   :map_slots                                         a key or a value of a map, on :nullable
 #   :arc_locals                                        the release of the objects of locals
 #   :value_scope                                       the scope of a local, on :arc_locals
+#   :scope_exit                                        the cleanup before a jump, on :arc_locals
 #   :backend                                           module -> IR, object, executable
 #   :freestanding                                      --target
 #   :qasm3                                             --emit-qasm3, --emit-mlir, --emit-sv
@@ -60,12 +62,17 @@ goo_cc_library(
     ],
 )
 
+# A leaf: the names and the types of the runtime library. runtime_functions.def is the table, and
+# the C compiler compares each row with the headers of the runtime.
 goo_cc_library(
-    name = "runtime_integration",
-    srcs = ["runtime_integration.c"],
+    name = "runtime_functions",
+    srcs = ["runtime_functions.c"],
+    hdrs = ["runtime_functions.h"],
+    textual_hdrs = ["runtime_functions.def"],
+    visibility = ["//visibility:private"],
     deps = [
-        ":codegen_context",
         "//include:codegen_h",
+        "//include:qsim_h",
         "//include:runtime_h",
         "//third_party/llvm:llvm_c",
     ],
@@ -338,6 +345,37 @@ goo_cc_library(
     ],
 )
 
+# The cleanup when control leaves a scope: arenas, map iterators, deferred calls and releases.
+goo_cc_library(
+    name = "scope_exit",
+    srcs = ["scope_exit.c"],
+    hdrs = ["scope_exit.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":arc_locals",
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# The operands of a binary operation, and the operations that need more than one instruction.
+goo_cc_library(
+    name = "binary_ops",
+    srcs = ["binary_ops.c"],
+    hdrs = ["binary_ops.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":codegen_context",
+        ":coerce",
+        ":equality",
+        ":type_mapping",
+        "//include:codegen_h",
+        "//include:types_h",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
 # The scope of a local: the mark in the value table, and the note for its release.
 goo_cc_library(
     name = "value_scope",
@@ -373,6 +411,7 @@ goo_cc_library(
     deps = [
         ":alloc",
         ":arc_locals",
+        ":binary_ops",
         ":cfctx",
         ":codegen_context",
         ":coerce",
@@ -384,7 +423,8 @@ goo_cc_library(
         ":nil_check",
         ":nullable",
         ":package_values",
-        ":runtime_integration",
+        ":runtime_functions",
+        ":scope_exit",
         ":symbols",
         ":type_mapping",
         ":value_scope",

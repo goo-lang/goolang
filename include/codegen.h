@@ -118,10 +118,6 @@ struct CodeGenerator {
     char* target_triple;
     char* target_cpu;
     char* target_features;
-    
-    // WebAssembly-specific configuration
-    int wasm_configured;
-    int is_wasm_target;
 
     // Deferred global initializers awaiting evaluation in goo.global_init()
     // (Task 2 / var-init cluster). Growable array; see DeferredGlobalInit.
@@ -671,22 +667,12 @@ int codegen_generate_for_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTN
 int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 int codegen_generate_defer_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
-// Emit the current function's registered defers in LIFO order before a `ret`.
-void codegen_emit_deferred_calls(CodeGenerator* codegen);
-// Leave the function with a result: store it in the named results, run the
-// deferred calls, and return what the named results then hold. `value` has the
-// function's LLVM return type, or is NULL for a bare `return` of named results.
-void codegen_emit_return(CodeGenerator* codegen, LLVMValueRef value);
 // Decide a function's static/stack defer fork and set up the frame. Every
 // function generator calls it once, with the entry block as the insert point
 // and before any body statement (function_codegen.c).
 LLVMTypeRef codegen_get_defer_frame_type(CodeGenerator* codegen);
 void codegen_setup_defer_frame(CodeGenerator* codegen, FunctionInfo* func_info,
                                     ASTNode* body);
-// Ends the map iterators of the range-over-map frames [from_frame, loop_depth),
-// innermost first. A non-NULL goto_label skips the frames whose body declares
-// that label, because a goto inside the loop does not leave it.
-void codegen_emit_map_iter_ends(CodeGenerator* codegen, int from_frame, const char* goto_label);
 
 int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 int codegen_generate_switch_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
@@ -957,20 +943,6 @@ LLVMValueRef codegen_create_error_union_error(CodeGenerator* codegen, LLVMTypeRe
 LLVMValueRef codegen_error_union_is_error(CodeGenerator* codegen, LLVMValueRef error_union);
 LLVMValueRef codegen_error_union_get_value(CodeGenerator* codegen, LLVMValueRef error_union);
 LLVMValueRef codegen_error_union_get_error(CodeGenerator* codegen, LLVMValueRef error_union);
-
-// Runtime function declarations
-#if LLVM_AVAILABLE
-LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen);
-LLVMValueRef codegen_get_runtime_function(CodeGenerator* codegen, const char* name);
-LLVMValueRef codegen_call_runtime_function(CodeGenerator* codegen, const char* name,
-                                          LLVMValueRef* args, unsigned arg_count);
-
-#else
-int codegen_declare_runtime_functions(CodeGenerator* codegen);
-int codegen_get_runtime_function(CodeGenerator* codegen, const char* name);
-int codegen_call_runtime_function(CodeGenerator* codegen, const char* name, 
-                                  void* args, unsigned arg_count);
-#endif
 
 // Channel operation helpers
 LLVMValueRef codegen_generate_channel_send_call(CodeGenerator* codegen, LLVMValueRef channel, LLVMValueRef value);

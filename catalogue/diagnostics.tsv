@@ -172,19 +172,8 @@ becfcd8f	expression_checker.c	type parameter %s (constraint %s) has no method '%
 ae5d1e4f	expression_checker.c	type used as value
 6ce08d33	expression_checker.c	used as value
 e7bb72b0	expression_checker.c	wrong number of arguments to %s: expected %zu, got %zu
-0847afa0	expression_helpers.c	Arithmetic operation requires numeric operands
-1dba8558	expression_helpers.c	Arithmetic operation requires numeric operands — error unions must be unwrapped before arithmetic — did you mean (try f()) + 1?
-1c6dfb9f	expression_helpers.c	Bitwise operation requires integer operands
 38cc90a8	expression_helpers.c	Cannot assign %s to %s
-f786c944	expression_helpers.c	Cannot compare incompatible types %s and %s
-b9402d7d	expression_helpers.c	Logical operation requires boolean operands
 4808b903	expression_helpers.c	cannot assign to a non-addressable expression
-09ce6d09	expression_helpers.c	invalid operation: %s %s %s (%s can only be compared to nil)
-186fdb71	expression_helpers.c	invalid operation: %s %s %s (nullable payload type %s does not support equality)
-b9b6e712	expression_helpers.c	invalid operation: %s %s %s (struct containing %s cannot be compared)
-908e2840	expression_helpers.c	invalid operation: %s %s %s (struct containing an interface field is not supported yet: comparing it needs a run-time dynamic compare)
-0f4884e7	expression_helpers.c	operator %% not defined on %s
-c96ff42e	expression_helpers.c	operator %s not defined on nullable type %s
 95d4666f	expression_helpers.c	used as value
 c58b3aeb	extern_check.c	'%s' already declared
 e67c47ed	extern_check.c	extern \"C\": %s %s %s, and C %s has 32 bits. Use %s%s32 or %s%s64.
@@ -212,6 +201,17 @@ d86e1dc7	lane_ownership.c	lane view '%s' (derived from the *Lane context) may no
 e9d0b1ee	lane_ownership.c	lanes.Partition: count %lld must divide the length %llu
 0caed26e	lane_ownership.c	use of '%s' after it was consumed by lanes.Run (consumed at %s:%d:%d)
 f1f54267	lane_ownership.c	use of '%s' after it was moved into lanes.Partition (moved at %s:%d:%d)
+f41cf61c	operator_types.c	Arithmetic operation requires numeric operands
+9748b56c	operator_types.c	Arithmetic operation requires numeric operands — error unions must be unwrapped before arithmetic — did you mean (try f()) + 1?
+4d362775	operator_types.c	Bitwise operation requires integer operands
+582c6932	operator_types.c	Cannot compare incompatible types %s and %s
+b0e4fa95	operator_types.c	Logical operation requires boolean operands
+1f46d183	operator_types.c	invalid operation: %s %s %s (%s can only be compared to nil)
+3225bd31	operator_types.c	invalid operation: %s %s %s (nullable payload type %s does not support equality)
+73b659c7	operator_types.c	invalid operation: %s %s %s (struct containing %s cannot be compared)
+b1710517	operator_types.c	invalid operation: %s %s %s (struct containing an interface field is not supported yet: comparing it needs a run-time dynamic compare)
+2759fa01	operator_types.c	operator %% not defined on %s
+4506abd1	operator_types.c	operator %s not defined on nullable type %s
 34af450a	ownership_checker.c	Cannot assign %s to %s
 c6b8ad8e	ownership_checker.c	Cannot assign nil to non-nullable type %s
 b8860c84	ownership_checker.c	Cannot assign nullable type %s to non-nullable type %s without explicit unwrapping

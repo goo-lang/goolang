@@ -29,7 +29,7 @@
 // (non-LTO'd) archive, so no attribute set on the always-executed call
 // could tell LLVM's O2 pipeline the common case was branch-free; this
 // shape makes the branch visible to the Goo module's own optimizer, and
-// the callee attributes (noreturn/cold/nounwind, runtime_integration.c)
+// the callee attributes (noreturn/cold/nounwind, runtime_functions.def)
 // mark the rare edge as unlikely and side-effect-terminal.
 //
 // Splits the current block: the builder is left positioned in the new
@@ -39,7 +39,7 @@ void codegen_emit_bounds_check(CodeGenerator* codegen, LLVMValueRef index,
                                LLVMValueRef length, ASTNode* expr) {
     LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_bounds_fail");
     // Known footgun (arc-17 review): if goo_bounds_fail was never declared,
-    // indexing is silently UNGUARDED. codegen_declare_runtime_functions
+    // indexing is silently UNGUARDED. runtime_functions_declare
     // always declares it today; anyone changing that wiring must not rely
     // on this best-effort return.
     if (!fn) return;  // no symbol: index unguarded (best-effort)

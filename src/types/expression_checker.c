@@ -2,6 +2,7 @@
 #include "types.h"
 #include "extern_check.h"
 #include "embedding.h"
+#include "src/types/operator_types.h"
 #include "shim_signatures.h"  // P4.1: declarative stdlib-shim call signatures
 #include "comptime.h"  // comptime_context_lookup_func: order-independent func registry
 #include <stdlib.h>
@@ -1495,7 +1496,7 @@ Type* type_check_literal(TypeChecker* checker, ASTNode* expr) {
 // This one function replaces what used to be two near-identical ones
 // (is_untyped_int_rooted / is_untyped_int_rooted_non_shift) merged via this
 // flag — both were static, same-file helpers, so there was never a header-
-// edit reason to keep them apart. expression_codegen.c's
+// edit reason to keep them apart. binary_ops.c's
 // is_int_rooted_float_context duplicates the for_float_context=1 shape of
 // this function (cross-referenced by comment, not shared through a header
 // edit) — change them together.
@@ -2084,7 +2085,7 @@ static int adapt_untyped_int_operand(TypeChecker* checker, ASTNode* n, Type* tar
 // excluded via the int-rooted side test above, falling through to a clean
 // rejection instead of a silently wrong value.
 //
-// expression_codegen.c's is_float_literal_node duplicates this exact shape
+// binary_ops.c's is_float_literal_node duplicates this exact shape
 // (cross-referenced by comment rather than shared through a header edit —
 // see task-2 brief for the rationale) — change them together.
 static int is_untyped_float_rooted(ASTNode* n) {
