@@ -2831,6 +2831,51 @@ static bool check_initializer(TypeChecker* checker, VarDeclNode* var_decl,
     return true;
 }
 
+// `var b [4]int = a` with a comptime length on one side: the length at template
+// time is a placeholder, so only the element types compare here, as for an
+// assignment and a call argument. Codegen checks the length of each instance.
+static bool is_comptime_length_deferred(const Type* from, const Type* to) {
+    return from->kind == TYPE_ARRAY && to->kind == TYPE_ARRAY &&
+           (from->data.array.comptime_length || to->data.array.comptime_length) &&
+           type_equals(from->data.array.element_type, to->data.array.element_type);
+}
+
+// Checks that the type of the initializer goes into the declared type. False
+// after a message.
+static bool check_initializer_type(TypeChecker* checker, const VarDeclNode* var_decl,
+                                   Type* inferred_type, Type* declared_type) {
+    // An initializer bound to a declaration that failed (`y := f(); var x int
+    // = y`) gives no second message: there is no sound type to compare.
+    if (type_is_poison(inferred_type)) {
+        return true;
+    }
+    // An interface target accepts each concrete implementer.
+    // check_interface_assign gives its own message.
+    if (declared_type->kind == TYPE_INTERFACE) {
+        return check_interface_assign(checker, inferred_type, declared_type,
+                                      var_decl->base.pos) != 0;
+    }
+    if (type_compatible(inferred_type, declared_type) ||
+        is_comptime_length_deferred(inferred_type, declared_type)) {
+        return true;
+    }
+    // A !T in a concrete declared type (`var n int = f()`) does not reach the
+    // check for an unhandled error union, so it needs its own remedy here.
+    if (inferred_type->kind == TYPE_ERROR_UNION) {
+        type_error(checker, var_decl->base.pos,
+                  "Cannot assign %s to %s — error union must be "
+                  "handled: use try, catch, or v, err := destructuring",
+                  type_to_string(inferred_type),
+                  type_to_string(declared_type));
+    } else {
+        type_error(checker, var_decl->base.pos,
+                  "Cannot assign %s to %s",
+                  type_to_string(inferred_type),
+                  type_to_string(declared_type));
+    }
+    return false;
+}
+
 int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
     if (!checker || !decl || decl->type != AST_VAR_DECL) return 0;
 
@@ -2850,70 +2895,11 @@ int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
         return 0;
     }
 
-    // Determine final type
-    Type* final_type = declared_type;
-    if (!final_type) {
-        final_type = inferred_type;
-    } else if (inferred_type) {
-        // P2.8 FIX F1 (cascade-suppression completeness): an initializer
-        // bound to a previously failed declaration (see
-        // register_declared_names_after_failure — e.g. `y := f(); var x int
-        // = y`) must not spawn a SECOND diagnostic here. There's no sound
-        // value to compare against declared_type anyway, so accept it
-        // silently: final_type stays declared_type (set above), skipping
-        // both compatibility branches below.
-        if (type_is_poison(inferred_type)) {
-            // fall through: bind as declared_type, no diagnostic.
-        } else if (declared_type->kind == TYPE_INTERFACE) {
-            // Check compatibility. An interface-typed target accepts any
-            // concrete implementer (P4-3); check_interface_assign emits its
-            // own diagnostic.
-            if (!check_interface_assign(checker, inferred_type, declared_type,
-                                        var_decl->base.pos)) {
-                register_declared_names_after_failure(checker, var_decl, declared_type);
-                return 0;
-            }
-        } else if (!type_compatible(inferred_type, declared_type)) {
-            // Fix round 6 (M-r5b): `var b [4]int = a` with a comptime-length
-            // initializer — same length deferral as assignment
-            // (type_check_assignment_op) and call arguments
-            // (type_check_call_expr): the template-time length is the
-            // placeholder, so compare only element types now; codegen's
-            // var-decl init path enforces the real per-instance lengths
-            // (instance-named rejection on a genuine mismatch). Ordinary
-            // array initializers reject here exactly as before.
-            int comptime_len_deferred =
-                inferred_type->kind == TYPE_ARRAY &&
-                declared_type->kind == TYPE_ARRAY &&
-                (inferred_type->data.array.comptime_length ||
-                 declared_type->data.array.comptime_length) &&
-                type_equals(inferred_type->data.array.element_type,
-                            declared_type->data.array.element_type);
-            if (!comptime_len_deferred) {
-                // P2.8 T4.3: the same remedy hint as the unhandled-!T check
-                // below, appended here too — a raw !T assigned to a
-                // mismatched CONCRETE declared type (`var n int = f()`, f()
-                // returning !int) hits this generic incompatibility branch
-                // rather than that one (final_type never becomes the error
-                // union here — declared_type wins), so it needs its own
-                // copy of the hint to point the user at try/catch/destructure
-                // instead of leaving them to puzzle out a bare type mismatch.
-                if (inferred_type->kind == TYPE_ERROR_UNION) {
-                    type_error(checker, var_decl->base.pos,
-                              "Cannot assign %s to %s — error union must be "
-                              "handled: use try, catch, or v, err := destructuring",
-                              type_to_string(inferred_type),
-                              type_to_string(declared_type));
-                } else {
-                    type_error(checker, var_decl->base.pos,
-                              "Cannot assign %s to %s",
-                              type_to_string(inferred_type),
-                              type_to_string(declared_type));
-                }
-                register_declared_names_after_failure(checker, var_decl, declared_type);
-                return 0;
-            }
-        }
+    Type* final_type = declared_type ? declared_type : inferred_type;
+    if (declared_type && inferred_type &&
+        !check_initializer_type(checker, var_decl, inferred_type, declared_type)) {
+        register_declared_names_after_failure(checker, var_decl, declared_type);
+        return 0;
     }
 
     if (!final_type) {
