@@ -2141,7 +2141,7 @@ static ReleaseVerdict decide(const Collected* c, const LocalRecord* r,
     // stays at the declaration site -- so an unexecuted declaration left undef and
     // goo_release read, and through __atomic_fetch_sub WROTE, through garbage.
     //
-    // codegen_arc_zero_slot (src/codegen/statement_codegen.c) now stores NULL into
+    // codegen_arc_zero_slot (src/codegen/arc_locals.c) now stores NULL into
     // every release candidate's slot immediately after its alloca, and goo_release
     // is a no-op on NULL. The premise is gone, so the refusal is too, and a local
     // declared inside an `if` or a `switch` case body reclaims like any other.

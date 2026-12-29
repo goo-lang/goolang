@@ -2,6 +2,7 @@
 #include "goo_assert.h"
 #include "release_decision.h"   // release_plan_key_is_owned, for map key ownership
 #include "src/codegen/alloc.h"
+#include "src/codegen/arc_locals.h"
 #include "src/codegen/coerce.h"
 #include "src/codegen/equality.h"
 #include "src/codegen/interfaces.h"
