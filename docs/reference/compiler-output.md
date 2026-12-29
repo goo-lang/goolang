@@ -7,7 +7,8 @@ Moved verbatim from `CLAUDE.md` on 2026-12-22. Update this file, not `CLAUDE.md`
 An import brings each function of a package into the module. `codegen_emit_executable` removes the
 unused ones with the LLVM pass `globaldce` before it makes machine code, also without `-O`.
 `--emit-llvm` without `-O` still shows all of them, because that text is the IR as codegen made it.
-The gate is `dead_package_code_probe`.
+So an unused package function that calls a missing C function gives no link error. The gate is
+`dead_package_code_probe`.
 
 ## `--target-cpu`
 

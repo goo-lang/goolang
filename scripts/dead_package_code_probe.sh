@@ -16,8 +16,8 @@
 # external — which would be invisible, because the program would still run
 # correctly, only slower and larger.
 #
-# ASSERTS, so it belongs in verify-core. This is a property of the emitted IR,
-# not a timing, so it is stable on any machine.
+# ASSERTS, so it belongs in verify-core. It reads the emitted IR and the symbols
+# of the default executable, not a timing, so it is stable on any machine.
 
 set -u
 

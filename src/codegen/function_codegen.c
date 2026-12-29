@@ -1758,7 +1758,8 @@ static int func_decl_has_comptime_param(FuncDeclNode* fd) {
 //
 // ONE owner for this rule, called from both the predeclare pass and the
 // definition site. Gated by scripts/dead_package_code_probe.sh, which fails if
-// a known-unreachable package function reappears in the -O2 IR.
+// a known-unreachable package function reappears in the -O2 IR or in the
+// executable of a build without -O.
 static void codegen_set_package_linkage(const TypeChecker* checker, LLVMValueRef fn,
                                         const char* pkg_mangled,
                                         const char* symbol_name) {
