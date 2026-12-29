@@ -254,7 +254,7 @@ bool codegen_shim_method_lacks_code(CodeGenerator* codegen, TypeChecker* checker
                                     const Type* iface) {
     for (const InterfaceMethod* m = iface->data.interface.methods; m; m = m->next) {
         const MethodCode code = find_method_code(codegen, checker, concrete, m->name);
-        const bool from_shim = (code.package != NULL) && (code.package->methods == NULL);
+        const bool from_shim = (code.package != NULL) && (code.package->scope == NULL);
         if (!code.fn && !code.via_interface && from_shim) {
             return true;
         }

@@ -33,6 +33,7 @@ static const Position kNoPos = {0};
 #include "freestanding.h"
 #include "src/codegen/backend.h"
 #include "src/codegen/interfaces.h"
+#include "src/codegen/package_values.h"
 // #include "errors/error.h"  // TODO: Update to use new error API
 #include "runtime.h"
 #include "import_resolver.h"
@@ -1303,11 +1304,9 @@ static bool compile_resolved_packages(PkgGraph* g, TypeChecker* checker,
             return false;
         }
 
-        // type_check_package leaves the package scope pushed and current_package
-        // set (its LIFETIME CONTRACT) so codegen can recover each function's
-        // signature and emit it under the mangled symbol; we tear both down
-        // right after codegen so main compiles in the global scope with bare
-        // names (current_package == NULL).
+        // Codegen finds the signature of each function in the scope of the package, so
+        // the package stays current until its last file is compiled.
+        const PackageOuter outer = codegen_enter_package(codegen, checker, p);
         bool ok = type_check_package(checker, p, e->asts, e->ast_count);
 
         // Forward-reference pre-pass ACROSS THE WHOLE PACKAGE, before any file's
@@ -1343,13 +1342,11 @@ static bool compile_resolved_packages(PkgGraph* g, TypeChecker* checker,
             ok = codegen_generate_unit_value_decls(codegen, checker, e->asts, e->ast_count);
         }
 
-        // Then emit each file, while the package scope from type_check_package
-        // is still live (its LIFETIME CONTRACT).
+        // Then emit each file.
         for (size_t fi = 0; ok && fi < e->ast_count; fi++) {
             ok = codegen_generate_program(codegen, checker, e->asts[fi]);
         }
-        scope_pop(checker);
-        checker->current_package = NULL;
+        codegen_leave_package(codegen, checker, outer);
         if (!ok) {
             diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "failed to compile package \"%s\"",
                     e->import_path);

@@ -81,6 +81,8 @@ _GOLDEN_ENV = glob(["*.env"])
 # which is a red test.
 _GOLDEN_PKG_DIRS = {
     "builtin_name_two_files": ["builtinnames"],
+    "comptime_package_scope": ["ctscope"],
+    "package_value_names": ["ctscope"],
     "comptime_pkg_names_probe": ["comptimenames"],
     "const_forward_ref_pkg_probe": ["constfwd"],
     "decl_order_pkg_probe": ["declorder"],

@@ -203,6 +203,23 @@ goo_cc_test(
     ],
 )
 
+goo_cc_test(
+    name = "package_scope_test",
+    size = "small",
+    srcs = ["package_scope_test.c"],
+    linkstatic = True,
+    deps = [
+        "//include:comptime_h",
+        "//include:types_h",
+        # frontend calls into the lexer without depending on it: the package
+        # cycle named at the top of this file.
+        "//src/parser",
+        "//src/types:frontend",
+        "//src/types:package_scope",
+        "//tests/unit:goo_check",
+    ],
+)
+
 # type_checker_new() must define every field even when the allocator returns a
 # dirty block: current_return_type was left unset, and a `try` or `error(...)`
 # outside a function reads it (the 2026-12-11 xmalloc audit). Same shape and

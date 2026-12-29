@@ -89,7 +89,7 @@ bool name_is_exported(const char* name) {
 //     the METHOD name being exported (see the declaration comment for why
 //     the mangled name's own leading case is not sufficient).
 //   - owner == current_package (a package's own body checking/codegen'ing
-//     calls on its own types): the method Variable lives in the still-pushed
+//     calls on its own types): the method Variable lives in the
 //     package scope under the bare name — exports aren't even populated
 //     until the whole body has been checked (package_export_filter runs
 //     last) — so the current-scope lookup is the correct source, and
@@ -103,8 +103,8 @@ Variable* type_checker_lookup_method(TypeChecker* checker, const Type* recv_type
     }
     struct Package* owner = type_receiver_owner_package(recv_type);
     if (owner && owner != checker->current_package) {
-        if (checker->all_methods_visible && owner->methods) {
-            return scope_lookup_variable(owner->methods, mangled_name);
+        if (checker->all_methods_visible && owner->scope) {
+            return scope_lookup_variable(owner->scope, mangled_name);
         }
         if (!name_is_exported(method_name)) {
             return NULL;
