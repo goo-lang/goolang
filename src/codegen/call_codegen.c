@@ -5436,6 +5436,90 @@ static bool format_verb_t(FormatSink* sink, const FormatArg* arg) {
     return true;
 }
 
+// %v of a float, in the shortest form.
+static void format_v_float(FormatSink* sink, const FormatArg* arg) {
+    CodeGenerator* c = sink->c;
+    LLVMValueRef w = (arg->kind == TYPE_FLOAT32)
+        ? LLVMBuildFPExt(c->builder, arg->val->llvm_value,
+                         LLVMDoubleTypeInContext(c->context), "fpext")
+        : arg->val->llvm_value;
+    LLVMValueRef args[] = { w, fmt_float_bits(c, arg->kind) };
+    const FormatValue how = { sink->print_float_fn, sink->float_to_str_fn, "sp_float" };
+    format_sink_value(sink, &how, args, 2);
+}
+
+// %v of a struct / pointer-to-struct / slice / array. Printf mode reuses the
+// recursive print-based formatter shared with fmt.Println
+// (codegen_emit_fmt_value -> {f0 f1} / &{...} / [e0 e1]). The other modes use
+// the string-building counterpart (codegen_build_fmt_value_string), because the
+// first helper PRINTS rather than accumulating a goo_string.
+static bool format_v_composite(FormatSink* sink, const FormatArg* arg) {
+    Type* type = arg->val->goo_type;
+    if (!sink->to_string) {
+        return codegen_emit_fmt_value(sink->c, sink->tc, arg->val->llvm_value,
+                                      type, 0, arg->pos, 1) != 0;
+    }
+    sink->acc = codegen_build_fmt_value_string(sink->c, sink->tc, sink->acc,
+                                               arg->val->llvm_value, type, 0, arg->pos, 1);
+    return sink->acc != NULL;
+}
+
+// %v — default format: dispatch on arg kind, matching Println's dispatch.
+static bool format_verb_v(FormatSink* sink, const FormatArg* arg) {
+    CodeGenerator* c = sink->c;
+    const TypeKind kind = arg->kind;
+    const Type* type = arg->val->goo_type;
+    if (type_is_error(type)) {
+        // error: not one of the primitive kinds below, so it must be
+        // special-cased first — same display shape as Println's error case,
+        // shared via codegen_error_display_string.
+        LLVMValueRef disp = codegen_error_display_string(c, arg->val->llvm_value, arg->pos);
+        if (!disp) {
+            return false;
+        }
+        format_sink_string(sink, disp);
+        return true;
+    }
+    if (kind == TYPE_STRING) {
+        format_sink_string(sink, arg->val->llvm_value);
+        return true;
+    }
+    if (kind == TYPE_INT8 || kind == TYPE_INT16 || kind == TYPE_INT32 || kind == TYPE_INT64) {
+        LLVMValueRef w = LLVMBuildSExt(c->builder, arg->val->llvm_value,
+                                       LLVMInt64TypeInContext(c->context), "sext");
+        LLVMValueRef args[] = { w };
+        const FormatValue how = { sink->print_int_fn, sink->int_to_str_fn, "sp_int" };
+        format_sink_value(sink, &how, args, 1);
+        return true;
+    }
+    if (kind == TYPE_BOOL) {
+        format_bool_value(sink, arg);
+        return true;
+    }
+    if (kind == TYPE_FLOAT32 || kind == TYPE_FLOAT64) {
+        format_v_float(sink, arg);
+        return true;
+    }
+    if (kind == TYPE_INTERFACE) {
+        return format_interface(sink, arg);
+    }
+    const bool is_struct_pointer = (kind == TYPE_POINTER) && type &&
+        type->data.pointer.pointee_type &&
+        (type->data.pointer.pointee_type->kind == TYPE_STRUCT);
+    if (kind == TYPE_STRUCT || is_struct_pointer || kind == TYPE_SLICE || kind == TYPE_ARRAY) {
+        return format_v_composite(sink, arg);
+    }
+    codegen_error(c, arg->pos,
+                  sink->to_string
+                  ? "fmt.Sprintf: %%v: unsupported argument type "
+                    "(only string, integer, bool, float, struct, "
+                    "pointer-to-struct, slice, array supported in v1)"
+                  : "fmt.Printf: %%v: unsupported argument type "
+                    "(only string, integer, bool, float, struct, "
+                    "pointer-to-struct, slice, array supported in v1)");
+    return false;
+}
+
 // %w — wrap an error (fmt.Errorf only). Renders the wrapped error's message like
 // %v AND records its handle as the cause via wrap_out.
 static bool format_verb_w(FormatSink* sink, const FormatArg* arg) {
@@ -5581,73 +5665,7 @@ static bool fmt_emit_segments(FormatSink* sink, const LiteralNode* format, ASTNo
             if (!format_verb_t(sink, &arg)) { value_info_free(arg_val); ok = 0; break; }
 
         } else if (verb == 'v') {
-            // %v — default format: dispatch on arg kind, matching Println's dispatch.
-            if (type_is_error(arg_val->goo_type)) {
-                // error: not one of the primitive kinds below, so it must be
-                // special-cased first — same display shape as Println's error
-                // case (Task 4), shared via codegen_error_display_string.
-                LLVMValueRef disp = codegen_error_display_string(c, arg_val->llvm_value, arg_cursor->pos);
-                if (!disp) { value_info_free(arg_val); ok = 0; break; }
-                format_sink_string(sink, disp);
-            } else if (kind == TYPE_STRING) {
-                format_sink_string(sink, arg_val->llvm_value);
-            } else if (kind == TYPE_INT8 || kind == TYPE_INT16 ||
-                       kind == TYPE_INT32 || kind == TYPE_INT64) {
-                LLVMValueRef w = LLVMBuildSExt(c->builder, arg_val->llvm_value,
-                                                LLVMInt64TypeInContext(c->context), "sext");
-                LLVMValueRef args[] = { w };
-                const FormatValue how = { sink->print_int_fn, sink->int_to_str_fn, "sp_int" };
-                format_sink_value(sink, &how, args, 1);
-            } else if (kind == TYPE_BOOL) {
-                format_bool_value(sink, &arg);
-            } else if (kind == TYPE_FLOAT32 || kind == TYPE_FLOAT64) {
-                LLVMValueRef w = (kind == TYPE_FLOAT32)
-                    ? LLVMBuildFPExt(c->builder, arg_val->llvm_value,
-                                      LLVMDoubleTypeInContext(c->context), "fpext")
-                    : arg_val->llvm_value;
-                LLVMValueRef args[] = { w, fmt_float_bits(c, kind) };
-                const FormatValue how = { sink->print_float_fn, sink->float_to_str_fn, "sp_float" };
-                format_sink_value(sink, &how, args, 2);
-            } else if (kind == TYPE_INTERFACE) {
-                if (!format_interface(sink, &arg)) { value_info_free(arg_val); ok = 0; break; }
-            } else if (kind == TYPE_STRUCT ||
-                       (kind == TYPE_POINTER && arg_val->goo_type &&
-                        arg_val->goo_type->data.pointer.pointee_type &&
-                        arg_val->goo_type->data.pointer.pointee_type->kind == TYPE_STRUCT) ||
-                       kind == TYPE_SLICE || kind == TYPE_ARRAY) {
-                // %v of a struct / pointer-to-struct / slice / array. Printf
-                // mode reuses the recursive print-based formatter shared
-                // with fmt.Println (codegen_emit_fmt_value -> {f0 f1} /
-                // &{...} / [e0 e1]). Sprintf mode uses the string-building
-                // counterpart (codegen_build_fmt_value_string) since that
-                // helper PRINTS rather than accumulating a goo_string.
-                if (sprintf_mode) {
-                    sink->acc = codegen_build_fmt_value_string(c, tc, sink->acc, arg_val->llvm_value,
-                                                          arg_val->goo_type, 0, arg_cursor->pos, 1);
-                    if (!sink->acc) {
-                        value_info_free(arg_val);
-                        ok = 0;
-                        break;
-                    }
-                } else if (!codegen_emit_fmt_value(c, tc, arg_val->llvm_value,
-                                            arg_val->goo_type, 0, arg_cursor->pos, 1)) {
-                    value_info_free(arg_val);
-                    ok = 0;
-                    break;
-                }
-            } else {
-                codegen_error(c, arg_cursor->pos,
-                              sprintf_mode
-                              ? "fmt.Sprintf: %%v: unsupported argument type "
-                                "(only string, integer, bool, float, struct, "
-                                "pointer-to-struct, slice, array supported in v1)"
-                              : "fmt.Printf: %%v: unsupported argument type "
-                                "(only string, integer, bool, float, struct, "
-                                "pointer-to-struct, slice, array supported in v1)");
-                value_info_free(arg_val);
-                ok = 0;
-                break;
-            }
+            if (!format_verb_v(sink, &arg)) { value_info_free(arg_val); ok = 0; break; }
 
         } else if (verb == 'w') {
             if (!format_verb_w(sink, &arg)) { value_info_free(arg_val); ok = 0; break; }
