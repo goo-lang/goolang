@@ -2787,6 +2787,50 @@ static bool check_declared_type(TypeChecker* checker, VarDeclNode* var_decl, Typ
     return true;
 }
 
+// Checks the initializer. `*inferred_type` gets its type, which is the type
+// after adaption when the declaration names a type. False after a message.
+static bool check_initializer(TypeChecker* checker, VarDeclNode* var_decl,
+                              Type* declared_type, Type** inferred_type) {
+    // Count the errors first: the general message is only for a check that
+    // fails with no message of its own. A second line for one failure is noise.
+    int errors_before = checker->error_count;
+    *inferred_type = type_check_expression(checker, var_decl->values);
+    if (!*inferred_type) {
+        if (checker->error_count == errors_before) {
+            type_error(checker, var_decl->base.pos, "Invalid initializer expression");
+        }
+        return false;
+    }
+    if ((*inferred_type)->kind == TYPE_VOID) {
+        type_error(checker, var_decl->values->pos, "used as value");
+        return false;
+    }
+    // A comptime-parameterized function is not a first-class value: a variable
+    // loses the func_decl_node that type_check_call_expr uses to require a
+    // constant argument, so a later call would accept a runtime argument. The
+    // adaption below is numeric only and does nothing for a function type.
+    if (!reject_comptime_function_value(checker, var_decl->values, *inferred_type,
+                                        var_decl->base.pos, "used as a value")) {
+        return false;
+    }
+    // A `:=` declaration has no size to check a constant against.
+    if (!declared_type) {
+        return true;
+    }
+    // Reject a constant that does not fit (`var b int8 = 300`) before the
+    // compatibility check, which permits int<->int and int->float width
+    // mismatches: codegen would then truncate the value.
+    if (!untyped_const_adapt_initializer(checker, var_decl->values, declared_type)) {
+        return false;
+    }
+    // Adaption can change the node_type from the default INT64 or FLOAT64
+    // (`var b int8 = -128` gives INT8). Read it back for the compatibility check.
+    if (var_decl->values->node_type) {
+        *inferred_type = var_decl->values->node_type;
+    }
+    return true;
+}
+
 int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
     if (!checker || !decl || decl->type != AST_VAR_DECL) return 0;
 
@@ -2798,82 +2842,12 @@ int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
         return 0;
     }
 
-    // Check initial values
+    // A declaration with a type binds its names with that type after a bad
+    // initializer. With `:=` there is no type, so the names get poison.
     Type* inferred_type = NULL;
-    if (var_decl->values) {
-        // P2.8 T4.2 (cascade suppression): capture the error count BEFORE
-        // checking the initializer so the generic "Invalid initializer
-        // expression" wrapper below only fires when type_check_expression
-        // returned NULL WITHOUT itself reporting anything specific (a
-        // defensive fallback, so a silent failure is never left completely
-        // undiagnosed). The common case — type_check_expression already
-        // printed a precise cause ("Undefined variable 'f'", "Cannot call
-        // non-function type", etc.) — must not ALSO get this generic
-        // wrapper stacked on top of it: that redundant second line for the
-        // SAME failure is exactly the kind of noise the recon's cascade
-        // probe (`x := undefinedFn(); y := x + 1; println(y)`) counts
-        // against "exactly one diagnostic" once y/println no longer cascade
-        // on their own account (see the poison-registration branch below).
-        int errors_before = checker->error_count;
-        inferred_type = type_check_expression(checker, var_decl->values);
-        if (!inferred_type) {
-            if (checker->error_count == errors_before) {
-                type_error(checker, var_decl->base.pos, "Invalid initializer expression");
-            }
-            // Task 3: an explicit-type decl (`var b T = <bad-rhs>`) still
-            // binds `b:T` so downstream uses don't cascade into "Undefined
-            // variable". A `:=` decl (declared_type == NULL here) has
-            // nothing to fall back on: type_check_expression returned no
-            // type at all, so there is no sound type to register — this
-            // is the `:=` residual recorded in the task-3 report.
-            register_declared_names_after_failure(checker, var_decl, declared_type);
-            return 0;
-        }
-        if (inferred_type->kind == TYPE_VOID) {
-            type_error(checker, var_decl->values->pos, "used as value");
-            register_declared_names_after_failure(checker, var_decl, declared_type);
-            return 0;
-        }
-        // Fix 2 (comptime-param functions are not first-class values): a
-        // comptime-parameterized function captured into a variable — typed
-        // (`var f func(int,int) int = fill`) OR inferred (`f := fill`) —
-        // strips away the func_decl_node back-reference that
-        // type_check_call_expr's per-argument comptime-constant check relies
-        // on (a var-decl'd Variable is never built from a FuncDeclNode), so a
-        // later call through `f` would silently accept a runtime argument
-        // into the comptime slot. Reject the capture itself, before that
-        // Variable is ever bound. Checked before untyped_const_adapt_initializer
-        // below since that path is numeric-only and would no-op on a
-        // function type anyway.
-        if (!reject_comptime_function_value(checker, var_decl->values, inferred_type,
-                                            var_decl->base.pos, "used as a value")) {
-            register_declared_names_after_failure(checker, var_decl, declared_type);
-            return 0;
-        }
-        // Task 3: reject an unrepresentable literal constant (`var b int8 =
-        // 300`) BEFORE the compatibility check below, which permits int<->int
-        // and int->float width mismatches unconditionally — only codegen's
-        // later width-coerce step would otherwise narrow the value, and it
-        // truncates/wraps rather than rejecting. declared_type may still be
-        // NULL here (a `:=` short decl with no annotation) — nothing sized to
-        // check against in that case.
-        if (declared_type) {
-            if (!untyped_const_adapt_initializer(checker, var_decl->values, declared_type)) {
-                // Task 3: this is the cascade probe's exact failure path
-                // (`var b int8 = 300`; examples/cascade_reject.goo) —
-                // register `b:int8` before failing so `fmt.Println(int(b))`
-                // and `c := b` on later lines don't cascade.
-                register_declared_names_after_failure(checker, var_decl, declared_type);
-                return 0; // range violation; untyped_const_adapt_initializer already emitted the error
-            }
-            // Adaptation may have re-stamped the initializer's node_type to a
-            // narrower/wider type than the checker-default INT64/FLOAT64
-            // (e.g. `var b int8 = -128` narrows to INT8) — read it back so
-            // the compatibility check below sees the adapted type. A non-
-            // adapted initializer (a typed variable/call RHS) is untouched,
-            // so this is a no-op in that case.
-            if (var_decl->values->node_type) inferred_type = var_decl->values->node_type;
-        }
+    if (var_decl->values && !check_initializer(checker, var_decl, declared_type, &inferred_type)) {
+        register_declared_names_after_failure(checker, var_decl, declared_type);
+        return 0;
     }
 
     // Determine final type
