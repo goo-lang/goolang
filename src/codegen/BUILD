@@ -321,6 +321,19 @@ goo_cc_library(
     ],
 )
 
+# The scope of a local: the mark in the value table, and the note for its release.
+goo_cc_library(
+    name = "value_scope",
+    srcs = ["value_scope.c"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":arc_locals",
+        ":values",
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
 goo_cc_library(
     name = "codegen",
     srcs = [
@@ -335,7 +348,6 @@ goo_cc_library(
         "lowlevel_codegen.c",
         "monomorphize.c",
         "statement_codegen.c",
-        "value_scope.c",
     ],
     visibility = [
         "//src/compiler:__pkg__",
@@ -357,6 +369,7 @@ goo_cc_library(
         ":runtime_integration",
         ":symbols",
         ":type_mapping",
+        ":value_scope",
         ":values",
         ":wasm",
         "//include:block_escape_h",
