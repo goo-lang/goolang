@@ -5731,8 +5731,8 @@ static Type* basic_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
     return type_of_name(checker, basic->name, type_node->pos);
 }
 
-static Type* array_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
-    const ArrayTypeNode* array = (const ArrayTypeNode*)type_node;
+static Type* array_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    ArrayTypeNode* array = (ArrayTypeNode*)type_node;
     Type* element_type = type_from_ast(checker, array->element_type);
     if (!element_type) {
         return NULL;
@@ -5791,8 +5791,8 @@ static Type* array_type_from_ast(TypeChecker* checker, const ASTNode* type_node)
     return arr_t;
 }
 
-static Type* slice_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
-    const SliceTypeNode* slice = (const SliceTypeNode*)type_node;
+static Type* slice_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    SliceTypeNode* slice = (SliceTypeNode*)type_node;
     Type* element_type = type_from_ast(checker, slice->element_type);
     if (!element_type) {
         return NULL;
@@ -5820,16 +5820,16 @@ static size_t count_struct_field_names(const ASTNode* fields) {
 // still bound as an in-scope local by the AST_STRUCT_TYPE walks in
 // type_check_function_decl / function_codegen (they key off the AST
 // node, which stays a struct). A >=2-field tuple keeps its struct ABI.
-static bool check_single_result_tuple(TypeChecker* checker, const StructTypeNode* st,
+static bool check_single_result_tuple(TypeChecker* checker, StructTypeNode* st,
                                       size_t count, Type** result) {
     if (!st->is_result_tuple || count != 1) {
         return false;
     }
-    for (const ASTNode* f = st->fields; f; f = f->next) {
+    for (ASTNode* f = st->fields; f; f = f->next) {
         if (f->type != AST_VAR_DECL) {
             continue;
         }
-        const VarDeclNode* fd = (const VarDeclNode*)f;
+        VarDeclNode* fd = (VarDeclNode*)f;
         *result = fd->type ? type_from_ast(checker, fd->type) : NULL;
         return true;
     }
@@ -5883,7 +5883,7 @@ static bool embedded_field_is_valid(TypeChecker* checker, const VarDeclNode* fd,
 }
 
 // The type of one field declaration of a struct, or NULL after a message.
-static Type* struct_field_decl_type(TypeChecker* checker, const VarDeclNode* fd, Position pos) {
+static Type* struct_field_decl_type(TypeChecker* checker, VarDeclNode* fd, Position pos) {
     if (fd->name_count == 0) {
         type_error(checker, pos,
                    "internal: struct field with no name survived parsing");
@@ -5901,15 +5901,15 @@ static Type* struct_field_decl_type(TypeChecker* checker, const VarDeclNode* fd,
 
 // Fills the fields of `result`, which has room for one field for each name,
 // and sets its size and alignment. Returns false after a message.
-static bool lay_out_struct_fields(TypeChecker* checker, Type* result, const ASTNode* fields) {
+static bool lay_out_struct_fields(TypeChecker* checker, Type* result, ASTNode* fields) {
     size_t idx = 0;
     size_t total_size = 0;
     size_t max_align = 1;
-    for (const ASTNode* f = fields; f; f = f->next) {
+    for (ASTNode* f = fields; f; f = f->next) {
         if (f->type != AST_VAR_DECL) {
             continue;
         }
-        const VarDeclNode* fd = (const VarDeclNode*)f;
+        VarDeclNode* fd = (VarDeclNode*)f;
         Type* ft = struct_field_decl_type(checker, fd, f->pos);
         if (!ft) {
             return false;
@@ -5957,8 +5957,8 @@ static bool struct_field_names_are_unique(TypeChecker* checker, const Type* resu
 // is a list of VarDeclNode entries (one per field), since
 // the parser reuses VarDeclNode for struct fields (same
 // shape as a func parameter — name + type, no value).
-static Type* struct_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
-    const StructTypeNode* st = (const StructTypeNode*)type_node;
+static Type* struct_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    StructTypeNode* st = (StructTypeNode*)type_node;
     size_t count = count_struct_field_names(st->fields);
     Type* single = NULL;
     if (check_single_result_tuple(checker, st, count, &single)) {
@@ -5983,13 +5983,13 @@ static Type* struct_type_from_ast(TypeChecker* checker, const ASTNode* type_node
 // Fills the fields of `payload`, which has room for one field for each
 // declaration, and sets its size and alignment. Returns false after a message
 // or after a field type that does not resolve.
-static bool lay_out_variant_fields(TypeChecker* checker, Type* payload, const ASTNode* fields) {
+static bool lay_out_variant_fields(TypeChecker* checker, Type* payload, ASTNode* fields) {
     size_t off = 0, palign = 1, fidx = 0;
-    for (const ASTNode* f = fields; f; f = f->next) {
+    for (ASTNode* f = fields; f; f = f->next) {
         if (f->type != AST_VAR_DECL) {
             continue;
         }
-        const VarDeclNode* fd = (const VarDeclNode*)f;
+        VarDeclNode* fd = (VarDeclNode*)f;
         if (fd->name_count == 0) {
             continue;
         }
@@ -6221,14 +6221,14 @@ static bool interface_variadic_is_final(TypeChecker* checker, const ASTNode* par
 
 // Fills `ptypes`, which has room for `pcount` types, one for each parameter
 // name. Returns false when a type does not resolve.
-static bool fill_interface_param_types(TypeChecker* checker, const ASTNode* params,
+static bool fill_interface_param_types(TypeChecker* checker, ASTNode* params,
                                        Type** ptypes, size_t pcount, int* is_variadic) {
     size_t pidx = 0;
-    for (const ASTNode* p = params; p; p = p->next) {
+    for (ASTNode* p = params; p; p = p->next) {
         if (p->type != AST_VAR_DECL) {
             continue;
         }
-        const VarDeclNode* pd = (const VarDeclNode*)p;
+        VarDeclNode* pd = (VarDeclNode*)p;
         Type* pt = pd->type ? type_from_ast(checker, pd->type) : NULL;
         if (!pt) {
             return false;
@@ -6267,7 +6267,7 @@ static bool fill_interface_param_types(TypeChecker* checker, const ASTNode* para
 
 // Puts the function Type of one method signature in `*method_type`. Returns
 // false when a parameter type or the return type does not resolve.
-static bool interface_method_type(TypeChecker* checker, const FuncDeclNode* fn,
+static bool interface_method_type(TypeChecker* checker, FuncDeclNode* fn,
                                   Type** method_type) {
     size_t pcount = 0;
     for (const ASTNode* p = fn->params; p; p = p->next) {
@@ -6302,7 +6302,7 @@ static bool interface_method_type(TypeChecker* checker, const FuncDeclNode* fn,
 
 // Adds one declared method of the interface to `list`. Returns false on
 // failure. After a refused parameter, the list is freed and left empty.
-static bool add_interface_method(TypeChecker* checker, const FuncDeclNode* fn,
+static bool add_interface_method(TypeChecker* checker, FuncDeclNode* fn,
                                  InterfaceMethodList* list) {
     if (!interface_params_are_runtime(checker, fn->params) ||
         !interface_variadic_is_final(checker, fn->params)) {
@@ -6357,11 +6357,11 @@ static bool method_names_are_unique(TypeChecker* checker, const InterfaceMethod*
 // method is a bodyless FuncDeclNode (name + params + return_type);
 // turn it into an InterfaceMethod carrying a function Type so P4-3/4-4
 // can check satisfaction and dispatch.
-static Type* interface_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
-    const InterfaceTypeNode* it = (const InterfaceTypeNode*)type_node;
+static Type* interface_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    InterfaceTypeNode* it = (InterfaceTypeNode*)type_node;
     InterfaceMethodList list = {0};
 
-    for (const ASTNode* m = it->methods; m; m = m->next) {
+    for (ASTNode* m = it->methods; m; m = m->next) {
         if (m->type == AST_IDENTIFIER) {
             if (!add_embedded_interface(checker, m, &list)) {
                 return NULL;
@@ -6371,7 +6371,7 @@ static Type* interface_type_from_ast(TypeChecker* checker, const ASTNode* type_n
         if (m->type != AST_FUNC_DECL) {
             continue;
         }
-        if (!add_interface_method(checker, (const FuncDeclNode*)m, &list)) {
+        if (!add_interface_method(checker, (FuncDeclNode*)m, &list)) {
             return NULL;
         }
     }
@@ -6457,8 +6457,8 @@ static bool map_key_type_is_valid(TypeChecker* checker, Type* key_type, Position
     return false;
 }
 
-static Type* map_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
-    const MapTypeNode* map = (const MapTypeNode*)type_node;
+static Type* map_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    MapTypeNode* map = (MapTypeNode*)type_node;
     Type* key_type = type_from_ast(checker, map->key_type);
     Type* value_type = type_from_ast(checker, map->value_type);
     if (!key_type || !value_type) {
@@ -6473,8 +6473,8 @@ static Type* map_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
     return type_map(key_type, value_type);
 }
 
-static Type* chan_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
-    const ChanTypeNode* chan = (const ChanTypeNode*)type_node;
+static Type* chan_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    ChanTypeNode* chan = (ChanTypeNode*)type_node;
     Type* element_type = type_from_ast(checker, chan->element_type);
     if (!element_type) {
         return NULL;
@@ -6483,8 +6483,8 @@ static Type* chan_type_from_ast(TypeChecker* checker, const ASTNode* type_node) 
                                              : type_directed_channel(element_type, chan->direction);
 }
 
-static Type* pointer_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
-    const PointerTypeNode* ptr = (const PointerTypeNode*)type_node;
+static Type* pointer_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    PointerTypeNode* ptr = (PointerTypeNode*)type_node;
     Type* pointee_type = type_from_ast(checker, ptr->element_type);
     if (!pointee_type) {
         return NULL;
@@ -6494,14 +6494,14 @@ static Type* pointer_type_from_ast(TypeChecker* checker, const ASTNode* type_nod
 
 // Fills `param_types`, which has room for one type for each declaration.
 // Returns false when a type does not resolve.
-static bool fill_func_param_types(TypeChecker* checker, const ASTNode* params,
+static bool fill_func_param_types(TypeChecker* checker, ASTNode* params,
                                   Type** param_types, int* is_variadic) {
     size_t idx = 0;
-    for (const ASTNode* p = params; p; p = p->next) {
+    for (ASTNode* p = params; p; p = p->next) {
         if (p->type != AST_VAR_DECL) {
             continue;
         }
-        const VarDeclNode* pd = (const VarDeclNode*)p;
+        VarDeclNode* pd = (VarDeclNode*)p;
         Type* pt = pd->type ? type_from_ast(checker, pd->type)
                             : type_checker_get_builtin(checker, TYPE_INT32);
         if (!pt) {
@@ -6524,8 +6524,8 @@ static bool fill_func_param_types(TypeChecker* checker, const ASTNode* params,
 // declare_function_signature's signature-building loop,
 // including the #105 variadic-parameter model (last param's T
 // becomes []T with is_variadic=1 on the resulting function Type).
-static Type* function_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
-    const FuncTypeNode* ft = (const FuncTypeNode*)type_node;
+static Type* function_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    FuncTypeNode* ft = (FuncTypeNode*)type_node;
     size_t param_count = 0;
     for (const ASTNode* p = ft->params; p; p = p->next) {
         if (p->type == AST_VAR_DECL) {
@@ -6562,8 +6562,8 @@ static Type* function_type_from_ast(TypeChecker* checker, const ASTNode* type_no
     return func_type;
 }
 
-static Type* reference_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
-    const ReferenceTypeNode* ref = (const ReferenceTypeNode*)type_node;
+static Type* reference_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    ReferenceTypeNode* ref = (ReferenceTypeNode*)type_node;
     Type* referenced_type = type_from_ast(checker, ref->element_type);
     if (!referenced_type) {
         return NULL;
@@ -6571,8 +6571,8 @@ static Type* reference_type_from_ast(TypeChecker* checker, const ASTNode* type_n
     return type_reference(referenced_type, ref->is_mutable);
 }
 
-static Type* error_union_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
-    const ErrorUnionTypeNode* error_union = (const ErrorUnionTypeNode*)type_node;
+static Type* error_union_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    ErrorUnionTypeNode* error_union = (ErrorUnionTypeNode*)type_node;
     Type* value_type = type_from_ast(checker, error_union->value_type);
     if (!value_type) {
         return NULL;
@@ -6604,8 +6604,8 @@ static Type* error_union_type_from_ast(TypeChecker* checker, const ASTNode* type
     return type_error_union(value_type, error_type);
 }
 
-static Type* nullable_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
-    const NullableTypeNode* nullable = (const NullableTypeNode*)type_node;
+static Type* nullable_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    NullableTypeNode* nullable = (NullableTypeNode*)type_node;
     Type* base_type = type_from_ast(checker, nullable->base_type);
     if (!base_type) {
         return NULL;
