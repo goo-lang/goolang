@@ -1892,276 +1892,443 @@ static int codegen_generate_int_range_loop(CodeGenerator* codegen, TypeChecker* 
     return body_ok;
 }
 
-static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
-#if !LLVM_AVAILABLE
-    codegen_error(codegen, stmt->pos, "LLVM support not available");
-    return 0;
-#else
-    if (!codegen || !checker || !stmt || stmt->type != AST_FOR_STMT) return 0;
+#if LLVM_AVAILABLE
+// ---- `for k[, v] := range seq` over a slice, an array or a string ----
 
-    ForStmtNode* for_stmt = (ForStmtNode*)stmt;
+// What the loop reads.
+typedef struct {
+    LLVMValueRef data;     // the address of element 0 (of the array, or of its copy)
+    LLVMValueRef len;      // i64
+    Type* elem_type;       // NULL when the range type gives none
+    LLVMTypeRef llvm_elem; // NULL when elem_type has no LLVM type
+    bool is_string;
+} RangeSeq;
 
-    // For-range: desugar `for k[, v] := range expr { ... }` to an
-    // indexed loop. Evaluate the range expression once, get its
-    // length, then loop k from 0..len. If value_name is set, load
-    // the element via the slice's underlying pointer + GEP.
-    if (for_stmt->range_expr) {
-        // Evaluate range expression once. An array stays in place here; only a
-        // loop with a value variable copies it (below).
-        ValueInfo* range_val = codegen_generate_operand_in_place(codegen, checker,
-                                                                 for_stmt->range_expr);
-        if (!range_val) return 0;
-        // Auto-load if lvalue — EXCEPT for TYPE_ARRAY. An array lowers to a
-        // raw LLVM [N x T] value, not a {ptr,len} struct like slices/strings,
-        // so loading it here would discard the address we need for the GEP
-        // below and load the (possibly large) aggregate for nothing; the
-        // TYPE_ARRAY branch reads range_val->llvm_value directly instead.
-        LLVMValueRef raw = range_val->llvm_value;
-        if (range_val->is_lvalue && range_val->goo_type
-            && range_val->goo_type->kind != TYPE_ARRAY) {
-            LLVMTypeRef lt = codegen_type_to_llvm(codegen, range_val->goo_type);
-            if (lt) raw = LLVMBuildLoad2(codegen->builder, lt, raw, "range_load");
+// The slots and blocks of the loop.
+typedef struct {
+    LLVMValueRef counter; // hidden i64 index; for a string, the byte offset
+    LLVMValueRef width;   // string only: the byte width of the current rune
+    LLVMValueRef rune;    // string only: the decoded rune
+    LLVMBasicBlockRef preheader;
+    LLVMBasicBlockRef cond;
+    LLVMBasicBlockRef body;
+    LLVMBasicBlockRef post;
+    LLVMBasicBlockRef exit;
+} RangeLoop;
+
+// Pointer to array: `raw` is the (auto-loaded) pointer. It is used
+// as the array's own address, so nothing is copied and a write in
+// the body is visible to later iterations. The loop then runs
+// as the array case. Returns the array type, or NULL for another range type.
+static Type* ranged_pointee_array(CodeGenerator* codegen, const ForStmtNode* for_stmt,
+                                  const Type* range_type, LLVMValueRef raw) {
+    if (!range_type || range_type->kind != TYPE_POINTER ||
+        !range_type->data.pointer.pointee_type ||
+        range_type->data.pointer.pointee_type->kind != TYPE_ARRAY) {
+        return NULL;
+    }
+    Type* ptr_arr = range_type->data.pointer.pointee_type;
+    // A nil pointer ranges len times with the key only, but reading
+    // a value through it panics (Go). An empty array reads nothing.
+    if (for_stmt->value_name && ptr_arr->data.array.length > 0U) {
+        codegen_emit_nil_check(codegen, raw, for_stmt->range_expr);
+    }
+    return ptr_arr;
+}
+
+// Arrays are a raw [N x T] aggregate — the iteration count is
+// the STATIC length (never read from the value), and the "data
+// pointer" is the array's own address, not an extracted field.
+// `ptr_arr` is the array type when `raw` is a pointer to an array, else NULL.
+static void array_range_seq(CodeGenerator* codegen, const ForStmtNode* for_stmt,
+                            const ValueInfo* range_val, Type* ptr_arr, LLVMValueRef raw,
+                            RangeSeq* seq) {
+    Type* arr_type = ptr_arr ? ptr_arr : range_val->goo_type;
+    seq->elem_type = arr_type->data.array.element_type;
+    seq->llvm_elem = seq->elem_type ? codegen_type_to_llvm(codegen, seq->elem_type) : NULL;
+    seq->len = LLVMConstInt(LLVMInt64TypeInContext(codegen->context),
+                            (unsigned long long)arr_type->data.array.length, 0);
+    if (ptr_arr || (range_val->is_lvalue && !for_stmt->value_name)) {
+        // `raw` is the address of the array. With no value variable
+        // the loop reads no element, so it needs no copy.
+        seq->data = raw;
+        return;
+    }
+    // The loop reads from its own array. Go ranges over a copy, so
+    // a store in the body does not change the values that it reads.
+    // An rvalue (`[3]int{...}`) has no address until it is here.
+    LLVMTypeRef arr_llvm = codegen_type_to_llvm(codegen, arr_type);
+    seq->data = codegen_create_entry_alloca(codegen, arr_llvm, "range_arr_tmp");
+    if (range_val->is_lvalue) {
+        LLVMBuildMemCpy(codegen->builder, seq->data, 1, raw, 1, LLVMSizeOf(arr_llvm));
+    } else {
+        LLVMBuildStore(codegen->builder, raw, seq->data);
+    }
+}
+
+// Extract data pointer (field 0) and length (field 1) — both
+// slices and strings share this layout.
+static void slice_range_seq(CodeGenerator* codegen, TypeChecker* checker, const Type* range_type,
+                            LLVMValueRef raw, RangeSeq* seq) {
+    seq->data = LLVMBuildExtractValue(codegen->builder, raw, 0, "range_data");
+    seq->len = LLVMBuildExtractValue(codegen->builder, raw, 1, "range_len");
+
+    if (range_type && range_type->kind == TYPE_SLICE) {
+        seq->elem_type = range_type->data.slice.element_type;
+        seq->llvm_elem = seq->elem_type ? codegen_type_to_llvm(codegen, seq->elem_type) : NULL;
+    } else if (seq->is_string) {
+        seq->elem_type = type_checker_get_builtin(checker, TYPE_INT32);
+        seq->llvm_elem = LLVMInt32TypeInContext(codegen->context);
+    }
+}
+
+// The counter of the loop, and for a string the two slots of the decoder.
+static void alloc_range_slots(CodeGenerator* codegen, TypeChecker* checker, bool is_string,
+                              RangeLoop* loop) {
+    // The key is Go's `int` (64-bit): i64, matching TYPE_INT64 in the
+    // checker. The rune value and its width stay i32.
+    LLVMTypeRef i32 = LLVMInt32TypeInContext(codegen->context);
+    LLVMTypeRef i64t = LLVMInt64TypeInContext(codegen->context);
+    // Invariant: the i64 key slot must match the checker's `int`.
+    GOO_ASSERT(type_checker_get_builtin(checker, TYPE_INT64) != NULL);
+    // A hidden counter drives the loop. The key variable is a separate
+    // slot, refreshed from the counter at each iteration start, so a
+    // write to the key in the body cannot change the iteration count
+    // (Go 1.22 per-iteration variable). For a string, the counter is the
+    // byte offset and the key is the offset of the current rune.
+    loop->counter = codegen_alloc_local(codegen, i64t, "range_i");
+    LLVMBuildStore(codegen->builder, LLVMConstInt(i64t, 0, 0), loop->counter);
+
+    // Rune-aware string range (Go semantics): each iteration decodes the
+    // UTF-8 rune at the current byte index and advances by its byte width,
+    // NOT by 1. `width` carries the width from the body to the post
+    // (increment) block; `rune` receives the decoded rune. Both are
+    // needed even when the value var is unused (`for i := range s`) because
+    // the byte-index advance still depends on the rune width.
+    if (is_string) {
+        loop->width = codegen_alloc_local(codegen, i32, "range_w");
+        loop->rune = codegen_alloc_local(codegen, i32, "range_rune");
+    }
+}
+
+// Mirror loop vars to type-checker scope.
+static void declare_range_vars(TypeChecker* checker, const ForStmtNode* for_stmt,
+                               Type* elem_type, Position pos) {
+    if (for_stmt->key_name) {
+        Variable* kv = variable_new(for_stmt->key_name,
+                                    type_checker_get_builtin(checker, TYPE_INT64), pos);
+        if (kv) {
+            kv->is_initialized = 1;
+            scope_add_variable(checker->current_scope, kv);
         }
-
-        // Map range diverges immediately: `raw` here is a bare GooMapSV*
-        // pointer (see type_mapping.c TYPE_MAP), not the {ptr,len}
-        // aggregate the extractvalue calls below assume, so it gets its
-        // own loop skeleton rather than falling through.
-        if (range_val->goo_type && range_val->goo_type->kind == TYPE_MAP) {
-            int ok = codegen_generate_map_range_loop(codegen, checker, for_stmt, stmt,
-                                                      raw, range_val->goo_type);
-            value_info_free(range_val);
-            return ok;
+    }
+    if (for_stmt->value_name && elem_type) {
+        Variable* vv = variable_new(for_stmt->value_name, elem_type, pos);
+        if (vv) {
+            vv->is_initialized = 1;
+            scope_add_variable(checker->current_scope, vv);
         }
+    }
+}
 
-        // Channel range diverges immediately too — `raw` here is the
-        // channel's opaque pointer (already auto-loaded above, same as the
-        // map case), not a {ptr,len} aggregate.
-        if (range_val->goo_type && range_val->goo_type->kind == TYPE_CHANNEL) {
-            int ok = codegen_generate_channel_range_loop(codegen, checker, for_stmt, stmt,
-                                                          raw, range_val->goo_type);
-            value_info_free(range_val);
-            return ok;
+// Makes the blocks, enters the condition block and emits `i < len`.
+// Returns the loaded index and leaves the builder in the body block.
+static LLVMValueRef open_range_loop(CodeGenerator* codegen, LLVMValueRef len64, RangeLoop* loop) {
+    loop->cond = codegen_create_block(codegen, "range.cond");
+    loop->body = codegen_create_block(codegen, "range.body");
+    // Dedicated increment block so `continue` re-runs the index bump before
+    // re-testing the condition (branching straight to cond would skip the
+    // increment and loop forever).
+    loop->post = codegen_create_block(codegen, "range.post");
+    loop->exit = codegen_create_block(codegen, "range.exit");
+
+    loop->preheader = LLVMGetInsertBlock(codegen->builder);
+    LLVMBuildBr(codegen->builder, loop->cond);
+    // cond: i < len  (compare in i64 to match len)
+    codegen_set_insert_point(codegen, loop->cond);
+    LLVMValueRef i_loaded = LLVMBuildLoad2(
+        codegen->builder, LLVMInt64TypeInContext(codegen->context), loop->counter, "i");
+    LLVMValueRef cond_v =
+        LLVMBuildICmp(codegen->builder, LLVMIntSLT, i_loaded, len64, "range_cond");
+    LLVMBuildCondBr(codegen->builder, cond_v, loop->body, loop->exit);
+    codegen_set_insert_point(codegen, loop->body);
+    return i_loaded;
+}
+
+// Rune-aware (Go): decode the UTF-8 rune at data[i]. Always run
+// (even with no value var) because the post block advances i by the
+// returned byte width. width -> loop->width; rune -> value var.
+static bool decode_range_rune(CodeGenerator* codegen, const RangeSeq* seq, const RangeLoop* loop,
+                              LLVMValueRef i, LLVMValueRef val_alloca, Position pos) {
+    LLVMValueRef dec = LLVMGetNamedFunction(codegen->module, "goo_utf8_decode");
+    if (!dec) {
+        codegen_error(codegen, pos, "goo_utf8_decode missing");
+        return false;
+    }
+    LLVMValueRef args[4] = { seq->data, seq->len, i, loop->rune };
+    LLVMValueRef width = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(dec), dec, args,
+                                        4, "rune_w");
+    LLVMBuildStore(codegen->builder, width, loop->width);
+    if (val_alloca) {
+        LLVMValueRef r = LLVMBuildLoad2(
+            codegen->builder, LLVMInt32TypeInContext(codegen->context), loop->rune, "rune");
+        LLVMBuildStore(codegen->builder, r, val_alloca);
+    }
+    return true;
+}
+
+// The start of an iteration: makes the key and value variables and fills them.
+static bool bind_range_iteration(CodeGenerator* codegen, TypeChecker* checker,
+                                 const ASTNode* stmt, const RangeSeq* seq, const RangeLoop* loop,
+                                 LLVMValueRef i_loaded) {
+    const ForStmtNode* for_stmt = (const ForStmtNode*)stmt;
+    LLVMValueRef key_slot = bind_range_var(
+        codegen, for_stmt->key_name, type_checker_get_builtin(checker, TYPE_INT64),
+        LLVMInt64TypeInContext(codegen->context), loop->preheader);
+    GOO_ASSERT(loop->counter != NULL &&
+               (for_stmt->key_name == NULL || key_slot != loop->counter));
+    LLVMValueRef val_alloca = NULL;
+    if (seq->llvm_elem && seq->elem_type) {
+        val_alloca = bind_range_var(codegen, for_stmt->value_name, seq->elem_type, seq->llvm_elem,
+                                    loop->preheader);
+    }
+    if (seq->is_string) {
+        if (!decode_range_rune(codegen, seq, loop, i_loaded, val_alloca, stmt->pos)) {
+            return false;
         }
+    } else if (val_alloca && seq->llvm_elem) {
+        // Slice/array: load the element directly.
+        LLVMValueRef indices[] = { i_loaded };
+        LLVMValueRef elem_ptr = LLVMBuildGEP2(codegen->builder, seq->llvm_elem, seq->data,
+                                              indices, 1, "elem_ptr");
+        LLVMValueRef elem_val =
+            LLVMBuildLoad2(codegen->builder, seq->llvm_elem, elem_ptr, "elem");
+        LLVMBuildStore(codegen->builder, elem_val, val_alloca);
+    }
+    if (key_slot) {
+        LLVMBuildStore(codegen->builder, i_loaded, key_slot);
+    }
+    return true;
+}
 
-        // Integer range diverges too: no data pointer or length to extract.
-        if (range_val->goo_type && type_is_integer(range_val->goo_type)) {
-            int ok = codegen_generate_int_range_loop(codegen, checker, for_stmt, stmt,
-                                                      raw, range_val->goo_type);
-            value_info_free(range_val);
-            return ok;
-        }
+// The body in its loop context. Returns false when the context cannot be
+// pushed; `body_ok` is the success of the body.
+static bool range_loop_body(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* stmt,
+                            const RangeLoop* loop, int* body_ok) {
+    const ForStmtNode* for_stmt = (const ForStmtNode*)stmt;
+    // break exits to loop->exit; continue jumps to loop->post (the increment block).
+    if (!cfctx_push_loop(&codegen->cfctx, loop->exit, loop->post)) {
+        codegen_error(codegen, stmt->pos, "loop nesting too deep (max 32)");
+        return false;
+    }
+    if (for_stmt->body) {
+        *body_ok = codegen_generate_statement(codegen, checker, for_stmt->body);
+    }
+    // THE FALL-THROUGH ITERATION END, and the path that does nearly all the
+    // reclaiming: break/continue are the exceptions, this is the rule.
+    // BEFORE cfctx_pop, because cfctx.loop_depth is what names this loop.
+    // Skipped on a terminated block, which a `return`-last body leaves.
+    codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
+    cfctx_pop(&codegen->cfctx);
+    // Only branch to the post block if the body didn't already terminate
+    // (e.g. a bare `return` as the loop body's last statement) — otherwise
+    // we'd emit a second terminator and produce invalid IR.
+    if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
+        LLVMBuildBr(codegen->builder, loop->post);
+    }
+    return true;
+}
 
-        // Pointer to array: `raw` is the (auto-loaded) pointer. It is used
-        // as the array's own address, so nothing is copied and a write in
-        // the body is visible to later iterations. The code below then runs
-        // as the array case.
-        Type* ptr_arr = NULL;
-        if (range_val->goo_type && range_val->goo_type->kind == TYPE_POINTER
-            && range_val->goo_type->data.pointer.pointee_type
-            && range_val->goo_type->data.pointer.pointee_type->kind == TYPE_ARRAY) {
-            ptr_arr = range_val->goo_type->data.pointer.pointee_type;
-            // A nil pointer ranges len times with the key only, but reading
-            // a value through it panics (Go). An empty array reads nothing.
-            if (for_stmt->value_name && ptr_arr->data.array.length > 0U) {
-                codegen_emit_nil_check(codegen, raw, for_stmt->range_expr);
-            }
-        }
+// post: advance the byte index. A string range advances by the decoded
+// rune's byte WIDTH (Go semantics); slices/arrays advance by 1.
+static void advance_range_loop(CodeGenerator* codegen, bool is_string, const RangeLoop* loop) {
+    LLVMTypeRef i64t = LLVMInt64TypeInContext(codegen->context);
+    codegen_set_insert_point(codegen, loop->post);
+    LLVMValueRef i_now = LLVMBuildLoad2(codegen->builder, i64t, loop->counter, "i_inc");
+    LLVMValueRef step = LLVMConstInt(i64t, 1, 0);
+    if (is_string) {
+        LLVMValueRef w32 = LLVMBuildLoad2(
+            codegen->builder, LLVMInt32TypeInContext(codegen->context), loop->width, "range_step");
+        step = LLVMBuildSExt(codegen->builder, w32, i64t, "range_step64");
+    }
+    LLVMValueRef i_next = LLVMBuildAdd(codegen->builder, i_now, step, "i_next");
+    LLVMBuildStore(codegen->builder, i_next, loop->counter);
+    LLVMBuildBr(codegen->builder, loop->cond);
+}
 
-        // F7: range over a string iterates its bytes — the value var is an
-        // int32 rune (v1 byte-wise), so the backing i8 byte is zero-extended
-        // into it in the body below. Slices/arrays use their element type.
-        int is_string_range = range_val->goo_type
-                           && range_val->goo_type->kind == TYPE_STRING;
-        int is_array_range = ptr_arr != NULL
-                           || (range_val->goo_type
-                               && range_val->goo_type->kind == TYPE_ARRAY);
-        Type* elem_type = NULL;
-        LLVMTypeRef llvm_elem = NULL;
-        LLVMValueRef data_ptr;
-        LLVMValueRef len64;
+// The indexed loop over `seq`, with its own type-checker scope.
+static int codegen_generate_indexed_range_loop(CodeGenerator* codegen, TypeChecker* checker,
+                                               const ASTNode* stmt, const RangeSeq* seq) {
+    RangeLoop loop = {0};
+    alloc_range_slots(codegen, checker, seq->is_string, &loop);
 
-        if (is_array_range) {
-            // Arrays are a raw [N x T] aggregate — the iteration count is
-            // the STATIC length (never read from the value), and the "data
-            // pointer" is the array's own address, not an extracted field.
-            Type* arr_type = ptr_arr ? ptr_arr : range_val->goo_type;
-            elem_type = arr_type->data.array.element_type;
-            llvm_elem = elem_type ? codegen_type_to_llvm(codegen, elem_type) : NULL;
-            len64 = LLVMConstInt(LLVMInt64TypeInContext(codegen->context),
-                                 (unsigned long long)arr_type->data.array.length, 0);
-            if (ptr_arr || (range_val->is_lvalue && !for_stmt->value_name)) {
-                // `raw` is the address of the array. With no value variable
-                // the loop reads no element, so it needs no copy.
-                data_ptr = raw;
-            } else {
-                // The loop reads from its own array. Go ranges over a copy, so
-                // a store in the body does not change the values that it reads.
-                // An rvalue (`[3]int{...}`) has no address until it is here.
-                LLVMTypeRef arr_llvm = codegen_type_to_llvm(codegen, arr_type);
-                data_ptr = codegen_create_entry_alloca(codegen, arr_llvm, "range_arr_tmp");
-                if (range_val->is_lvalue) {
-                    LLVMBuildMemCpy(codegen->builder, data_ptr, 1, raw, 1, LLVMSizeOf(arr_llvm));
-                } else {
-                    LLVMBuildStore(codegen->builder, raw, data_ptr);
-                }
-            }
-        } else {
-            // Extract data pointer (field 0) and length (field 1) — both
-            // slices and strings share this layout.
-            data_ptr = LLVMBuildExtractValue(codegen->builder, raw, 0, "range_data");
-            len64 = LLVMBuildExtractValue(codegen->builder, raw, 1, "range_len");
+    scope_push(checker);
+    declare_range_vars(checker, (const ForStmtNode*)stmt, seq->elem_type, stmt->pos);
 
-            if (range_val->goo_type && range_val->goo_type->kind == TYPE_SLICE) {
-                elem_type = range_val->goo_type->data.slice.element_type;
-                llvm_elem = elem_type ? codegen_type_to_llvm(codegen, elem_type) : NULL;
-            } else if (is_string_range) {
-                elem_type = type_checker_get_builtin(checker, TYPE_INT32);
-                llvm_elem = LLVMInt32TypeInContext(codegen->context);
-            }
-        }
-
-        // Allocate index var; register it in scope under key_name.
-        // The key is Go's `int` (64-bit): i64, matching TYPE_INT64 in the
-        // checker. The rune value and its width stay i32.
-        LLVMTypeRef i32 = LLVMInt32TypeInContext(codegen->context);
-        LLVMTypeRef i64t = LLVMInt64TypeInContext(codegen->context);
-        // Invariant: the i64 key slot must match the checker's `int`.
-        GOO_ASSERT(type_checker_get_builtin(checker, TYPE_INT64) != NULL);
-        // A hidden counter drives the loop. The key variable is a separate
-        // slot, refreshed from the counter at each iteration start, so a
-        // write to the key in the body cannot change the iteration count
-        // (Go 1.22 per-iteration variable). For a string, the counter is the
-        // byte offset and the key is the offset of the current rune.
-        LLVMValueRef idx_alloca = codegen_alloc_local(codegen, i64t, "range_i");
-        LLVMBuildStore(codegen->builder, LLVMConstInt(i64t, 0, 0), idx_alloca);
-
-        // Rune-aware string range (Go semantics): each iteration decodes the
-        // UTF-8 rune at the current byte index and advances by its byte width,
-        // NOT by 1. width_alloca carries the width from the body to the post
-        // (increment) block; rune_slot receives the decoded rune. Both are
-        // needed even when the value var is unused (`for i := range s`) because
-        // the byte-index advance still depends on the rune width.
-        LLVMValueRef width_alloca = NULL, rune_slot = NULL;
-        if (is_string_range) {
-            width_alloca = codegen_alloc_local(codegen, i32, "range_w");
-            rune_slot = codegen_alloc_local(codegen, i32, "range_rune");
-        }
-
-        // Mirror loop vars to type-checker scope.
-        scope_push(checker);
-        if (for_stmt->key_name) {
-            Variable* kv = variable_new(for_stmt->key_name,
-                                       type_checker_get_builtin(checker, TYPE_INT64), stmt->pos);
-            if (kv) { kv->is_initialized = 1; scope_add_variable(checker->current_scope, kv); }
-        }
-        if (for_stmt->value_name && elem_type) {
-            Variable* vv = variable_new(for_stmt->value_name, elem_type, stmt->pos);
-            if (vv) { vv->is_initialized = 1; scope_add_variable(checker->current_scope, vv); }
-        }
-
-        LLVMBasicBlockRef rcond = codegen_create_block(codegen, "range.cond");
-        LLVMBasicBlockRef rbody = codegen_create_block(codegen, "range.body");
-        // Dedicated increment block so `continue` re-runs the index bump before
-        // re-testing the condition (branching straight to rcond would skip the
-        // increment and loop forever).
-        LLVMBasicBlockRef rpost = codegen_create_block(codegen, "range.post");
-        LLVMBasicBlockRef rexit = codegen_create_block(codegen, "range.exit");
-
-        LLVMBasicBlockRef preheader = LLVMGetInsertBlock(codegen->builder);
-        LLVMBuildBr(codegen->builder, rcond);
-        // cond: i < len  (compare in i64 to match len)
-        codegen_set_insert_point(codegen, rcond);
-        LLVMValueRef i_loaded = LLVMBuildLoad2(codegen->builder, i64t, idx_alloca, "i");
-        LLVMValueRef i64_widened = i_loaded;
-        LLVMValueRef cond_v = LLVMBuildICmp(codegen->builder, LLVMIntSLT, i64_widened, len64, "range_cond");
-        LLVMBuildCondBr(codegen->builder, cond_v, rbody, rexit);
-
-        // body: optionally load element, then run body
-        codegen_set_insert_point(codegen, rbody);
-        LLVMValueRef key_slot = bind_range_var(codegen, for_stmt->key_name,
-                                               type_checker_get_builtin(checker, TYPE_INT64), i64t,
-                                               preheader);
-        GOO_ASSERT(idx_alloca != NULL && (for_stmt->key_name == NULL || key_slot != idx_alloca));
-        LLVMValueRef val_alloca = (llvm_elem && elem_type)
-            ? bind_range_var(codegen, for_stmt->value_name, elem_type, llvm_elem, preheader) : NULL;
-        if (is_string_range) {
-            // Rune-aware (Go): decode the UTF-8 rune at data_ptr[i]. Always run
-            // (even with no value var) because the post block advances i by the
-            // returned byte width. width -> width_alloca; rune -> value var.
-            LLVMValueRef dec = LLVMGetNamedFunction(codegen->module, "goo_utf8_decode");
-            if (!dec) { codegen_error(codegen, stmt->pos, "goo_utf8_decode missing"); scope_pop(checker); value_info_free(range_val); return 0; }
-            LLVMValueRef args[4] = { data_ptr, len64, i64_widened, rune_slot };
-            LLVMValueRef width = LLVMBuildCall2(codegen->builder,
-                                                LLVMGlobalGetValueType(dec), dec, args, 4, "rune_w");
-            LLVMBuildStore(codegen->builder, width, width_alloca);
-            if (val_alloca) {
-                LLVMValueRef r = LLVMBuildLoad2(codegen->builder, i32, rune_slot, "rune");
-                LLVMBuildStore(codegen->builder, r, val_alloca);
-            }
-        } else if (val_alloca && llvm_elem) {
-            // Slice/array: load the element directly.
-            LLVMValueRef indices[] = { i_loaded };
-            LLVMValueRef elem_ptr = LLVMBuildGEP2(codegen->builder, llvm_elem,
-                                                  data_ptr, indices, 1, "elem_ptr");
-            LLVMValueRef elem_val = LLVMBuildLoad2(codegen->builder, llvm_elem, elem_ptr, "elem");
-            LLVMBuildStore(codegen->builder, elem_val, val_alloca);
-        }
-        if (key_slot) {
-            LLVMBuildStore(codegen->builder, i_loaded, key_slot);
-        }
-        // break exits to rexit; continue jumps to rpost (the increment block).
-        if (!cfctx_push_loop(&codegen->cfctx, rexit, rpost)) {
-            codegen_error(codegen, stmt->pos, "loop nesting too deep (max 32)");
-            scope_pop(checker);
-            value_info_free(range_val);
-            return 0;
-        }
-        int body_ok = 1;
-        if (for_stmt->body) {
-            body_ok = codegen_generate_statement(codegen, checker, for_stmt->body);
-        }
-        // THE FALL-THROUGH ITERATION END, and the path that does nearly all the
-        // reclaiming: break/continue are the exceptions, this is the rule.
-        // BEFORE cfctx_pop, because cfctx.loop_depth is what names this loop.
-        // Skipped on a terminated block, which a `return`-last body leaves.
-        codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
-        cfctx_pop(&codegen->cfctx);
-        // Only branch to the post block if the body didn't already terminate
-        // (e.g. a bare `return` as the loop body's last statement) — otherwise
-        // we'd emit a second terminator and produce invalid IR.
-        if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder)))
-            LLVMBuildBr(codegen->builder, rpost);
-
-        // post: advance the byte index. A string range advances by the decoded
-        // rune's byte WIDTH (Go semantics); slices/arrays advance by 1.
-        codegen_set_insert_point(codegen, rpost);
-        LLVMValueRef i_now = LLVMBuildLoad2(codegen->builder, i64t, idx_alloca, "i_inc");
-        LLVMValueRef step = LLVMConstInt(i64t, 1, 0);
-        if (is_string_range) {
-            LLVMValueRef w32 = LLVMBuildLoad2(codegen->builder, i32, width_alloca, "range_step");
-            step = LLVMBuildSExt(codegen->builder, w32, i64t, "range_step64");
-        }
-        LLVMValueRef i_next = LLVMBuildAdd(codegen->builder, i_now, step, "i_next");
-        LLVMBuildStore(codegen->builder, i_next, idx_alloca);
-        LLVMBuildBr(codegen->builder, rcond);
-
-        codegen_set_insert_point(codegen, rexit);
+    LLVMValueRef i_loaded = open_range_loop(codegen, seq->len, &loop);
+    if (!bind_range_iteration(codegen, checker, stmt, seq, &loop, i_loaded)) {
         scope_pop(checker);
-        value_info_free(range_val);
-        return body_ok;
+        return 0;
+    }
+    int body_ok = 1;
+    if (!range_loop_body(codegen, checker, stmt, &loop, &body_ok)) {
+        scope_pop(checker);
+        return 0;
+    }
+    advance_range_loop(codegen, seq->is_string, &loop);
+
+    codegen_set_insert_point(codegen, loop.exit);
+    scope_pop(checker);
+    return body_ok;
+}
+
+// The value of the range expression.
+static LLVMValueRef load_range_operand(CodeGenerator* codegen, const ValueInfo* range_val) {
+    // Auto-load if lvalue — EXCEPT for TYPE_ARRAY. An array lowers to a
+    // raw LLVM [N x T] value, not a {ptr,len} struct like slices/strings,
+    // so loading it here would discard the address we need for the GEP
+    // and load the (possibly large) aggregate for nothing; the
+    // TYPE_ARRAY branch reads range_val->llvm_value directly instead.
+    LLVMValueRef raw = range_val->llvm_value;
+    if (range_val->is_lvalue && range_val->goo_type && range_val->goo_type->kind != TYPE_ARRAY) {
+        LLVMTypeRef lt = codegen_type_to_llvm(codegen, range_val->goo_type);
+        if (lt) {
+            raw = LLVMBuildLoad2(codegen->builder, lt, raw, "range_load");
+        }
+    }
+    return raw;
+}
+
+// Selects the loop for the type of the range expression.
+static int range_over_value(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt,
+                            const ValueInfo* range_val, LLVMValueRef raw) {
+    ForStmtNode* for_stmt = (ForStmtNode*)stmt;
+    const Type* range_type = range_val->goo_type;
+
+    // Map range diverges immediately: `raw` here is a bare GooMapSV*
+    // pointer (see type_mapping.c TYPE_MAP), not the {ptr,len}
+    // aggregate the extractvalue calls of slice_range_seq assume, so it
+    // gets its own loop skeleton rather than falling through.
+    if (range_type && range_type->kind == TYPE_MAP) {
+        return codegen_generate_map_range_loop(codegen, checker, for_stmt, stmt, raw,
+                                               range_val->goo_type);
+    }
+    // Channel range diverges immediately too — `raw` here is the
+    // channel's opaque pointer (already auto-loaded, same as the
+    // map case), not a {ptr,len} aggregate.
+    if (range_type && range_type->kind == TYPE_CHANNEL) {
+        return codegen_generate_channel_range_loop(codegen, checker, for_stmt, stmt, raw,
+                                                   range_val->goo_type);
+    }
+    // Integer range diverges too: no data pointer or length to extract.
+    if (range_type && type_is_integer(range_type)) {
+        return codegen_generate_int_range_loop(codegen, checker, for_stmt, stmt, raw,
+                                               range_val->goo_type);
     }
 
+    Type* ptr_arr = ranged_pointee_array(codegen, for_stmt, range_type, raw);
+    // F7: range over a string iterates its bytes — the value var is an
+    // int32 rune (v1 byte-wise), so the backing i8 byte is zero-extended
+    // into it in the body. Slices/arrays use their element type.
+    RangeSeq seq = {0};
+    seq.is_string = range_type && range_type->kind == TYPE_STRING;
+    if (ptr_arr != NULL || (range_type && range_type->kind == TYPE_ARRAY)) {
+        array_range_seq(codegen, for_stmt, range_val, ptr_arr, raw, &seq);
+    } else {
+        slice_range_seq(codegen, checker, range_type, raw, &seq);
+    }
+    return codegen_generate_indexed_range_loop(codegen, checker, stmt, &seq);
+}
+
+// For-range: desugar `for k[, v] := range expr { ... }` to an
+// indexed loop. Evaluate the range expression once, get its
+// length, then loop k from 0..len. If value_name is set, load
+// the element via the slice's underlying pointer + GEP.
+static int codegen_generate_range_stmt(CodeGenerator* codegen, TypeChecker* checker,
+                                       ASTNode* stmt) {
+    const ForStmtNode* for_stmt = (const ForStmtNode*)stmt;
+    // Evaluate range expression once. An array stays in place here; only a
+    // loop with a value variable copies it (array_range_seq).
+    ValueInfo* range_val =
+        codegen_generate_operand_in_place(codegen, checker, for_stmt->range_expr);
+    if (!range_val) {
+        return 0;
+    }
+    LLVMValueRef raw = load_range_operand(codegen, range_val);
+    int ok = range_over_value(codegen, checker, stmt, range_val, raw);
+    value_info_free(range_val);
+    return ok;
+}
+
+// ---- The three-clause loop, `for init; cond; post` ----
+
+// Ends the condition block.
+static bool branch_on_loop_condition(CodeGenerator* codegen, TypeChecker* checker,
+                                     ASTNode* condition_expr, LLVMBasicBlockRef body_block,
+                                     LLVMBasicBlockRef exit_block) {
+    if (!condition_expr) {
+        // Infinite loop
+        LLVMBuildBr(codegen->builder, body_block);
+        return true;
+    }
+    ValueInfo* condition = codegen_generate_expression(codegen, checker, condition_expr);
+    if (!condition) {
+        return false;
+    }
+    // Auto-load lvalue conditions (bare field selectors) — same as the if path.
+    LLVMValueRef cond_val = condition->llvm_value;
+    if (condition->is_lvalue && condition->goo_type) {
+        LLVMTypeRef ct = codegen_type_to_llvm(codegen, condition->goo_type);
+        if (ct) {
+            cond_val = LLVMBuildLoad2(codegen->builder, ct, cond_val, "cond_load");
+        }
+    }
+    LLVMBuildCondBr(codegen->builder, cond_val, body_block, exit_block);
+    value_info_free(condition);
+    return true;
+}
+
+// Push the loop context so break/continue inside the body resolve to this
+// loop's exit (break) and post/increment (continue) blocks. continue targets
+// post_block so the increment runs before the condition is re-tested.
+static bool three_clause_body(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* stmt,
+                              LLVMBasicBlockRef exit_block, LLVMBasicBlockRef post_block) {
+    const ForStmtNode* for_stmt = (const ForStmtNode*)stmt;
+    if (!cfctx_push_loop(&codegen->cfctx, exit_block, post_block)) {
+        codegen_error(codegen, stmt->pos, "loop nesting too deep (max 32)");
+        return false;
+    }
+    if (for_stmt->body) {
+        if (!codegen_generate_statement(codegen, checker, for_stmt->body)) {
+            cfctx_pop(&codegen->cfctx);
+            return false;
+        }
+    }
+    // The fall-through iteration end. See range_loop_body for why this
+    // precedes cfctx_pop.
+    codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
+    cfctx_pop(&codegen->cfctx);
+    // Skip the post-block branch if the body already terminated (e.g. a bare
+    // `return` last statement) to avoid a second terminator / invalid IR.
+    if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
+        LLVMBuildBr(codegen->builder, post_block);
+    }
+    return true;
+}
+
+static int codegen_generate_three_clause_loop(CodeGenerator* codegen, TypeChecker* checker,
+                                              const ASTNode* stmt) {
+    const ForStmtNode* for_stmt = (const ForStmtNode*)stmt;
     // Create basic blocks
     LLVMBasicBlockRef init_block = codegen_create_block(codegen, "for.init");
     LLVMBasicBlockRef cond_block = codegen_create_block(codegen, "for.cond");
     LLVMBasicBlockRef body_block = codegen_create_block(codegen, "for.body");
     LLVMBasicBlockRef post_block = codegen_create_block(codegen, "for.post");
     LLVMBasicBlockRef exit_block = codegen_create_block(codegen, "for.exit");
-    
+
     // Jump to init block
     LLVMBuildBr(codegen->builder, init_block);
-    
+
     // Generate init block
     codegen_set_insert_point(codegen, init_block);
     const size_t first_header_var = codegen->value_table_size;
@@ -2173,53 +2340,20 @@ static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* c
     const size_t header_var_end = codegen->value_table_size;
     LLVMBasicBlockRef init_end = LLVMGetInsertBlock(codegen->builder);
     LLVMBuildBr(codegen->builder, cond_block);
-    
+
     // Generate condition block
     codegen_set_insert_point(codegen, cond_block);
     loop_slots_enter_iteration(codegen, first_header_var, header_var_end, init_end);
-    if (for_stmt->condition) {
-        ValueInfo* condition = codegen_generate_expression(codegen, checker, for_stmt->condition);
-        if (!condition) {
-            return 0;
-        }
-
-        // Auto-load lvalue conditions (bare field selectors) — same as the if path.
-        LLVMValueRef cond_val = condition->llvm_value;
-        if (condition->is_lvalue && condition->goo_type) {
-            LLVMTypeRef ct = codegen_type_to_llvm(codegen, condition->goo_type);
-            if (ct) cond_val = LLVMBuildLoad2(codegen->builder, ct, cond_val, "cond_load");
-        }
-
-        LLVMBuildCondBr(codegen->builder, cond_val, body_block, exit_block);
-        value_info_free(condition);
-    } else {
-        // Infinite loop
-        LLVMBuildBr(codegen->builder, body_block);
-    }
-    
-    // Generate body block. Push the loop context so break/continue inside the
-    // body resolve to this loop's exit (break) and post/increment (continue)
-    // blocks. continue targets post_block so the increment runs before the
-    // condition is re-tested.
-    codegen_set_insert_point(codegen, body_block);
-    if (!cfctx_push_loop(&codegen->cfctx, exit_block, post_block)) {
-        codegen_error(codegen, stmt->pos, "loop nesting too deep (max 32)");
+    if (!branch_on_loop_condition(codegen, checker, for_stmt->condition, body_block,
+                                  exit_block)) {
         return 0;
     }
-    if (for_stmt->body) {
-        if (!codegen_generate_statement(codegen, checker, for_stmt->body)) {
-            cfctx_pop(&codegen->cfctx);
-            return 0;
-        }
+
+    // Generate body block
+    codegen_set_insert_point(codegen, body_block);
+    if (!three_clause_body(codegen, checker, stmt, exit_block, post_block)) {
+        return 0;
     }
-    // The fall-through iteration end. See the range loop above for why this
-    // precedes cfctx_pop.
-    codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
-    cfctx_pop(&codegen->cfctx);
-    // Skip the post-block branch if the body already terminated (e.g. a bare
-    // `return` last statement) to avoid a second terminator / invalid IR.
-    if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder)))
-        LLVMBuildBr(codegen->builder, post_block);
 
     // Generate post block
     codegen_set_insert_point(codegen, post_block);
@@ -2231,11 +2365,29 @@ static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* c
     }
     loop_slots_close_iteration(codegen, first_header_var, header_var_end, cond_block);
     LLVMBuildBr(codegen->builder, cond_block);
-    
+
     // Continue with exit block
     codegen_set_insert_point(codegen, exit_block);
-    
+
     return 1;
+}
+#endif
+
+static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* checker,
+                                          ASTNode* stmt) {
+#if !LLVM_AVAILABLE
+    codegen_error(codegen, stmt->pos, "LLVM support not available");
+    return 0;
+#else
+    if (!codegen || !checker || !stmt || stmt->type != AST_FOR_STMT) {
+        return 0;
+    }
+
+    const ForStmtNode* for_stmt = (const ForStmtNode*)stmt;
+    if (for_stmt->range_expr) {
+        return codegen_generate_range_stmt(codegen, checker, stmt);
+    }
+    return codegen_generate_three_clause_loop(codegen, checker, stmt);
 #endif
 }
 
