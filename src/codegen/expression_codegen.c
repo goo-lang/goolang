@@ -543,7 +543,7 @@ typedef struct {
 // False after a diagnostic, or when a part of the entry gave no code.
 static bool codegen_store_map_literal_entry(CodeGenerator* codegen, TypeChecker* checker,
                                             const MapLiteral* map, ASTNode* k, ASTNode* v) {
-    ASTNode* expr = map->expr;
+    const ASTNode* expr = map->expr;
     // Go stores each entry before it runs the calls of the next one.
     const struct HeldValue* outer = codegen->held;
     if (!codegen_hold_key(codegen, checker, k, expr->node_type) ||

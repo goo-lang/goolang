@@ -1118,7 +1118,7 @@ static void qir_walk_for(QirWalkContext* ctx, ASTNode* stmt) {
 }
 
 // `break` and `continue`, with or without a label.
-static void qir_walk_jump(QirWalkContext* ctx, ASTNode* stmt) {
+static void qir_walk_jump(QirWalkContext* ctx, const ASTNode* stmt) {
     // Obligation 5: any qubit allocated inside the current loop body
     // must be consumed before breaking or continuing.
     for (size_t i = 0; i < ctx->table.count; i++) {
