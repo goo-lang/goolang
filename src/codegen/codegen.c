@@ -89,6 +89,7 @@ CodeGenerator* codegen_new(const char* module_name __attribute__((unused))) {
     // program it's about to emit.
     codegen->block_escape = NULL;
     codegen->release_plan = NULL;
+    codegen->object_address_lives_on = codegen_object_address_lives_on;
     codegen->local_escape = NULL;
     codegen->local_escape_program = NULL;
     codegen->param_escape = NULL;
@@ -602,11 +603,6 @@ FunctionInfo* function_info_new(const char* name, LLVMValueRef function, Type* g
     info->defer_frame = NULL;
 
     return info;
-}
-
-const char* codegen_plan_key(const CodeGenerator* codegen) {
-    const FunctionInfo* info = codegen->current_function_info;
-    return (info && info->is_planned) ? info->name : NULL;
 }
 
 void function_info_free(FunctionInfo* info) {
