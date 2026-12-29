@@ -3659,6 +3659,78 @@ static bool defer_store_values(CodeGenerator* codegen, TypeChecker* checker, Pos
     return defer_store_args(codegen, checker, snap);
 }
 
+// The env struct type: one field per stored value, receiver first, in the
+// order the values were evaluated.
+static bool defer_env_type(CodeGenerator* codegen, Position pos, DeferSnapshot* snap) {
+    snap->field_types = malloc(sizeof(LLVMTypeRef) * snap->total);
+    if (!snap->field_types) {
+        codegen_error(codegen, pos, "out of memory building defer env type");
+        return false;
+    }
+    for (size_t i = 0; i < snap->total; i++) {
+        snap->field_types[i] = snap->types[i] ? codegen_type_to_llvm(codegen, snap->types[i])
+                                              : LLVMTypeOf(snap->vals[i]);
+        if (!snap->field_types[i]) {
+            codegen_error(codegen, pos, "internal: failed to lower defer snapshot type");
+            return false;
+        }
+    }
+    snap->env_ty = LLVMStructTypeInContext(codegen->context, snap->field_types,
+                                           (unsigned)snap->total, 0);
+    return true;
+}
+
+// Place one instance of the env: an alloca of this function for a defer that
+// runs at most once per call, else a heap cell (goo_alloc via
+// codegen_emit_alloc — the same allocator method values' bound-receiver cell
+// uses, composite_codegen.c).
+static bool defer_place_env(CodeGenerator* codegen, Position pos, const FunctionInfo* fi,
+                            DeferSnapshot* snap) {
+    if (fi->defer_inline_env) {
+        // Guardrail: an inline slot holds ONE execution. A loop frame here
+        // means the pre-pass missed a container, and a second iteration
+        // would overwrite the env of the first.
+        for (int li = 0; li < codegen->cfctx.loop_depth; li++) {
+            if (codegen->cfctx.loop_is_loop[li]) {
+                codegen_error(codegen, pos,
+                              "internal: defer in a loop took the inline env "
+                              "(defer pre-pass coverage bug, see defer_prepass_walk)");
+                return false;
+            }
+        }
+        snap->env_ptr = codegen_create_entry_alloca(codegen, snap->env_ty, "defer_env");
+    } else {
+        LLVMValueRef size = LLVMSizeOf(snap->env_ty);
+        snap->env_ptr = codegen_emit_alloc(codegen, size, ALLOC_KIND_DEFAULT, NULL);
+        snap->env_heap = 1;
+    }
+    if (!snap->env_ptr) {
+        codegen_error(codegen, pos, "internal: failed to allocate defer env");
+        return false;
+    }
+    return true;
+}
+
+// Make the env and store each value in it. A zero-arg, zero-receiver defer
+// (e.g. `defer cleanup()`) needs no env at all — NULL, and the thunk ignores
+// its env param.
+static bool defer_build_env(CodeGenerator* codegen, Position pos, const FunctionInfo* fi,
+                            DeferSnapshot* snap) {
+    if (snap->total == 0) {
+        snap->env_ptr = LLVMConstNull(LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0));
+        return true;
+    }
+    if (!defer_env_type(codegen, pos, snap) || !defer_place_env(codegen, pos, fi, snap)) {
+        return false;
+    }
+    for (size_t i = 0; i < snap->total; i++) {
+        LLVMValueRef field = LLVMBuildStructGEP2(codegen->builder, snap->env_ty, snap->env_ptr,
+                                                 (unsigned)i, "sdefer_env_field");
+        LLVMBuildStore(codegen->builder, snap->vals[i], field);
+    }
+    return true;
+}
+
 static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker* checker,
                                              ASTNode* stmt, FunctionInfo* fi,
                                              CallExprNode* call) {
@@ -3678,62 +3750,9 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
         return 0;
     }
 
-    // Build the env struct type (one field per snapshot, receiver first —
-    // same order the values were just evaluated in) and place one instance
-    // sized to hold them all: an alloca of this function for a defer that runs
-    // at most once per call, else a heap cell (goo_alloc via codegen_emit_alloc —
-    // the same allocator method values' bound-receiver cell uses,
-    // composite_codegen.c). A zero-arg, zero-receiver defer (e.g. `defer
-    // cleanup()`) needs no env at all — NULL, and the thunk below ignores
-    // its env param.
-    if (snap.total > 0) {
-        snap.field_types = malloc(sizeof(LLVMTypeRef) * snap.total);
-        if (!snap.field_types) {
-            defer_snapshot_free(&snap);
-            codegen_error(codegen, stmt->pos, "out of memory building defer env type");
-            return 0;
-        }
-        for (size_t i = 0; i < snap.total; i++) {
-            snap.field_types[i] = snap.types[i] ? codegen_type_to_llvm(codegen, snap.types[i]) : LLVMTypeOf(snap.vals[i]);
-            if (!snap.field_types[i]) {
-                defer_snapshot_free(&snap);
-                codegen_error(codegen, stmt->pos, "internal: failed to lower defer snapshot type");
-                return 0;
-            }
-        }
-        snap.env_ty = LLVMStructTypeInContext(ctx, snap.field_types, (unsigned)snap.total, 0);
-
-        if (fi->defer_inline_env) {
-            // Guardrail: an inline slot holds ONE execution. A loop frame here
-            // means the pre-pass missed a container, and a second iteration
-            // would overwrite the env of the first.
-            for (int li = 0; li < codegen->cfctx.loop_depth; li++) {
-                if (codegen->cfctx.loop_is_loop[li]) {
-                    defer_snapshot_free(&snap);
-                    codegen_error(codegen, stmt->pos,
-                                  "internal: defer in a loop took the inline env "
-                                  "(defer pre-pass coverage bug, see defer_prepass_walk)");
-                    return 0;
-                }
-            }
-            snap.env_ptr = codegen_create_entry_alloca(codegen, snap.env_ty, "defer_env");
-        } else {
-            LLVMValueRef size = LLVMSizeOf(snap.env_ty);
-            snap.env_ptr = codegen_emit_alloc(codegen, size, ALLOC_KIND_DEFAULT, NULL);
-            snap.env_heap = 1;
-        }
-        if (!snap.env_ptr) {
-            defer_snapshot_free(&snap);
-            codegen_error(codegen, stmt->pos, "internal: failed to allocate defer env");
-            return 0;
-        }
-        for (size_t i = 0; i < snap.total; i++) {
-            LLVMValueRef field = LLVMBuildStructGEP2(codegen->builder, snap.env_ty, snap.env_ptr,
-                                                      (unsigned)i, "sdefer_env_field");
-            LLVMBuildStore(codegen->builder, snap.vals[i], field);
-        }
-    } else {
-        snap.env_ptr = LLVMConstNull(ptr_ty);
+    if (!defer_build_env(codegen, stmt->pos, fi, &snap)) {
+        defer_snapshot_free(&snap);
+        return 0;
     }
 
     // Synthesize the per-statement thunk `void @<fn>.defer<N>_thunk(ptr
