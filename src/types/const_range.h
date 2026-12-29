@@ -1,6 +1,6 @@
 // Does a constant fit the range of a type? It answers from the text of a literal, or from the
 // folded value of a constant expression. It knows no scope. The fold of an expression is in
-// expression_helpers.c.
+// const_fold.c.
 //
 // A function with a `checker` reports an error and returns 0 if the constant does not fit. The
 // other functions emit no diagnostic. `negated` is true under an odd number of unary minus

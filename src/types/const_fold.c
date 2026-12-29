@@ -8,7 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Helper functions for expression type checking
+// The value of a constant expression (const_fold.h). The fold is below the checker, so it
+// reaches a declaration that is not checked yet through TypeChecker.resolve_pending_decl.
 
 static bool ci_fold(TypeChecker* checker, ASTNode* expr, GooConstInt* out);
 
@@ -215,7 +216,7 @@ int goo_fold_const_int_ctx(TypeChecker* checker, ASTNode* expr, uint64_t* out) {
     return 1;
 }
 
-// Float sibling of goo_fold_const_int_ctx (see types.h). An integer-valued
+// Float sibling of goo_fold_const_int_ctx (see const_fold.h). An integer-valued
 // const resolves through its cached integer, read as signed, so `const n = 2`
 // works as an angle. Every arm returns 0 rather than a guess: --emit-qasm3
 // refuses an angle that does not fold, and a wrong constant is worse than a

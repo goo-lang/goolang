@@ -25,7 +25,7 @@
 # Surface extracted:
 #   1. SHIM_TABLE rows                  (src/types/shim_signatures.c)
 #   2. Package VALUE members            (os.Args, os.Stdout — expression_checker.c)
-#   2b. math constants                  (expression_helpers.c: the goo_math_const table,
+#   2b. math constants                  (const_fold.c: the goo_math_const table,
 #                                        which expression_checker.c reads for math.<Name>)
 #   3. time.Duration constants          (package_exports.c: time_export_value calls)
 #   4. Seeded package funcs             (package_exports.c: shim_export_func calls, package
@@ -461,7 +461,7 @@ while IFS=' ' read -r pkg name; do
     record "${pkg}.${name}" "\\b${pkg}\\.${name}\\b" "${pkg}.${name}"
 done <<< "$value_pairs"
 
-# --- 2b. math constants (expression_helpers.c: the goo_math_const table) ----
+# --- 2b. math constants (const_fold.c: the goo_math_const table) ----
 # Section 2's strcmp pattern once found math.Pi. Since the checker reads every
 # math constant from one table, that pattern matches nothing for math, and the
 # VALUE_MIN guard above did not notice: os still matched. So this section has

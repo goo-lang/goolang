@@ -57,7 +57,7 @@ static int adapt_untyped_float_operand(TypeChecker* checker, ASTNode* n, Type* t
                                         int negated);
 static Type* adapt_constant_to_float(TypeChecker* checker, ASTNode* value, Type* type, Type* context);
 // Comptime value params (fix round 4): goo_expr_references_comptime_param
-// now lives in expression_helpers.c, declared in types.h.
+// now lives in const_fold.c, declared in const_fold.h.
 // Task 3b: the composite-value adaptation helper (defined below, near
 // type_check_struct_literal, its original #101 sink) is now ALSO the
 // element-value hook for slice literals (check_slice_elements), array
@@ -3252,7 +3252,7 @@ static Type* type_check_generic_call_explicit(TypeChecker* checker, ASTNode* exp
 // usable anywhere a constant expression is required, with EXACT
 // (arbitrary-precision) arithmetic. Goo folds the INTEGER case (see
 // goo_fold_const_int/goo_fold_const_int_ctx's AST_CALL_EXPR arm in
-// expression_helpers.c) so `[min(2,3)]int` and `var x int8 = min(1, 2)`
+// const_fold.c) so `[min(2,3)]int` and `var x int8 = min(1, 2)`
 // both work like a genuine constant, including overflow rejection — this
 // is the case the task's representability gates cover and must not
 // silently diverge on. FLOAT and STRING constant-folding are NOT
@@ -3417,7 +3417,7 @@ static Type* type_check_minmax_call(TypeChecker* checker, ASTNode* expr,
 }
 
 // Comptime value params (fix round 2's I2 guard; promoted in fix round 4):
-// the comptime-param-reference walk now lives in expression_helpers.c as
+// the comptime-param-reference walk now lives in const_fold.c as
 // goo_expr_references_comptime_param — type_from_ast (type_checker.c)
 // became its third consumer for comptime_length stamping. At the
 // comptime-argument capture site below, it guards the const-folding fast
