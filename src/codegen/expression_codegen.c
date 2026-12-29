@@ -2165,20 +2165,13 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
 }
 
 #if LLVM_AVAILABLE
-// `left op right`, where `expr` is a BinaryExprNode, `left_val` is the loaded
-// value of its left operand, and the right operand is still to be evaluated.
-// `op` is the operator to apply: for a compound assignment `x op= e` that is
-// the base operator, and `left_val` is what x holds, so x is not evaluated
-// again. Consumes `left_val`.
-static ValueInfo* codegen_binary_op_on(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
-                                       TokenType op, ValueInfo* left_val) {
-    BinaryExprNode* binary = (BinaryExprNode*)expr;
-    if (!left_val) return NULL;
+// Evaluates the right operand and fits the widths of literals and floats. Returns
+// NULL after a message. Does not consume `left_val`.
+static ValueInfo* codegen_binary_right_operand(CodeGenerator* codegen, TypeChecker* checker,
+                                               BinaryExprNode* binary, ValueInfo* left_val,
+                                               TokenType op) {
     ValueInfo* right_val = codegen_generate_expression(codegen, checker, binary->right);
-    if (!right_val) {
-        value_info_free(left_val);
-        return NULL;
-    }
+    if (!right_val) { return NULL; }
 
     // Auto-load the right operand too: a selector/index lvalue (e.g. the `p.y`
     // in `p.x + p.y`) returns the field address, so it must be dereferenced to
@@ -2206,11 +2199,149 @@ static ValueInfo* codegen_binary_op_on(CodeGenerator* codegen, TypeChecker* chec
     // float-to-double.
     binary_op_fit_float_widths(codegen, binary->left, left_val,
                                binary->right, right_val);
+    return right_val;
+}
+
+// The two operands of a binary operation. The `_llvm` values start as the values
+// of the operands, and the width steps replace them. `count_in_range` is set only
+// for a shift of integers.
+typedef struct {
+    ValueInfo* left_val;
+    ValueInfo* right_val;
+    LLVMValueRef left_llvm;
+    LLVMValueRef right_llvm;
+    LLVMValueRef count_in_range;
+    TokenType op;
+} BinaryOperands;
+
+// Go: a NEGATIVE shift count is a runtime panic ("runtime error:
+// negative shift amount"), distinct from an in-range-but-huge count
+// (which saturates — the width guard in the operator switch).
+// Checked on the ORIGINAL count value BEFORE the width coercion of
+// codegen_shift_count: the coercion zero-extends narrower counts and truncates
+// wider ones, both of which destroy the sign bit this check needs.
+// Only a SIGNED count type can be negative; unsigned counts skip the
+// check entirely (zero extra IR). A count that is a compile-time
+// NON-NEGATIVE constant also skips it (the common `x << 3` shape
+// stays guard-free; constant NEGATIVE counts are rejected at compile
+// time by the checker, so codegen never sees them — the guard here
+// is the runtime-value path).
+static void codegen_check_negative_shift(CodeGenerator* codegen, const Type* count_type,
+                                         LLVMValueRef right_llvm) {
+    if (!count_type || !type_is_signed(count_type) ||
+        (LLVMIsAConstantInt(right_llvm) && LLVMConstIntGetSExtValue(right_llvm) >= 0)) {
+        return;
+    }
+    LLVMValueRef panic_fn = LLVMGetNamedFunction(codegen->module, "goo_panic");
+    if (!panic_fn) { return; }
+    LLVMValueRef zero_c = LLVMConstInt(LLVMTypeOf(right_llvm), 0, 0);
+    LLVMValueRef isneg = LLVMBuildICmp(codegen->builder, LLVMIntSLT,
+                                       right_llvm, zero_c, "shneg");
+    LLVMBasicBlockRef panic_bb = codegen_create_block(codegen, "shneg.panic");
+    LLVMBasicBlockRef cont_bb = codegen_create_block(codegen, "shneg.cont");
+    LLVMBuildCondBr(codegen->builder, isneg, panic_bb, cont_bb);
+    codegen_set_insert_point(codegen, panic_bb);
+    LLVMValueRef msg = LLVMBuildGlobalStringPtr(codegen->builder,
+        "runtime error: negative shift amount", "shneg_msg");
+    LLVMValueRef pargs[1] = { msg };
+    LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(panic_fn),
+                   panic_fn, pargs, 1, "");
+    LLVMBuildUnreachable(codegen->builder);
+    codegen_set_insert_point(codegen, cont_bb);
+}
+
+// A shift requires both operands to share an LLVM integer width, but Go
+// allows the count to have any integer type (and Goo's uint is 32-bit while
+// the shifted value is often 64-bit, e.g. bits.RotateLeft64's `x >> s`).
+// Coerce the count to the shifted value's width — zero-extend or truncate,
+// a shift count is non-negative — so the shift verifies.
+static void codegen_shift_count(CodeGenerator* codegen, BinaryOperands* ops) {
+    LLVMValueRef right_llvm = ops->right_llvm;
+    codegen_check_negative_shift(codegen, ops->right_val->goo_type, right_llvm);
+    unsigned lw = LLVMGetIntTypeWidth(LLVMTypeOf(ops->left_llvm));
+    unsigned rw = LLVMGetIntTypeWidth(LLVMTypeOf(right_llvm));
+    // Compare BEFORE the truncation: a count of 256 is 0 in 8 bits. Each
+    // integer type of a count can hold the largest width, 64.
+    GOO_ASSERT(rw >= 8U && lw <= 64U);
+    ops->count_in_range = LLVMBuildICmp(codegen->builder, LLVMIntULT, right_llvm,
+                                       LLVMConstInt(LLVMTypeOf(right_llvm), lw, 0), "sh.inrange");
+    if (rw < lw) {
+        ops->right_llvm = LLVMBuildZExt(codegen->builder, right_llvm,
+                                        LLVMTypeOf(ops->left_llvm), "shcnt.zext");
+    } else if (rw > lw) {
+        ops->right_llvm = LLVMBuildTrunc(codegen->builder, right_llvm,
+                                         LLVMTypeOf(ops->left_llvm), "shcnt.trunc");
+    }
+}
+
+// Other integer binary ops (arithmetic, bitwise, comparison) require both
+// operands at the same LLVM width. A mixed-width integer expression can
+// survive type checking (the checker's result type is the wider operand) —
+// e.g. `x & (m3 & m)` with a uint32 x and an int64 const mask in
+// bits.ReverseBytes32. Widen the narrower operand to the wider, extending by
+// ITS OWN signedness (sext signed / zext unsigned). String `+` is untouched:
+// a goo_string is a struct, not an integer LLVM type, so the guard skips it.
+static void codegen_widen_operands(CodeGenerator* codegen, BinaryOperands* ops,
+                                   const Type* result_type) {
+    unsigned lw = LLVMGetIntTypeWidth(LLVMTypeOf(ops->left_llvm));
+    unsigned rw = LLVMGetIntTypeWidth(LLVMTypeOf(ops->right_llvm));
+    // For arithmetic/bitwise ops, reconcile BOTH operands to the RESULT
+    // type's width, so the operation happens at the width Go computes it at.
+    // This is load-bearing for multiply/subtract where a 64-bit vs 32-bit op
+    // differs: the deBruijn hash `uint32(x&-x) * deBruijn32` must wrap mod
+    // 2^32 even though the untyped const deBruijn32 is int64 here (the type
+    // checker already types the result uint32). Comparisons are excluded —
+    // their result is bool, so they keep the widen-narrower-to-wider rule.
+    int is_cmp = (ops->op == TOKEN_EQ || ops->op == TOKEN_NE ||
+                  ops->op == TOKEN_LT || ops->op == TOKEN_LE ||
+                  ops->op == TOKEN_GT || ops->op == TOKEN_GE);
+    unsigned target_w = 0;
+    LLVMTypeRef target_t = NULL;
+    if (!is_cmp && type_is_integer(result_type)) {
+        target_t = codegen_type_to_llvm(codegen, result_type);
+        if (target_t && LLVMGetTypeKind(target_t) == LLVMIntegerTypeKind) {
+            target_w = LLVMGetIntTypeWidth(target_t);
+        }
+    }
+    if (target_w == 0) { // comparison / non-integer result: widen to the wider
+        target_w = (lw > rw) ? lw : rw;
+        target_t = (lw > rw) ? LLVMTypeOf(ops->left_llvm) : LLVMTypeOf(ops->right_llvm);
+    }
+    if (lw != target_w) {
+        int sgn = ops->left_val->goo_type && type_is_signed(ops->left_val->goo_type);
+        ops->left_llvm = (lw > target_w)
+            ? LLVMBuildTrunc(codegen->builder, ops->left_llvm, target_t, "binl.trunc")
+            : (sgn ? LLVMBuildSExt(codegen->builder, ops->left_llvm, target_t, "binl.sext")
+                   : LLVMBuildZExt(codegen->builder, ops->left_llvm, target_t, "binl.zext"));
+    }
+    if (rw != target_w) {
+        int sgn = ops->right_val->goo_type && type_is_signed(ops->right_val->goo_type);
+        ops->right_llvm = (rw > target_w)
+            ? LLVMBuildTrunc(codegen->builder, ops->right_llvm, target_t, "binr.trunc")
+            : (sgn ? LLVMBuildSExt(codegen->builder, ops->right_llvm, target_t, "binr.sext")
+                   : LLVMBuildZExt(codegen->builder, ops->right_llvm, target_t, "binr.zext"));
+    }
+}
+
+// `left op right`, where `expr` is a BinaryExprNode, `left_val` is the loaded
+// value of its left operand, and the right operand is still to be evaluated.
+// `op` is the operator to apply: for a compound assignment `x op= e` that is
+// the base operator, and `left_val` is what x holds, so x is not evaluated
+// again. Consumes `left_val`.
+static ValueInfo* codegen_binary_op_on(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                       TokenType op, ValueInfo* left_val) {
+    BinaryExprNode* binary = (BinaryExprNode*)expr;
+    if (!left_val) { return NULL; }
+    ValueInfo* right_val = codegen_binary_right_operand(codegen, checker, binary, left_val, op);
+    if (!right_val) {
+        value_info_free(left_val);
+        return NULL;
+    }
 
     // CHANGE-TOGETHER (task 2, checker/codegen hygiene): read the checker's
     // recording instead of re-invoking it here. This USED TO be `Type*
     // result_type = type_check_binary_expr(checker, expr);` — a full
-    // re-check, called AFTER left_val/right_val above were already
+    // re-check, called AFTER left_val/right_val were already
     // generated. That ordering was the bug: type_check_literal
     // unconditionally overwrites a literal's node_type to its untyped
     // default (INT64/FLOAT64) on every call, so re-checking `expr`'s
@@ -2233,119 +2364,25 @@ static ValueInfo* codegen_binary_op_on(CodeGenerator* codegen, TypeChecker* chec
         value_info_free(right_val);
         return NULL;
     }
-    
+
     // The left operand decides the sign of the operation, and the width of a shift.
-    // The code below converts the width of the right operand.
+    // The width steps after this convert the width of the right operand.
     if (binary->takes_context_type) { binary_op_cast_operand(codegen, left_val, result_type); }
-
     LLVMValueRef result = NULL;
-    LLVMValueRef left_llvm = left_val->llvm_value;
-    LLVMValueRef right_llvm = right_val->llvm_value;
 
-    // A shift requires both operands to share an LLVM integer width, but Go
-    // allows the count to have any integer type (and Goo's uint is 32-bit while
-    // the shifted value is often 64-bit, e.g. bits.RotateLeft64's `x >> s`).
-    // Coerce the count to the shifted value's width — zero-extend or truncate,
-    // a shift count is non-negative — so the shift verifies.
-    LLVMValueRef count_in_range = NULL;
-    if (is_shift &&
-        LLVMGetTypeKind(LLVMTypeOf(left_llvm)) == LLVMIntegerTypeKind &&
-        LLVMGetTypeKind(LLVMTypeOf(right_llvm)) == LLVMIntegerTypeKind) {
-        // Go: a NEGATIVE shift count is a runtime panic ("runtime error:
-        // negative shift amount"), distinct from an in-range-but-huge count
-        // (which saturates — the width guard in the operator switch below).
-        // Checked on the ORIGINAL count value BEFORE the width coercion
-        // beneath: the coercion zero-extends narrower counts and truncates
-        // wider ones, both of which destroy the sign bit this check needs.
-        // Only a SIGNED count type can be negative; unsigned counts skip the
-        // check entirely (zero extra IR). A count that is a compile-time
-        // NON-NEGATIVE constant also skips it (the common `x << 3` shape
-        // stays guard-free; constant NEGATIVE counts are rejected at compile
-        // time by the checker, so codegen never sees them — the guard here
-        // is the runtime-value path).
-        if (right_val->goo_type && type_is_signed(right_val->goo_type) &&
-            !(LLVMIsAConstantInt(right_llvm) &&
-              LLVMConstIntGetSExtValue(right_llvm) >= 0)) {
-            LLVMValueRef panic_fn = LLVMGetNamedFunction(codegen->module, "goo_panic");
-            if (panic_fn) {
-                LLVMValueRef zero_c = LLVMConstInt(LLVMTypeOf(right_llvm), 0, 0);
-                LLVMValueRef isneg = LLVMBuildICmp(codegen->builder, LLVMIntSLT,
-                                                   right_llvm, zero_c, "shneg");
-                LLVMBasicBlockRef panic_bb = codegen_create_block(codegen, "shneg.panic");
-                LLVMBasicBlockRef cont_bb = codegen_create_block(codegen, "shneg.cont");
-                LLVMBuildCondBr(codegen->builder, isneg, panic_bb, cont_bb);
-                codegen_set_insert_point(codegen, panic_bb);
-                LLVMValueRef msg = LLVMBuildGlobalStringPtr(codegen->builder,
-                    "runtime error: negative shift amount", "shneg_msg");
-                LLVMValueRef pargs[1] = { msg };
-                LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(panic_fn),
-                               panic_fn, pargs, 1, "");
-                LLVMBuildUnreachable(codegen->builder);
-                codegen_set_insert_point(codegen, cont_bb);
-            }
-        }
-        unsigned lw = LLVMGetIntTypeWidth(LLVMTypeOf(left_llvm));
-        unsigned rw = LLVMGetIntTypeWidth(LLVMTypeOf(right_llvm));
-        // Compare BEFORE the truncation: a count of 256 is 0 in 8 bits. Each
-        // integer type of a count can hold the largest width, 64.
-        GOO_ASSERT(rw >= 8U && lw <= 64U);
-        count_in_range = LLVMBuildICmp(codegen->builder, LLVMIntULT, right_llvm,
-                                       LLVMConstInt(LLVMTypeOf(right_llvm), lw, 0), "sh.inrange");
-        if (rw < lw) {
-            right_llvm = LLVMBuildZExt(codegen->builder, right_llvm,
-                                       LLVMTypeOf(left_llvm), "shcnt.zext");
-        } else if (rw > lw) {
-            right_llvm = LLVMBuildTrunc(codegen->builder, right_llvm,
-                                        LLVMTypeOf(left_llvm), "shcnt.trunc");
+    BinaryOperands ops = {left_val, right_val, left_val->llvm_value, right_val->llvm_value,
+                          NULL, op};
+    if (LLVMGetTypeKind(LLVMTypeOf(ops.left_llvm)) == LLVMIntegerTypeKind &&
+        LLVMGetTypeKind(LLVMTypeOf(ops.right_llvm)) == LLVMIntegerTypeKind) {
+        if (op == TOKEN_LSHIFT || op == TOKEN_RSHIFT) {
+            codegen_shift_count(codegen, &ops);
+        } else {
+            codegen_widen_operands(codegen, &ops, result_type);
         }
     }
-    // Other integer binary ops (arithmetic, bitwise, comparison) require both
-    // operands at the same LLVM width. A mixed-width integer expression can
-    // survive type checking (the checker's result type is the wider operand) —
-    // e.g. `x & (m3 & m)` with a uint32 x and an int64 const mask in
-    // bits.ReverseBytes32. Widen the narrower operand to the wider, extending by
-    // ITS OWN signedness (sext signed / zext unsigned). String `+` is untouched:
-    // a goo_string is a struct, not an integer LLVM type, so the guard skips it.
-    else if (LLVMGetTypeKind(LLVMTypeOf(left_llvm)) == LLVMIntegerTypeKind &&
-             LLVMGetTypeKind(LLVMTypeOf(right_llvm)) == LLVMIntegerTypeKind) {
-        unsigned lw = LLVMGetIntTypeWidth(LLVMTypeOf(left_llvm));
-        unsigned rw = LLVMGetIntTypeWidth(LLVMTypeOf(right_llvm));
-        // For arithmetic/bitwise ops, reconcile BOTH operands to the RESULT
-        // type's width, so the operation happens at the width Go computes it at.
-        // This is load-bearing for multiply/subtract where a 64-bit vs 32-bit op
-        // differs: the deBruijn hash `uint32(x&-x) * deBruijn32` must wrap mod
-        // 2^32 even though the untyped const deBruijn32 is int64 here (the type
-        // checker already types the result uint32). Comparisons are excluded —
-        // their result is bool, so they keep the widen-narrower-to-wider rule.
-        int is_cmp = (op == TOKEN_EQ || op == TOKEN_NE ||
-                      op == TOKEN_LT || op == TOKEN_LE ||
-                      op == TOKEN_GT || op == TOKEN_GE);
-        unsigned target_w = 0;
-        LLVMTypeRef target_t = NULL;
-        if (!is_cmp && type_is_integer(result_type)) {
-            target_t = codegen_type_to_llvm(codegen, result_type);
-            if (target_t && LLVMGetTypeKind(target_t) == LLVMIntegerTypeKind)
-                target_w = LLVMGetIntTypeWidth(target_t);
-        }
-        if (target_w == 0) { // comparison / non-integer result: widen to the wider
-            target_w = (lw > rw) ? lw : rw;
-            target_t = (lw > rw) ? LLVMTypeOf(left_llvm) : LLVMTypeOf(right_llvm);
-        }
-        if (lw != target_w) {
-            int sgn = left_val->goo_type && type_is_signed(left_val->goo_type);
-            left_llvm = (lw > target_w)
-                ? LLVMBuildTrunc(codegen->builder, left_llvm, target_t, "binl.trunc")
-                : (sgn ? LLVMBuildSExt(codegen->builder, left_llvm, target_t, "binl.sext")
-                       : LLVMBuildZExt(codegen->builder, left_llvm, target_t, "binl.zext"));
-        }
-        if (rw != target_w) {
-            int sgn = right_val->goo_type && type_is_signed(right_val->goo_type);
-            right_llvm = (rw > target_w)
-                ? LLVMBuildTrunc(codegen->builder, right_llvm, target_t, "binr.trunc")
-                : (sgn ? LLVMBuildSExt(codegen->builder, right_llvm, target_t, "binr.sext")
-                       : LLVMBuildZExt(codegen->builder, right_llvm, target_t, "binr.zext"));
-        }
-    }
+    LLVMValueRef left_llvm = ops.left_llvm;
+    LLVMValueRef right_llvm = ops.right_llvm;
+    LLVMValueRef count_in_range = ops.count_in_range;
 
     // Generate operation based on operator and types
     switch (op) {
