@@ -217,14 +217,17 @@ goo_cc_library(
 # The TypeChecker accessors, lifted out of type_checker.c so they stop closing
 # the cycle. See the file header for the four edges this cuts and for the rule
 # about what may live there. Depends on :types and on nothing else in this
-# package, which is the property that makes the cut work.
+# package, which is the property that makes the cut work. comptime_value is in
+# another package: name_is_user_shadowed asks it for the functions of the program.
 goo_cc_library(
     name = "tc_context",
     srcs = ["tc_context.c"],
     visibility = ["//visibility:private"],
     deps = [
         ":types",
+        "//include:comptime_h",
         "//include:types_h",
+        "//src/comptime:comptime_value",
     ],
 )
 
