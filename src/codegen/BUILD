@@ -302,6 +302,25 @@ goo_cc_library(
     ],
 )
 
+# The release of the heap objects that the locals of a function own (ARC). It asks the escape
+# pre-pass of :codegen one question, through a pointer in CodeGenerator.
+goo_cc_library(
+    name = "arc_locals",
+    srcs = ["arc_locals.c"],
+    hdrs = ["arc_locals.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":codegen_context",
+        ":type_mapping",
+        "//include:codegen_h",
+        "//include:escape_core_h",
+        "//include:release_decision_h",
+        "//include:types_h",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
 goo_cc_library(
     name = "codegen",
     srcs = [
@@ -324,6 +343,7 @@ goo_cc_library(
     ],
     deps = [
         ":alloc",
+        ":arc_locals",
         ":cfctx",
         ":codegen_context",
         ":coerce",

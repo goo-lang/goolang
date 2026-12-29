@@ -613,11 +613,6 @@ FunctionInfo* function_info_new(const char* name, LLVMValueRef function, Type* g
     return info;
 }
 
-const char* codegen_plan_key(const CodeGenerator* codegen) {
-    const FunctionInfo* info = codegen->current_function_info;
-    return (info && info->is_planned) ? info->name : NULL;
-}
-
 void function_info_free(FunctionInfo* info) {
     if (info) {
         // T4: the slots are LLVM values; the names are ours.
