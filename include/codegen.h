@@ -233,6 +233,12 @@ struct CodeGenerator {
     // release_plan_should_release's conservative-on-miss contract.
     struct ReleasePlan* release_plan;
 
+    // May an address in the object behind the pointer or slice `name` be in use
+    // after the variable? codegen_new sets it to codegen_object_address_lives_on.
+    // It is a pointer because the answer comes from the escape pre-pass of
+    // function_codegen.c, which is above the ARC code that asks.
+    bool (*object_address_lives_on)(const CodeGenerator* codegen, const char* name);
+
     // Arena-regions early-exit free: arena_loop_depth[i] is
     // codegen->cfctx.loop_depth at the moment arena_stack[i] was pushed. A
     // `break`/`continue` exits only the innermost loop, so it frees exactly
@@ -722,6 +728,15 @@ ArcReplaced codegen_arc_take_replaced(CodeGenerator* codegen, LLVMValueRef slot)
 ArcReplaced codegen_arc_take_replaced_buffer(CodeGenerator* codegen, LLVMValueRef slot,
                                              LLVMValueRef new_value, const char* local);
 void codegen_arc_release_replaced(CodeGenerator* codegen, ArcReplaced* taken);
+
+// Emit the release of each approved local that was declared at `min_loop_depth` or
+// deeper. 0 takes every one. Function exit calls it AFTER the deferred calls.
+void codegen_arc_release_scope(CodeGenerator* codegen, int min_loop_depth);
+// The address that holds the heap object of `site`, or NULL if it has no address.
+LLVMValueRef codegen_arc_site_object_addr(CodeGenerator* codegen, const ArcReleaseSite* site);
+// Emit one release of `obj`, with the runtime destructor `dtor` or NULL. False: nothing
+// was emitted, so the object leaks.
+bool codegen_arc_release_object(CodeGenerator* codegen, LLVMValueRef obj, const char* dtor);
 #endif
 int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 int codegen_generate_switch_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);

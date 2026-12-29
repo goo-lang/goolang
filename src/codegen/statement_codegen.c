@@ -2624,7 +2624,7 @@ static IdentifierNode* codegen_call_ident_callee(ASTNode* func_node) {
 // The address that holds the heap object of this site's slot, or NULL.
 // field == -1: the slot holds the object pointer. field >= 0: the slot holds a
 // fat value and that field holds the object pointer.
-static LLVMValueRef arc_site_object_addr(CodeGenerator* codegen, const ArcReleaseSite* site) {
+LLVMValueRef codegen_arc_site_object_addr(CodeGenerator* codegen, const ArcReleaseSite* site) {
     if (site->field < 0) {
         return site->slot;
     }
@@ -2641,7 +2641,7 @@ static LLVMValueRef arc_site_object_addr(CodeGenerator* codegen, const ArcReleas
 //
 // goo_release is a no-op on NULL, on goo_zerobase and on an immortal header
 // (include/runtime.h), so no guard is emitted for those.
-static bool emit_object_release(CodeGenerator* codegen, LLVMValueRef obj, const char* dtor) {
+bool codegen_arc_release_object(CodeGenerator* codegen, LLVMValueRef obj, const char* dtor) {
     LLVMTypeRef void_ty = LLVMVoidTypeInContext(codegen->context);
     LLVMTypeRef ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
     LLVMTypeRef one_ptr_ty = LLVMFunctionType(void_ty, &ptr_ty, 1, 0);
@@ -2727,7 +2727,7 @@ static bool go_box_retain_held(CodeGenerator* codegen, const ASTNode* call, GoBo
         if (!release_plan_go_call_holds(codegen->release_plan, codegen_plan_key(codegen), call, site->name)) {
             continue;
         }
-        LLVMValueRef addr = arc_site_object_addr(codegen, site);
+        LLVMValueRef addr = codegen_arc_site_object_addr(codegen, site);
         LLVMValueRef retain = LLVMGetNamedFunction(codegen->module, "goo_retain");
         if (!retain) retain = LLVMAddFunction(codegen->module, "goo_retain", retain_ty);
         if (!addr || !retain) {
@@ -3068,7 +3068,7 @@ int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     // The function kept nothing (ESCAPE_REASON_GO_SHARED), so the goroutine's
     // references end here. A failed release is a leak, never a free too many.
     for (size_t i = box.arg_count; i < box.count; i++) {
-        (void)emit_object_release(codegen, box.items[i].value, box.items[i].dtor);
+        (void)codegen_arc_release_object(codegen, box.items[i].value, box.items[i].dtor);
     }
 
     if (box.count > 0) {
@@ -3233,7 +3233,7 @@ static void emit_site_release(CodeGenerator* codegen, ArcReleaseSite* site,
                               bool clear_after);
 #endif
 
-static void emit_scope_releases(CodeGenerator* codegen, int min_loop_depth) {
+void codegen_arc_release_scope(CodeGenerator* codegen, int min_loop_depth) {
 #if LLVM_AVAILABLE
     if (!codegen || !codegen->release_plan) return;   // NULL plan == GOO_ARC_RELEASE=0
     FunctionInfo* fi = codegen->current_function_info;
@@ -3261,7 +3261,7 @@ static void emit_scope_releases(CodeGenerator* codegen, int min_loop_depth) {
 }
 
 #if LLVM_AVAILABLE
-// The body that used to be emit_scope_releases' loop, for ONE site, at the
+// The body that used to be codegen_arc_release_scope's loop, for ONE site, at the
 // current insert point. Extracted so the release-before-store path emits
 // BYTE-IDENTICAL code to the scope-exit path -- a second copy of this would be
 // a second place for the elem-then-buffer ordering and the fail-closed rules to
@@ -3273,7 +3273,7 @@ static void emit_site_release(CodeGenerator* codegen, ArcReleaseSite* site,
     {
         // Fail closed, as the loop form did by skipping the site: emit NO
         // release rather than one built on an address we could not form.
-        LLVMValueRef addr = arc_site_object_addr(codegen, site);
+        LLVMValueRef addr = codegen_arc_site_object_addr(codegen, site);
         if (!addr) return;
         LLVMValueRef obj = LLVMBuildLoad2(codegen->builder, ptr_ty, addr, "arc.release.obj");
 
@@ -3303,11 +3303,11 @@ static void emit_site_release(CodeGenerator* codegen, ArcReleaseSite* site,
         }
 
         // Clear the slot after a release, so a later sweep finds NULL where this
-        // one already freed it. The caller decides: see emit_scope_releases for
+        // one already freed it. The caller decides: see codegen_arc_release_scope for
         // the loop-scoped rule, and the store path for why it does NOT clear.
         // A slot whose release could not be built is never cleared: that would
         // turn a missing free into an unreachable object.
-        if (emit_object_release(codegen, obj, site->dtor) && clear_after) {
+        if (codegen_arc_release_object(codegen, obj, site->dtor) && clear_after) {
             LLVMBuildStore(codegen->builder, LLVMConstPointerNull(ptr_ty), addr);
         }
     }
@@ -3733,7 +3733,9 @@ void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info) {
 
     if (LLVMGetValueKind(info->llvm_value) != LLVMInstructionValueKind) return;
     if (LLVMGetInstructionOpcode(info->llvm_value) != LLVMAlloca) return;
-    if (codegen_object_address_lives_on(codegen, info->name)) return;
+    // Fail closed: with no answer there is no release, which is a leak.
+    if (!codegen->object_address_lives_on ||
+        codegen->object_address_lives_on(codegen, info->name)) return;
     LLVMTypeRef slot_ty = LLVMGetAllocatedType(info->llvm_value);
     if (!slot_ty) return;
 
@@ -3886,7 +3888,7 @@ void codegen_emit_deferred_calls(CodeGenerator* codegen) {
     // outside any loop.
     codegen_emit_map_iter_ends(codegen, 0, NULL);
     emit_deferred_calls_only(codegen);
-    emit_scope_releases(codegen, 0);   // 0 == every site, loop-scoped included
+    codegen_arc_release_scope(codegen, 0);   // 0 == every site, loop-scoped included
 }
 
 // What the named results hold now, in the shape of the LLVM return type. One
@@ -4016,7 +4018,7 @@ void codegen_emit_loop_scope_releases(CodeGenerator* codegen, int min_loop_depth
     // min_loop_depth 0 would take the function-scope sites too, which no loop
     // boundary may free -- their values outlive every iteration.
     if (min_loop_depth < 1) return;
-    emit_scope_releases(codegen, min_loop_depth);
+    codegen_arc_release_scope(codegen, min_loop_depth);
 }
 
 static void emit_deferred_calls_only(CodeGenerator* codegen) {

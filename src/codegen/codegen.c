@@ -89,6 +89,7 @@ CodeGenerator* codegen_new(const char* module_name __attribute__((unused))) {
     // program it's about to emit.
     codegen->block_escape = NULL;
     codegen->release_plan = NULL;
+    codegen->object_address_lives_on = codegen_object_address_lives_on;
     codegen->local_escape = NULL;
     codegen->local_escape_program = NULL;
     codegen->param_escape = NULL;
