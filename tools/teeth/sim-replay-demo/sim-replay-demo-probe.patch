@@ -1,0 +1,24 @@
+diff --git a/src/runtime/sim/sim_sched.c b/src/runtime/sim/sim_sched.c
+index b87772bf..352a77b7 100644
+--- a/src/runtime/sim/sim_sched.c
++++ b/src/runtime/sim/sim_sched.c
+@@ -16,6 +16,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <sys/mman.h>
++#include <time.h>
+ #include <unistd.h>
+ 
+ #define SIM_NONE              UINT32_MAX   /* g_current while the real thread's own context runs */
+@@ -95,6 +96,11 @@ uint64_t sim_random_u64(void) {
+ uint32_t sim_random_below(uint32_t n) {
+     GOO_ASSERT(n > 0);
+     uint64_t r = sim_random_u64();
++    /* CONTROL: the clock of the host is not the seed, so one seed no longer
++     * gives one schedule and a replay differs. */
++    struct timespec ts;
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    r ^= (uint64_t)ts.tv_nsec;
+     uint32_t result = (uint32_t)(r % n);
+     GOO_ASSERT(result < n);
+     return result;
