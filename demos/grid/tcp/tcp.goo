@@ -1,0 +1,179 @@
+// Package tcp carries the messages of the grid over TCP on this computer. It
+// calls the C socket functions, because Goo has no package net. The numbers and
+// structures are the ones of Linux on x86-64.
+//
+// It listens on 127.0.0.1 only, because it does not ask a peer who it is.
+package tcp
+
+import (
+	"fmt"
+	"time"
+)
+
+type pollFd struct {
+	fd      int32 // poll ignores a negative number
+	events  int16
+	revents int16
+}
+
+extern "C" func socket(domain int32, kind int32, proto int32) int32
+extern "C" func setsockopt(fd int32, level int32, name int32, value *int32, n uint32) int32
+extern "C" func bind(fd int32, addr *uint8, n uint32) int32
+extern "C" func listen(fd int32, backlog int32) int32
+extern "C" func accept(fd int32, addr *uint8, n *uint32) int32
+extern "C" func connect(fd int32, addr *uint8, n uint32) int32
+extern "C" func poll(fds *pollFd, n uint64, timeout int32) int32
+extern "C" func recv(fd int32, buf *uint8, n size_t, flags int32) int64
+extern "C" func send(fd int32, buf *uint8, n size_t, flags int32) int64
+extern "C" func close(fd int32) int32
+
+const (
+	pollIn      = 1
+	msgDontWait = 64
+	msgNoSignal = 16384
+)
+
+// What Next saw. Package grid has the same numbers. Goo refuses an import path
+// with "..", so the two packages cannot share them.
+const (
+	quiet   = 0
+	arrived = 1
+	gone    = 2
+)
+
+// Each message has 8 bytes, the low byte first.
+const size = 8
+
+// Conns is one side of some connections. It satisfies grid.Net.
+type Conns struct {
+	fds  []pollFd
+	part [][]uint8 // for each peer the bytes of a message that is not complete
+	have []int     // and how many there are
+}
+
+// FromFds uses sockets that are already connected.
+func FromFds(fds []int32) *Conns {
+	c := &Conns{}
+	for i := 0; i < len(fds); i++ {
+		c.fds = append(c.fds, pollFd{fd: fds[i], events: pollIn})
+		c.part = append(c.part, make([]uint8, size))
+		c.have = append(c.have, 0)
+	}
+	return c
+}
+
+// address gives the sockaddr_in of a port on 127.0.0.1.
+func address(port int) []uint8 {
+	a := make([]uint8, 16)
+	a[0] = 2 // AF_INET
+	a[2] = uint8(port >> 8)
+	a[3] = uint8(port & 255)
+	a[4] = 127
+	a[7] = 1
+	return a
+}
+
+func Listen(port int) !int32 {
+	if port < 1 || port > 65535 {
+		return error(fmt.Sprintf("cannot listen on 127.0.0.1:%d: the port must be 1 to 65535", port))
+	}
+	fd := socket(2, 1, 0)
+	one := new(int32)
+	*one = 1
+	setsockopt(fd, 1, 2, one, 4) // SO_REUSEADDR, so a second run can start at once
+	a := address(port)
+	if bind(fd, &a[0], 16) != 0 || listen(fd, 16) != 0 {
+		close(fd)
+		return error(fmt.Sprintf("cannot listen on 127.0.0.1:%d: another program uses the port", port))
+	}
+	return fd
+}
+
+// Accept waits at most waitMs until each peer has a connection.
+func Accept(listener int32, peers int, waitMs int) !*Conns {
+	fds := []int32{}
+	wait := []pollFd{pollFd{fd: listener, events: pollIn}}
+	start := time.Now().UnixNano()
+	for len(fds) < peers {
+		left := waitMs - int((time.Now().UnixNano()-start)/1000000)
+		if left <= 0 {
+			for i := 0; i < len(fds); i++ {
+				close(fds[i])
+			}
+			return error(fmt.Sprintf("only %d of %d workers came within %d ms", len(fds), peers, waitMs))
+		}
+		if poll(&wait[0], 1, int32(left)) > 0 {
+			if fd := accept(listener, nil, nil); fd >= 0 {
+				fds = append(fds, fd)
+			}
+		}
+	}
+	return FromFds(fds)
+}
+
+func Dial(port int) !*Conns {
+	fd := socket(2, 1, 0)
+	a := address(port)
+	if connect(fd, &a[0], 16) != 0 {
+		close(fd)
+		return error(fmt.Sprintf("nobody listens on 127.0.0.1:%d", port))
+	}
+	return FromFds([]int32{fd})
+}
+
+// Send does not report a failure, because Next reports that the peer is gone.
+func (c *Conns) Send(peer int, msg int) {
+	b := make([]uint8, size)
+	for i := 0; i < size; i++ {
+		b[i] = uint8((msg >> (8 * i)) & 255)
+	}
+	send(c.fds[peer].fd, &b[0], size, msgNoSignal)
+}
+
+// Next gives the next event: its kind, the peer and the message. It waits at
+// most ms, and less when only a part of a message comes. One poll waits for all
+// peers, so a slow peer does not hold the others, and one CPU is sufficient.
+func (c *Conns) Next(ms int) (int, int, int) {
+	if poll(&c.fds[0], uint64(len(c.fds)), int32(ms)) <= 0 {
+		return quiet, 0, 0
+	}
+	for i := 0; i < len(c.fds); i++ {
+		if c.fds[i].revents == 0 {
+			continue
+		}
+		// The rest of this message only. The next one stays in the kernel.
+		n := int(recv(c.fds[i].fd, &c.part[i][c.have[i]], uint64(size-c.have[i]), msgDontWait))
+		if n > 0 {
+			c.have[i] += n
+			if c.have[i] == size {
+				c.have[i] = 0
+				return arrived, i, number(c.part[i])
+			}
+		} else {
+			c.end(i)
+			return gone, i, 0
+		}
+	}
+	return quiet, 0, 0
+}
+
+func number(b []uint8) int {
+	msg := 0
+	for i := 0; i < size; i++ {
+		msg = msg | int(b[i])<<(8*i)
+	}
+	return msg
+}
+
+func (c *Conns) end(peer int) {
+	if c.fds[peer].fd >= 0 {
+		close(c.fds[peer].fd)
+		c.fds[peer].fd = -1
+	}
+}
+
+func (c *Conns) Close() {
+	for i := 0; i < len(c.fds); i++ {
+		c.end(i)
+	}
+}
