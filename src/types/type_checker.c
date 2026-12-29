@@ -5576,213 +5576,245 @@ static InterfaceMethod* sort_interface_methods(InterfaceMethod* methods) {
     return sorted;
 }
 
+// A type identifier (for make_chan, etc.).
+static Type* named_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
+    const IdentifierNode* ident = (const IdentifierNode*)type_node;
+
+    // P4.2/B1 audit: a qualified `pkg.Type` name can never arrive
+    // here. IdentifierNode wraps exactly ONE `identifier` token;
+    // every producer of an AST_IDENTIFIER type-position node builds
+    // it from a single bare `identifier`, never `identifier DOT
+    // identifier` — that two-token shape is reachable only through
+    // parser.y's type_name rule, which mints a BasicTypeNode
+    // (basic_type_from_ast), not an IdentifierNode. No
+    // basic->package-style handling is needed or possible here.
+
+    // Map basic type names to TypeKind
+    Type* predeclared = predeclared_type(checker, ident->name);
+    if (predeclared) {
+        return predeclared;
+    }
+    // F8: Go's `error` interface. v1 represents it as a nullable
+    // pointer — nameable in signatures, accepts nil, and `== nil`
+    // works. Method dispatch (`.Error()`) is deferred to Phase 6.
+    if (strcmp(ident->name, "error") == 0) {
+        return type_checker_error_type(checker);
+    }
+    // Go 1.18+ predeclared `any` = the empty interface — see
+    // type_checker_any_type above. Interface-typed map keys (Task 2)
+    // is the first feature that needs `any` to resolve as a type.
+    if (strcmp(ident->name, "any") == 0) {
+        return type_checker_any_type();
+    }
+
+    // Function generics Task 3: a bare `T` in a generic function's
+    // signature/body may parse as AST_IDENTIFIER (this function) or
+    // AST_BASIC_TYPE (basic_type_from_ast) depending on context. Check the
+    // active-type-param stack BEFORE the user-named-type lookup
+    // below: a type parameter must shadow a package-level type of
+    // the same name (Go semantics — `func Id[T any](x T) T` binds
+    // `T` to the type parameter even if `type T struct{...}` exists
+    // at package scope). `active_type_params` is empty outside a
+    // generic declaration, so this is a no-op for ordinary
+    // (non-generic) type resolution.
+    Type* tp_ident = type_checker_lookup_type_param(checker, ident->name);
+    if (tp_ident) {
+        return tp_ident;
+    }
+
+    // User-defined named type (e.g. `new(Point)`): `type Foo ...` is
+    // registered as a Variable whose `type` field is the named Type
+    // (see basic_type_from_ast). Exclude package/function
+    // names, which are not user types.
+    return type_of_name(checker, ident->name, type_node->pos);
+}
+
+// P4.2/B1: qualified type name `pkg.Type` (basic->package set by
+// parser.y's type_name: identifier DOT identifier arm). Resolve
+// the package marker, then look up `name` in ITS exports scope
+// — mirrors the value-selector resolution in
+// type_check_selector_expr (expression_checker.c), but for a
+// TYPE position instead of an expression position.
+static Type* qualified_type_from_ast(TypeChecker* checker, BasicTypeNode* basic, Position pos) {
+    Package* package = type_checker_named_package(checker, basic->package, &basic->package_path);
+    if (!package) {
+        type_error(checker, pos, "Unknown package '%s'", basic->package);
+        return NULL;
+    }
+    // A hardcoded stdlib-shim package (fmt, os, math, errors) is
+    // seeded with a real Package* but an EMPTY exports scope (no
+    // source was ever type-checked into it — see
+    // imported_package) — so the lookup below cleanly misses for every shim
+    // symbol and falls through to the same "no exported type"
+    // diagnostic, rather than crashing. A source package's
+    // exports scope only ever holds CAPITALISED top-level names
+    // (package_export_filter), so a lowercase `basic->name`
+    // (`shapes.point`) also misses here and gets the identical
+    // diagnostic — no separate "unexported" message is needed.
+    const Variable* exp = scope_lookup_variable(package->exports, basic->name);
+    // Guard against a VALUE export (an exported package-level
+    // var/const, or a function) silently resolving as a type —
+    // e.g. `var x shapes.Version` where Version is `var Version
+    // int`. type_check_type_decl is the ONLY registration path
+    // that marks its Variable is_builtin=1 while giving it a
+    // named struct/enum/interface/alias Type (see its "not a
+    // real variable for use-tracking purposes" comment);
+    // ordinary var/const/func declarations (bind_var_decl_name,
+    // declare_function_signature) never set is_builtin. This is
+    // the same TYPE_PACKAGE/TYPE_FUNCTION exclusion the
+    // unqualified lookup (type_of_name) already applies, PLUS is_builtin
+    // — required here because an exported plain-typed value
+    // (e.g. a float64/int/string var) would otherwise pass the
+    // kind-only check and silently typecheck as that scalar
+    // type. Known residual imprecision (not exercised by this
+    // task's scope): an exported enum VARIANT CONSTRUCTOR is
+    // also is_builtin=1 with kind==TYPE_ENUM (the enum's own
+    // Type, not a function type — see type_check_type_decl), so
+    // it is indistinguishable from the enum type's own name by
+    // this check alone; no discriminator field exists on
+    // Variable for this narrower case.
+    if (!exp || !exp->type || !exp->is_builtin ||
+        exp->type->kind == TYPE_PACKAGE || exp->type->kind == TYPE_FUNCTION) {
+        type_error(checker, pos,
+                   "Package '%s' has no exported type '%s'",
+                   basic->package, basic->name);
+        return NULL;
+    }
+    // Return the SHARED Type* as-is — NEVER clone. Codegen's
+    // struct-cache is keyed on Type* pointer identity
+    // (type_mapping.c); sharing this exact pointer across every
+    // `shapes.Point` use (and with shapes' OWN internal uses) is
+    // what makes cross-package struct layouts agree on one LLVM
+    // struct type instead of silently diverging (P4 sub-B design
+    // doc recon).
+    return exp->type;
+}
+
+static Type* basic_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    BasicTypeNode* basic = (BasicTypeNode*)type_node;
+
+    if (basic->package) {
+        return qualified_type_from_ast(checker, basic, type_node->pos);
+    }
+
+    // Map basic type names to TypeKind
+    Type* predeclared = predeclared_type(checker, basic->name);
+    if (predeclared) {
+        return predeclared;
+    }
+    // F8: Go's `error` interface — see named_type_from_ast.
+    if (strcmp(basic->name, "error") == 0) {
+        return type_checker_error_type(checker);
+    }
+    // Go 1.18+ predeclared `any` — see named_type_from_ast.
+    if (strcmp(basic->name, "any") == 0) {
+        return type_checker_any_type();
+    }
+
+    // Function generics Task 3: see the analogous check in
+    // named_type_from_ast — a bare `T` can arrive as either
+    // node kind. Must run BEFORE the user-named-type lookup below
+    // so a type parameter shadows a package-level type of the same
+    // name (Go semantics); `active_type_params` is empty outside a
+    // generic declaration, so ordinary type resolution is unaffected.
+    Type* tp_basic = type_checker_lookup_type_param(checker, basic->name);
+    if (tp_basic) {
+        return tp_basic;
+    }
+
+    // User-defined named type? type_check_type_decl registers
+    // `type Foo = ...` aliases by piggybacking on the variable
+    // scope (Variable whose `type` field IS the named Type).
+    // Exclude TYPE_PACKAGE / TYPE_FUNCTION — those names came
+    // from stdlib-package vars or function decls, not from
+    // user `type` declarations.
+    return type_of_name(checker, basic->name, type_node->pos);
+}
+
+static Type* array_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
+    const ArrayTypeNode* array = (const ArrayTypeNode*)type_node;
+    Type* element_type = type_from_ast(checker, array->element_type);
+    if (!element_type) {
+        return NULL;
+    }
+
+    // Bare fixed-array type annotations (`var arr [3]int`, `owned
+    // [1024]char`, `var arr [N]int`, `var arr [N+1]int`) carry the
+    // length as an AST expression, not a resolved size_t. This used
+    // to only evaluate a plain integer literal and silently fall
+    // back to a fixed placeholder (10) for anything else — every
+    // const-identifier or const-expression length silently got the
+    // SAME wrong capacity, which also made per-element bounds checks
+    // meaningless (an OOB index against the real N could still be
+    // < 10 and never trip). goo_fold_const_int_ctx resolves both a
+    // literal and a const-identifier/const-expression (recursively,
+    // via each const's cached folded value — see
+    // type_check_const_decl); a length that isn't a compile-time
+    // integer constant at all is now a clean type error instead of
+    // a silent wrong length (mirrors the array-literal length check
+    // in expression_checker.c).
+    uint64_t length64 = 0;
+    if (!array->length || !goo_fold_const_int_ctx(checker, array->length, &length64)) {
+        type_error(checker, type_node->pos,
+                   "array length must be a constant expression");
+        return NULL;
+    }
+    // Fix round 3 (minor 3): a folded NEGATIVE length previously
+    // wrapped to a huge size_t and hung the compiler downstream
+    // (LLVM array/zero-init of ~2^64 elements). Both routes land
+    // here: the pre-existing `const N = -1; var buf [N]int`, and —
+    // one token away since comptime value params — a comptime
+    // instance re-derivation with `fill(-1, ...)` and `[n]int` in
+    // the body (the instance-bound mirror Variable folds to -1).
+    // A negative comptime value NOT used as an array length stays
+    // legal — this check is length-position-only.
+    if ((int64_t)length64 < 0) {
+        type_error(checker, type_node->pos,
+                   "array length must be non-negative");
+        return NULL;
+    }
+    size_t length = (size_t)length64;
+    Type* arr_t = type_array(element_type, length);
+    // Fix round 4: a length expression referencing a comptime
+    // parameter folded through that param's binding — the TEMPLATE
+    // placeholder during body check, the REAL value during instance
+    // re-derivation. Stamp the type either way so const-index and
+    // literal-count validation know this length is per-instance:
+    // the checker defers its upper-bound checks
+    // (type_check_index_expr), and codegen's index paths enforce
+    // against the instance's re-derived length instead
+    // (codegen_generate_index_expr / codegen_emit_lvalue_address).
+    if (arr_t && goo_expr_references_comptime_param(checker, array->length)) {
+        // M-r5c: flag + diagnostic-name rewrite in one place.
+        type_array_mark_comptime(arr_t, array->length);
+    }
+    return arr_t;
+}
+
+static Type* slice_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
+    const SliceTypeNode* slice = (const SliceTypeNode*)type_node;
+    Type* element_type = type_from_ast(checker, slice->element_type);
+    if (!element_type) {
+        return NULL;
+    }
+    return type_slice(element_type);
+}
+
 // Helper function to convert AST type nodes to Type structures
 Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
     if (!checker || !type_node) return NULL;
     
     switch (type_node->type) {
-        case AST_IDENTIFIER: {
-            // Handle type identifiers (for make_chan, etc.)
-            IdentifierNode* ident = (IdentifierNode*)type_node;
-
-            // P4.2/B1 audit: a qualified `pkg.Type` name can never arrive
-            // here. IdentifierNode wraps exactly ONE `identifier` token;
-            // every producer of an AST_IDENTIFIER type-position node builds
-            // it from a single bare `identifier`, never `identifier DOT
-            // identifier` — that two-token shape is reachable only through
-            // parser.y's type_name rule, which mints a BasicTypeNode (the
-            // AST_BASIC_TYPE arm below), not an IdentifierNode. No
-            // basic->package-style handling is needed or possible here.
-
-            // Map basic type names to TypeKind
-            Type* predeclared = predeclared_type(checker, ident->name);
-            if (predeclared) return predeclared;
-            // F8: Go's `error` interface. v1 represents it as a nullable
-            // pointer — nameable in signatures, accepts nil, and `== nil`
-            // works. Method dispatch (`.Error()`) is deferred to Phase 6.
-            if (strcmp(ident->name, "error") == 0)
-                return type_checker_error_type(checker);
-            // Go 1.18+ predeclared `any` = the empty interface — see
-            // type_checker_any_type above. Interface-typed map keys (Task 2)
-            // is the first feature that needs `any` to resolve as a type.
-            if (strcmp(ident->name, "any") == 0)
-                return type_checker_any_type();
-
-            // Function generics Task 3: a bare `T` in a generic function's
-            // signature/body may parse as AST_IDENTIFIER (this branch) or
-            // AST_BASIC_TYPE (below) depending on context. Check the
-            // active-type-param stack BEFORE the user-named-type lookup
-            // below: a type parameter must shadow a package-level type of
-            // the same name (Go semantics — `func Id[T any](x T) T` binds
-            // `T` to the type parameter even if `type T struct{...}` exists
-            // at package scope). `active_type_params` is empty outside a
-            // generic declaration, so this is a no-op for ordinary
-            // (non-generic) type resolution.
-            Type* tp_ident = type_checker_lookup_type_param(checker, ident->name);
-            if (tp_ident) return tp_ident;
-
-            // User-defined named type (e.g. `new(Point)`): `type Foo ...` is
-            // registered as a Variable whose `type` field is the named Type
-            // (see the AST_BASIC_TYPE branch below). Exclude package/function
-            // names, which are not user types.
-            return type_of_name(checker, ident->name, type_node->pos);
-        }
-        case AST_BASIC_TYPE: {
-            BasicTypeNode* basic = (BasicTypeNode*)type_node;
-
-            // P4.2/B1: qualified type name `pkg.Type` (basic->package set by
-            // parser.y's type_name: identifier DOT identifier arm). Resolve
-            // the package marker, then look up `name` in ITS exports scope
-            // — mirrors the value-selector resolution in
-            // type_check_selector_expr (expression_checker.c), but for a
-            // TYPE position instead of an expression position.
-            if (basic->package) {
-                Package* package = type_checker_named_package(checker, basic->package, &basic->package_path);
-                if (!package) {
-                    type_error(checker, type_node->pos, "Unknown package '%s'", basic->package);
-                    return NULL;
-                }
-                // A hardcoded stdlib-shim package (fmt, os, math, errors) is
-                // seeded with a real Package* but an EMPTY exports scope (no
-                // source was ever type-checked into it — see
-                // imported_package) — so the lookup below cleanly misses for every shim
-                // symbol and falls through to the same "no exported type"
-                // diagnostic, rather than crashing. A source package's
-                // exports scope only ever holds CAPITALISED top-level names
-                // (package_export_filter), so a lowercase `basic->name`
-                // (`shapes.point`) also misses here and gets the identical
-                // diagnostic — no separate "unexported" message is needed.
-                Variable* exp = scope_lookup_variable(package->exports, basic->name);
-                // Guard against a VALUE export (an exported package-level
-                // var/const, or a function) silently resolving as a type —
-                // e.g. `var x shapes.Version` where Version is `var Version
-                // int`. type_check_type_decl is the ONLY registration path
-                // that marks its Variable is_builtin=1 while giving it a
-                // named struct/enum/interface/alias Type (see its "not a
-                // real variable for use-tracking purposes" comment);
-                // ordinary var/const/func declarations (bind_var_decl_name,
-                // declare_function_signature) never set is_builtin. This is
-                // the same TYPE_PACKAGE/TYPE_FUNCTION exclusion the
-                // unqualified lookup below already applies, PLUS is_builtin
-                // — required here because an exported plain-typed value
-                // (e.g. a float64/int/string var) would otherwise pass the
-                // kind-only check and silently typecheck as that scalar
-                // type. Known residual imprecision (not exercised by this
-                // task's scope): an exported enum VARIANT CONSTRUCTOR is
-                // also is_builtin=1 with kind==TYPE_ENUM (the enum's own
-                // Type, not a function type — see type_check_type_decl), so
-                // it is indistinguishable from the enum type's own name by
-                // this check alone; no discriminator field exists on
-                // Variable for this narrower case.
-                if (!exp || !exp->type || !exp->is_builtin ||
-                    exp->type->kind == TYPE_PACKAGE || exp->type->kind == TYPE_FUNCTION) {
-                    type_error(checker, type_node->pos,
-                               "Package '%s' has no exported type '%s'",
-                               basic->package, basic->name);
-                    return NULL;
-                }
-                // Return the SHARED Type* as-is — NEVER clone. Codegen's
-                // struct-cache is keyed on Type* pointer identity
-                // (type_mapping.c); sharing this exact pointer across every
-                // `shapes.Point` use (and with shapes' OWN internal uses) is
-                // what makes cross-package struct layouts agree on one LLVM
-                // struct type instead of silently diverging (P4 sub-B design
-                // doc recon).
-                return exp->type;
-            }
-
-            // Map basic type names to TypeKind
-            Type* predeclared = predeclared_type(checker, basic->name);
-            if (predeclared) return predeclared;
-            // F8: Go's `error` interface — see the AST_IDENTIFIER branch above.
-            if (strcmp(basic->name, "error") == 0)
-                return type_checker_error_type(checker);
-            // Go 1.18+ predeclared `any` — see the AST_IDENTIFIER branch above.
-            if (strcmp(basic->name, "any") == 0)
-                return type_checker_any_type();
-
-            // Function generics Task 3: see the analogous check in the
-            // AST_IDENTIFIER branch above — a bare `T` can arrive as either
-            // node kind. Must run BEFORE the user-named-type lookup below
-            // so a type parameter shadows a package-level type of the same
-            // name (Go semantics); `active_type_params` is empty outside a
-            // generic declaration, so ordinary type resolution is unaffected.
-            Type* tp_basic = type_checker_lookup_type_param(checker, basic->name);
-            if (tp_basic) return tp_basic;
-
-            // User-defined named type? type_check_type_decl registers
-            // `type Foo = ...` aliases by piggybacking on the variable
-            // scope (Variable whose `type` field IS the named Type).
-            // Exclude TYPE_PACKAGE / TYPE_FUNCTION — those names came
-            // from stdlib-package vars or function decls, not from
-            // user `type` declarations.
-            return type_of_name(checker, basic->name, type_node->pos);
-        }
+        case AST_IDENTIFIER:
+            return named_type_from_ast(checker, type_node);
+        case AST_BASIC_TYPE:
+            return basic_type_from_ast(checker, type_node);
         
-        case AST_ARRAY_TYPE: {
-            ArrayTypeNode* array = (ArrayTypeNode*)type_node;
-            Type* element_type = type_from_ast(checker, array->element_type);
-            if (!element_type) return NULL;
-
-            // Bare fixed-array type annotations (`var arr [3]int`, `owned
-            // [1024]char`, `var arr [N]int`, `var arr [N+1]int`) carry the
-            // length as an AST expression, not a resolved size_t. This used
-            // to only evaluate a plain integer literal and silently fall
-            // back to a fixed placeholder (10) for anything else — every
-            // const-identifier or const-expression length silently got the
-            // SAME wrong capacity, which also made per-element bounds checks
-            // meaningless (an OOB index against the real N could still be
-            // < 10 and never trip). goo_fold_const_int_ctx resolves both a
-            // literal and a const-identifier/const-expression (recursively,
-            // via each const's cached folded value — see
-            // type_check_const_decl); a length that isn't a compile-time
-            // integer constant at all is now a clean type error instead of
-            // a silent wrong length (mirrors the array-literal length check
-            // in expression_checker.c).
-            uint64_t length64 = 0;
-            if (!array->length || !goo_fold_const_int_ctx(checker, array->length, &length64)) {
-                type_error(checker, type_node->pos,
-                           "array length must be a constant expression");
-                return NULL;
-            }
-            // Fix round 3 (minor 3): a folded NEGATIVE length previously
-            // wrapped to a huge size_t and hung the compiler downstream
-            // (LLVM array/zero-init of ~2^64 elements). Both routes land
-            // here: the pre-existing `const N = -1; var buf [N]int`, and —
-            // one token away since comptime value params — a comptime
-            // instance re-derivation with `fill(-1, ...)` and `[n]int` in
-            // the body (the instance-bound mirror Variable folds to -1).
-            // A negative comptime value NOT used as an array length stays
-            // legal — this check is length-position-only.
-            if ((int64_t)length64 < 0) {
-                type_error(checker, type_node->pos,
-                           "array length must be non-negative");
-                return NULL;
-            }
-            size_t length = (size_t)length64;
-            Type* arr_t = type_array(element_type, length);
-            // Fix round 4: a length expression referencing a comptime
-            // parameter folded through that param's binding — the TEMPLATE
-            // placeholder during body check, the REAL value during instance
-            // re-derivation. Stamp the type either way so const-index and
-            // literal-count validation know this length is per-instance:
-            // the checker defers its upper-bound checks
-            // (type_check_index_expr), and codegen's index paths enforce
-            // against the instance's re-derived length instead
-            // (codegen_generate_index_expr / codegen_emit_lvalue_address).
-            if (arr_t && goo_expr_references_comptime_param(checker, array->length)) {
-                // M-r5c: flag + diagnostic-name rewrite in one place.
-                type_array_mark_comptime(arr_t, array->length);
-            }
-            return arr_t;
-        }
+        case AST_ARRAY_TYPE:
+            return array_type_from_ast(checker, type_node);
         
-        case AST_SLICE_TYPE: {
-            SliceTypeNode* slice = (SliceTypeNode*)type_node;
-            Type* element_type = type_from_ast(checker, slice->element_type);
-            if (!element_type) return NULL;
-            return type_slice(element_type);
-        }
+        case AST_SLICE_TYPE:
+            return slice_type_from_ast(checker, type_node);
 
         case AST_STRUCT_TYPE: {
             // Build a TYPE_STRUCT directly. The struct's fields chain
