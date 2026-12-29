@@ -3420,7 +3420,7 @@ static Type* check_recover_call(TypeChecker* checker, const ASTNode* expr) {
 // Interface-typed key (Task 2): accept any concrete implementer,
 // mirroring type_check_index_expr's TYPE_MAP arm.
 static bool check_delete_key(TypeChecker* checker, CallExprNode* call, const ASTNode* expr,
-                             const Type* map_t) {
+                             Type* map_t) {
     Type* key_t = type_check_expression(checker, call->args->next);
     if (!key_t) {
         return false;
