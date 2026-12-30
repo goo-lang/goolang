@@ -778,6 +778,54 @@ static void qasm3_walk_body(Qasm3Ctx* ctx, ASTNode* body) {
     }
 }
 
+// A plain assignment to a name or to an element with a constant index.
+// Returns false when `bin` is not one.
+static bool qasm3_check_assignment(Qasm3Ctx* ctx, BinaryExprNode* bin) {
+    char lhs_ref[64];
+    if (bin->operator != TOKEN_ASSIGN ||
+        !qasm3_resolve_ref(ctx, bin->left, lhs_ref, sizeof(lhs_ref))) {
+        return false;
+    }
+    if (bin->right && bin->right->type == AST_CALL_EXPR) {
+        qasm3_handle_call(ctx, (CallExprNode*)bin->right, lhs_ref);
+        return true;
+    }
+    int64_t ival = 0;
+    Qasm3Var* v = qasm3_find_var(ctx, lhs_ref);
+    if (qasm3_eval_int(ctx, bin->right, &ival)) {
+        if (v) {
+            v->index_or_val = ival;
+        }
+    } else if (v && v->kind == QASM3_VAR_INT) {
+        // The new value is unknown. Keeping the old one would fold later conditions wrongly.
+        v->kind = QASM3_VAR_OPAQUE;
+    } else {
+        // A qubit or result variable keeps its record.
+    }
+    return true;
+}
+
+static void qasm3_walk_expr_stmt(Qasm3Ctx* ctx, ASTNode* stmt) {
+    ExprStmtNode* es = (ExprStmtNode*)stmt;
+    if (!es->expr) {
+        return;
+    }
+    if (es->expr->type == AST_CALL_EXPR) {
+        qasm3_handle_call(ctx, (CallExprNode*)es->expr, NULL);
+        return;
+    }
+    if (es->expr->type == AST_BINARY_EXPR &&
+        qasm3_check_assignment(ctx, (BinaryExprNode*)es->expr)) {
+        return;
+    }
+    if (es->expr->type == AST_POSTFIX_EXPR) {
+        qasm3_refuse(ctx, es->expr->pos, "--emit-qasm3 cannot emit an increment or decrement statement");
+    } else {
+        qasm3_refuse(ctx, es->expr->pos,
+                     "--emit-qasm3 cannot emit this expression statement (only qir calls, helper calls and plain assignments)");
+    }
+}
+
 // Dynamic circuit branch: `if qir.ReadResult(r)`. Returns true when the
 // condition is that call, and false when the next form must try.
 static bool qasm3_check_if_read_result(Qasm3Ctx* ctx, IfStmtNode* ifs) {
@@ -1002,43 +1050,9 @@ static void qasm3_walk_stmt(Qasm3Ctx* ctx, ASTNode* stmt) {
             qasm3_shadow_names(ctx, cd->names, cd->name_count, before);
             return;
         }
-        case AST_EXPR_STMT: {
-            ExprStmtNode* es = (ExprStmtNode*)stmt;
-            if (!es->expr) return;
-            if (es->expr->type == AST_CALL_EXPR) {
-                qasm3_handle_call(ctx, (CallExprNode*)es->expr, NULL);
-                return;
-            }
-            if (es->expr->type == AST_BINARY_EXPR) {
-                BinaryExprNode* bin = (BinaryExprNode*)es->expr;
-                char lhs_ref[64];
-                if (bin->operator == TOKEN_ASSIGN &&
-                    qasm3_resolve_ref(ctx, bin->left, lhs_ref, sizeof(lhs_ref))) {
-                    if (bin->right && bin->right->type == AST_CALL_EXPR) {
-                        qasm3_handle_call(ctx, (CallExprNode*)bin->right, lhs_ref);
-                        return;
-                    }
-                    int64_t ival = 0;
-                    Qasm3Var* v = qasm3_find_var(ctx, lhs_ref);
-                    if (qasm3_eval_int(ctx, bin->right, &ival)) {
-                        if (v) v->index_or_val = ival;
-                    } else if (v && v->kind == QASM3_VAR_INT) {
-                        // The new value is unknown. Keeping the old one would fold later conditions wrongly.
-                        v->kind = QASM3_VAR_OPAQUE;
-                    } else {
-                        // A qubit or result variable keeps its record.
-                    }
-                    return;
-                }
-            }
-            if (es->expr->type == AST_POSTFIX_EXPR) {
-                qasm3_refuse(ctx, es->expr->pos, "--emit-qasm3 cannot emit an increment or decrement statement");
-            } else {
-                qasm3_refuse(ctx, es->expr->pos,
-                             "--emit-qasm3 cannot emit this expression statement (only qir calls, helper calls and plain assignments)");
-            }
+        case AST_EXPR_STMT:
+            qasm3_walk_expr_stmt(ctx, stmt);
             return;
-        }
         case AST_IF_STMT:
             qasm3_walk_if(ctx, stmt);
             return;
