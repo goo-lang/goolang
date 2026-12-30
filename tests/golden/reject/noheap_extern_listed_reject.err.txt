@@ -1,0 +1,1 @@
+error: 'same' is marked //goo:noheap, but the compiler cannot see what the C function memcmp does

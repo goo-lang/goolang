@@ -4,6 +4,9 @@
 // nothing else. Reader, os.Stdin, os.Open and bufio are the next arc, and
 // nothing here is shaped to exclude them.
 //
+// EOF is not in this file. The compiler gives it from the runtime, because an
+// imported package cannot have a variable that needs code at the start.
+//
 // Writer is a vendored SOURCE package rather than a C shim on purpose. It
 // declares no behaviour at all — only an interface — so there is nothing for
 // a shim table to hold, and a source package is what lets `*os.File` and

@@ -1,0 +1,17 @@
+package main
+
+type Ring struct{ last [2]int }
+
+func (r *Ring) keep(v *[2]int) { r.last = *v }
+
+//goo:noheap
+func round(r *Ring) int {
+	v := [2]int{1, 2}
+	r.keep(&v)
+	return r.last[1]
+}
+
+func main() {
+	var r Ring
+	println(round(&r))
+}

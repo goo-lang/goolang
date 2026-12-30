@@ -1,0 +1,1 @@
+noheap_interface_reject.goo:9:26: error: 'area' is marked //goo:noheap, but the compiler cannot follow a call of a function value or of an interface method

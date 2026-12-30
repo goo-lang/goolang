@@ -1,0 +1,16 @@
+package main
+
+func label(name string) string { return "id-" + name }
+
+func size(name string) int { return len(label(name)) }
+
+//goo:noheap
+func total(name string) int {
+	n := 1
+	if n > 0 {
+		n += size(name)
+	}
+	return n
+}
+
+func main() { println(total("a")) }

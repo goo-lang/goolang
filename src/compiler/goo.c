@@ -31,9 +31,11 @@ static const char kTestMainName[] = "_testmain.goo";
 static const Position kNoPos = {0};
 #include "codegen.h"
 #include "freestanding.h"
+#include "src/ast/directives.h"
 #include "src/codegen/backend.h"
 #include "src/codegen/generator.h"
 #include "src/codegen/interfaces.h"
+#include "src/codegen/no_heap.h"
 #include "src/codegen/package_values.h"
 // #include "errors/error.h"  // TODO: Update to use new error API
 #include "runtime.h"
@@ -1308,6 +1310,10 @@ static int walk_import(PkgGraph* g, const ImportSpecNode* spec) {
         e->ast_count = fi + 1;   // keep in step so a later failure frees exactly
                                   // the slots already filled
         ast_root = NULL;
+        if (!directives_apply(buf, e->file_names[fi], e->asts[fi])) {
+            package_source_free(&ps);
+            return -1;
+        }
     }
     package_source_free(&ps);
 
@@ -1569,6 +1575,9 @@ static bool parse_entry_file(Compilation* c, size_t fi) {
     }
     c->asts[fi] = ast_root;
     ast_root = NULL;
+    if (!directives_apply(c->sources[fi], fname, c->asts[fi])) {
+        return false;
+    }
 
     if (options->emit_ast) {
         printf("=== AST (%s) ===\n", fname);
@@ -2017,6 +2026,7 @@ static bool generate_code(const Compilation* c) {
         main_cg_ok = codegen_generate_program(codegen, type_checker, c->asts[fi]);
     }
     main_cg_ok = main_cg_ok && codegen_fill_interface_rows(codegen, type_checker);
+    main_cg_ok = main_cg_ok && no_heap_check(codegen);
     if (c->options->freestanding != NULL) {
         main_cg_ok = main_cg_ok && freestanding_prepare(codegen, type_checker, c->asts, c->nfiles);
     }

@@ -39,7 +39,7 @@
 #include "../goo_check.h"
 #include <stdio.h>
 
-typedef enum { Q_KNOWN, Q_NON_RETAINING, Q_OWNED_ELEMS } Query;
+typedef enum { Q_KNOWN, Q_NON_RETAINING, Q_OWNED_ELEMS, Q_ERROR_VALUE } Query;
 
 typedef struct {
     int         row;
@@ -55,6 +55,7 @@ static const char* query_name(Query q) {
         case Q_KNOWN:         return "shim_signature_is_known_call";
         case Q_NON_RETAINING: return "shim_signature_is_non_retaining";
         case Q_OWNED_ELEMS:   return "shim_signature_returns_owned_elems";
+        case Q_ERROR_VALUE:   return "shim_error_value_symbol";
     }
     return "?";
 }
@@ -64,6 +65,7 @@ static int ask(Query q, const char* pkg, const char* name) {
         case Q_KNOWN:         return shim_signature_is_known_call(pkg, name);
         case Q_NON_RETAINING: return shim_signature_is_non_retaining(pkg, name);
         case Q_OWNED_ELEMS:   return shim_signature_returns_owned_elems(pkg, name);
+        case Q_ERROR_VALUE:   return shim_error_value_symbol(pkg, name) != NULL;
     }
     return -1;
 }
@@ -104,6 +106,15 @@ static TestRow rows[] = {
       Q_OWNED_ELEMS, "fmt", "Println", 0 },
     { 11, "an unknown pair owns no elements",
       Q_OWNED_ELEMS, "nosuchpackage", "Whatever", 0 },
+
+    // ---------------- error values ----------------
+    // A release of one does nothing, so a wrong 1 calls a borrowed value fresh.
+    { 14, "io.EOF is a fixed error",
+      Q_ERROR_VALUE, "io", "EOF", 1 },
+    { 15, "another name of the package is not one",
+      Q_ERROR_VALUE, "io", "EOFX", 0 },
+    { 16, "the same name of another package is not one",
+      Q_ERROR_VALUE, "os", "EOF", 0 },
 };
 
 int main(void) {
@@ -111,8 +122,7 @@ int main(void) {
     goo_check_expect((int)nrows + 1);
 
     // Row 0 before the table: NULL must not crash and must answer
-    // conservatively. Every accessor runs shim_signature_find first, so this
-    // is one row rather than three, but all three are asked.
+    // conservatively. It is one row and not one for each accessor, but all are asked.
     goo_check_row(0, "a NULL package or name answers conservatively");
     goo_check(shim_signature_is_known_call(NULL, "Split") == 0,
               "is_known_call(NULL, \"Split\") is 0");
@@ -120,6 +130,7 @@ int main(void) {
               "is_non_retaining(\"strings\", NULL) is 0");
     goo_check(shim_signature_returns_owned_elems(NULL, NULL) == 0,
               "returns_owned_elems(NULL, NULL) is 0");
+    goo_check(shim_error_value_symbol(NULL, "EOF") == NULL, "error_value_symbol(NULL, \"EOF\") is NULL");
 
     for (size_t r = 0; r < nrows; r++) {
         TestRow* row = &rows[r];

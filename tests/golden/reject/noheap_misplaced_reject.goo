@@ -1,0 +1,7 @@
+package main
+
+//goo:noheap
+
+func f() {}
+
+func main() { f() }

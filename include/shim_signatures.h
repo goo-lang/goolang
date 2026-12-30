@@ -145,4 +145,8 @@ int shim_signature_is_non_retaining(const char* package, const char* name);
 // puts a releasable pointer at offset 0. codegen_arc_note_local does that.
 int shim_signature_returns_owned_elems(const char* package, const char* name);
 
+// The name of the runtime object behind a package value of type `error`, such as
+// io.EOF, or NULL. That object is never freed, so a release of it does nothing.
+const char* shim_error_value_symbol(const char* package, const char* name);
+
 #endif // SHIM_SIGNATURES_H

@@ -1,0 +1,11 @@
+package main
+
+type Shape interface{ Area() int }
+type Square struct{ side int }
+
+func (s Square) Area() int { return s.side * s.side }
+
+//goo:noheap
+func area(s Shape) int { return s.Area() }
+
+func main() { println(area(Square{3})) }

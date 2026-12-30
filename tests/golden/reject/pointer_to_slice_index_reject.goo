@@ -1,0 +1,10 @@
+package main
+
+import "fmt"
+
+// Go gives `p[i]` a meaning for a pointer to an array only.
+func main() {
+	s := []int{1, 2, 3}
+	p := &s
+	fmt.Println(p[1:])
+}
