@@ -4,7 +4,9 @@
 #include "runtime.h"   // GOO_RC_IMMORTAL / GOO_OBJ_HEADER_SIZE, for the headered slice backing
 #include "src/codegen/alloc.h"
 #include "src/codegen/coerce.h"
+#include "src/codegen/function_values.h"
 #include "src/codegen/interfaces.h"
+#include "src/codegen/local_slots.h"
 #include "src/codegen/map_slots.h"
 #include "src/codegen/nil_check.h"
 #include "src/codegen/nullable.h"

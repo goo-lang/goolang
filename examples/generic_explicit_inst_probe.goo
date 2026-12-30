@@ -126,7 +126,7 @@ func announce[T any](x T, tag int64) {
 func runDeferStackShapes() {
 	fmt.Println("defer-stack-begin")
 
-	// Loop-nested defer: the pre-pass (function_codegen.c's
+	// Loop-nested defer: the pre-pass (defer_frame.c's
 	// defer_prepass_needs_stack) sees this and forces the WHOLE function
 	// into stack-mode defer — every defer below, not just this one, now
 	// routes through codegen_generate_defer_stmt_stack.

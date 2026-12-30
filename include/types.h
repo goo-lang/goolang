@@ -370,14 +370,14 @@ typedef struct Variable {
     // Capturing such a variable in a closure is REJECTED by
     // type_checker_record_capture (expression_checker.c): modern Go (1.22+)
     // gives each iteration its OWN variable. Codegen does so for a variable
-    // whose ADDRESS is taken (escape_outlives_iteration, function_codegen.c),
+    // whose ADDRESS is taken (escape_outlives_iteration, escape_prepass.c),
     // and that rule does not see a capture. Until it does, a capture would
     // silently compute pre-1.22 shared-slot results (the classic loop-capture
     // bug), so it is refused; the `i := i` body-local copy is the
     // supported workaround (an ordinary local — capturable, and its slot is
     // minted per execution of the declaration; see
     // codegen_alloc_local_promoted's decl-site allocation note,
-    // function_codegen.c). Tail-appended per the no-header-deps convention.
+    // local_slots.c). Tail-appended per the no-header-deps convention.
     int is_loop_var;
     // fix/const-array-length: for a const Variable (type_check_const_decl)
     // whose RHS folds to a compile-time integer via goo_fold_const_int_ctx,

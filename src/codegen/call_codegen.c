@@ -1248,7 +1248,7 @@ static ValueInfo* lower_function_call(CodeGenerator* codegen, TypeChecker* check
     // local var/param is the same shape. Extract fn_ptr (idx 0) / env_ptr
     // (idx 1) and call `fn_ptr(env_ptr, args...)` — the exact ABI
     // codegen_get_func_thunk's thunks and codegen_get_funcval_call_type
-    // both build (function_codegen.c / type_mapping.c).
+    // both build (function_values.c / type_mapping.c).
     LLVMValueRef callee_val = func_val->llvm_value;
     LLVMValueRef result;
 

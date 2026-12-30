@@ -809,7 +809,7 @@ TaintSet escape_expr_taint(EscapeCtx* ctx, ASTNode* expr) {
 //
 // For a value, ask for a proof that the method keeps nothing. The slot of a value
 // needs that precision, because codegen moves a marked receiver to the heap, where
-// nothing frees it (function_codegen.c, escape_note_receiver).
+// nothing frees it (escape_prepass.c, escape_note_receiver).
 static bool method_value_may_keep_base(const EscapeCtx* ctx, const SelectorExprNode* sel) {
     const Type* base = sel->expr ? sel->expr->node_type : NULL;
     // A func-typed FIELD read through a pointer is marked too, which only
