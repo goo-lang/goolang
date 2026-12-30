@@ -26,25 +26,24 @@
 #include <unistd.h>
 #include <errno.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "goo_file.h"
 #include "runtime.h"
 
 static int sys_read_byte_cstr(const char* path, int64_t offset) {
     if (offset < 0) return -EINVAL;
-    int fd = open(path, O_RDONLY);
-    if (fd < 0) return -errno;
+    const int64_t file = goo_file_open(path, O_RDONLY, 0);
+    if (file < 0) return (int)file;
 
     unsigned char byte = 0;
-    ssize_t n = pread(fd, &byte, 1, (off_t)offset);
-    int saved = errno;
-    close(fd);
-    if (n < 0) return -saved;
+    const int64_t n = goo_file_pread(file, &byte, 1, offset);
+    (void)goo_file_close(file);
+    if (n < 0) return (int)n;
     if (n == 0) return -1; // past end of file
     return (int)byte;
 }
@@ -63,8 +62,7 @@ int goo_sys_read_byte(const char* path, int64_t path_len, int64_t offset) {
 int64_t goo_sys_file_size(const char* path, int64_t path_len) {
     char* name = goo_os_name_copy(path, path_len);
     if (!name) return -EINVAL;
-    struct stat st;
-    const int64_t result = (stat(name, &st) < 0) ? -errno : st.st_size;
+    const int64_t result = goo_file_path_size(name);
     goo_free(name);
     return result;
 }
@@ -113,8 +111,8 @@ static goo_error_t* goo_os_path_error(const char* op, const char* path, int err)
 }
 
 // Read at most cap bytes from fd into buf, retrying EINTR. Returns the count, 0
-// at end of file, or -errno on failure. The one read loop in this file: both
-// os.ReadFile and os.ReadLine call it.
+// at end of file, or -errno on failure. Only os.ReadLine calls it: descriptor 0 has
+// no number of goo_file.h.
 static int64_t goo_fd_read_some(int fd, void* buf, size_t cap) {
     GOO_ASSERT(buf != NULL);
     GOO_ASSERT(cap > 0U);   // read(2) of 0 bytes returns 0, which means EOF here
@@ -133,6 +131,24 @@ static int64_t goo_fd_read_some(int fd, void* buf, size_t cap) {
     }
 }
 
+// Writes all of `size` bytes, and continues after a short write. Returns the count
+// that arrived, which is less than `size` only if a write made no progress, or -errno.
+static int64_t file_write_all(int64_t file, const char* data, size_t size) {
+    size_t written = 0;
+    while (written < size) {
+        const int64_t n = goo_file_write(file, data + written, size - written);
+        if (n < 0) {
+            return n;
+        }
+        if (n == 0) {
+            break;
+        }
+        GOO_ASSERT((size_t)n <= (size - written));
+        written += (size_t)n;
+    }
+    return (int64_t)written;
+}
+
 // os.WriteFile(name, data, perm) -> error, with Go's signature. The op names
 // in the message (open, write, close) are Go's; the reason after them is
 // strerror's text, the divergence goo_os_io_error documents. perm goes to
@@ -142,23 +158,23 @@ static goo_error_t* os_write_file_cstr(const char* path, const goo_slice_t* data
     if (!data) {
         return goo_os_path_error("open", path, EINVAL);
     }
-    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, (mode_t)(perm & 07777));
-    if (fd < 0) {
-        return goo_os_path_error("open", path, errno);
+    const int64_t file = goo_file_open(path, O_WRONLY | O_CREAT | O_TRUNC, (uint32_t)(perm & 07777));
+    if (file < 0) {
+        return goo_os_path_error("open", path, (int)-file);
     }
 
     // A slice with bytes has a backing array; only an empty one may be NULL.
     GOO_ASSERT((data->length == 0U) || (data->data != NULL));
-    int64_t want = (int64_t)data->length;
-    int64_t got = goo_fd_write_all(fd, (const char*)data->data, want);
-    if (got != want) {
-        (void)close(fd);
+    const int64_t got = file_write_all(file, (const char*)data->data, data->length);
+    if (got != (int64_t)data->length) {
+        (void)goo_file_close(file);
         // A write that stopped making progress is reported as EIO. Go
         // returns io.ErrShortWrite there, a divergence in the text only.
         return goo_os_path_error("write", path, (got < 0) ? (int)-got : EIO);
     }
-    if (close(fd) < 0) {
-        return goo_os_path_error("close", path, errno);
+    const int64_t closed = goo_file_close(file);
+    if (closed < 0) {
+        return goo_os_path_error("close", path, (int)-closed);
     }
     return NULL;
 }
@@ -178,27 +194,26 @@ goo_error_t* goo_os_write_file(const char* path, int64_t path_len, const goo_sli
 }
 
 // os.ReadFile(path) -> ![]byte: read the whole file into a fresh heap
-// buffer, which codegen hands to the result slice as its backing array. Uses fstat's st_size + a read loop (never strlen) so the returned
+// buffer, which codegen hands to the result slice as its backing array. Uses the size of the file + a read loop (never strlen) so the returned
 // length is byte-honest — embedded NULs in the file survive in *out.
 // Returns 1 on success (*out holds the content), 0 on failure (*out holds
 // "os.ReadFile <path>: <strerror>").
 static int os_read_file_cstr(const char* path, goo_string_t* out) {
-    int fd = open(path, O_RDONLY);
-    if (fd < 0) {
-        *out = goo_os_io_error("os.ReadFile", path, errno);
+    const int64_t file = goo_file_open(path, O_RDONLY, 0);
+    if (file < 0) {
+        *out = goo_os_io_error("os.ReadFile", path, (int)-file);
         return 0;
     }
 
-    struct stat st;
-    if (fstat(fd, &st) < 0) {
-        int e = errno;
-        close(fd);
-        *out = goo_os_io_error("os.ReadFile", path, e);
+    const int64_t hint = goo_file_size(file);
+    if (hint < 0) {
+        (void)goo_file_close(file);
+        *out = goo_os_io_error("os.ReadFile", path, (int)-hint);
         return 0;
     }
-    size_t size = (st.st_size > 0) ? (size_t)st.st_size : 0;
+    size_t size = (size_t)hint;
 
-    // st_size is a HINT, not the truth: /proc and /sys pseudo-files, devices,
+    // The size is a HINT, not the truth: /proc and /sys pseudo-files, devices,
     // and concurrently-growing files under-report it (usually as 0), and Go's
     // os.ReadFile likewise treats it only as the initial capacity. So: size
     // the first allocation from the hint (with a floor for the size==0 case),
@@ -209,7 +224,7 @@ static int os_read_file_cstr(const char* path, goo_string_t* out) {
     size_t cap = (size > 0) ? size + 1 : 4096;
     char* buf = goo_alloc(cap);
     if (!buf) {
-        close(fd);
+        (void)goo_file_close(file);
         *out = goo_os_io_error("os.ReadFile", path, ENOMEM);
         return 0;
     }
@@ -221,24 +236,24 @@ static int os_read_file_cstr(const char* path, goo_string_t* out) {
             char* grown = goo_realloc(buf, grown_cap);
             if (!grown) {
                 goo_free(buf);
-                close(fd);
+                (void)goo_file_close(file);
                 *out = goo_os_io_error("os.ReadFile", path, ENOMEM);
                 return 0;
             }
             buf = grown;
             cap = grown_cap;
         }
-        const int64_t n = goo_fd_read_some(fd, buf + off, cap - 1 - off);
+        const int64_t n = goo_file_read(file, buf + off, cap - 1 - off);
         if (n < 0) {
             goo_free(buf);
-            close(fd);
+            (void)goo_file_close(file);
             *out = goo_os_io_error("os.ReadFile", path, (int)-n);
             return 0;
         }
         if (n == 0) break; // genuine EOF
         off += (size_t)n;
     }
-    close(fd);
+    (void)goo_file_close(file);
 
     buf[off] = '\0';
     out->data = buf;

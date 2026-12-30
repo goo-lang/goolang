@@ -20,8 +20,8 @@
 #
 # This is still NOT every *.c the "lexer" target's dry run touches:
 # RUNTIME_OBJS (the libgoo_runtime.a archive $(COMPILER) itself needs to run)
-# compiles two further files, src/runtime/io.c and src/runtime/far_transport.c,
-# that are in neither GOO_OBJS nor COMPILER_SRCS and so are not captured here.
+# compiles further files, for example src/runtime/io.c and file_posix.c, that are
+# in neither GOO_OBJS nor COMPILER_SRCS and so are not captured here.
 # This scope choice is the task's own acceptance line: "each src/*.c in
 # GOO_OBJS is in the list one time".
 #
@@ -149,7 +149,7 @@ if [ "${#SRCS[@]}" -eq 0 ]; then
 fi
 
 # --- 2. The dry-run build log: every command `make $MAKE_TARGET` would run,
-#        including the two RUNTIME_OBJS-only files this script deliberately
+#        including the RUNTIME_OBJS-only files this script deliberately
 #        excludes (see header). -B forces every recipe to print regardless
 #        of whether the objects are already up to date; -n means none of
 #        them actually run. ---------------------------------------------

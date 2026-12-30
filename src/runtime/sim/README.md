@@ -198,9 +198,9 @@ a sleeper, so the clock can advance to its deadline and the run is not a
 
 | Constant | Value | Verdict when exceeded |
 |---|---|---|
-| `SIM_THREADS_MAX` | 146 (16 workers + main + the timer thread, and 128 workers that the scheduler starts while others are in a foreign call) at one moment. A detached thread that ended gives its place, and its number in the trace, to a new one | `limit-threads` |
+| `SIM_THREADS_MAX` | 402 (16 workers + main + the timer thread, and 384 workers that the scheduler starts while others are in a foreign call) at one moment. A detached thread that ended gives its place, and its number in the trace, to a new one | `limit-threads` |
 | `SIM_STACK_BYTES` | 262,144 (256 KiB) per coroutine, main included, above a `PROT_NONE` guard page | an overflow ends the run with SIGSEGV (exit 139, `crash-139`) |
-| `SIM_WAITERS_MAX` | 146 per wait object | none: a `static_assert` keeps it at least `SIM_THREADS_MAX`, so it cannot fill |
+| `SIM_WAITERS_MAX` | 402 per wait object | none: a `static_assert` keeps it at least `SIM_THREADS_MAX`, so it cannot fill |
 | `SIM_MUTEXES_MAX` | 16,384 LIVE mutexes (64 until Task 7 fix round 1) | `limit-mutexes` |
 | `SIM_QUARANTINE_MAX` | 16,384 mutexes FREED over a run (their storage is kept) | `limit-freed-mutexes` |
 | `SIM_TRACE_ENTRIES` | 65,536 records; older records roll off, the count is kept | none |

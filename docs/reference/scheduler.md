@@ -17,13 +17,21 @@ node on the wait queue of the object, and the worker runs the next goroutine. So
 | channel send and receive, `sync.WaitGroup`, `sync.Mutex`, `time.Sleep` | the goroutine parks, the worker runs other goroutines |
 | `select` with no ready case | the goroutine parks for 0.2 ms, then polls again |
 | `os.ReadLine`, and a `far` send or receive | the goroutine keeps its thread, and another worker takes its run token |
-| other system calls (`os.ReadFile`, `os.WriteFile`, output) and a `far` close | the goroutine keeps its thread AND its run token |
+| the file calls (`os.ReadFile`, `os.WriteFile`, `os.ReadByte`, `os.FileSize`) | the same. At most 256 calls on a disk run at one time, and the next goroutine parks |
+| other system calls (output) and a `far` close | the goroutine keeps its thread AND its run token |
 
 - **Run tokens.** At most `GOMAXPROCS` goroutines run at once (clamped to 16). A
   foreign call that can block releases its token (`goo_sched_enter_blocking`) and
   takes one again after the call. Spare threads serve the tokens. The process has at
-  most 144 worker threads (`GOO_MAX_THREADS`), and an idle spare ends after 100 ms.
+  most 400 worker threads (`GOO_MAX_THREADS`), and an idle spare ends after 100 ms.
   Gated by `//tests/probes:park_handoff_probe` and `far_world_probe`.
+- **File calls.** `include/goo_file.h` is the border to the operating system, and
+  `src/runtime/file_posix.c` is its body. Each call gives its token away. A call on
+  a disk also takes one of 256 places, because a slow disk would otherwise take each
+  thread, and that ends the process. A call on a FIFO, a terminal or a socket takes
+  no place: it can wait for a goroutine that needs one. So `goo_file_open` asks
+  `stat` for the kind first when more than half of the places are in use. Gated by
+  `//tests/unit/runtime:file_test`.
 - **Order.** The ready queue and each wait queue are first in, first out.
 - **A goroutine can resume on another OS thread.** Do not keep the state of a
   goroutine in a `_Thread_local` variable, and do not hold a pthread mutex across a
