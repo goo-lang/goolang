@@ -45,8 +45,8 @@ SIMCLI="$ROOT/tests/sim_cli"
 export GOOROOT="${GOOROOT:-$ROOT}"
 unset GOO_SIM_PREEMPT_PPM GOO_SIM_STEP_LIMIT GOO_SIM_TIME_LIMIT_NS GOO_SIM_WORKERS GOO_SIM_FAULTS
 
-# shellcheck source=scripts/strip_asan_notice.sh
-. "$ROOT/scripts/strip_asan_notice.sh" || exit 2
+# shellcheck source=scripts/sim_probe_lib.sh
+. "$ROOT/scripts/sim_probe_lib.sh" || exit 2
 
 CONTRACT_SEEDS=40
 CONTRACT_ROWS_MIN=27   # fewer lines than this and the reference shows too little
@@ -55,39 +55,6 @@ REFUSED_ACTS="send_invalid recv_invalid send_closed close_closed after_peer_clos
 # World and number of seeds, in pairs.
 WORLDS="1:20 2:300 4:60"
 REPLAY_SEEDS=5
-
-die() { echo "$PROBE: TOOL FAILURE: $*" >&2; exit 2; }
-red() { echo "$PROBE: FAIL: $*"; }
-
-# $1 output prefix, then a command: writes PREFIX.out, PREFIX.err and PREFIX.rc.
-capture() {
-	local to="$1"; shift
-	timeout 60 "$@" >"$to.out" 2>"$to.err" </dev/null
-	echo "$?" >"$to.rc"
-	strip_asan_notice "$to.err"
-}
-
-# $1 label, $2 reference prefix, $3 actual prefix: 0 when all three files agree.
-same_run() {
-	local part
-	for part in rc out err; do
-		cmp -s "$2.$part" "$3.$part" && continue
-		red "$1: the $part differs from the real transport: $(diff "$2.$part" "$3.$part" | head -4 | tr '\n' '|')"
-		return 1
-	done
-	return 0
-}
-
-# $1 label, $2 reference prefix, $3 simulated binary, then its arguments: 0 when
-# every seed agrees with the reference. Prints the first seed that does not.
-check_contract() {
-	local label="$1" ref="$2" bin="$3" seed; shift 3
-	for ((seed = 1; seed <= CONTRACT_SEEDS; seed++)); do
-		GOO_SIM_SEED="$seed" GOO_SIM_TRACE_DIR="$W/tr" capture "$W/sim" "$bin" "$@"
-		same_run "$label, seed $seed" "$ref" "$W/sim" || return 1
-	done
-	echo "    ok: $label: $CONTRACT_SEEDS seeds agree with the real transport"
-}
 
 # $1 world, $2 seeds, $3 binary: 0 when every seed gives the serial result. The
 # FAIL line has the count, the verdict of the first bad seed, and what its
@@ -116,21 +83,6 @@ check_world() {
 	done
 	[ "$bad" -eq 0 ] || { red "world $world: $bad of $n seeds, first $first"; return 1; }
 	echo "    ok: world $world: $n seeds give the serial result"
-}
-
-# $1 world, $2 seeds, $3 binary: 0 when each seed writes one trace, two times.
-check_replay() {
-	local world="$1" n="$2" bin="$3" seed
-	for ((seed = 1; seed <= n; seed++)); do
-		: >"$W/tr/$seed.trace"
-		: >"$W/tr2/$seed.trace"
-		GOO_SIM_SEED="$seed" GOO_SIM_TRACE_DIR="$W/tr" capture "$W/sim" "$bin" "$world"
-		GOO_SIM_SEED="$seed" GOO_SIM_TRACE_DIR="$W/tr2" capture "$W/sim" "$bin" "$world"
-		[ -s "$W/tr/$seed.trace" ] && cmp -s "$W/tr/$seed.trace" "$W/tr2/$seed.trace" && continue
-		red "world $world, seed $seed: two runs wrote different traces, or none"
-		return 1
-	done
-	echo "    ok: world $world: $n seeds replay byte for byte"
 }
 
 # $1 label, $2 file, then regular expressions: 0 when each one matches a line, in
@@ -184,9 +136,9 @@ if [ "${1:-}" = "--self-test" ]; then
 	check_world 2 3 "$W/w_wrong" >/dev/null; expect "a wrong rank is red" 1 $?
 	check_world 2 3 "$W/w_hang" >"$W/said"; expect "a hang in one seed is red" 1 $?
 	grep -q 'world 2: 1 of 3 seeds, first seed 3: exit 10, verdict=deadlock, 5 message(s) lost' "$W/said"; expect "the FAIL line has the verdict and the loss" 0 $?
-	check_replay 2 2 "$W/w_good" >/dev/null; expect "equal traces are green" 0 $?
-	check_replay 2 2 "$W/w_random" >/dev/null; expect "traces that differ are red" 1 $?
-	check_replay 2 2 "$W/w_none" >/dev/null; expect "no trace is red" 1 $?
+	check_replay stub 2 "$W/w_good" >/dev/null; expect "equal traces are green" 0 $?
+	check_replay stub 2 "$W/w_random" >/dev/null; expect "traces that differ are red" 1 $?
+	check_replay stub 2 "$W/w_none" >/dev/null; expect "no trace is red" 1 $?
 	printf 'one\ntwo\nthree\n' >"$W/lines"
 	lines_match seq "$W/lines" '^one$' '^three$' >/dev/null; expect "lines in sequence are green" 0 $?
 	lines_match seq "$W/lines" '^three$' '^one$' >/dev/null; expect "lines in another sequence are red" 1 $?
@@ -230,7 +182,7 @@ world)
 	for pair in $WORLDS; do
 		check_world "${pair%:*}" "${pair#*:}" "$W/model" || rc=1
 	done
-	check_replay 2 "$REPLAY_SEEDS" "$W/model" || rc=1
+	check_replay "world 2" "$REPLAY_SEEDS" "$W/model" 2 || rc=1
 	;;
 report)
 	lost='step [0-9]+: socket 1 closed and lost 3 messages for socket 0$'

@@ -1,0 +1,316 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+)
+
+// The rules of the files that a program can see. scripts/sim_disk_probe.sh runs this
+// program on a real disk, and then under --sim on many seeds. Each run must print the
+// same text. It starts in an empty directory. It is Go too, with the same output.
+
+// The bytes, with a dot for each zero.
+func seen(data []byte) string {
+	s := ""
+	for _, b := range data {
+		if b == 0 {
+			s = s + "."
+		} else {
+			s = s + string(rune(b))
+		}
+	}
+	return "[" + s + "]"
+}
+
+func text(err error) string {
+	if err == nil {
+		return "ok"
+	}
+	s := seen([]byte(err.Error()))
+	if err == io.EOF {
+		s = s + " (io.EOF)"
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		s = s + " (not exist)"
+	}
+	if errors.Is(err, os.ErrExist) {
+		s = s + " (exist)"
+	}
+	if errors.Is(err, os.ErrClosed) {
+		s = s + " (closed)"
+	}
+	return s
+}
+
+func show(name string) {
+	data, err := os.ReadFile(name)
+	if err != nil {
+		fmt.Println("  ", name, "cannot be read")
+		return
+	}
+	fmt.Println("  ", name, "has", len(data), "bytes:", seen(data))
+}
+
+func open(label string, name string, flag int) {
+	f, err := os.OpenFile(name, flag, 0644)
+	fmt.Println(label, text(err))
+	if err == nil {
+		f.Close()
+	}
+}
+
+func names() {
+	fmt.Println("names")
+	open("absent:", "absent", os.O_RDONLY)
+	open("absent for a write:", "absent", os.O_WRONLY)
+	open("no name:", "", os.O_RDONLY)
+	open("no name, create:", "", os.O_WRONLY|os.O_CREATE)
+	open("absent directory:", "no/file", os.O_WRONLY|os.O_CREATE)
+	open("create:", "a", os.O_WRONLY|os.O_CREATE)
+	open("create again:", "a", os.O_WRONLY|os.O_CREATE)
+	open("only a new one:", "a", os.O_WRONLY|os.O_CREATE|os.O_EXCL)
+	open("only a new one, b:", "b", os.O_WRONLY|os.O_CREATE|os.O_EXCL)
+	open("another name of a:", "./a", os.O_RDONLY)
+	open("slashes:", ".//./a", os.O_RDONLY)
+	open("a file as a directory:", "a/x", os.O_RDONLY)
+	open("a file as a directory, create:", "a/x", os.O_WRONLY|os.O_CREATE)
+	open("a file as a directory, dot:", "a/.", os.O_RDONLY)
+	open("a slash after a file:", "a/", os.O_RDONLY)
+	open("a slash after an absent file:", "absent/", os.O_RDONLY)
+	open("a slash, create:", "absent/", os.O_WRONLY|os.O_CREATE)
+	open("the directory:", ".", os.O_RDONLY)
+	open("the directory, slash:", "./", os.O_RDONLY)
+	open("the directory for a write:", ".", os.O_WRONLY)
+	open("the directory, truncate:", ".", os.O_RDONLY|os.O_TRUNC)
+	open("the directory, create:", ".", os.O_RDONLY|os.O_CREATE)
+	open("the directory, only a new one:", ".", os.O_RDONLY|os.O_CREATE|os.O_EXCL)
+	open("the root:", "/", os.O_RDONLY)
+	open("above the root:", "/../..", os.O_RDONLY)
+	_, err := os.Open("a\x00b")
+	fmt.Println("a NUL byte fails:", err != nil)
+	long := "0123456789"
+	for len(long) < 255 {
+		long = long + "x"
+	}
+	open("255 letters:", long, os.O_WRONLY|os.O_CREATE)
+	_, err = os.Open(long + "x")
+	fmt.Println("256 letters fail:", err != nil && !errors.Is(err, os.ErrNotExist))
+	path := "a"
+	for len(path) < 4095 {
+		path = "./" + path
+	}
+	open("a path of 4095 letters:", path, os.O_RDONLY)
+	_, err = os.Open("./" + path)
+	fmt.Println("a longer path fails:", err != nil && !errors.Is(err, os.ErrNotExist))
+}
+
+func reads() {
+	fmt.Println("reads")
+	fmt.Println("write a file:", text(os.WriteFile("r", []byte("0123456789"), 0644)))
+	f, _ := os.Open("r")
+	buf := make([]byte, 4)
+	n, err := f.ReadAt(buf, 0)
+	fmt.Println("at 0:", n, text(err), seen(buf[:n]))
+	n, err = f.ReadAt(buf, 6)
+	fmt.Println("the last four:", n, text(err), seen(buf[:n]))
+	n, err = f.ReadAt(buf, 8)
+	fmt.Println("over the end:", n, text(err), seen(buf[:n]))
+	n, err = f.ReadAt(buf, 10)
+	fmt.Println("at the end:", n, text(err))
+	n, err = f.ReadAt(buf, 1<<40)
+	fmt.Println("far behind the end:", n, text(err))
+	n, err = f.ReadAt(buf, -1)
+	fmt.Println("before the start:", n, text(err))
+	n, err = f.ReadAt(buf[:0], 0)
+	fmt.Println("no bytes:", n, text(err))
+	n, err = f.WriteAt(buf, 0)
+	fmt.Println("a write to a file for reads:", n, text(err))
+	n, err = f.Write(buf)
+	fmt.Println("the same with no offset:", n, text(err))
+	fmt.Println("a truncate of it:", text(f.Truncate(1)))
+	fmt.Println("a sync of it:", text(f.Sync()))
+	fmt.Println("close:", text(f.Close()))
+	fmt.Println("close again:", text(f.Close()))
+	n, err = f.ReadAt(buf, 0)
+	fmt.Println("a read after the close:", n, text(err))
+	fmt.Println("a sync after the close:", text(f.Sync()))
+	d, _ := os.Open(".")
+	n, err = d.ReadAt(buf, 0)
+	fmt.Println("a read of a directory:", n, text(err))
+	fmt.Println("a sync of a directory:", text(d.Sync()))
+	fmt.Println("a truncate of a directory:", text(d.Truncate(0)))
+	d.Close()
+	w, _ := os.OpenFile("r", os.O_WRONLY, 0)
+	n, err = w.ReadAt(buf, 0)
+	fmt.Println("a read of a file for writes:", n, text(err))
+	w.Close()
+}
+
+func writes() {
+	fmt.Println("writes")
+	f, err := os.OpenFile("w", os.O_RDWR|os.O_CREATE, 0644)
+	fmt.Println("open:", text(err))
+	n, err := f.WriteAt([]byte("end"), 5)
+	fmt.Println("behind the end:", n, text(err))
+	show("w")
+	n, err = f.WriteAt([]byte("AB"), 1)
+	fmt.Println("inside:", n, text(err))
+	n, err = f.Write([]byte("first"))
+	fmt.Println("no offset:", n, text(err))
+	n, err = f.Write([]byte("-second"))
+	fmt.Println("no offset, next:", n, text(err))
+	show("w")
+	n, err = f.WriteAt([]byte("x"), -1)
+	fmt.Println("before the start:", n, text(err))
+	n, err = f.WriteAt([]byte(""), 100)
+	fmt.Println("no bytes:", n, text(err))
+	fmt.Println("shorter:", text(f.Truncate(3)))
+	show("w")
+	fmt.Println("longer:", text(f.Truncate(6)))
+	show("w")
+	n, err = f.Write([]byte("!"))
+	fmt.Println("the position stays after a truncate:", n, text(err))
+	show("w")
+	fmt.Println("a negative size:", text(f.Truncate(-1)))
+	fmt.Println("sync:", text(f.Sync()))
+	f.Close()
+	open("truncate at the open:", "w", os.O_WRONLY|os.O_TRUNC)
+	show("w")
+	fmt.Println("write a file:", text(os.WriteFile("w", []byte("long text"), 0644)))
+	fmt.Println("write a shorter one:", text(os.WriteFile("w", []byte("short"), 0644)))
+	show("w")
+	open("a truncate with no write access:", "w", os.O_RDONLY|os.O_TRUNC)
+	show("w")
+}
+
+func appends() {
+	fmt.Println("appends")
+	flags := os.O_WRONLY | os.O_CREATE | os.O_APPEND
+	f, _ := os.OpenFile("log", flags, 0644)
+	g, _ := os.OpenFile("log", flags, 0644)
+	f.Write([]byte("one "))
+	g.Write([]byte("two "))
+	f.Write([]byte("three "))
+	show("log")
+	_, err := f.WriteAt([]byte("x"), 0)
+	fmt.Println("an offset:", text(err))
+	fmt.Println("truncate:", text(g.Truncate(4)))
+	g.Write([]byte("four"))
+	show("log")
+	f.Close()
+	g.Close()
+}
+
+func renames() {
+	fmt.Println("renames")
+	os.WriteFile("new", []byte("new text"), 0644)
+	os.WriteFile("ledger", []byte("old"), 0644)
+	old, _ := os.Open("ledger")
+	fmt.Println("over a file:", text(os.Rename("new", "ledger")))
+	show("ledger")
+	show("new")
+	buf := make([]byte, 8)
+	n, _ := old.ReadAt(buf, 0)
+	fmt.Println("the old file is still open:", seen(buf[:n]))
+	old.Close()
+	f, _ := os.OpenFile("ledger", os.O_RDWR, 0)
+	fmt.Println("an open file:", text(os.Rename("ledger", "moved")))
+	f.WriteAt([]byte("NEW"), 0)
+	f.Close()
+	show("moved")
+	fmt.Println("to its own name:", text(os.Rename("moved", "moved")))
+	fmt.Println("to another form of it:", text(os.Rename("moved", "./moved")))
+	fmt.Println("an absent file:", text(os.Rename("absent", "x")))
+	fmt.Println("an absent file to a directory:", text(os.Rename("absent", ".")))
+	fmt.Println("to a directory:", text(os.Rename("moved", ".")))
+	fmt.Println("to an absent directory:", text(os.Rename("moved", "no/x")))
+	fmt.Println("through a file:", text(os.Rename("moved", "a/x")))
+	fmt.Println("a slash after the file:", text(os.Rename("moved/", "x")))
+	fmt.Println("a slash after the new name:", text(os.Rename("moved", "x/")))
+	fmt.Println("the directory:", text(os.Rename(".", "x")))
+	fmt.Println("no name:", text(os.Rename("", "x")), "/", text(os.Rename("moved", "")))
+	show("moved")
+}
+
+// Writes five parts of 10,000 bytes with the letter of `g`, and reads each one back.
+func write_parts(f *os.File, g int, wrong chan int) {
+	bad := 0
+	part := make([]byte, 10000)
+	for i := 0; i < 5; i++ {
+		for k := range part {
+			part[k] = byte(65 + g)
+		}
+		offset := int64((i*8 + g) * 10000)
+		if n, err := f.WriteAt(part, offset); n != 10000 || err != nil {
+			bad++
+		}
+		if err := f.Sync(); err != nil {
+			bad++
+		}
+		for k := range part {
+			part[k] = 0
+		}
+		if n, err := f.ReadAt(part, offset); n != 10000 || err != nil {
+			bad++
+		}
+		for k := range part {
+			if part[k] != byte(65+g) {
+				bad++
+			}
+		}
+	}
+	wrong <- bad
+}
+
+func together() {
+	fmt.Println("together")
+	f, _ := os.OpenFile("parts", os.O_RDWR|os.O_CREATE, 0644)
+	wrong := make(chan int)
+	for g := 0; g < 8; g++ {
+		go write_parts(f, g, wrong)
+	}
+	sum := 0
+	for g := 0; g < 8; g++ {
+		sum = sum + <-wrong
+	}
+	f.Close()
+	data, err := os.ReadFile("parts")
+	fmt.Println("wrong bytes:", sum, "size:", len(data), text(err))
+}
+
+func own_file(name string, right chan int) {
+	err := os.WriteFile(name, []byte(name), 0644)
+	data, _ := os.ReadFile(name)
+	if err == nil && string(data) == name {
+		right <- 1
+	} else {
+		right <- 0
+	}
+}
+
+// More goroutines than the 256 calls that run at one time.
+func many() {
+	fmt.Println("many")
+	right := make(chan int)
+	for g := 0; g < 300; g++ {
+		go own_file(fmt.Sprintf("f%d", g), right)
+	}
+	sum := 0
+	for g := 0; g < 300; g++ {
+		sum = sum + <-right
+	}
+	fmt.Println("files that are right:", sum)
+}
+
+func main() {
+	names()
+	reads()
+	writes()
+	appends()
+	renames()
+	together()
+	many()
+	os.Stdout.Write([]byte("the end\n"))
+}

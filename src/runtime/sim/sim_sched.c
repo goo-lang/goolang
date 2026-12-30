@@ -100,6 +100,13 @@ uint32_t sim_random_below(uint32_t n) {
     return result;
 }
 
+uint64_t sim_random_ns(uint32_t exponent_min, uint32_t exponent_max) {
+    GOO_ASSERT(exponent_min <= exponent_max);
+    GOO_ASSERT(exponent_max < 32);
+    const uint32_t base_ns = 1u << (exponent_min + sim_random_below(exponent_max - exponent_min + 1));
+    return (uint64_t)base_ns + sim_random_below(base_ns);
+}
+
 /* ---- the trace ring and its writer ---- */
 
 /* The hash sees the record at the moment it is recorded, so it covers the
@@ -597,11 +604,7 @@ static bool preempt_drawn(void) {
  * uniform in [2^e, 2^(e+1)). The bound check can fail: SIM_PREEMPT_NS_MAX
  * is a literal, so an exponent raised past it trips here. */
 static uint32_t preempt_duration_ns(void) {
-    uint32_t exponent = SIM_PREEMPT_EXPONENT_MIN
-        + sim_random_below(SIM_PREEMPT_EXPONENT_MAX - SIM_PREEMPT_EXPONENT_MIN + 1);
-    GOO_ASSERT(exponent < 32);
-    uint64_t base_ns = 1ull << exponent;
-    uint64_t d_ns = base_ns + sim_random_below((uint32_t)base_ns);
+    uint64_t d_ns = sim_random_ns(SIM_PREEMPT_EXPONENT_MIN, SIM_PREEMPT_EXPONENT_MAX);
     GOO_ASSERT(d_ns >= (1ull << SIM_PREEMPT_EXPONENT_MIN));
     GOO_ASSERT(d_ns <= SIM_PREEMPT_NS_MAX);
     return (uint32_t)d_ns;

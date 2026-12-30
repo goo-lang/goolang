@@ -122,6 +122,9 @@ uint32_t  sim_block_until(enum sim_state why, const void* on, uint64_t deadline_
 void      sim_sleep_until(uint64_t wake_at_ns);
 uint64_t  sim_now_ns(void);
 uint32_t  sim_random_below(uint32_t n);          /* seeded; n > 0 */
+/* Log-uniform, from 2^exponent_min to 2^(exponent_max + 1): two draws. Short times and
+ * long ones are both common. */
+uint64_t  sim_random_ns(uint32_t exponent_min, uint32_t exponent_max);
 /* The same xorshift64* stream as sim_random_below: one draw is one step in
  * the scheduling sequence, so a seed fixes the program's randomness too. */
 uint64_t  sim_random_u64(void);

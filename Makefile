@@ -1606,10 +1606,10 @@ warning-count-probe: $(NNG_LIB)
 # goo_os_posix.o, plus the scheduler. A separate build product: the
 # production archive ($(RUNTIME_LIB)) and its object list do not change.
 # sim_far.o, a model of the network, takes the place of far_transport.o, which
-# needs NNG.
-SIM_OBJS = $(BUILDDIR)/sim/sim_sched.o $(BUILDDIR)/sim/sim_os.o $(BUILDDIR)/sim/sim_far.o $(BUILDDIR)/sim/sim_main.o
+# needs NNG. sim_disk.o, a simulated disk, takes the place of file_posix.o.
+SIM_OBJS = $(BUILDDIR)/sim/sim_sched.o $(BUILDDIR)/sim/sim_os.o $(BUILDDIR)/sim/sim_far.o $(BUILDDIR)/sim/sim_disk.o $(BUILDDIR)/sim/sim_main.o
 # qir_sim.o is the GOO_SIM_BUILD variant, so measurement draws use the seam's seeded stream.
-SIM_RUNTIME_OBJS = $(filter-out $(BUILDDIR)/runtime/goo_os_posix.o $(BUILDDIR)/runtime/far_transport.o $(BUILDDIR)/runtime/qir_sim.o,$(RUNTIME_OBJS)) $(BUILDDIR)/sim/sim_sched.o $(BUILDDIR)/sim/sim_os.o $(BUILDDIR)/sim/sim_far.o $(BUILDDIR)/sim/qir_sim.o
+SIM_RUNTIME_OBJS = $(filter-out $(BUILDDIR)/runtime/goo_os_posix.o $(BUILDDIR)/runtime/far_transport.o $(BUILDDIR)/runtime/file_posix.o $(BUILDDIR)/runtime/qir_sim.o,$(RUNTIME_OBJS)) $(BUILDDIR)/sim/sim_sched.o $(BUILDDIR)/sim/sim_os.o $(BUILDDIR)/sim/sim_far.o $(BUILDDIR)/sim/sim_disk.o $(BUILDDIR)/sim/qir_sim.o
 SIM_RUNTIME_LIB = $(BUILDDIR)/libgoo_runtime_sim.a
 $(BUILDDIR)/sim/%.o: src/runtime/sim/%.c | $(BUILDDIR)
 	@mkdir -p $(dir $@)

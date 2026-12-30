@@ -57,6 +57,14 @@ production runtime. The design is
   `//tests/probes:sim_far_world` runs `lanes.RunFar` with 1, 2 and 4 ranks
   against the serial result. The teardown of issue #621 deadlocks on 40 % of the
   seeds with 2 ranks. On real processes that was 1 run in about 6,000.
+- **Files are on a simulated disk** (`src/runtime/sim/sim_disk.c`). The disk is empty
+  at the start of each run, and no call of `os.File` reaches a file of the computer.
+  So a program cannot read a file of the host under `--sim`: it must write the file
+  first. The directories are `/`, `/tmp` and the working directory. The seed selects
+  the time of each call, and if the bytes of a read are in memory. The rules are
+  those of Linux, and `//tests/probes:sim_disk_contract` compares the two: one
+  program (`tests/sim_cli/disk_contract.goo`) gives the same output on a real disk
+  and on 40 seeds. The standard output and error are the real ones.
 - **`--fault=<list>` adds network faults** that the seed selects, for example
   `--fault=loss,late`. The names and the parser are in `include/sim_faults.h`. Each
   fault in the list occurs at 1 departure of a message in 64. `split` occurs only at
@@ -150,14 +158,17 @@ production runtime. The design is
 binary prints no `ok` or `FAIL` line of its own (the driver prints one summary
 line for all seeds). `GOO_SEED` is the seed of the quantum sampling in a
 PRODUCTION run (see above). The program's own environment (`os.Getenv`) and
-its files are input that the host decides: a replay is exact only with the
-same environment and files.
+its standard input are input that the host decides: a replay is exact only with
+the same environment and input.
 
 **Not explored, on purpose.** No data race on plain memory is explored (only
 seam calls are scheduling points). The simulated network has no faults yet: no
 message is lost, repeated or changed, except by a close, and no rank stops. It
 connects sockets of one process only. A URL is a name, so a bad address, a
-socket file that exists and a permission error do not occur. There is no QPU, no wall
+socket file that exists and a permission error do not occur. The simulated disk has no
+power cut and no write error yet. It has no permissions and no links, and a write is
+never short. The bytes of one call move in one step, so a read never sees half of a
+write that is in progress, which can occur on Linux. There is no QPU, no wall
 time and no speed claim. The Qiskit comparison is absent: not measured, needs
 the owner's approval to install Qiskit.
 

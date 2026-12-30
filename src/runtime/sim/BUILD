@@ -62,6 +62,23 @@ goo_cc_library(
     ],
 )
 
+# The files of a program: a simulated disk in place of //src/runtime:file_posix.
+goo_cc_library(
+    name = "sim_disk",
+    srcs = ["sim_disk.c"],
+    copts = RUNTIME_COPTS,
+    visibility = [
+        "//src/runtime:__pkg__",
+        "//tests/sim:__pkg__",
+    ],
+    deps = [
+        ":sim_sched",
+        "//include:goo_file_h",
+        "//include:goo_os_h",
+        "//src/runtime:file_wait",
+    ],
+)
+
 # main of every simulated program. Its own main runs the program under test as
 # coroutine 0; the program's main is renamed with -Dmain=goo_sim_program_main.
 goo_cc_library(
@@ -83,4 +100,4 @@ filegroup(
     visibility = ["//tests/probes:__pkg__"],
 )
 
-exports_files(["sim.h", "sim_sched.c", "sim_os.c", "sim_far.c", "sim_main.c"])
+exports_files(["sim.h", "sim_sched.c", "sim_os.c", "sim_far.c", "sim_disk.c", "sim_main.c"])

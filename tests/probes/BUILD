@@ -6118,6 +6118,7 @@ goo_script_probe(
     # notsan: the reference program links the NNG objects, as stencil_parallel_probe.
     tags = ["notsan"],
     data = [
+        "//:scripts/sim_probe_lib.sh",
         "//:scripts/strip_asan_notice.sh",
         "//goostd:files",
         "//src/runtime:goo_runtime_sim_archive",
@@ -6135,6 +6136,7 @@ goo_script_probe(
     script = "//:scripts/sim_far_probe.sh",
     args = ["world"],
     data = [
+        "//:scripts/sim_probe_lib.sh",
         "//:scripts/strip_asan_notice.sh",
         "//goostd:files",
         "//src/runtime:goo_runtime_sim_archive",
@@ -6150,6 +6152,7 @@ goo_script_probe(
     script = "//:scripts/sim_far_probe.sh",
     args = ["report"],
     data = [
+        "//:scripts/sim_probe_lib.sh",
         "//:scripts/strip_asan_notice.sh",
         "//src/runtime:goo_runtime_sim_archive",
         "//tests/sim_cli:fixtures",
@@ -6162,7 +6165,10 @@ goo_script_probe(
     size = "small",
     script = "//:scripts/sim_far_probe.sh",
     args = ["--self-test"],
-    data = ["//:scripts/strip_asan_notice.sh"],
+    data = [
+        "//:scripts/sim_probe_lib.sh",
+        "//:scripts/strip_asan_notice.sh",
+    ],
     needs_compiler = False,
 )
 
@@ -6173,6 +6179,45 @@ test_suite(
         ":sim_far_report",
         ":sim_far_selftest",
         ":sim_far_world",
+    ],
+)
+
+# The files of a program under --sim. The contract compares the simulated disk with the
+# real one, so it also builds a program for the real disk. The control of the gate lets a
+# new part of a file keep old bytes.
+goo_script_probe(
+    name = "sim_disk_contract",
+    size = "small",
+    script = "//:scripts/sim_disk_probe.sh",
+    # notsan: the reference program links the NNG objects, as sim_far_contract.
+    tags = ["notsan"],
+    data = [
+        "//:scripts/sim_probe_lib.sh",
+        "//:scripts/strip_asan_notice.sh",
+        "//goostd:files",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/sim_cli:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "sim_disk_selftest",
+    size = "small",
+    script = "//:scripts/sim_disk_probe.sh",
+    args = ["--self-test"],
+    data = [
+        "//:scripts/sim_probe_lib.sh",
+        "//:scripts/strip_asan_notice.sh",
+    ],
+    needs_compiler = False,
+)
+
+test_suite(
+    name = "sim_disk_probe",
+    tests = [
+        ":sim_disk_contract",
+        ":sim_disk_selftest",
     ],
 )
 

@@ -40,6 +40,7 @@ that name no directory are in `tests/sim/`.
 | `src/runtime/sim/sim_sched.c` | coroutines, the seeded pick, the virtual clock, seeded preemption, the trace ring |
 | `src/runtime/sim/sim_os.c` | the seam (`goo_os.h`) over the simulator, plus the invariant checks |
 | `src/runtime/sim/sim_far.c` | the simulated network: package `far` (`goo_far_*`) in place of `far_transport.c` |
+| `src/runtime/sim/sim_disk.c` | the simulated disk: the files of a program (`include/goo_file.h`) in place of `file_posix.c` |
 | `src/runtime/sim/sim_main.c` | process entry: reads the environment, runs the program's `main` as coroutine 0 |
 | `sim_sched_test.c` | scheduler tests T1-T18 (`bazel test //tests/sim:sim_sched_test`) |
 | `sim_entry_test.c`, `sim_entry_test.sh` | process-entry facts and the 17 violation cases (`bazel test //tests/sim:sim_entry_test`) |
@@ -269,6 +270,30 @@ The `limit-mutexes` case makes 16,385 mutexes in about 3 ms; the
   `wait_cond`), the wakes (`wake_one`), and `preempt`, which names the
   descheduled coroutine and its duration. A wake is a record of its own,
   so two records can share a step.
+
+## The simulated disk (`sim_disk.c`)
+
+`os.File` calls `goo_file_*` (`include/goo_file.h`). In production
+`src/runtime/file_posix.c` implements them with system calls. Here a file is a
+block of memory, and the disk is empty at the start of a run.
+
+A call takes a log-uniform time: 2^10 to 2^14 ns for memory and names, 2^14 to
+2^18 ns for a read of the disk, 2^16 to 2^22 ns for `Sync`. A read of up to 64 KiB
+draws one of three cases, as `RWF_NOWAIT` gives them in production: no byte is in
+memory, only the first pages are, or all are.
+
+The limits are 256 MiB for all files together (`limit-disk-bytes`) and 4,096 files
+(`limit-disk-files`). The 1,025th open file is no limit of the simulator: it gives
+the error `too many open files`, as `ulimit -n` does.
+
+| Record | `a` | `b` |
+|---|---|---|
+| `disk_open` | the number of the open file, or the error | the flags |
+| `disk_cached`, `disk_read` | the file on the disk | the number of bytes, or the error |
+| `disk_write` | the file on the disk | the offset |
+| `disk_trunc` | the file on the disk | the new size |
+| `disk_sync` | the file on the disk | 0 |
+| `disk_rename` | the error, or 0 | 0 |
 
 ## The simulated network (`sim_far.c`)
 
