@@ -8,6 +8,10 @@
 
 #include "codegen.h"
 #include "init_functions.h"
+#include "src/codegen/function_frame.h"
+#include "src/codegen/nullable.h"
+#include "src/codegen/symbols.h"
+#include "src/codegen/values.h"
 #include "xalloc.h"
 
 #include <stdbool.h>
@@ -57,17 +61,6 @@ void codegen_defer_global_init(CodeGenerator* codegen, const TypeChecker* checke
     codegen->deferred_global_init_count++;
 }
 
-// A symbol contains only the short name of its package. So two packages with one short
-// name share their symbols, as do two spellings of one import path ("p" and "./p"), and
-// the start code of the second would be lost with no message.
-static int refuse_shared_name(CodeGenerator* codegen, const TypeChecker* checker, Position pos) {
-    codegen_error(codegen, pos,
-                  "two import paths give a package with the name '%s', and it has code that "
-                  "runs before main; use one path for a package, and one name for each package",
-                  checker->current_package->name);
-    return 0;
-}
-
 static void note_hidden_start(CodeGenerator* codegen, Position pos) {
     if (codegen->has_hidden_start) { return; }
     codegen->has_hidden_start = true;
@@ -82,15 +75,12 @@ static int collect_init_function(CodeGenerator* codegen, TypeChecker* checker,
                       "start code");
         return 0;
     }
-    char* symbol = codegen_package_symbol_name(checker, func->name);
+    char* symbol = codegen_symbol_name(codegen, checker, func->name);
     LLVMValueRef function = LLVMGetNamedFunction(codegen->module, symbol ? symbol : func->name);
     free(symbol);
     if (!function) {
         codegen_error(codegen, func->base.pos, "Internal error: '%s' has no prototype", func->name);
         return 0;
-    }
-    if (LLVMCountBasicBlocks(function) != 0U) {
-        return refuse_shared_name(codegen, checker, func->base.pos);
     }
     codegen->init_functions = xrealloc(codegen->init_functions,
                                        (codegen->init_function_count + 1U) * sizeof(InitFunction));
@@ -222,14 +212,9 @@ int codegen_finish_package_start(CodeGenerator* codegen, TypeChecker* checker, L
     const Position pos = has_vars ? codegen->deferred_global_inits[0].pos
                                   : codegen->init_functions[0].pos;
     note_hidden_start(codegen, pos);
-    int ok;
-    if (LLVMGetNamedFunction(codegen->module, symbol)) {
-        ok = refuse_shared_name(codegen, checker, pos);
-    } else {
-        *start = add_start_function(codegen, symbol);
-        LLVMSetLinkage(*start, LLVMInternalLinkage);
-        ok = fill_start_function(codegen, checker, *start, symbol);
-    }
+    *start = add_start_function(codegen, symbol);
+    LLVMSetLinkage(*start, LLVMInternalLinkage);
+    const int ok = fill_start_function(codegen, checker, *start, symbol);
     free(symbol);
     return ok;
 }

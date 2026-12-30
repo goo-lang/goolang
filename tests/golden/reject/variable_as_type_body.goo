@@ -1,0 +1,14 @@
+package main
+
+import "fmt"
+
+type size int
+
+// The signature reads `size` as the type. The body reads it as the parameter.
+func f(size int, n size) int {
+	// Go: size is not a type
+	var x size = 2
+	return size + int(x) + int(n)
+}
+
+func main() { fmt.Println(f(1, 2)) }

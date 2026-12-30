@@ -264,17 +264,23 @@ static bool is_assign_op(TokenType op) {
         case TOKEN_XOR_ASSIGN:
         case TOKEN_LSHIFT_ASSIGN:
         case TOKEN_RSHIFT_ASSIGN:
+        case TOKEN_AND_NOT_ASSIGN:
             return true;
         default:
             return false;
     }
 }
 
-// Mark every SUBSCRIPT inside an assignment target. See sink #2b below for
-// why. Recursive so that `m[a][b] = v` marks both `a` and `b`, and so that a
-// subscript buried under a field selector (`obj.field[k] = v`) is still seen.
+// Mark what the PARTS of an assignment target keep: every subscript, and what a
+// call keeps. See sink #2b below for why. Recursive so that `m[a][b] = v` marks
+// both `a` and `b`, and so that a subscript buried under a field selector
+// (`obj.field[k] = v`) is still seen.
 //
-// Deliberately marks only the INDEX, never the base. `m[k] = v` stores into m,
+// A CALL IN THE TARGET RUNS. `*hold(p) = v` and `*p.num() = v` can keep p as any
+// other call can, so the call goes to the ordinary walk for its sinks (rows 78 and
+// 79). Its result is a place that this statement writes to, and is not stored.
+//
+// Deliberately marks only the INDEX, never a variable that is the base. `m[k] = v` stores into m,
 // which says nothing about whether m itself outlives the boundary — that is
 // decided by how m is used elsewhere. Marking the base would over-mark every
 // container assignment and cost most of the analysis's precision.
@@ -292,7 +298,7 @@ static bool map_copies_key(const ASTNode* container) {
     return key && key->kind == TYPE_STRING;
 }
 
-static void mark_lvalue_subscripts(EscapeCtx* ctx, ASTNode* lhs) {
+static void mark_lvalue_parts(EscapeCtx* ctx, ASTNode* lhs) {
     if (!lhs) return;
     switch (lhs->type) {
         case AST_INDEX_EXPR: {
@@ -302,17 +308,22 @@ static void mark_lvalue_subscripts(EscapeCtx* ctx, ASTNode* lhs) {
                 escape_mark(ctx, &idx, ESCAPE_REASON_SUBSCRIPT_STORE);
             }
             escape_taint_free(&idx);
-            mark_lvalue_subscripts(ctx, ie->expr);
+            mark_lvalue_parts(ctx, ie->expr);
             break;
         }
         case AST_SELECTOR_EXPR:
-            mark_lvalue_subscripts(ctx, ((SelectorExprNode*)lhs)->expr);
+            mark_lvalue_parts(ctx, ((SelectorExprNode*)lhs)->expr);
             break;
         case AST_UNARY_EXPR:
-            mark_lvalue_subscripts(ctx, ((UnaryExprNode*)lhs)->operand);
+            mark_lvalue_parts(ctx, ((UnaryExprNode*)lhs)->operand);
             break;
-        default:
+        case AST_IDENTIFIER:
             break;
+        default: {
+            TaintSet place = escape_expr_taint(ctx, lhs);
+            escape_taint_free(&place);
+            break;
+        }
     }
 }
 
@@ -462,7 +473,7 @@ static void assign_to_lvalue(EscapeCtx* ctx, ASTNode* lhs, const TaintSet* rhs_t
     //
     // The slice equivalent (row 16) needs no arm of its own, because
     // `append(parts, k)` is an ordinary call and the call sink covers it.
-    mark_lvalue_subscripts(ctx, lhs);
+    mark_lvalue_parts(ctx, lhs);
 }
 
 
@@ -558,9 +569,11 @@ static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
                                                   &callee_escapes, &callee_count,
                                                   &callee_return_escapes);
     // 7a' non-retaining whitelist: only for calls that do NOT resolve to a user
-    // function (callee == NULL) — a user body, even one shadowing a builtin
-    // name, is analysed by its real summary above.
-    bool whitelisted = !callee && !callee_is_local
+    // function. The summary above describes a function of this file. A function
+    // of another file has none, so `len(&t)` with a user `len` there must take
+    // the opaque arm and not the rule of the builtin.
+    const bool callee_is_user = callee || callee_is_local || call->callee_is_declared;
+    bool whitelisted = !callee_is_user
                        && !selector_base_is_local(ctx, call->function)
                        && goo_callee_is_non_retaining(call->function);
 
@@ -582,7 +595,7 @@ static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
     //
     // Guarded the same way the whitelist is: a user function named `append`, or a
     // local shadowing the name, must not collect this rule.
-    bool is_append = !callee && !whitelisted && !callee_is_local && callee_name
+    bool is_append = !callee_is_user && !whitelisted && callee_name
                      && strcmp(callee_name, "append") == 0
                      && !selector_base_is_local(ctx, call->function);
 
@@ -788,6 +801,25 @@ TaintSet escape_expr_taint(EscapeCtx* ctx, ASTNode* expr) {
     return t;
 }
 
+// `x.m` as a value, not called here: may a call of it keep x, or a pointer in x?
+//
+// x can be a VALUE and still lead to a longer-lived object. In `q := &p.f;
+// g := q.in.reg` it is in the object of p (row 81), and in `h := H{p: p};
+// g := h.keep` it is a copy that holds p (row 82).
+//
+// For a value, ask for a proof that the method keeps nothing. The slot of a value
+// needs that precision, because codegen moves a marked receiver to the heap, where
+// nothing frees it (escape_prepass.c, escape_note_receiver).
+static bool method_value_may_keep_base(const EscapeCtx* ctx, const SelectorExprNode* sel) {
+    const Type* base = sel->expr ? sel->expr->node_type : NULL;
+    // A func-typed FIELD read through a pointer is marked too, which only
+    // over-approximates.
+    if (base && base->kind == TYPE_POINTER) { return true; }
+    if (type_struct_has_field(base, sel->selector)) { return false; }
+    return !ctx->hooks->method_drops_receiver ||
+           !ctx->hooks->method_drops_receiver(ctx, sel->method_decl);
+}
+
 static TaintSet expr_taint_untyped(EscapeCtx* ctx, ASTNode* expr) {
     size_t n = ctx->slot_count;
     if (!expr) return escape_taint_new(n);
@@ -859,7 +891,7 @@ static TaintSet expr_taint_untyped(EscapeCtx* ctx, ASTNode* expr) {
             // unrecognised node still hits the default arm. Only the RESULT
             // drops the index's bits.
             //
-            // A KEY USED IN A **WRITE** IS UNAFFECTED. mark_lvalue_subscripts
+            // A KEY USED IN A **WRITE** IS UNAFFECTED. mark_lvalue_parts
             // handles it from the lvalue side, and `m[k] = k` still marks k
             // through the stored value.
             IndexExprNode* ie = (IndexExprNode*)expr;
@@ -893,13 +925,9 @@ static TaintSet expr_taint_untyped(EscapeCtx* ctx, ASTNode* expr) {
             // that runs it later is through a local (`g()`), which call_taint
             // never examines (row 29). Mark the base here, as call_taint marks
             // the callee of `p.reg()`: rows 62-63, where t's stack slot
-            // dangled once reg stored its receiver. A func-typed FIELD read
-            // through a pointer is marked too, which only over-approximates.
-            // A value base needs nothing here: codegen's pre-pass decides it
-            // from param_escape (function_codegen.c, escape_note_receiver).
+            // dangled once reg stored its receiver.
             const Type* vt = expr->node_type;
-            const Type* bt = sel->expr ? sel->expr->node_type : NULL;
-            if (vt && vt->kind == TYPE_FUNCTION && bt && bt->kind == TYPE_POINTER) {
+            if (vt && vt->kind == TYPE_FUNCTION && method_value_may_keep_base(ctx, sel)) {
                 escape_mark(ctx, &t, ESCAPE_REASON_CALLEE_VALUE);
             }
             return t;

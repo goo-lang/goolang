@@ -14,7 +14,6 @@ repro-build-probe
 stdlib-api-ratchet-selftest
 stdlib-coverage-drift
 symlink-escape-lint
-v2-bootstrap-pilot
 verify-core-split-probe
 warning-count-probe
 yield-stress

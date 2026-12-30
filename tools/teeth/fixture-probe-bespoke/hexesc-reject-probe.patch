@@ -1,16 +1,17 @@
 diff --git a/src/lexer/lexer.c b/src/lexer/lexer.c
-index 5cbaf653..9efe747e 100644
+index 2a8d69e1..4a115554 100644
 --- a/src/lexer/lexer.c
 +++ b/src/lexer/lexer.c
-@@ -760,6 +760,11 @@ Token* lexer_next_token(Lexer* lexer) {
-                 if (string_literal) {
-                     token = token_new(TOKEN_STRING, string_literal, length, current_pos);
-                     free(string_literal);
-+                } else if (lexer->literal_error) {
-+                    /* RED CONTROL of hexesc-reject-probe: a string with a
-+                     * malformed escape is no longer an error. The lexer
-+                     * silently gives the program an empty string. */
-+                    token = token_new(TOKEN_STRING, "", 0, current_pos);
-                 } else {
-                     const char* why = lexer->literal_error ? lexer->literal_error
-                                                            : "unterminated string";
+@@ -557,6 +557,12 @@ static Token* lexer_operator_token(Lexer* lexer, const LexerOperator* op, Positi
+ static Token* lexer_string_token(Lexer* lexer, Position pos) {
+     size_t length;
+     char* text = lexer_read_string(lexer, &length);
++    if (!text && lexer->literal_error) {
++        /* RED CONTROL of hexesc-reject-probe: a string with a
++         * malformed escape is no longer an error. The lexer
++         * silently gives the program an empty string. */
++        return token_new(TOKEN_STRING, "", 0, pos);
++    }
+     if (!text) {
+         const char* why = lexer->literal_error ? lexer->literal_error
+                                                : "unterminated string";

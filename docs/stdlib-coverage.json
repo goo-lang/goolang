@@ -4,22 +4,37 @@
   "api_coverage": {
     "note": "symbols a golden fixture or goostd test calls, per scripts/check_stdlib_coverage.sh (gate T-4)",
     "linux_amd64": {
-      "covered": 166,
+      "covered": 198,
       "total": 8433
     },
     "application": {
-      "covered": 166,
+      "covered": 198,
       "total": 3516
     }
   },
   "overall": {
-    "supported_symbols": 142,
+    "supported_symbols": 171,
     "total_symbols": 8433,
-    "pct": 1.68,
-    "packages_touched": 17,
+    "pct": 2.03,
+    "packages_touched": 18,
     "packages_total": 177
   },
   "packages": [
+    {
+      "package": "container/heap",
+      "status": "complete",
+      "supported": 6,
+      "total": 6,
+      "pct": 100.0,
+      "symbols": [
+        "Fix",
+        "Init",
+        "Interface",
+        "Pop",
+        "Push",
+        "Remove"
+      ]
+    },
     {
       "package": "container/list",
       "status": "complete",
@@ -215,6 +230,43 @@
       ]
     },
     {
+      "package": "math",
+      "status": "partial",
+      "supported": 28,
+      "total": 97,
+      "pct": 28.9,
+      "symbols": [
+        "Abs",
+        "Ceil",
+        "Copysign",
+        "Dim",
+        "FMA",
+        "Floor",
+        "Frexp",
+        "Ilogb",
+        "Inf",
+        "IsInf",
+        "IsNaN",
+        "Ldexp",
+        "Logb",
+        "Max",
+        "Min",
+        "Mod",
+        "Modf",
+        "NaN",
+        "Nextafter",
+        "Nextafter32",
+        "Pow",
+        "Pow10",
+        "Remainder",
+        "Round",
+        "RoundToEven",
+        "Signbit",
+        "Sqrt",
+        "Trunc"
+      ]
+    },
+    {
       "package": "errors",
       "status": "partial",
       "supported": 2,
@@ -266,20 +318,6 @@
         "Printf",
         "Println",
         "Sprintf"
-      ]
-    },
-    {
-      "package": "math",
-      "status": "partial",
-      "supported": 5,
-      "total": 97,
-      "pct": 5.2,
-      "symbols": [
-        "Abs",
-        "Max",
-        "Min",
-        "Pow",
-        "Sqrt"
       ]
     },
     {

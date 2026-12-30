@@ -236,6 +236,41 @@ extra_checks() {
     fi
     rm -rf "$deep_tmp"
 
+    # The direction of a channel: three types with one element are three entries of the
+    # type table. A channel with both directions has no "direction" field.
+    chan_tmp=$(mktemp -d)
+    printf 'package main\n\nfunc main() {\n\tboth := make(chan int)\n\tvar send chan<- int = both\n\tvar receive <-chan int = both\n\t_, _ = send, receive\n}\n' > "$chan_tmp/chan.goo"
+    chan_want='None CHANNEL_RECEIVE_ONLY CHANNEL_SEND_ONLY'
+    for chan_flag in --emit-ast-json --emit-program; do
+        if ! "$GOO" "$chan_flag" -o /dev/null "$chan_tmp/chan.goo" > "$chan_tmp/out" 2> "$chan_tmp/err"; then
+            echo "  FAIL  channel directions ($chan_flag: dump failed)"; sed 's/^/        /' "$chan_tmp/err" | head -3; ok=0
+            continue
+        fi
+        chan_got=$(python3 -c '
+import json, sys
+
+def walk(value):
+    if isinstance(value, dict):
+        if value.get("kind") in ("CHANNEL", "CHAN_TYPE"):
+            yield str(value.get("direction"))
+        value = list(value.values())
+    if isinstance(value, list):
+        for item in value:
+            yield from walk(item)
+
+with open(sys.argv[1]) as f:
+    dump = json.load(f)
+part = dump["types"] if sys.argv[2] == "--emit-program" else dump
+print(*sorted(walk(part), key=lambda d: (d != "None", d)))
+' "$chan_tmp/out" "$chan_flag")
+        if [ "$chan_got" = "$chan_want" ]; then
+            echo "  $chan_flag: each channel direction is in the dump"
+        else
+            echo "  FAIL  channel directions ($chan_flag: got '$chan_got', want '$chan_want')"; ok=0
+        fi
+    done
+    rm -rf "$chan_tmp"
+
     [ $ok = 1 ]
 }
 

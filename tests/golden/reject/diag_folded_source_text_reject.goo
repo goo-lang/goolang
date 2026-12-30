@@ -8,14 +8,14 @@
 // value in variable declaration (overflows)`.
 //
 // The unfolded AST is available at the diagnostic site (`top` in
-// adapt_untyped_int_operand, expression_checker.c) — it is the node the fold
+// untyped_const_adapt_int, expression_checker.c) — it is the node the fold
 // ran ON — so the expression is rendered back to text the way Go's own
 // diagnostics do, with a printer over the AST rather than by slicing the
 // source buffer.
 //
 // The substring `overflows int8` is deliberately preserved so the many
 // sibling sidecars that match on `overflows` keep working, and the
-// single-literal path (`var x int8 = 200`, check_literal_range) is
+// single-literal path (`var x int8 = 200`, const_range_check_literal) is
 // deliberately NOT changed: there the rendered text and the folded value
 // are the same string, so naming both would only add noise.
 //

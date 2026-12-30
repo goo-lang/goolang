@@ -1,0 +1,106 @@
+package main
+
+import "fmt"
+
+// Each goroutine reads a field of p after the function that made p ends. The plan
+// says RELEASE_OK, and codegen still releases nothing, because an address in the
+// object can live on (codegen_object_address_lives_on). A change that adds the
+// release must also give each goroutine a reference to the whole object, and
+// `&p.v` is not the start of it.
+
+type obj struct {
+	pad int
+	v   int
+}
+
+type box struct {
+	n int
+	q *int
+}
+
+var start = make(chan int, 16)
+var done = make(chan int, 16)
+
+func read(q *int) {
+	<-start
+	done <- *q
+}
+
+func readBox(b box) {
+	<-start
+	done <- *b.q
+}
+
+func readBoth(q *int, r *int) {
+	<-start
+	done <- *q + *r
+}
+
+func direct() {
+	p := &obj{pad: 1, v: 7}
+	go read(&p.v)
+}
+
+func named() {
+	p := &obj{pad: 1, v: 7}
+	q := &p.v
+	go read(q)
+}
+
+func boxed() {
+	p := &obj{pad: 1, v: 7}
+	go readBox(box{n: 1, q: &p.v})
+}
+
+func both() {
+	p := &obj{pad: 1, v: 7}
+	go readBoth(&p.v, &p.pad)
+}
+
+func rebound() {
+	p := &obj{pad: 1, v: 7}
+	go read(&p.v)
+	p = &obj{pad: 2, v: 90}
+}
+
+func loop() {
+	for i := 0; i < 3; i++ {
+		p := &obj{pad: 1, v: i}
+		go read(&p.v)
+	}
+}
+
+// Takes the memory of an object that was released too early.
+func churn() int {
+	sum := 0
+	for i := 0; i < 50; i++ {
+		p := &obj{pad: 80, v: 90}
+		sum = sum + p.pad
+	}
+	return sum
+}
+
+func finish(n int) int {
+	churn()
+	sum := 0
+	for i := 0; i < n; i++ {
+		start <- 1
+		sum = sum + <-done
+	}
+	return sum
+}
+
+func main() {
+	direct()
+	fmt.Println("direct", finish(1))
+	named()
+	fmt.Println("named", finish(1))
+	boxed()
+	fmt.Println("boxed", finish(1))
+	both()
+	fmt.Println("both", finish(1))
+	rebound()
+	fmt.Println("rebound", finish(1))
+	loop()
+	fmt.Println("loop", finish(3))
+}

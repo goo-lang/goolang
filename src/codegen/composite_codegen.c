@@ -2,6 +2,17 @@
 #include "value_scope.h"
 #include "goo_assert.h"
 #include "runtime.h"   // GOO_RC_IMMORTAL / GOO_OBJ_HEADER_SIZE, for the headered slice backing
+#include "src/codegen/alloc.h"
+#include "src/codegen/coerce.h"
+#include "src/codegen/function_values.h"
+#include "src/codegen/interfaces.h"
+#include "src/codegen/local_slots.h"
+#include "src/codegen/map_slots.h"
+#include "src/codegen/nil_check.h"
+#include "src/codegen/nullable.h"
+#include "src/codegen/symbols.h"
+#include "src/codegen/values.h"
+#include "src/types/const_fold.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -21,7 +32,7 @@
 // (non-LTO'd) archive, so no attribute set on the always-executed call
 // could tell LLVM's O2 pipeline the common case was branch-free; this
 // shape makes the branch visible to the Goo module's own optimizer, and
-// the callee attributes (noreturn/cold/nounwind, runtime_integration.c)
+// the callee attributes (noreturn/cold/nounwind, runtime_functions.def)
 // mark the rare edge as unlikely and side-effect-terminal.
 //
 // Splits the current block: the builder is left positioned in the new
@@ -31,7 +42,7 @@ void codegen_emit_bounds_check(CodeGenerator* codegen, LLVMValueRef index,
                                LLVMValueRef length, ASTNode* expr) {
     LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_bounds_fail");
     // Known footgun (arc-17 review): if goo_bounds_fail was never declared,
-    // indexing is silently UNGUARDED. codegen_declare_runtime_functions
+    // indexing is silently UNGUARDED. runtime_functions_declare
     // always declares it today; anyone changing that wiring must not rely
     // on this best-effort return.
     if (!fn) return;  // no symbol: index unguarded (best-effort)
@@ -62,60 +73,6 @@ void codegen_emit_bounds_check(CodeGenerator* codegen, LLVMValueRef index,
     LLVMBuildUnreachable(codegen->builder);
 
     LLVMPositionBuilderAtEnd(codegen->builder, cont_bb);
-}
-
-// ADR 0001: emit an INLINE `ptr == null` compare + conditional branch to a
-// cold fail block calling the noreturn goo_nil_deref_fail(file, line) —
-// the exact bounds-check shape above, applied to nil. Sites: unary *p
-// read/write, struct-field access through a pointer (read + lvalue paths —
-// which also covers a nil RECEIVER whose method touches fields, since that
-// panic happens at the field selector inside the method body, Go-parity),
-// interface dispatch (vtable null), and error(nil).Error(). The cond
-// variant exists because two sites (interface vtable, error handle) start
-// from an extracted value or an existing i1 rather than a raw pointer.
-//
-// Splits the current block; the builder is left in the continue block.
-// Position-taking core. Split out for the interface-embedding thunk
-// (interface_codegen.c's build_thunk), which must nil-check the embedded
-// interface field but synthesizes a function body and so has no ASTNode to
-// carry a position — only the Position it was handed. Copying the check
-// there instead would have made a fourth emission site of a
-// deliberately-single-owner helper.
-void codegen_emit_nil_check_cond_pos(CodeGenerator* codegen, LLVMValueRef is_nil,
-                                     Position pos) {
-    LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_nil_deref_fail");
-    // Same known footgun as bounds: no symbol -> unguarded (best-effort).
-    // codegen_declare_runtime_functions always declares it.
-    if (!fn) return;
-
-    LLVMValueRef cur_fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(codegen->builder));
-    LLVMBasicBlockRef fail_bb = LLVMAppendBasicBlockInContext(codegen->context, cur_fn, "nil_fail");
-    LLVMBasicBlockRef cont_bb = LLVMAppendBasicBlockInContext(codegen->context, cur_fn, "nil_ok");
-    LLVMBuildCondBr(codegen->builder, is_nil, fail_bb, cont_bb);
-
-    LLVMPositionBuilderAtEnd(codegen->builder, fail_bb);
-    LLVMValueRef file = LLVMBuildGlobalStringPtr(codegen->builder,
-        pos.filename ? pos.filename : "<input>", "nil_file");
-    LLVMValueRef line = LLVMConstInt(LLVMInt32TypeInContext(codegen->context),
-                                     (unsigned long long)pos.line, 0);
-    LLVMValueRef args[2] = { file, line };
-    LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn, args, 2, "");
-    LLVMBuildUnreachable(codegen->builder);
-
-    LLVMPositionBuilderAtEnd(codegen->builder, cont_bb);
-}
-
-void codegen_emit_nil_check_cond(CodeGenerator* codegen, LLVMValueRef is_nil,
-                                 ASTNode* expr) {
-    codegen_emit_nil_check_cond_pos(codegen, is_nil, expr->pos);
-}
-
-void codegen_emit_nil_check(CodeGenerator* codegen, LLVMValueRef ptr,
-                            ASTNode* expr) {
-    if (!ptr) return;
-    LLVMValueRef is_nil = LLVMBuildICmp(codegen->builder, LLVMIntEQ, ptr,
-                                        LLVMConstNull(LLVMTypeOf(ptr)), "nil_cond");
-    codegen_emit_nil_check_cond(codegen, is_nil, expr);
 }
 
 // Widen an integer index to a 64-bit offset with the correct signedness. Go
@@ -761,46 +718,17 @@ ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* c
     // Package value-members (math.Pi, later os.Args): the base is a bare
     // package identifier, which has no value to generate — intercept
     // before the general base-expression path.
-    if (selector->expr && selector->expr->type == AST_IDENTIFIER) {
-        IdentifierNode* pkg = (IdentifierNode*)selector->expr;
-        // Task B (alias imports): canonical dispatch key, matching the
-        // call-dispatch chain in call_codegen.c — see that site's comment.
-        const char* dispatch_pkg = type_checker_pkg_dispatch_name(checker, pkg->name);
+    if (selector->package_path) {
+        const char* dispatch_pkg = selector->package_path;
         // Arc 12 (p) rider: the GENERAL exports-backed const leg runs
-        // FIRST — the shim intercepts below match on the bare name
-        // string, so a USER source package that happens to be named
-        // `math` otherwise gets the hardcoded ConstReal pi emitted into
-        // whatever type the checker resolved from its REAL export (a
-        // silent checker/codegen divergence; found by the arc-12 review's
-        // shadowing probes). Genuine shim packages carry no folded
-        // integer exports (empty or type-only exports scopes), so this
-        // leg no-ops for them and the intercepts behave as before.
-        {
-            Variable* exp = goo_lookup_pkg_const(checker, expr);
-            if (exp && exp->has_const_int_value && exp->type &&
-                type_is_integer(exp->type)) {
-                LLVMTypeRef lt = codegen_type_to_llvm(codegen, exp->type);
-                if (lt) {
-                    LLVMValueRef v = LLVMConstInt(
-                        lt, (unsigned long long)exp->const_int_value,
-                        type_is_signed(exp->type));
-                    return value_info_new(NULL, v, exp->type);
-                }
-            }
-            // A string const of a package has no global in this module, so
-            // emit its bytes here, as the integer leg emits its value.
-            if (exp && exp->has_const_string_value && exp->type) {
-                LLVMValueRef v = codegen_const_string_value(
-                    codegen, exp->const_string_value, exp->const_string_len);
-                return value_info_new(NULL, v, exp->type);
-            }
+        // FIRST. No code is generated for a genuine shim package, so its
+        // exports have no emitted constant, and the intercepts behave as before.
+        const Variable* exported = goo_lookup_pkg_const(checker, expr);
+        if (exported && exported->emitted_constant) {
+            return value_info_new(NULL, exported->emitted_constant, exported->type);
         }
         double math_value = 0.0;
-        // A local, parameter or field named `math` has a value type here. Only
-        // a base that the checker typed as a package may read the math table.
-        const bool base_is_package = pkg->base.node_type == NULL ||
-                                     pkg->base.node_type->kind == TYPE_PACKAGE;
-        if (base_is_package && strcmp(dispatch_pkg, "math") == 0 &&
+        if (strcmp(dispatch_pkg, "math") == 0 &&
             goo_math_const(selector->selector, &math_value)) {
             LLVMValueRef pi = LLVMConstReal(LLVMDoubleTypeInContext(codegen->context),
                                             math_value);
@@ -950,7 +878,7 @@ ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* c
             : NULL;
         if (mvar && mvar->type && mvar->type->kind == TYPE_FUNCTION) {
             // P4.3: package-owned receiver methods are DEFINED under a
-            // goo_pkg__<pkg>__ prefixed symbol (function_codegen.c). Pass
+            // goo_pkg__<path>__ prefixed symbol (function_codegen.c). Pass
             // that prefixed name — not the bare one — into
             // codegen_generate_method_value: it both looks up the
             // DEFINITION under this name (LLVMGetNamedFunction) and derives
@@ -963,7 +891,7 @@ ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* c
             char* pkg_emit_name = NULL;
             Package* owner_pkg = type_receiver_owner_package(lookup_type);
             if (owner_pkg) {
-                pkg_emit_name = codegen_pkg_mangled_symbol(owner_pkg->name, mangled);
+                pkg_emit_name = codegen_pkg_mangled_symbol(owner_pkg->import_path, mangled);
                 if (!pkg_emit_name) {
                     // Review-fix (CRITICAL hardening): never degrade a
                     // package-owned bind to the bare name — a same-named
@@ -1643,7 +1571,7 @@ static ValueInfo* codegen_build_slice_from_elems_site(CodeGenerator* codegen,
                                                       ASTNode* first_elem,
                                                       Type* slice_type,
                                                       Position pos,
-                                                      ASTNode* alloc_site) {
+                                                      const ASTNode* alloc_site) {
     Type* elem_type = slice_type->data.slice.element_type;
     LLVMTypeRef llvm_elem = codegen_type_to_llvm(codegen, elem_type);
     if (!llvm_elem) {
@@ -1935,6 +1863,89 @@ ValueInfo* codegen_generate_slice_lit(CodeGenerator* codegen, TypeChecker* check
 #endif
 }
 
+#if LLVM_AVAILABLE
+static void free_values(ValueInfo** values, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        value_info_free(values[i]);
+    }
+    free(values);
+}
+
+// Generates one element, with the type that the array needs. The two steps before and after
+// the expression keep a constant element constant, and they need no positioned builder: a
+// `nil` gets the type of the element, and a plain value becomes a nullable value (#718).
+static ValueInfo* generate_array_element(CodeGenerator* codegen, TypeChecker* checker,
+                                         ASTNode* value, Type* elem_type) {
+    if ((type_is_nullable(elem_type) || type_is_nilable_ref_kind(elem_type)) &&
+        value->type == AST_LITERAL && ((LiteralNode*)value)->literal_type == TOKEN_NIL) {
+        return codegen_generate_null_literal(codegen, checker, elem_type);
+    }
+    ValueInfo* ev = codegen_generate_expression(codegen, checker, value);
+    if (ev && !codegen_coerce_arg_to_param(codegen, checker, elem_type, ev, value->pos)) {
+        value_info_free(ev);
+        return NULL;
+    }
+    return ev;
+}
+
+// Stores each element of `lit` in `arr_alloca`. `values` has one entry for each element,
+// in source order. An entry that is not NULL is the value that the caller generated, and
+// this function uses it: a second generation would run the calls of the element again,
+// also for a constant such as `len(f())` (#717). It fills the other entries. The caller
+// frees all of them. Returns 0 after an error.
+static int store_array_elements(CodeGenerator* codegen, TypeChecker* checker, ArrayLitNode* lit,
+                                Type* arr_type, LLVMValueRef arr_alloca, ValueInfo** values) {
+    size_t n = arr_type->data.array.length;
+    Type* elem_type = arr_type->data.array.element_type;
+    LLVMTypeRef llvm_elem = codegen_type_to_llvm(codegen, elem_type);
+    LLVMTypeRef arr_llvm = LLVMArrayType(llvm_elem, (unsigned)n);
+    LLVMValueRef zero = LLVMConstInt(LLVMInt32TypeInContext(codegen->context), 0, 0);
+
+    int64_t cur = -1;  // effective index: keyed sets it, unkeyed is prev+1
+    size_t position = 0;  // place in the source, which is not the index of a keyed element
+    for (ASTNode* e = lit->elements; e; e = e->next) {
+        ASTNode* value = e;
+        if (e->type == AST_KEYED_ELEMENT) {
+            KeyedElementNode* ke = (KeyedElementNode*)e;
+            uint64_t k = 0;
+            if (!goo_fold_const_int(ke->key, &k)) {
+                codegen_error(codegen, e->pos, "array literal: non-constant element index");
+                return 0;
+            }
+            cur = (int64_t)k;
+            value = ke->value;
+        } else {
+            cur += 1;
+        }
+        if (cur < 0 || (uint64_t)cur >= n) {
+            codegen_error(codegen, e->pos, "array literal: element index out of bounds");
+            return 0;
+        }
+        if (!values[position]) {
+            values[position] = generate_array_element(codegen, checker, value, elem_type);
+        }
+        ValueInfo* ev = values[position];
+        position++;
+        if (!ev) return 0;
+        LLVMValueRef v = ev->llvm_value;
+        if (ev->is_lvalue && ev->goo_type) {
+            LLVMTypeRef et = codegen_type_to_llvm(codegen, ev->goo_type);
+            if (et) v = LLVMBuildLoad2(codegen->builder, et, v, "elem_load");
+        }
+        v = slice_coerce_elem(codegen, v, llvm_elem,
+                              ev->goo_type ? type_is_signed(ev->goo_type) : 1);
+        LLVMValueRef idx[2] = { zero, LLVMConstInt(LLVMInt32TypeInContext(codegen->context), (unsigned long long)cur, 0) };
+        LLVMValueRef gep = LLVMBuildGEP2(codegen->builder, arr_llvm, arr_alloca, idx, 2, "arr_elem");
+        if (LLVMTypeOf(v) != llvm_elem) {
+            // `nil` is one pointer, but a slice or a function has more words.
+            LLVMBuildStore(codegen->builder, LLVMConstNull(llvm_elem), gep);
+        }
+        LLVMBuildStore(codegen->builder, v, gep);
+    }
+    return 1;
+}
+#endif
+
 // Array composite literal `[N]T{e...}`. Lowers to an alloca of [N x T], stores
 // each element (coerced to T's width) at its index, and zero-fills the omitted
 // trailing elements (Go semantics). Returns the array BY VALUE (a load of the
@@ -1995,6 +2006,16 @@ ValueInfo* codegen_generate_array_lit(CodeGenerator* codegen, TypeChecker* check
     // which is BUILDER-FREE and therefore valid at global scope (a package-level
     // `var tab = [256]byte{...}`, the table shape). Falls back to the alloca
     // path below if any element is not an LLVM constant (local literals only).
+    // That path uses the values which this attempt generated.
+    size_t element_count = 0;
+    for (const ASTNode* e = lit->elements; e; e = e->next) {
+        element_count++;
+    }
+    ValueInfo** values = calloc(element_count + 1, sizeof(ValueInfo*));
+    if (!values) {
+        codegen_error(codegen, expr->pos, "out of memory in array literal");
+        return NULL;
+    }
     {
         LLVMValueRef* consts = (LLVMValueRef*)malloc(sizeof(LLVMValueRef) * (n ? n : 1));
         if (consts) {
@@ -2005,6 +2026,7 @@ ValueInfo* codegen_generate_array_lit(CodeGenerator* codegen, TypeChecker* check
             unsigned ew = (LLVMGetTypeKind(llvm_elem) == LLVMIntegerTypeKind)
                         ? LLVMGetIntTypeWidth(llvm_elem) : 0;
             int64_t cur = -1;  // effective index: keyed sets it, unkeyed is prev+1
+            size_t position = 0;
             for (ASTNode* e = lit->elements; e; e = e->next) {
                 ASTNode* value = e;
                 if (e->type == AST_KEYED_ELEMENT) {
@@ -2017,8 +2039,10 @@ ValueInfo* codegen_generate_array_lit(CodeGenerator* codegen, TypeChecker* check
                     cur += 1;
                 }
                 if (cur < 0 || (uint64_t)cur >= n) { all_const = 0; break; }
-                ValueInfo* ev = codegen_generate_expression(codegen, checker, value);
+                ValueInfo* ev = generate_array_element(codegen, checker, value, elem_type);
                 if (!ev) { all_const = 0; break; }
+                values[position] = ev;
+                position++;
                 LLVMValueRef v = ev->llvm_value;
                 int is_c = v && LLVMIsConstant(v) && !ev->is_lvalue;
                 if (is_c && ew && LLVMGetTypeKind(LLVMTypeOf(v)) == LLVMIntegerTypeKind
@@ -2072,13 +2096,14 @@ ValueInfo* codegen_generate_array_lit(CodeGenerator* codegen, TypeChecker* check
                         v = LLVMConstReal(llvm_elem, d);
                     }
                 }
-                value_info_free(ev);
-                if (!is_c) { all_const = 0; break; }
+                // LLVMConstArray does not check the types, and a wrong type gives wrong values.
+                if (!is_c || LLVMTypeOf(v) != llvm_elem) { all_const = 0; break; }
                 consts[cur] = v;
             }
             if (all_const) {
                 LLVMValueRef arr = LLVMConstArray(llvm_elem, consts, (unsigned)n);
                 free(consts);
+                free_values(values, element_count);
                 ValueInfo* out = value_info_new(NULL, arr, arr_type);
                 if (out) out->is_lvalue = 0;
                 return out;
@@ -2090,51 +2115,24 @@ ValueInfo* codegen_generate_array_lit(CodeGenerator* codegen, TypeChecker* check
     LLVMValueRef arr_alloca = codegen_create_entry_alloca(codegen, arr_llvm, "arraylit");
     LLVMValueRef zero = LLVMConstInt(LLVMInt32TypeInContext(codegen->context), 0, 0);
 
-    // Zero the whole array first: with keyed elements the assigned indices are
-    // sparse, so unset slots (not just trailing ones) must be zero-valued.
-    for (size_t z = 0; z < n; z++) {
+    // Zero the whole array first: with keyed elements the assigned indices are sparse, so
+    // unset slots (not just trailing ones) must be zero-valued. Without keys, a literal with
+    // n elements sets each slot. It has no zeros, because LLVM needs a time that grows with
+    // the square of the length to remove them.
+    size_t in_order = 0;
+    for (const ASTNode* e = lit->elements; e && (e->type != AST_KEYED_ELEMENT); e = e->next) {
+        in_order++;
+    }
+    for (size_t z = (in_order == n) ? n : 0; z < n; z++) {
         LLVMValueRef idx[2] = { zero, LLVMConstInt(LLVMInt32TypeInContext(codegen->context), z, 0) };
         LLVMValueRef gep = LLVMBuildGEP2(codegen->builder, arr_llvm, arr_alloca, idx, 2, "arr_zero");
         LLVMBuildStore(codegen->builder, LLVMConstNull(llvm_elem), gep);
     }
 
-    int64_t cur = -1;  // effective index: keyed sets it, unkeyed is prev+1
-    for (ASTNode* e = lit->elements; e; e = e->next) {
-        ASTNode* value = e;
-        if (e->type == AST_KEYED_ELEMENT) {
-            KeyedElementNode* ke = (KeyedElementNode*)e;
-            uint64_t k = 0;
-            if (!goo_fold_const_int(ke->key, &k)) {
-                codegen_error(codegen, e->pos, "array literal: non-constant element index");
-                return NULL;
-            }
-            cur = (int64_t)k;
-            value = ke->value;
-        } else {
-            cur += 1;
-        }
-        if (cur < 0 || (uint64_t)cur >= n) {
-            codegen_error(codegen, e->pos, "array literal: element index out of bounds");
-            return NULL;
-        }
-        ValueInfo* ev = codegen_generate_expression(codegen, checker, value);
-        if (!ev) return NULL;
-        if (!codegen_coerce_arg_to_param(codegen, checker, arr_type->data.array.element_type, ev,
-                                         value->pos)) {
-            value_info_free(ev);
-            return NULL;
-        }
-        LLVMValueRef v = ev->llvm_value;
-        if (ev->is_lvalue && ev->goo_type) {
-            LLVMTypeRef et = codegen_type_to_llvm(codegen, ev->goo_type);
-            if (et) v = LLVMBuildLoad2(codegen->builder, et, v, "elem_load");
-        }
-        v = slice_coerce_elem(codegen, v, llvm_elem,
-                              ev->goo_type ? type_is_signed(ev->goo_type) : 1);
-        LLVMValueRef idx[2] = { zero, LLVMConstInt(LLVMInt32TypeInContext(codegen->context), (unsigned long long)cur, 0) };
-        LLVMValueRef gep = LLVMBuildGEP2(codegen->builder, arr_llvm, arr_alloca, idx, 2, "arr_elem");
-        LLVMBuildStore(codegen->builder, v, gep);
-        value_info_free(ev);
+    int stored = store_array_elements(codegen, checker, lit, arr_type, arr_alloca, values);
+    free_values(values, element_count);
+    if (!stored) {
+        return NULL;
     }
 
     LLVMValueRef arr_val = LLVMBuildLoad2(codegen->builder, arr_llvm, arr_alloca, "arrval");

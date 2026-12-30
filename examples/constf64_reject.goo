@@ -8,7 +8,7 @@
 // checker sees is "inf" — strtod parses that back without ERANGE, and the
 // original errno-based check never fired (`var f float64 = 1e309` compiled
 // and printed inf). Fixed by testing the parsed VALUE's finiteness instead
-// — see float64_is_finite's doc comment in expression_checker.c. Guarded by
+// — see const_range_is_finite's doc comment in const_range.c. Guarded by
 // the constf64-reject-probe Makefile target.
 package main
 

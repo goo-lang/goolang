@@ -1,10 +1,10 @@
 name: tests
 
-# THE authoritative gate, run on every push and every pull request.
+# THE authoritative gate, run on every pull request and in the merge queue.
 #
 # It calls ONE target: `make verify-core`. The Makefile defines that as the
-# full probe net minus the CompCert bootstrap pilot, and CLAUDE.md designates
-# it "the authoritative ccomp-free gate; safe for pre-push on any machine".
+# full probe net minus the gates that need podman or much time, and CLAUDE.md
+# designates it the authoritative gate, safe for pre-push.
 #
 # WHY ONE TARGET AND NOT A LIST. This workflow used to name its probes by hand.
 # The gate set grew to 190 targets and the list still named 43, so 147 gates —
@@ -38,25 +38,23 @@ name: tests
 # the bare branch name for a PR and the full ref for a push. Measured — all four
 # runs coexisted with the group in place.
 #
-# So: push is restricted to main, which is the only branch whose commits are not
-# already covered by a pull request. Every merge still gets a verdict, which is
-# the whole point of #271, and every PR commit gets exactly one.
+# So: no push trigger. A push to main was the one push that no pull request
+# covered. Since the merge queue (2026-12-25) the queue covers it: main moves to
+# exactly the commit that the queue tested, so each merge has its verdict, which
+# is the whole point of #271. main.yml has the work that only main can do.
 on:
   # merge_group: the merge queue runs the required checks on the queued
   # merge before it updates main.
   merge_group:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 
 # What the group IS for: superseding earlier commits on the SAME pull request.
 # Push three times in a minute and only the last one needs a verdict.
 #
-# cancel-in-progress is OFF for main, deliberately. Cancelling a superseded run
-# on a branch is free. On main it is not: two merges landing close together
-# would cancel the first one's run, and that commit is shipped history with no
-# verdict at all.
+# cancel-in-progress is OFF for main. Only workflow_dispatch starts a run there,
+# and a person asked for its verdict. Each entry of the merge queue has its own
+# ref, so two entries never share a group.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
@@ -69,12 +67,6 @@ permissions:
 jobs:
   verify-core:
     runs-on: ubuntu-24.04
-    # Job level on purpose: only this job uploads SARIF, so any other job added
-    # later keeps the default read-only token. security-events: write is what
-    # code scanning requires for an upload.
-    permissions:
-      contents: read
-      security-events: write
     # verify-core runs 493 golden fixtures twice (-O0 and -O2) plus valgrind and
     # tsan gates. Generous, because a timeout that fires mid-suite is a red that
     # says nothing. A public repo's job limit is 6h.
@@ -164,7 +156,7 @@ jobs:
       #
       # This job RESTORES the repository cache and never saves it. The key
       # files are the same as in bazel.yml, so it finds the downloads-only
-      # cache that bazel.yml saves on a push to main (see "THE CACHES, AND
+      # cache that main.yml saves on a push to main (see "THE CACHES, AND
       # WHY ONE JOB SAVES THEM" in .github/actions/setup-bazel-cached/action.yml). Before 2026-12-01 this step used
       # `repository-cache: true` and saved on every pull request: 4.8 GB a
       # time, with Bazel 9's extracted repositories inside. Two such saves
@@ -178,8 +170,7 @@ jobs:
       # `make verify-core-bazel` passes --config=hermetic (plan Task 12), which
       # names the linux-sandbox strategy. Ubuntu 24.04 blocks unprivileged user
       # namespaces through AppArmor, and the run then FAILS instead of falling
-      # back. Allow them for this job, then prove that one can be made (the
-      # same step as the `bazel test (hermetic sandbox)` job of bazel.yml).
+      # back. Allow them for this job, then prove that one can be made.
       - name: Allow user namespaces for linux-sandbox
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
@@ -214,6 +205,28 @@ jobs:
           make CC=gcc-14 \
             GOLDEN_JOBS="$(nproc)" verify-core 2>&1 | tee verify-core.log
           exit "${PIPESTATUS[0]}"
+
+      # THE SANDBOX OF THE STEP ABOVE CLOSES SOMETHING. `make verify-core-bazel`
+      # runs //:verify_core under --config=hermetic (.bazelrc), where a test
+      # cannot reach an undeclared workspace file through a symlink. This target
+      # tries three such escapes and PASSES only when all three fail. It is not
+      # in //:verify_core, because under the default sandbox it must FAIL, and
+      # the second command proves that. Bazel exits 3 when a test fails; any
+      # other status means that bazel itself broke.
+      # Before the user namespaces step above, Bazel ran every action in
+      # processwrapper-sandbox, and this target read the real Makefile through
+      # all three escapes (PR 398, 2026-11-29).
+      - name: Prove the hermetic sandbox closes the symlink escapes
+        env:
+          GOO_ANALYSIS_GCC: /usr/bin/gcc-14   # as above, so the analysis stays valid
+        run: |
+          tools/bazel_local.sh test --config=hermetic //tests/teeth:symlink_escape
+          rc=0
+          tools/bazel_local.sh test //tests/teeth:symlink_escape || rc=$?
+          if [ "$rc" -ne 3 ]; then
+            echo "::error::expected exit 3 (test failed) under the default sandbox, got $rc"
+            exit 1
+          fi
 
       - name: Prove the skip-prone gates actually ran
         # A GATE THAT SILENTLY SKIPS IS NOT A GATE. A gate prints SKIPPED and
@@ -269,10 +282,11 @@ jobs:
         # findings-probe is a Bazel test now (//tests/probes:findings_probe,
         # in //:verify_core). It writes findings.sarif, and a candidate
         # baseline for a toolchain that has none, to its undeclared test
-        # outputs. The two upload steps below read build/.
+        # outputs. The upload step below reads build/, and main.yml sends the
+        # SARIF to code scanning.
         # When the verify step passed, findings_probe passed, so the SARIF
         # must exist. This step fails when it is absent: a changed directory
-        # layout would otherwise stop the code-scanning upload with no error.
+        # layout would otherwise stop the artifact below with no error.
         # When the verify step failed, the SARIF may be absent, and the
         # step stays green so that the verify step is the red one.
         if: always()
@@ -303,34 +317,3 @@ jobs:
             build/findings.sarif
           if-no-files-found: ignore
           retention-days: 14
-
-      - name: Upload the findings to code scanning
-        # Runs after the gate and with always(), so a red gate still uploads
-        # what it found. hashFiles skips the step when verify-core died before
-        # findings-probe wrote the file.
-        #
-        # No upload from a pull request. GitHub matches an alert by its own
-        # fingerprint, so a finding that only moved to a new line became a "new"
-        # alert on the PR, and the review bot commented on each one (2026-11-27:
-        # many emails for old fprintf findings in json_writer.c and goo.c). The
-        # findings gate in verify-core already blocks a new finding on each PR,
-        # and it treats a moved finding as old. The Security tab shows main.
-        #
-        # One category: a re-upload replaces the earlier analysis and does not
-        # add to it. findings-probe has already checked the GitHub limits (20
-        # runs, 25,000 results per run, 10 MB gzipped) on this exact file and
-        # marked the suppressed results, which the Security tab shows as
-        # suppressed.
-        #
-        # Pinned to a commit SHA because this job holds security-events: write.
-        # A moving tag could run other code with that token.
-        if: >-
-          always()
-          && hashFiles('build/findings.sarif') != ''
-          && github.event_name != 'pull_request'
-          && github.event_name != 'merge_group'
-        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
-        with:
-          sarif_file: build/findings.sarif
-          category: goolang-findings
-          wait-for-processing: true

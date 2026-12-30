@@ -5,49 +5,14 @@
 #include "c_abi.h"
 #include "freestanding.h"
 #include "goo_assert.h"
+#include "src/codegen/extern_symbols.h"
+#include "src/codegen/values.h"
+#include "src/types/const_fold.h"
 #include "xalloc.h"
 
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-
-// The declared type is kept here, because the symbol can have another one: codegen itself
-// declares memcmp, and perhaps before it comes to the line of the program.
-typedef struct ExternSymbol {
-    char* name;
-    LLVMTypeRef type;
-} ExternSymbol;
-
-static const ExternSymbol* find_symbol(const CodeGenerator* codegen, const char* name) {
-    for (size_t i = 0; i < codegen->extern_symbol_count; i++) {
-        const ExternSymbol* symbol = &codegen->extern_symbols[i];
-        if (strcmp(symbol->name, name) == 0) {
-            return symbol;
-        }
-    }
-    return NULL;
-}
-
-bool codegen_is_extern_name(const CodeGenerator* codegen, const char* name) {
-    return find_symbol(codegen, name) != NULL;
-}
-
-static void record_symbol(CodeGenerator* codegen, const char* name, LLVMTypeRef type) {
-    const size_t count = codegen->extern_symbol_count + 1U;
-    codegen->extern_symbols = xrealloc(codegen->extern_symbols, count * sizeof(ExternSymbol));
-    // Field by field from a variable: for a shorter form, GCC 14 or cppcheck 2.13 reports a leak.
-    char* copy = xstrdup(name);
-    codegen->extern_symbols[count - 1U].name = copy;
-    codegen->extern_symbols[count - 1U].type = type;
-    codegen->extern_symbol_count = count;
-}
-
-void codegen_free_externs(CodeGenerator* codegen) {
-    for (size_t i = 0; i < codegen->extern_symbol_count; i++) {
-        free(codegen->extern_symbols[i].name);
-    }
-    free(codegen->extern_symbols);
-}
 
 bool codegen_takes_extern_symbol(CodeGenerator* codegen, LLVMValueRef function, Position pos) {
     size_t length = 0;
@@ -106,9 +71,9 @@ static LLVMValueRef c_function(CodeGenerator* codegen, const ExternDeclNode* dec
         codegen_error(codegen, decl->base.pos, "extern \"C\": the program already uses the symbol '%s'", decl->name);
         return NULL;
     }
-    const ExternSymbol* declared = find_symbol(codegen, decl->name);
+    const ExternSymbol* declared = extern_symbol_find(codegen, decl->name);
     if (!declared) {
-        record_symbol(codegen, decl->name, type);
+        extern_symbol_record(codegen, decl->name, type);
     } else if (declared->type != type) {
         codegen_error(codegen, decl->base.pos, "extern \"C\": '%s' is declared with another type elsewhere",
                       decl->name);
@@ -119,9 +84,31 @@ static LLVMValueRef c_function(CodeGenerator* codegen, const ExternDeclNode* dec
     return function ? function : LLVMAddFunction(codegen->module, decl->name, type);
 }
 
+// False after a diagnostic. See c_abi_is_float for the reason.
+static bool can_pass(CodeGenerator* codegen, const Type* type, Position pos) {
+    if (!codegen->freestanding || !c_abi_is_float(type)) {
+        return true;
+    }
+    codegen_error(codegen, pos, "extern \"C\": a %s cannot cross a C call for the target %s, which has soft floats",
+                  type_to_string(type), codegen->freestanding->triple);
+    return false;
+}
+
+static bool can_pass_all(CodeGenerator* codegen, const Type* function, Position pos) {
+    for (size_t i = 0; i < function->data.function.param_count; i++) {
+        if (!can_pass(codegen, function->data.function.param_types[i], pos)) {
+            return false;
+        }
+    }
+    return can_pass(codegen, function->data.function.return_type, pos);
+}
+
 int codegen_declare_extern(CodeGenerator* codegen, TypeChecker* checker, const ExternDeclNode* decl) {
     const Variable* symbol = type_checker_lookup_variable(checker, decl->name);
     GOO_ASSERT(symbol && (symbol->type->kind == TYPE_FUNCTION));
+    if (!can_pass_all(codegen, symbol->type, decl->base.pos)) {
+        return 0;
+    }
     return (c_function(codegen, decl, function_type(codegen, symbol->type)) != NULL) ? 1 : 0;
 }
 
@@ -212,8 +199,9 @@ static LLVMValueRef fixed_argument(CodeGenerator* codegen, TypeChecker* checker,
     return is_size ? to_size(codegen, value, arg) : value;
 }
 
-// An argument of the variable part. C promotes a small value to 32 bits. `passed` is
-// the Goo type of the value that C gets, or NULL for a pointer.
+// An argument of the variable part. C promotes a small value to 32 bits, and a float to a
+// double. `passed` is the Goo type of the value that C gets, or NULL if it needs no
+// extension.
 static LLVMValueRef variadic_argument(CodeGenerator* codegen, TypeChecker* checker, ASTNode* arg,
                                       const Type** passed) {
     *passed = NULL;
@@ -232,6 +220,10 @@ static LLVMValueRef variadic_argument(CodeGenerator* codegen, TypeChecker* check
     }
     if (declared->kind == TYPE_POINTER) {
         return value;
+    }
+    if (c_abi_is_float(declared)) {
+        LLVMTypeRef wide = LLVMDoubleTypeInContext(codegen->context);
+        return can_pass(codegen, declared, arg->pos) ? LLVMBuildFPCast(codegen->builder, value, wide, "cdouble") : NULL;
     }
     // These keep their kind. Each other value is an int for C.
     const bool keeps_kind = (declared->kind == TYPE_INT64) || (declared->kind == TYPE_UINT64) ||

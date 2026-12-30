@@ -1,0 +1,69 @@
+// A user package with the name of a standard package (#657).
+//
+// The compiler has a table of standard functions that keep none of their
+// arguments and give new memory. It found an entry by the name before the dot. So
+// `strings.Join(w, "-")` of this user package had the facts of the standard Join:
+// ARC freed w while the package still used it.
+//
+// Expected output: `go run` of the same program (Go 1.27.5). The poison run shows
+// a string that ARC freed too early.
+package main
+
+import (
+	"./stdnames/strings"
+	"fmt"
+)
+
+func clobber() int {
+	var a [64]int
+	for i := range a {
+		a[i] = 900 + i
+	}
+	return a[7]
+}
+
+func toContains(n int) bool {
+	var t strings.T
+	t.V[0] = n
+	return strings.Contains(&t, n)
+}
+
+func fromSplit() int {
+	w := strings.Split("a,b", ",")
+	return len(w)
+}
+
+func upper() string { return strings.ToUpper("a") }
+
+func fromUpper() int {
+	s := upper()
+	return len(s)
+}
+
+func fromUpperHere() int {
+	s := strings.ToUpper("a")
+	return len(s)
+}
+
+func toTrimSpace(n int) string {
+	w := []string{fmt.Sprint("word ", n), fmt.Sprint("word ", n+1)}
+	return strings.TrimSpace(w) + w[1]
+}
+
+func toJoin(n int) string {
+	w := []string{fmt.Sprint("word ", n)}
+	return strings.Join(w, "-")
+}
+
+func main() {
+	ok := toContains(1)
+	clobber()
+	fmt.Println(ok, strings.First())
+
+	strings.Set([]string{fmt.Sprint("word ", 2)}, fmt.Sprint("shared ", 3))
+	fmt.Println(fromSplit(), strings.Word())
+	fmt.Println(fromUpper(), strings.Shared())
+	fmt.Println(fromUpperHere(), strings.Shared())
+	fmt.Println(toTrimSpace(4), strings.Shared())
+	fmt.Println(toJoin(6), strings.Word())
+}

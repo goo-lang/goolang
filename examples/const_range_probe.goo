@@ -10,7 +10,7 @@
 // checker must thread the enclosing negation through so `v <= max+1` is the
 // signed-negated bound (two's complement has exactly one more negative value
 // than positive). See literal_fits_type's doc comment in
-// expression_checker.c for the full derivation.
+// const_range.c for the full derivation.
 //
 // DEVIATION (not exercised here — see the helper's doc comment and the
 // task-3 report): a per-literal check with no constant-folding pass cannot

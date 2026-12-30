@@ -1,0 +1,19 @@
+// Two methods whose names are equal for the first 294 characters. A method value uses a
+// thunk, and codegen cut the name of the thunk at 299 characters. Both values then
+// called the first method. An import path makes a symbol long too.
+//
+// Expected output: Go 1.27.5.
+package main
+
+type T struct{ n int }
+
+func (t T) describe_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_one() int { return t.n + 1 }
+
+func (t T) describe_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_two() int { return t.n + 2 }
+
+func main() {
+	t := T{10}
+	one := t.describe_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_one
+	two := t.describe_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_the_value_of_the_receiver_two
+	println(one(), two())
+}

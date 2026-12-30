@@ -61,7 +61,8 @@ ImportSpecNode* ast_import_spec_new(const char* path, const char* alias, Positio
     node->base.tail = NULL;
     node->path = str_dup(path);
     node->alias = str_dup(alias);
-    
+    node->package_path = NULL;
+
     return node;
 }
 
@@ -510,7 +511,14 @@ ChanTypeNode* ast_chan_type_new(ASTNode* element_type, ChannelPattern pattern, P
     node->element_type = element_type;
     node->pattern = pattern;
     node->endpoint = NULL;
+    node->direction = CHANNEL_BOTH;
     
+    return node;
+}
+
+ChanTypeNode* ast_directed_chan_type_new(ASTNode* element_type, ChannelDirection direction, Position pos) {
+    ChanTypeNode* node = ast_chan_type_new(element_type, CHAN_PATTERN_BASIC, pos);
+    node->direction = direction;
     return node;
 }
 

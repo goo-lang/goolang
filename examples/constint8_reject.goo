@@ -3,7 +3,7 @@
 // truncated. Go itself rejects this ("constant 300 overflows int8") — this
 // is a Go-CONFORMANT rejection. Before task 3, `var b int8 =
 // 300` compiled clean and printed 44 (300 mod 256) — see
-// literal_fits_type's doc comment in expression_checker.c. Guarded by the
+// literal_fits_type's doc comment in const_range.c. Guarded by the
 // constint8-reject-probe Makefile target.
 package main
 

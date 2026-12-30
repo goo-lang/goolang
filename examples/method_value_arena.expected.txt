@@ -1,0 +1,3 @@
+kept 41
+read 7
+counter 2

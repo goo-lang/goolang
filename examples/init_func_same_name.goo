@@ -1,0 +1,18 @@
+// Two packages have the name util, and each one runs its own start code. main imports tick
+// with "./" and another package imports it without: this is one package, and it starts one
+// time.
+package main
+
+import (
+	"fmt"
+
+	"./initnames/tick"
+	"initnames/a/util"
+	"initnames/mid"
+	"initnames/other"
+)
+
+func main() {
+	fmt.Println(util.Get(), mid.Get())
+	fmt.Println(tick.Get(), other.Get())
+}

@@ -8,7 +8,10 @@ load("//tools:defs.bzl", "goo_cc_test")
 goo_cc_test(
     name = "release_decision_test",
     size = "small",
-    srcs = ["release_decision_test.c"],
+    srcs = [
+        "release_decision_test.c",
+        "seed_imports.h",
+    ],
     deps = [
         "//include:ast_h",
         "//include:parser_h",
@@ -16,6 +19,7 @@ goo_cc_test(
         "//include:types_h",
         "//src/parser",
         "//src/types:frontend",
+        "//src/types:package_exports",
         "//src/types:release_decision",
         "//tests/unit:goo_check",
     ],
@@ -24,7 +28,10 @@ goo_cc_test(
 goo_cc_test(
     name = "param_escape_test",
     size = "small",
-    srcs = ["param_escape_test.c"],
+    srcs = [
+        "param_escape_test.c",
+        "seed_imports.h",
+    ],
     deps = [
         "//include:ast_h",
         "//include:local_escape_h",
@@ -34,6 +41,7 @@ goo_cc_test(
         "//include:types_h",
         "//src/parser",
         "//src/types:frontend",
+        "//src/types:package_exports",
         "//src/types:local_escape",
         "//src/types:param_escape",
         "//src/types:returns_fresh",
@@ -45,7 +53,10 @@ goo_cc_test(
 goo_cc_test(
     name = "block_escape_test",
     size = "small",
-    srcs = ["block_escape_test.c"],
+    srcs = [
+        "block_escape_test.c",
+        "seed_imports.h",
+    ],
     deps = [
         "//include:ast_h",
         "//include:block_escape_h",
@@ -55,6 +66,7 @@ goo_cc_test(
         "//src/parser",
         "//src/types:block_escape",
         "//src/types:frontend",
+        "//src/types:package_exports",
         "//src/types:param_escape",
         "//tests/unit:goo_check",
     ],
@@ -121,7 +133,10 @@ goo_cc_test(
 goo_cc_test(
     name = "local_escape_test",
     size = "small",
-    srcs = ["local_escape_test.c"],
+    srcs = [
+        "local_escape_test.c",
+        "seed_imports.h",
+    ],
     deps = [
         "//include:ast_h",
         "//include:local_escape_h",
@@ -129,6 +144,7 @@ goo_cc_test(
         "//include:types_h",
         "//src/parser",
         "//src/types:frontend",
+        "//src/types:package_exports",
         "//src/types:local_escape",
         "//tests/unit:goo_check",
     ],
@@ -173,6 +189,37 @@ goo_cc_test(
     ],
 )
 
+# Each pair of channel directions: equality, conversion, identity and text.
+goo_cc_test(
+    name = "channel_direction_test",
+    size = "small",
+    srcs = ["channel_direction_test.c"],
+    linkstatic = True,
+    deps = [
+        "//include:types_h",
+        "//src/parser",
+        "//src/types:frontend",
+        "//tests/unit:goo_check",
+    ],
+)
+
+goo_cc_test(
+    name = "package_scope_test",
+    size = "small",
+    srcs = ["package_scope_test.c"],
+    linkstatic = True,
+    deps = [
+        "//include:comptime_h",
+        "//include:types_h",
+        # frontend calls into the lexer without depending on it: the package
+        # cycle named at the top of this file.
+        "//src/parser",
+        "//src/types:frontend",
+        "//src/types:package_scope",
+        "//tests/unit:goo_check",
+    ],
+)
+
 # type_checker_new() must define every field even when the allocator returns a
 # dirty block: current_return_type was left unset, and a `try` or `error(...)`
 # outside a function reads it (the 2026-12-11 xmalloc audit). Same shape and
@@ -190,6 +237,19 @@ goo_cc_test(
         "//src/parser",
         "//src/types:frontend",
         "//tests/unit:dirty_malloc",
+        "//tests/unit:goo_check",
+    ],
+)
+
+# The arithmetic of integer constants. No parser and no type checker.
+goo_cc_test(
+    name = "const_int_test",
+    size = "small",
+    srcs = ["const_int_test.c"],
+    deps = [
+        "//include:token_h",
+        "//include:types_h",
+        "//src/types:const_int",
         "//tests/unit:goo_check",
     ],
 )

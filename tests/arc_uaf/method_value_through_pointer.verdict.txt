@@ -1,0 +1,49 @@
+[arc?] in__keep: i -> RELEASE_NO_NO_BINDING
+[arc?] in__me: i -> RELEASE_NO_NO_BINDING
+[arc?] apply: f -> RELEASE_NO_NO_BINDING
+[arc?] queue__Init: q -> RELEASE_NO_NO_BINDING
+[arc?] fill: a -> RELEASE_NO_NOT_OWNED
+[arc?] fill: s -> RELEASE_NO_NOT_OWNED
+[arc?] fill: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] fill: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] fill: p -> RELEASE_OK
+[arc] fill: will release p at scope exit (field=-1, dtor=none)
+[arc?] fill: q -> RELEASE_OK
+[arc] fill: will release q at scope exit (field=-1, dtor=none)
+[arc?] fill: r -> RELEASE_OK
+[arc] fill: will release r at scope exit (field=0, dtor=none)
+[arc?] field: p -> RELEASE_NO_ESCAPES
+[arc?] field: q -> RELEASE_NO_ESCAPES
+[arc?] field: g -> RELEASE_OK
+[arc] field: will release g at function exit (field=1, dtor=none)
+[arc?] element: p -> RELEASE_NO_ESCAPES
+[arc?] element: q -> RELEASE_NO_ESCAPES
+[arc?] element: g -> RELEASE_OK
+[arc] element: will release g at function exit (field=1, dtor=none)
+[arc?] star: p -> RELEASE_NO_ESCAPES
+[arc?] star: q -> RELEASE_NO_ESCAPES
+[arc?] star: g -> RELEASE_OK
+[arc] star: will release g at function exit (field=1, dtor=none)
+[arc?] view: s -> RELEASE_NO_ESCAPES
+[arc?] view: t -> RELEASE_NO_ESCAPES
+[arc?] view: g -> RELEASE_OK
+[arc] view: will release g at function exit (field=1, dtor=none)
+[arc?] argument: p -> RELEASE_NO_ESCAPES
+[arc?] argument: q -> RELEASE_NO_ESCAPES
+[arc?] stack: v -> RELEASE_NO_ESCAPES
+[arc?] stack: q -> RELEASE_NO_ESCAPES
+[arc?] stack: g -> RELEASE_OK
+[arc] stack: will release g at function exit (field=1, dtor=none)
+[arc?] result: p -> RELEASE_NO_ESCAPES
+[arc?] result: q -> RELEASE_NO_ESCAPES
+[arc?] result: g -> RELEASE_OK
+[arc] result: will release g at function exit (field=1, dtor=none)
+[arc?] bind: q -> RELEASE_NO_NO_BINDING
+[arc?] bind: g -> RELEASE_OK
+[arc] bind: will release g at function exit (field=1, dtor=none)
+[arc?] summary: p -> RELEASE_NO_ESCAPES
+[arc?] foreign: p -> RELEASE_NO_ESCAPES
+[arc?] foreign: q -> RELEASE_NO_ESCAPES
+[arc?] foreign: g -> RELEASE_OK
+[arc] foreign: will release g at function exit (field=1, dtor=none)
+[arc?] check: run -> RELEASE_NO_NO_BINDING

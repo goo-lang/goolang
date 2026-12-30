@@ -1,0 +1,98 @@
+package grid
+
+// The picture has 64 x 48 pixels: 16 x 16 tiles of 4 x 3 pixels.
+const Tiles = 256
+
+type Picture struct {
+	Pixels []int // for each tile 12 shades of 3 bits, or -1 when the tile is missing
+	Region []int // for each tile the region that drew it, or -1
+}
+
+func newPicture() *Picture {
+	p := &Picture{Pixels: make([]int, Tiles), Region: make([]int, Tiles)}
+	for i := 0; i < Tiles; i++ {
+		p.Pixels[i] = -1
+		p.Region[i] = -1
+	}
+	return p
+}
+
+func (p *Picture) Missing() int {
+	n := 0
+	for i := 0; i < Tiles; i++ {
+		if p.Pixels[i] < 0 {
+			n++
+		}
+	}
+	return n
+}
+
+// shade gives 0 for a point of the Mandelbrot set. For each other point it
+// gives 1 to 7, and more for a point that is nearer to the set.
+func shade(cr float64, ci float64) int {
+	zr := 0.0
+	zi := 0.0
+	n := 0
+	for n < 255 && zr*zr+zi*zi < 4.0 {
+		t := zr*zr - zi*zi + cr
+		zi = 2.0*zr*zi + ci
+		zr = t
+		n++
+	}
+	if zr*zr+zi*zi < 4.0 {
+		return 0
+	}
+	bits := 0
+	for n > 0 && bits < 7 {
+		n = n >> 1
+		bits++
+	}
+	return bits
+}
+
+// Render draws one tile. The first pixel has the highest 3 bits.
+func Render(tile int) int {
+	pixels := 0
+	for y := tile / 16 * 3; y < tile/16*3+3; y++ {
+		for x := tile % 16 * 4; x < tile%16*4+4; x++ {
+			pixels = pixels<<3 | shade(-2.2+float64(x)*0.046875, -1.125+float64(y)*0.046875)
+		}
+	}
+	return pixels
+}
+
+// DrawAlone draws each tile in this process, with no network.
+func DrawAlone() *Picture {
+	p := newPicture()
+	for i := 0; i < Tiles; i++ {
+		p.Pixels[i] = Render(i)
+		p.Region[i] = 0
+	}
+	return p
+}
+
+// at gives the shade of one pixel, or -1 when its tile is missing.
+func (p *Picture) at(x int, y int) int {
+	pixels := p.Pixels[y/3*16+x/4]
+	if pixels < 0 {
+		return -1
+	}
+	return (pixels >> (3 * (11 - (y%3*4 + x%4)))) & 7
+}
+
+// Text gives 48 lines of 64 digits, with '?' for each pixel of a missing tile.
+func Text(p *Picture) string {
+	out := []byte{}
+	for y := 0; y < 48; y++ {
+		for x := 0; x < 64; x++ {
+			s := p.at(x, y)
+			if s < 0 {
+				out = append(out, '?')
+			} else {
+				out = append(out, '0'+byte(s))
+			}
+		}
+		out = append(out, '\n')
+	}
+	return string(out)
+}

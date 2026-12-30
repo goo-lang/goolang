@@ -1,5 +1,6 @@
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//tools:defs.bzl", "goo_cc_test")
+load("//tools:module_borders.bzl", "goo_border_manifest")
 
 goo_cc_test(
     name = "prelude_probe",
@@ -109,7 +110,24 @@ sh_test(
     name = "go_compare_test",
     size = "small",
     srcs = ["go_compare_test.py"],
-    data = ["go_compare.py"],
+    data = [
+        "go_compare.py",
+        "go_compare_shrink.py",
+        "go_compare_slices.py",
+    ],
+)
+
+# Unit test of tools/go_compare_shrink.py, which makes a program that differs
+# smaller. A text in the source stands in for the difference.
+sh_test(
+    name = "go_compare_shrink_test",
+    size = "small",
+    srcs = ["go_compare_shrink_test.py"],
+    data = [
+        "go_compare.py",
+        "go_compare_shrink.py",
+        "go_compare_slices.py",
+    ],
 )
 
 # Unit test of tools/family_ci.py, the CI runner of the control families. A stub
@@ -126,6 +144,72 @@ sh_test(
         "family_quarantine.tsv",
         "family_times.tsv",
     ],
+)
+
+# The calls between the modules of //src, read from the symbols of the object files. A
+# target that uses a symbol of another target must reach that target through deps.
+# layering_check reads #include lines only, so it does not see a call to a function that a
+# shared header (include/codegen.h) declares.
+#
+# The simulator archive is not here. Its targets get one of two OS layers when the archive
+# is made (src/runtime/sim/BUILD), so their deps cannot name the owner of a symbol.
+goo_border_manifest(
+    name = "module_borders_manifest",
+    testonly = True,
+    targets = [
+        "//src/compiler:goo",
+        "//src/runtime:goo_runtime_archive",
+    ],
+)
+
+sh_test(
+    name = "module_borders_test",
+    size = "small",
+    srcs = ["module_borders.py"],
+    args = [
+        "--nm",
+        "$(rootpath @llvm_toolchain_llvm//:bin/llvm-nm)",
+        "--manifest",
+        "$(rootpath :module_borders_manifest)",
+        "--known",
+        "$(rootpath module_borders_known.tsv)",
+    ],
+    data = [
+        "module_borders_known.tsv",
+        ":module_borders_manifest",
+        "@llvm_toolchain_llvm//:bin/llvm-nm",
+    ],
+)
+
+sh_test(
+    name = "module_borders_selftest",
+    size = "small",
+    srcs = ["module_borders.py"],
+    args = ["--self-test"],
+)
+
+# No C function of //src may be longer than 100 lines of code. The known long ones are in a list, and
+# each of them can only become shorter.
+sh_test(
+    name = "function_length_test",
+    size = "small",
+    srcs = ["function_length.py"],
+    args = [
+        "--known",
+        "$(rootpath function_length_known.tsv)",
+        "$(rootpaths //tests/probes:src_probe_sources)",
+    ],
+    data = [
+        "function_length_known.tsv",
+        "//tests/probes:src_probe_sources",
+    ],
+)
+
+sh_test(
+    name = "function_length_selftest",
+    size = "small",
+    srcs = ["function_length.py"],
+    args = ["--self-test"],
 )
 
 # Self-test of tools/verdict_compare.py (plan Task 11, rulings R187-R189). The

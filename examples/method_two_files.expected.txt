@@ -1,0 +1,16 @@
+call 1
+value 2
+param 3
+field 4
+embedded 5
+element 6
+literal 7
+method 8
+result 9
+pointer to a field 10
+closure 11
+goroutine 12
+iteration 0 13
+iteration 1 14
+iteration 2 15
+5

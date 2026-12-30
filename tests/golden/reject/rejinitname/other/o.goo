@@ -1,5 +1,0 @@
-package other
-
-import "rejinitname/tick"
-
-func Get() int { return tick.Get() }

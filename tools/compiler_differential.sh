@@ -46,7 +46,7 @@
 # byte-identical. Verified 2026-08-25.
 #
 # WHY GOOROOT AND GOO_RUNTIME ARE BOTH PINNED. The compiler resolves TWO things
-# relative to its own executable: the runtime archive (codegen.c) and the
+# relative to its own executable: the runtime archive (backend_link.c) and the
 # stdlib root (import_resolver.c). bin/goo sits beside goostd/ and finds it at
 # <exe-dir>/../goostd; bazel-bin/src/compiler/goo does not, and falls back to
 # "./goostd". That path is embedded verbatim in bounds-check diagnostic strings

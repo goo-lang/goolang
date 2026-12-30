@@ -1,16 +1,15 @@
 diff --git a/src/codegen/function_codegen.c b/src/codegen/function_codegen.c
-index a52e5c69..a3381397 100644
 --- a/src/codegen/function_codegen.c
 +++ b/src/codegen/function_codegen.c
-@@ -2010,7 +2010,10 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
- 
-     // The variables that need code, and the init functions, run before each statement of
-     // main (start_codegen.c). The escape pre-pass below emits no code.
--    if (is_entry_main) {
-+    /* RED CONTROL of globalcall-init-probe: main no longer calls goo.start,
-+     * so a deferred global initializer never runs and `var g = append(...)`
-+     * stays empty. */
-+    if (0 && is_entry_main) {
-         codegen_call_program_start(codegen);
+@@ -833,7 +833,10 @@
+         }
+         // The variables that need code, and the init functions, run before each
+         // statement of main.
+-        codegen_call_program_start(codegen);
++        /* RED CONTROL of globalcall-init-probe: main no longer calls goo.start,
++         * so a deferred global initializer never runs and `var g = append(...)`
++         * stays empty. */
++        if (0) { codegen_call_program_start(codegen); }
      }
  
+     // P3.4: decide (and, if needed, set up) this function's static/stack

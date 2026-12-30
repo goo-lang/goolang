@@ -1,0 +1,8 @@
+package main
+
+func fill[T any](out chan int, v T) {}
+
+func main() {
+	var in <-chan int = make(chan int)
+	fill(in, "a")
+}

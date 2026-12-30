@@ -1,6 +1,6 @@
 // arena_goto_probe (arena-goto fix, 2026-07-09): a `goto` that exits one or
 // more `arena{}` blocks must free every arena it exits, not just fall
-// silently past them — codegen_emit_arena_frees_to_depth
+// silently past them — scope_exit_free_arenas_to_depth
 // (statement_codegen.c), driven by the target label's arena-nesting depth
 // recorded by the type checker (type_check_collect_goto_labels /
 // AST_GOTO_STMT's arena-chain check, type_checker.c). Two shapes in one

@@ -430,6 +430,7 @@ ParamEscapeResult* param_escape_analyze(ASTNode* program) {
         s->param_count = reg.items[i].param_count;
         s->return_escapes = reg.items[i].return_escapes;
         s->is_method = reg.items[i].decl->receiver != NULL;
+        s->decl = &reg.items[i].decl->base;
         s->escapes = NULL;
         if (s->param_count > 0) {
             s->escapes = calloc(s->param_count, sizeof(bool));
@@ -485,11 +486,26 @@ const ParamEscapeSummary* param_escape_lookup_bare_call(const ParamEscapeResult*
     return NULL;
 }
 
+const ParamEscapeSummary* param_escape_of_decl(const ParamEscapeResult* result,
+                                               const ASTNode* decl) {
+    if (!result) { return NULL; }
+    for (size_t i = 0; i < result->count; i++) {
+        if (result->summaries[i].decl == decl) { return &result->summaries[i]; }
+    }
+    return NULL;
+}
+
 bool param_escape_param_escapes(const ParamEscapeResult* result, const char* fn, size_t param_idx) {
     const ParamEscapeSummary* s = param_escape_lookup(result, fn);
     if (!s) return true;              // unknown function: conservative miss
     if (param_idx >= s->param_count) return true; // out of range: conservative miss
     return s->escapes[param_idx];
+}
+
+bool param_escape_method_keeps_receiver(const ParamEscapeResult* result, const ASTNode* decl) {
+    // Parameter 0 is the receiver, and return_escapes covers `return t`.
+    const ParamEscapeSummary* s = param_escape_of_decl(result, decl);
+    return !s || !s->is_method || s->param_count == 0U || s->escapes[0] || s->return_escapes;
 }
 
 // Every summary a bare call `fn()` could mean must pass `want_owned`'s test.

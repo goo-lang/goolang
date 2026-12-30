@@ -1,0 +1,32 @@
+// File 1 of the package of examples/method_two_files.goo: the type whose
+// methods keep their receiver.
+package methodfiles
+
+type T struct{ v [4]int }
+
+var (
+	kept  *T
+	field *int
+	all   []*T
+	read  func() int
+	start chan bool
+	done  chan bool
+)
+
+func (t *T) keep() { kept = t }
+
+func (t *T) self() *T { return t }
+
+func (t *T) keepField() { field = &t.v[0] }
+
+func (t *T) keepAll() { all = append(all, t) }
+
+func (t *T) keepClosure() { read = func() int { return t.v[0] } }
+
+func (t *T) keepLater() {
+	go func() {
+		<-start
+		kept = t
+		done <- true
+	}()
+}

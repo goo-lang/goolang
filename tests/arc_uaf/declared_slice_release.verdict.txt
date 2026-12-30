@@ -1,0 +1,39 @@
+[arc?] grows: n -> RELEASE_NO_NO_BINDING
+[arc?] grows: xs -> RELEASE_OK
+[arc] grows: will release xs at function exit (field=0, dtor=none)
+[arc?] grows: i -> RELEASE_NO_LOOP_SCOPE
+[arc] grows: releases the array a self-append of xs replaced
+[arc?] made: n -> RELEASE_NO_NO_BINDING
+[arc?] made: xs -> RELEASE_OK
+[arc] made: will release xs at function exit (field=0, dtor=none)
+[arc?] inLoop: n -> RELEASE_NO_NO_BINDING
+[arc?] inLoop: total -> RELEASE_NO_NOT_OWNED
+[arc?] inLoop: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] inLoop: xs -> RELEASE_OK
+[arc] inLoop: will release xs at scope exit (field=0, dtor=none)
+[arc] inLoop: releases the array a self-append of xs replaced
+[arc] inLoop: releases the array a self-append of xs replaced
+[arc?] words: a -> RELEASE_NO_NO_BINDING
+[arc?] words: xs -> RELEASE_OK
+[arc] words: xs owns its elements (stride=16)
+[arc] words: will release xs at function exit (field=0, dtor=none)
+[arc] words: releases the array a self-append of xs replaced
+[arc] words: releases the array a self-append of xs replaced
+[arc?] neverFilled: fill -> RELEASE_NO_NO_BINDING
+[arc?] neverFilled: xs -> RELEASE_OK
+[arc] neverFilled: will release xs at function exit (field=0, dtor=none)
+[arc?] neverFilled: ys -> RELEASE_OK
+[arc] neverFilled: will release ys at function exit (field=0, dtor=none)
+[arc] neverFilled: releases the array a self-append of ys replaced
+[arc?] sum: xs -> RELEASE_NO_NO_BINDING
+[arc?] sum: c -> RELEASE_NO_NO_BINDING
+[arc?] sum: t -> RELEASE_NO_NOT_OWNED
+[arc?] sum: _ -> RELEASE_NO_NO_BINDING
+[arc?] sum: x -> RELEASE_NO_LOOP_SCOPE
+[arc?] shared: c -> RELEASE_NO_NO_BINDING
+[arc?] shared: xs -> RELEASE_OK
+[arc] shared: will release xs at function exit (field=0, dtor=none)
+[arc] shared: releases the array a self-append of xs replaced
+[arc] shared: releases the array a self-append of xs replaced
+[arc] shared: a go call holds xs
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE

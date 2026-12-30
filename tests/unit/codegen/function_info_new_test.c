@@ -19,6 +19,7 @@
 #include "codegen.h"
 #include "dirty_malloc.h"
 #include "goo_check.h"
+#include "src/codegen/function_frame.h"
 #include <llvm-c/Core.h>
 #include <stddef.h>
 

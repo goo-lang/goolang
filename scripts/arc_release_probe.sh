@@ -37,8 +37,8 @@ fi
 # and that count is the control that the two bodies were found.
 check_global_address_ir() {
     local body stores calls
-    body="$(sed -n '/^define .*@goo\.start(/,/^}/p; /^define .*@setp(/,/^}/p' "$1")"
-    stores="$(grep -cE 'store ptr @base, ptr @[pq],' <<< "$body")"
+    body="$(sed -n '/^define .*@goo\.start(/,/^}/p; /^define .*@goo_main\.setp(/,/^}/p' "$1")"
+    stores="$(grep -cE 'store ptr @goo_main\.base, ptr @goo_main\.[pq],' <<< "$body")"
     calls="$(grep -cE '\bcall\b' <<< "$body")"
     if [ "$stores" -ne 2 ]; then
         echo "  FAIL: found $stores store(s) of the address of a global, not 2 — the check reads the wrong code"
@@ -67,13 +67,15 @@ inGo 8 0
 goKeeps 3 2
 goRange 2 2
 goMethod 3 2
+sharedName 0 0
+sharedKeeps 1 0
 __goo_lit_0 2 1"
 
 # count_allocs FILE: "function total in-loop" for each function of an IR text. A
 # block that a loop repeats is known by its label.
 count_allocs() {
     awk '
-        /^define / { fn = $0; sub(/\(.*/, "", fn); sub(/.*@/, "", fn); loop = 0; total[fn] = 0; inloop[fn] = 0; next }
+        /^define / { fn = $0; sub(/\(.*/, "", fn); sub(/.*@(goo_main\.)?/, "", fn); loop = 0; total[fn] = 0; inloop[fn] = 0; next }
         /^[A-Za-z_][A-Za-z_.0-9]*:/ { loop = /^(for|range|intrange|maprange|chanrange)\.(cond|body|post)[0-9]*:/; next }
         /call .*@goo_alloc\(/ { total[fn]++; if (loop) inloop[fn]++ }
         END { for (f in total) print f, total[f], inloop[f] }
@@ -99,7 +101,7 @@ fake_slot_ir() {
     local fn total inloop i
     while read -r fn total inloop; do
         [ "$fn" = "$1" ] && { total="$2"; inloop="$3"; }
-        printf 'define i64 @%s(i64 %%0) {\nentry:\n' "$fn"
+        printf 'define i64 @goo_main.%s(i64 %%0) {\nentry:\n' "$fn"
         for ((i = inloop; i < total; i++)); do printf '  %%p = call ptr @goo_alloc(i64 8)\n'; done
         printf 'for.body:\n'
         for ((i = 0; i < inloop; i++)); do printf '  %%q = call ptr @goo_alloc(i64 8)\n'; done
@@ -113,11 +115,11 @@ self_test() {
     make_fakes "$w" || return 1
     # The gaddr build is IR text and not a program. ir_mark is the clean text
     # plus one runtime call on the stored address, the defect that leg looks for.
-    local body='  store ptr @base, ptr @%s, align 8\n  ret void\n}\n'
+    local body='  store ptr @goo_main.base, ptr @goo_main.%s, align 8\n  ret void\n}\n'
     # shellcheck disable=SC2059
-    { printf 'define void @setp() {\n'"$body" p
+    { printf 'define void @goo_main.setp() {\n'"$body" p
       printf 'define void @goo.start() {\n'"$body" q; } > "$w/ir_good"
-    sed 's/^  ret void/  call void @goo_release(ptr @base)\n&/' "$w/ir_good" > "$w/ir_mark"
+    sed 's/^  ret void/  call void @goo_release(ptr @goo_main.base)\n&/' "$w/ir_good" > "$w/ir_mark"
     check_global_address_ir "$w/ir_good" || { echo "$me: FAIL (a clean IR text reported as failure)"; return 1; }
     check_global_address_ir "$w/ir_mark" > /dev/null && { echo "$me: FAIL (a runtime call on the address of a global reported as pass)"; return 1; }
     check_global_address_ir "$w/good.c" > /dev/null && { echo "$me: FAIL (a text without the two stores reported as pass)"; return 1; }

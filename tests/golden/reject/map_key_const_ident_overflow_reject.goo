@@ -1,6 +1,6 @@
 // Correctness arc 9 (i): a CONST IDENTIFIER map-literal key is not a
 // literal leaf, so the rooted adapter alone would skip it — it must be
-// judged by the shared representability core (check_const_int_expr_fits),
+// judged by the shared representability core (untyped_const_check_int_fits),
 // exactly like arc-7 composite VALUES.
 package main
 

@@ -4,8 +4,8 @@ load("//tools:defs.bzl", "goo_cc_library")
 # Makefile:81 LEXER_SRCS, as two targets rather than one.
 #
 # Measured with nm on the built objects, 2026-08-30: token.c is a leaf, and
-# lexer.c reaches it for exactly three symbols -- token_is_keyword,
-# token_keyword_type and token_new. Acyclic, so Bazel can say so. No source
+# lexer.c reaches it for exactly two symbols -- token_keyword_type and
+# token_new. Acyclic, so Bazel can say so. No source
 # changed.
 #
 # :token exists on its own because //src/ast needs it. ast.c calls token_new
@@ -14,7 +14,10 @@ load("//tools:defs.bzl", "goo_cc_library")
 goo_cc_library(
     name = "token",
     srcs = ["token.c"],
-    visibility = ["//src/ast:__pkg__"],
+    visibility = [
+        "//src/ast:__pkg__",
+        "//tests/unit/lexer:__pkg__",
+    ],
     deps = ["//include:token_h"],
 )
 
@@ -32,7 +35,10 @@ goo_cc_library(
 # The name the rest of the tree already uses.
 cc_library(
     name = "lexer",
-    visibility = ["//src/parser:__pkg__"],
+    visibility = [
+        "//src/parser:__pkg__",
+        "//src/types:__pkg__",
+    ],
     deps = [
         ":lexer_impl",
         ":token",

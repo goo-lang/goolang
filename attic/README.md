@@ -124,6 +124,13 @@ tested, or shipped**, and none of it is part of the v1 surface.
   The `lsp-enhanced` Makefile target and the MISRA and safety baseline rows
   for this file were removed with it.
 
+- `include/` (26 more headers, 8,387 lines, moved 2026-12-29) — the headers that
+  the passes above left behind. 24 of them had no user outside `attic/`, and two
+  (`deadlock_prevention.h`, `types/constraint_inference.h`) had no user at all.
+  The other headers of retired modules are still in `include/`, because a file
+  under `tests/` or `scripts/` includes them. A file here still finds its header
+  with `-Iattic/include -Iinclude`.
+
 - `type_application` (removed from `src/types/types.c` and `include/types.h`
   2026-11-08, found by snare, CWE-131) — only `attic/src/types/hkt_auto_impl.c`
   called it. Its name-size count skipped the `", "` separator and the `"?"`
@@ -152,3 +159,15 @@ tested, or shipped**, and none of it is part of the v1 surface.
 If you resurrect anything from here, it must come with a parse/type/run
 probe wired into `make verify-core` — that is the bar everything shipped
 has to meet.
+
+- `templates/`, `demo-project/` and `tools/project_wizard/` (moved 2026-12-25)
+  — three program templates from June 2025, the wizard that copies them, and one
+  project that it made. No template parses with today's grammar, and they import
+  packages that Goo does not have (`flag`, `context`, `database/sql`).
+  Their READMEs call them "production-ready" and use a command `goo new` that
+  does not exist. The `wizard` target of the Makefile went with them.
+
+- `tests/auto_parallel/` (9 files, moved from the repository root 2026-12-25) —
+  the tests of the auto-parallel code in `src/`. No build file reads them.
+  `status-docs/auto_parallel_performance_report.txt` is the output of one of them.
+  Its loop counts and speedups are constants in that test, not measurements.

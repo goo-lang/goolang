@@ -6,7 +6,7 @@
 // examples/const_range_probe.goo's Task 2 lines — and a RUNTIME-value
 // conversion (`x := 3.5; int(x)`) stays legal truncation in both Go and
 // Goo; that asymmetry is the point of the check (see
-// check_conversion_operand_range's doc comment in expression_checker.c).
+// const_range_check_conversion's doc comment in const_range.c).
 // Before task 2, `a := int(3.5)` compiled clean and printed 3. Guarded by
 // the consttrunc-reject-probe Makefile target.
 package main

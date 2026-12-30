@@ -35,7 +35,7 @@
 #include <stdint.h>
 #include "runtime.h"
 
-static int sys_read_byte_cstr(const char* path, int offset) {
+static int sys_read_byte_cstr(const char* path, int64_t offset) {
     if (offset < 0) return -EINVAL;
     int fd = open(path, O_RDONLY);
     if (fd < 0) return -errno;
@@ -51,7 +51,7 @@ static int sys_read_byte_cstr(const char* path, int offset) {
 
 // Return the byte at `offset` in `path` as 0..255, or a negative value on
 // failure (-errno, or -1 if the offset is past end-of-file).
-int goo_sys_read_byte(const char* path, int64_t path_len, int offset) {
+int goo_sys_read_byte(const char* path, int64_t path_len, int64_t offset) {
     char* name = goo_os_name_copy(path, path_len);
     if (!name) return -EINVAL;
     int result = sys_read_byte_cstr(name, offset);
@@ -60,11 +60,11 @@ int goo_sys_read_byte(const char* path, int64_t path_len, int offset) {
 }
 
 // Return the size of `path` in bytes, or -errno on failure.
-int goo_sys_file_size(const char* path, int64_t path_len) {
+int64_t goo_sys_file_size(const char* path, int64_t path_len) {
     char* name = goo_os_name_copy(path, path_len);
     if (!name) return -EINVAL;
     struct stat st;
-    int result = (stat(name, &st) < 0) ? -errno : (int)st.st_size;
+    const int64_t result = (stat(name, &st) < 0) ? -errno : st.st_size;
     goo_free(name);
     return result;
 }
@@ -110,33 +110,6 @@ static goo_error_t* goo_os_path_error(const char* op, const char* path, int err)
     goo_error_t* boxed = goo_error_from_string(msg);
     goo_free(msg.data);
     return boxed;
-}
-
-// Write all n bytes of p to fd, retrying EINTR and short writes. Returns the
-// count written, which is less than n only if write(2) stopped making
-// progress, or -errno on failure. The one write loop in this file: both
-// os.File.Write and os.WriteFile call it.
-static int64_t goo_fd_write_all(int fd, const char* p, int64_t n) {
-    // Both callers reject a NULL buffer with bytes to write before this.
-    GOO_ASSERT((n <= 0) || (p != NULL));
-    int64_t written = 0;
-    while (written < n) {
-        ssize_t w = write(fd, p + written, (size_t)(n - written));
-        if (w < 0) {
-            int e = errno;
-            if (e == EINTR) {
-                continue;  // a signal, not a failure
-            }
-            return -(int64_t)e;
-        }
-        if (w == 0) {
-            break;  // no progress; report what was written
-        }
-        // write(2) never reports more than it was asked for.
-        GOO_ASSERT((int64_t)w <= (n - written));
-        written += (int64_t)w;
-    }
-    return written;
 }
 
 // Read at most cap bytes from fd into buf, retrying EINTR. Returns the count, 0
@@ -459,7 +432,7 @@ int goo_os_read_line(goo_string_t* out) {
 //
 // An os.File value is one opaque machine word holding the file descriptor.
 // The compiler seeds a matching one-field struct for the TYPE (see
-// seed_os_package_exports in src/types/type_checker.c), so the two agree on
+// seed_os_package_exports in src/types/package_exports.c), so the two agree on
 // exactly one thing: the fd sits at offset 0. Nothing else about the layout is
 // shared, and no Goo program can name the field.
 //

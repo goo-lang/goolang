@@ -1,0 +1,5 @@
+// A user package in a directory with the name of a standard package. The import path
+// "./strings" is this directory, and "strings" is the standard package.
+package strings
+
+func Join(n int) int { return n + 1 }

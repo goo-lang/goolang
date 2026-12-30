@@ -36,7 +36,7 @@ func useFloat() float64 { return F * 2 }
 func useVar() int { return V + 1 }
 
 // D has an initializer that calls a function, so it takes the deferred path
-// (goo.global_init) and not a constant initializer.
+// (goo.start) and not a constant initializer.
 func useCalled() int { return D + 1 }
 
 func useMake() int {

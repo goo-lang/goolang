@@ -1,0 +1,7 @@
+a/util var
+a/util init 1
+b/util var
+b/util init 2
+tick var
+1 2
+1 1

@@ -1,0 +1,46 @@
+// A user package with the name of a standard package, for
+// examples/pkg_named_strings.goo and examples/pkg_alias_fmt.goo. Its functions
+// have the names of standard functions and keep or share memory, which the
+// standard functions do not do.
+package strings
+
+type T struct{ V [4]int }
+
+var (
+	kept   *T
+	words  []string
+	shared string
+)
+
+func Set(w []string, s string) {
+	words = w
+	shared = s
+}
+
+func Contains(p *T, n int) bool {
+	kept = p
+	return n > 0
+}
+
+func Println(p *T) { kept = p }
+
+func First() int { return kept.V[0] }
+
+func Split(s, sep string) []string { return words }
+
+func ToUpper(s string) string { return shared }
+
+func Join(p []string, sep string) string {
+	words = p
+	return sep
+}
+
+// TrimSpace writes a string that the caller does not own into the slice.
+func TrimSpace(p []string) string {
+	p[0] = shared
+	return "trimmed"
+}
+
+func Word() string { return words[0] }
+
+func Shared() string { return shared }

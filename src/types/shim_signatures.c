@@ -66,6 +66,9 @@ static const ShimParamKind PARAMS_STRING_SLICE_STRING[]  = { SHIM_PARAM_STRING_S
 static const ShimParamKind PARAMS_INT64[]                = { SHIM_PARAM_INT64 };
 static const ShimParamKind PARAMS_FLOAT64[]              = { SHIM_PARAM_FLOAT64 };
 static const ShimParamKind PARAMS_FLOAT64_FLOAT64[]      = { SHIM_PARAM_FLOAT64, SHIM_PARAM_FLOAT64 };
+static const ShimParamKind PARAMS_FLOAT32[]              = { SHIM_PARAM_FLOAT32 };
+static const ShimParamKind PARAMS_UINT32[]               = { SHIM_PARAM_UINT32 };
+static const ShimParamKind PARAMS_UINT64[]               = { SHIM_PARAM_UINT64 };
 static const ShimParamKind PARAMS_ERROR[]                = { SHIM_PARAM_ERROR };
 // errors.Is(err, target): both operands are errors.
 static const ShimParamKind PARAMS_ERROR_ERROR[]          = { SHIM_PARAM_ERROR, SHIM_PARAM_ERROR };
@@ -133,7 +136,7 @@ static const ShimSignature SHIM_TABLE[] = {
     // with perm an int until Goo has os.FileMode, so `0644` ports unchanged.
     { "os", "WriteFile", SHIM_RET_ERROR, PARAMS_STRING_BYTES_INT64, NPARAMS(PARAMS_STRING_BYTES_INT64), 0, 1, 0 },
     { "os", "ReadByte",  SHIM_RET_INT32, PARAMS_STRING_INT64, NPARAMS(PARAMS_STRING_INT64), 0, 0, 0 },
-    { "os", "FileSize",  SHIM_RET_INT32, PARAMS_STRING,       NPARAMS(PARAMS_STRING), 0, 0, 0 },
+    { "os", "FileSize",  SHIM_RET_INT64, PARAMS_STRING,       NPARAMS(PARAMS_STRING), 0, 0, 0 },
     // P4.8: os.ReadFile(string) ![]byte, os.ReadLine() !string — see the
     // ShimRetKind doc comment in shim_signatures.h.
     //
@@ -150,17 +153,21 @@ static const ShimSignature SHIM_TABLE[] = {
     { "os", "ReadLine",  SHIM_RET_STRING_RESULT, NULL,          0, 0, 0, 0 },
     // math. Pi is a value member (skip, per doc comment above).
     //
-    // NON-RETAINING, all five, trivially: every parameter and every result is
-    // a float64. There is no pointer for the callee to keep.
+    // NON-RETAINING, every math row, trivially: every parameter and every
+    // result is a number. There is no pointer for the callee to keep.
     { "math", "Sqrt", SHIM_RET_FLOAT64, PARAMS_FLOAT64,         NPARAMS(PARAMS_FLOAT64), 0, 1, 0 },
     { "math", "Pow",  SHIM_RET_FLOAT64, PARAMS_FLOAT64_FLOAT64, NPARAMS(PARAMS_FLOAT64_FLOAT64), 0, 1, 0 },
     { "math", "Abs",  SHIM_RET_FLOAT64, PARAMS_FLOAT64,         NPARAMS(PARAMS_FLOAT64), 0, 1, 0 },
-    { "math", "Min",  SHIM_RET_FLOAT64, PARAMS_FLOAT64_FLOAT64, NPARAMS(PARAMS_FLOAT64_FLOAT64), 0, 1, 0 },
-    { "math", "Max",  SHIM_RET_FLOAT64, PARAMS_FLOAT64_FLOAT64, NPARAMS(PARAMS_FLOAT64_FLOAT64), 0, 1, 0 },
     { "math", "Exp",  SHIM_RET_FLOAT64, PARAMS_FLOAT64,         NPARAMS(PARAMS_FLOAT64), 0, 1, 0 },
     { "math", "Log",  SHIM_RET_FLOAT64, PARAMS_FLOAT64,         NPARAMS(PARAMS_FLOAT64), 0, 1, 0 },
     { "math", "Sin",  SHIM_RET_FLOAT64, PARAMS_FLOAT64,         NPARAMS(PARAMS_FLOAT64), 0, 1, 0 },
     { "math", "Cos",  SHIM_RET_FLOAT64, PARAMS_FLOAT64,         NPARAMS(PARAMS_FLOAT64), 0, 1, 0 },
+    // These four have no runtime function: codegen emits one LLVM bitcast
+    // (generate_float_bits_call in call_codegen.c).
+    { "math", "Float64bits",     SHIM_RET_UINT64,  PARAMS_FLOAT64, NPARAMS(PARAMS_FLOAT64), 0, 1, 0 },
+    { "math", "Float64frombits", SHIM_RET_FLOAT64, PARAMS_UINT64,  NPARAMS(PARAMS_UINT64),  0, 1, 0 },
+    { "math", "Float32bits",     SHIM_RET_UINT32,  PARAMS_FLOAT32, NPARAMS(PARAMS_FLOAT32), 0, 1, 0 },
+    { "math", "Float32frombits", SHIM_RET_FLOAT32, PARAMS_UINT32,  NPARAMS(PARAMS_UINT32),  0, 1, 0 },
     // qsim (include/qsim.h). NON-RETAINING, all seven: every parameter and
     // every result is an int or a float64, so there is no pointer to keep.
     { "qsim", "New",     SHIM_RET_INT64,   PARAMS_INT64,       NPARAMS(PARAMS_INT64),       0, 1, 0 },
@@ -172,7 +179,7 @@ static const ShimSignature SHIM_TABLE[] = {
     { "qsim", "Prob",    SHIM_RET_FLOAT64, PARAMS_INT64_INT64, NPARAMS(PARAMS_INT64_INT64), 0, 1, 0 },
     // strings: Contains/ToUpper/ToLower/Split/Join stay in this table as
     // the FALLBACK below source exports (goostd/strings) — see
-    // is_stdlib_shim_import's doc comment in goo.c for why `strings` walks
+    // type_checker_is_shim_import (type_checker.c): `strings` is not in it, so it walks
     // as a source package while still routing some symbols through here.
     //
     // NON-RETAINING, all six, and each one COPIES into a fresh goo_alloc
@@ -295,6 +302,13 @@ int shim_signature_is_known_call(const char* package, const char* name) {
     return shim_signature_find(package, name) != NULL;
 }
 
+int shim_signature_has_package(const char* package) {
+    for (size_t i = 0; package && i < SHIM_TABLE_COUNT; i++) {
+        if (strcmp(SHIM_TABLE[i].pkg, package) == 0) { return 1; }
+    }
+    return 0;
+}
+
 int shim_signature_is_non_retaining(const char* package, const char* name) {
     const ShimSignature* row = shim_signature_find(package, name);
     // An unknown pair is not a shim at all, so it gets the conservative answer
@@ -359,6 +373,9 @@ static Type* shim_param_type(TypeChecker* checker, ShimParamKind kind) {
         case SHIM_PARAM_QUBIT:        return shim_qir_exported_type(checker, "Qubit");
         case SHIM_PARAM_QRESULT:      return shim_qir_exported_type(checker, "Result");
         case SHIM_PARAM_BYTE_SLICE:   return type_slice(type_checker_get_builtin(checker, TYPE_UINT8));
+        case SHIM_PARAM_FLOAT32:      return type_checker_get_builtin(checker, TYPE_FLOAT32);
+        case SHIM_PARAM_UINT32:       return type_checker_get_builtin(checker, TYPE_UINT32);
+        case SHIM_PARAM_UINT64:       return type_checker_get_builtin(checker, TYPE_UINT64);
     }
     return NULL;
 }
@@ -370,6 +387,9 @@ static Type* shim_ret_type(TypeChecker* checker, ShimRetKind kind) {
         case SHIM_RET_FLOAT64:      return type_checker_get_builtin(checker, TYPE_FLOAT64);
         case SHIM_RET_INT32:        return type_checker_get_builtin(checker, TYPE_INT32);
         case SHIM_RET_INT64:        return type_checker_get_builtin(checker, TYPE_INT64);
+        case SHIM_RET_FLOAT32:      return type_checker_get_builtin(checker, TYPE_FLOAT32);
+        case SHIM_RET_UINT32:       return type_checker_get_builtin(checker, TYPE_UINT32);
+        case SHIM_RET_UINT64:       return type_checker_get_builtin(checker, TYPE_UINT64);
         case SHIM_RET_BOOL:         return type_checker_get_builtin(checker, TYPE_BOOL);
         case SHIM_RET_STRING_SLICE: return type_slice(type_checker_get_builtin(checker, TYPE_STRING));
         case SHIM_RET_ERROR:        return type_checker_error_type(checker);

@@ -1,0 +1,9 @@
+// want: argument 1 has type float32, and the parameter has type float64
+package main
+
+extern "C" func fabs(x float64) float64
+
+func main() {
+	var narrow float32 = 1.5
+	fabs(narrow)
+}

@@ -121,6 +121,7 @@ asan|//testing/teeth:asan_defect|AddressSanitizer: heap-buffer-overflow
 ubsan|//testing/teeth:ubsan_defect|runtime error: signed integer overflow
 tsan|//testing/teeth:tsan_defect|WARNING: ThreadSanitizer: data race
 asan|//testing/teeth:runtime_defect|#0 0x[0-9a-f]+ in goo_utf8_decode
+asan|//testing/teeth:emitted_code_defect|#0 0x[0-9a-f]+ in main
 ubsan|//testing/teeth:runtime_defect|src/runtime/runtime\.c:[0-9]+:[0-9]+: runtime error: .*misaligned
 EOT
 

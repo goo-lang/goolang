@@ -189,6 +189,60 @@ void type_array_mark_comptime(Type* t, ASTNode* length_expr) {
     t->name = name;
 }
 
+// Comptime value params Task 3 (fix round 2): see the header doc comment.
+// Recurses through the wrapper kinds whose inner type a local declaration
+// can nest an array under; every other kind is a no-array leaf. (Function
+// types are deliberately not recursed: a comptime param cannot appear in a
+// function TYPE's array lengths — declare_function_signature resolves
+// signatures before any param binding exists, so such a length was already
+// rejected at declaration.)
+int goo_type_contains_array(const Type* t) {
+    while (t) {
+        switch (t->kind) {
+            case TYPE_ARRAY:
+                return 1;
+            case TYPE_SLICE:
+                t = t->data.slice.element_type;
+                break;
+            case TYPE_POINTER:
+                t = t->data.pointer.pointee_type;
+                break;
+            case TYPE_NULLABLE:
+                t = t->data.nullable.base_type;
+                break;
+            default:
+                return 0;
+        }
+    }
+    return 0;
+}
+
+// Comptime value params (fix round 6, C-r5): see the header doc comment.
+// Unlike goo_type_contains_array above, this walk must descend into array
+// ELEMENTS — `[2][n]int` carries the flag only on the INNER array type.
+int goo_type_contains_comptime_array(const Type* t) {
+    while (t) {
+        switch (t->kind) {
+            case TYPE_ARRAY:
+                if (t->data.array.comptime_length) { return 1; }
+                t = t->data.array.element_type;
+                break;
+            case TYPE_SLICE:
+                t = t->data.slice.element_type;
+                break;
+            case TYPE_POINTER:
+                t = t->data.pointer.pointee_type;
+                break;
+            case TYPE_NULLABLE:
+                t = t->data.nullable.base_type;
+                break;
+            default:
+                return 0;
+        }
+    }
+    return 0;
+}
+
 Type* type_slice(Type* element_type) {
     if (!element_type) return NULL;
     
@@ -235,6 +289,10 @@ Type* type_map(Type* key_type, Type* value_type) {
     return type;
 }
 
+static bool is_receive_only(const Type* type) {
+    return (type->kind == TYPE_CHANNEL) && (type->data.channel.direction == CHANNEL_RECEIVE_ONLY);
+}
+
 Type* type_channel(Type* element_type, ChannelPattern pattern) {
     if (!element_type) return NULL;
     
@@ -260,11 +318,27 @@ Type* type_channel(Type* element_type, ChannelPattern pattern) {
         
         char* name = malloc(128);
         if (name) {
-            snprintf(name, 128, "%schan %s", pattern_str,
+            // `chan <-chan T` is a different type: a send-only channel of `chan T`.
+            snprintf(name, 128, is_receive_only(element_type) ? "%schan (%s)" : "%schan %s", pattern_str,
                     type_to_string(element_type));
             type->name = name;
         }
     }
+    return type;
+}
+
+Type* type_directed_channel(Type* element_type, ChannelDirection direction) {
+    Type* type = type_channel(element_type, CHAN_PATTERN_BASIC);
+    if (!type || (direction == CHANNEL_BOTH)) {
+        return type;
+    }
+    type->data.channel.direction = direction;
+    const char* element = type_to_string(element_type);
+    const size_t size = strlen(element) + sizeof("chan<- ");
+    char* name = xmalloc(size);
+    (void)snprintf(name, size, "%s%s", (direction == CHANNEL_SEND_ONLY) ? "chan<- " : "<-chan ", element);
+    free(type->name);
+    type->name = name;
     return type;
 }
 
@@ -666,6 +740,7 @@ int type_equals(const Type* a, const Type* b) {
         
         case TYPE_CHANNEL:
             return a->data.channel.pattern == b->data.channel.pattern &&
+                   a->data.channel.direction == b->data.channel.direction &&
                    type_equals(a->data.channel.element_type, b->data.channel.element_type);
         
         case TYPE_POINTER:
@@ -896,9 +971,12 @@ Type* type_substitute(Type* t, Type** bindings, size_t n) {
         case TYPE_MAP:
             return type_map(type_substitute(t->data.map.key_type, bindings, n),
                             type_substitute(t->data.map.value_type, bindings, n));
-        case TYPE_CHANNEL:
-            return type_channel(type_substitute(t->data.channel.element_type, bindings, n),
-                                t->data.channel.pattern);
+        case TYPE_CHANNEL: {
+            Type* element = type_substitute(t->data.channel.element_type, bindings, n);
+            return (t->data.channel.direction == CHANNEL_BOTH)
+                       ? type_channel(element, t->data.channel.pattern)
+                       : type_directed_channel(element, t->data.channel.direction);
+        }
         case TYPE_ERROR_UNION:
             return type_error_union(type_substitute(t->data.error_union.value_type, bindings, n),
                                     t->data.error_union.error_type);
@@ -1021,6 +1099,12 @@ int type_compatible(const Type* from, const Type* to) {
     }
     if ((from->kind == TYPE_STRUCT) && (to->kind == TYPE_STRUCT)) {
         return struct_literal_matches(from, to);
+    }
+    if ((from->kind == TYPE_CHANNEL) && (to->kind == TYPE_CHANNEL)) {
+        // A channel with both directions converts to one with fewer, never the reverse.
+        return (from->data.channel.direction == CHANNEL_BOTH) &&
+               (from->data.channel.pattern == to->data.channel.pattern) &&
+               type_equals(from->data.channel.element_type, to->data.channel.element_type);
     }
     
     // Handle implicit conversions
@@ -1239,6 +1323,16 @@ const Type* type_struct_uncomparable_field(const Type* type, int* unsupported) {
     return type_uncomparable_part(type, unsupported);
 }
 
+bool type_struct_has_field(const Type* type, const char* name) {
+    if (!type || type->kind != TYPE_STRUCT || !name) { return false; }
+    GOO_ASSERT(type->data.struct_type.field_count == 0U || type->data.struct_type.fields != NULL);
+    for (size_t i = 0; i < type->data.struct_type.field_count; i++) {
+        const char* field = type->data.struct_type.fields[i].name;
+        if (field && strcmp(field, name) == 0) { return true; }
+    }
+    return false;
+}
+
 // Can a value comparator (`==`) be synthesized for this STRUCT? True iff
 // type_struct_uncomparable_field finds nothing: every field (nested struct and
 // array element included) is comparator-safe. A slice/map/func/interface
@@ -1289,7 +1383,7 @@ const char* type_receiver_name(const Type* type) {
 // P4.3 (packages-B): same *T-unwrap rule as type_receiver_name, but returns
 // the owning Package* (see Type.owner_package's doc comment, types.h) so
 // codegen and the checker can decide whether a method call/value on this
-// receiver needs the cross-package (goo_pkg__<pkg>__) symbol/export-scope
+// receiver needs the cross-package (goo_pkg__<path>__) symbol/export-scope
 // treatment.
 struct Package* type_receiver_owner_package(const Type* type) {
     if (!type) return NULL;

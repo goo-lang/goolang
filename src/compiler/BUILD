@@ -27,6 +27,7 @@ goo_cc_library(
         "//include:import_resolver_h",
         "//include:test_discovery_h",
         "//src/errors:diagnostic",
+        "//src/package",
     ],
 )
 
@@ -90,6 +91,12 @@ cc_binary(
         "//include:types_h",
         "//src/ast:json_writer",
         "//src/codegen",
+        "//src/codegen:backend",
+        "//src/codegen:freestanding",
+        "//src/codegen:generator",
+        "//src/codegen:interfaces",
+        "//src/codegen:package_values",
+        "//src/codegen:qasm3",
         "//src/errors:diagnostic",
         "//src/types:frontend",
     ],

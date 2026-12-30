@@ -4,7 +4,7 @@
 #
 # THIS IS THE FIRST AUTOMATED EXECUTION OF resolver tier 2. `goo_gooroot_dir()`
 # (src/package/import_resolver.c:49) and `goo_runtime_archive_path()`
-# (src/codegen/codegen.c) both look at `<exe-dir>/../lib/...`, and nothing in
+# (src/codegen/backend_link.c) both look at `<exe-dir>/../lib/...`, and nothing in
 # the tree has ever built that layout: the dev tree keeps goostd/ at the root,
 # so it resolves through tier 3. The whole distribution design in ADR 0006
 # rests on tier 2 working.
@@ -12,8 +12,8 @@
 # THREE THINGS THIS PROBE MUST NOT GET WRONG, each measured rather than assumed:
 #
 #   1. The test program MUST import a vendored goostd package. A `fmt`-only
-#      hello-world compiles and runs with lib/goostd DELETED, because the eight
-#      shim packages (is_stdlib_shim_import, src/compiler/goo.c) are inside
+#      hello-world compiles and runs with lib/goostd DELETED, because the
+#      shim packages (type_checker_is_shim_import, src/types/type_checker.c) are inside
 #      bin/goo and never call goo_gooroot_dir(). The obvious probe passes
 #      forever while testing nothing.
 #   2. It MUST run from an unrelated cwd. From the repo root the cwd fallback
@@ -69,8 +69,19 @@ func main() {
 }
 GOO
 
+# The files that a public package must not miss: its own licence, the text of
+# each licence that it carries, and what a person needs before the first run.
+DOCS="LICENSE README.md licenses/README.md licenses/go.txt licenses/llvm.txt licenses/llvm-blake3.txt licenses/llvm-convertutf.txt licenses/llvm-regex.txt licenses/llvm-xxhash.txt licenses/nng.txt licenses/zlib.txt licenses/zstd.txt"
+
 # Run the extracted toolchain: unrelated cwd, both variables unset.
 run_extracted() {
+	local doc
+	for doc in $DOCS; do
+		if [ ! -s "$WORK/root/share/doc/goo/$doc" ]; then
+			echo "$PROBE: the release package holds no share/doc/goo/$doc" >"$WORK/run.log"
+			return 1
+		fi
+	done
 	# The sim archive ships beside the production one: `goo --sim` links it.
 	# Checked here so the self-test's victim loop reaches it.
 	if [ ! -s "$WORK/root/lib/libgoo_runtime_sim.a" ]; then
@@ -125,10 +136,11 @@ if [ "$SELFTEST" -eq 0 ]; then
 	exit 0
 fi
 
-# --- self-test: THREE injections, because one lookup passing does not prove the
-# --- others run at all. Each asserts the removal landed before trusting red.
+# --- self-test: one injection for each lookup and each document, because one that
+# --- passes does not prove that the others run at all. Each asserts the removal
+# --- landed before trusting red.
 fail=0
-for victim in lib/goostd lib/libgoo_runtime.a lib/libgoo_runtime_sim.a; do
+for victim in lib/goostd lib/libgoo_runtime.a lib/libgoo_runtime_sim.a $(printf 'share/doc/goo/%s ' $DOCS); do
 	extract
 	rm -rf "${WORK:?}/root/$victim"
 	if [ -e "$WORK/root/$victim" ]; then
@@ -146,5 +158,5 @@ for victim in lib/goostd lib/libgoo_runtime.a lib/libgoo_runtime_sim.a; do
 	fi
 done
 [ $fail -ne 0 ] && exit 1
-echo "$PROBE --self-test: PASS (both tier-2 lookups and the sim archive are load-bearing)"
+echo "$PROBE --self-test: PASS (both tier-2 lookups, the sim archive and each document are load-bearing)"
 exit 0

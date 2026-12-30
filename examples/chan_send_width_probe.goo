@@ -13,7 +13,7 @@
 // boundaryU64max pins the same conjunction-reachability case
 // sibling_return_width_probe.goo's boundaryU64max does: goo_fold_const_int
 // folds 64-bit MODULARLY, so `18446744073709551615` (MaxUint64) folds
-// bit-identical to `-1` — int_const_fits_expected's uint64 arm must tell
+// bit-identical to `-1` — const_range_int_fits's uint64 arm must tell
 // them apart via the `negated` AST-shape conjunction (sval<0 && negated),
 // not the fold's sign alone, or this would wrongly reject.
 package main

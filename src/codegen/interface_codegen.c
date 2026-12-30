@@ -1,6 +1,13 @@
 #include "codegen.h"
 #include "embedding.h"
 #include "xalloc.h"
+#include "src/codegen/alloc.h"
+#include "src/codegen/equality.h"
+#include "src/codegen/interfaces.h"
+#include "src/codegen/interfaces_internal.h"
+#include "src/codegen/nil_check.h"
+#include "src/codegen/symbols.h"
+#include "src/codegen/values.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -195,7 +202,7 @@ typedef struct {
 // `owner` declares itself.
 //
 // Both are owner-routed. A method of a package is DEFINED under
-// goo_pkg__<pkg>__T__m (function_codegen.c), and its Variable lives in the
+// goo_pkg__<path>__T__m (function_codegen.c), and its Variable lives in the
 // exports of that package. A bare lookup would miss it (which broke `kinds.Rect`
 // boxed into `kinds.Shaper`) or, worse, bind a method of MAIN with the same name
 // (the hijack shape that pkg_method_hijack_probe pins for direct calls).
@@ -207,7 +214,7 @@ static void find_declared_method(CodeGenerator* codegen, TypeChecker* checker, c
         return;
     }
     const Package* package = type_receiver_owner_package(owner);
-    char* symbol = package ? codegen_pkg_mangled_symbol(package->name, mangled) : NULL;
+    char* symbol = package ? codegen_pkg_mangled_symbol(package->import_path, mangled) : NULL;
     code->package = package;
     code->fn = LLVMGetNamedFunction(codegen->module, symbol ? symbol : mangled);
     code->declaration = type_checker_lookup_method(checker, owner, name, mangled);
@@ -247,7 +254,7 @@ bool codegen_shim_method_lacks_code(CodeGenerator* codegen, TypeChecker* checker
                                     const Type* iface) {
     for (const InterfaceMethod* m = iface->data.interface.methods; m; m = m->next) {
         const MethodCode code = find_method_code(codegen, checker, concrete, m->name);
-        const bool from_shim = (code.package != NULL) && (code.package->methods == NULL);
+        const bool from_shim = (code.package != NULL) && (code.package->scope == NULL);
         if (!code.fn && !code.via_interface && from_shim) {
             return true;
         }
@@ -631,7 +638,7 @@ LLVMValueRef codegen_stringer_string(CodeGenerator* codegen, TypeChecker* checke
 // v1 scalar kinds (int/uint widths, bool, float32/64, string) plus
 // value-boxed structs, slices and arrays — those reuse the exact same
 // machinery fmt.Sprintf's %v verb uses (codegen_fmt_value_to_string,
-// call_codegen.c), so a boxed value prints byte-identically to the direct
+// value_format.c), so a boxed value prints byte-identically to the direct
 // print of the same value. A pointer_form concrete, and a kind that the
 // machinery cannot print (a map, a func, a slice of either), falls back to a
 // goo_string copy of the type name — the same "T" / "*T" string
@@ -642,14 +649,18 @@ LLVMValueRef codegen_stringer_string(CodeGenerator* codegen, TypeChecker* checke
 // fallback-path call back into codegen_get_or_emit_type_desc for the same
 // (concrete, pointer_form) would recurse forever instead of hitting its
 // dedup cache.
+// `pos`: see codegen_get_or_emit_type_desc's `pos` doc below — threaded down
+// so the unsupported-kind diagnostic codegen_fmt_value_to_string may emit
+// (struct field of an unsupported kind, e.g. map/func) carries a real
+// file:line instead of a hardcoded zero position (Arc 15 item l).
 //
 // Mirrors build_thunk's function-creation + save/restore-builder pattern
 // (this file, above): a NEW function is created and its body emitted
 // while codegen may be mid-emitting another function (descriptor
 // synthesis happens during interface boxing), so the caller's insert
 // point must survive the call.
-LLVMValueRef codegen_get_or_emit_type_fmt(CodeGenerator* codegen, TypeChecker* checker,
-                                          Type* concrete, int pointer_form, Position pos) {
+static LLVMValueRef codegen_get_or_emit_type_fmt(CodeGenerator* codegen, TypeChecker* checker,
+                                                 Type* concrete, int pointer_form, Position pos) {
     if (!codegen || !concrete) return NULL;
 
     const char* cname = type_receiver_name(concrete);
@@ -730,7 +741,7 @@ LLVMValueRef codegen_get_or_emit_type_fmt(CodeGenerator* codegen, TypeChecker* c
     int is_string = !pointer_form && concrete->kind == TYPE_STRING;
     // Task 3 / B5: value-boxed STRUCT concretes reuse the SAME struct %v
     // machinery fmt.Sprintf uses (codegen_fmt_value_to_string ->
-    // codegen_build_fmt_value_string, call_codegen.c) instead of falling
+    // codegen_build_fmt_value_string, value_format.c) instead of falling
     // into the bare-type-name branch below. Scoped to value-boxed structs
     // only: pointer_form is excluded here (a boxed *T reaching this
     // function is a rarer shape not covered by this task's shape matrix —
@@ -887,9 +898,15 @@ LLVMValueRef codegen_get_or_emit_type_fmt(CodeGenerator* codegen, TypeChecker* c
 // ptr vtables }, the last one being the row of interface_convert.c.
 // eq_fn is FIRST so goo_iface_key_eq's slot-0 hop is a single extra deref.
 // fmt_fn is codegen_get_or_emit_type_fmt's per-type %v formatter (above).
-// One for each type identity, like the vtable globals.
-LLVMValueRef codegen_get_or_emit_type_desc(CodeGenerator* codegen, TypeChecker* checker,
-                                           Type* concrete, int pointer_form, Position pos) {
+// One for each type identity, like the vtable globals. The global is a private
+// constant; type_name is a C string (e.g. "int", "*Point").
+// `pos`: the boxing call site that first requests this concrete type's
+// descriptor (Arc 15 item l). The per-type descriptor/formatter is cached
+// (dedup by concrete+pointer_form), so `pos` is only the FIRST box site's
+// position — acceptable, since the goal is a real file:line reaching the
+// user instead of none, not attribution to every box site.
+static LLVMValueRef codegen_get_or_emit_type_desc(CodeGenerator* codegen, TypeChecker* checker,
+                                                  Type* concrete, int pointer_form, Position pos) {
     const char* cname = type_receiver_name(concrete);
     if (!cname) cname = type_to_string(concrete);
 
@@ -1206,7 +1223,7 @@ ValueInfo* codegen_interface_dispatch(CodeGenerator* codegen, TypeChecker* check
 // resolved (should not happen for a type-checked assertion — the checker's
 // type_interface_satisfied gate already ruled out a non-implementing target).
 // `pos`: the assertion/case expression's own source position — see this
-// function's declaration in codegen.h for why it must be threaded through
+// function's declaration in interfaces.h for why it must be threaded through
 // (review finding on Arc 15 item l: this function cascades into
 // codegen_get_or_emit_type_desc/_fmt exactly like codegen_interface_box
 // does, so `target`'s %v formatter may be synthesized HERE first if this is

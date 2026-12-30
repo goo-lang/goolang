@@ -1,16 +1,37 @@
 diff --git a/src/runtime/concurrency.c b/src/runtime/concurrency.c
-index bcd246fd..02e4215a 100644
+index ea32cc27..213818cc 100644
 --- a/src/runtime/concurrency.c
 +++ b/src/runtime/concurrency.c
-@@ -290,6 +290,11 @@ void goo_scheduler_wait(void) {
+@@ -388,6 +388,12 @@ void goo_scheduler_shutdown(void) {
+     g_scheduler = NULL;
+ }
+ 
++// CONTROL: the 100th wait of the process returns before the goroutines finish. The 16th
++// goroutine of that batch never runs. Without this, a fast batch can finish before the
++// wait, and then the early return changes nothing. No other gate has 16 in its 100th batch.
++static int control_waits;
++static int control_starts;
++
+ // Run-to-completion barrier: block the calling thread until all spawned
+ // goroutines have finished. Generated main() calls this before returning so
+ // goroutine side effects are observable. Polls under the scheduler mutex,
+@@ -398,6 +404,9 @@ void goo_scheduler_wait(void) {
      if (!g_scheduler) {
          return;  // No goroutines were ever started.
      }
-+    // CONTROL: the 100th wait of the process returns before the goroutines finish.
-+    static int control_waits;
 +    if (++control_waits == 100) {
 +        return;
 +    }
  
      // THE DEADLOCK DETECTOR. `blocked_goroutines` is the size of a SET, and a
      // goroutine leaves that set at the instant its waker decides to wake it
+@@ -519,6 +528,9 @@ goo_goroutine_t* goo_go(goo_goroutine_func_t func, void* arg) {
+ #endif
+ #endif
+     
++    if (control_waits == 99 && ++control_starts == 16) {
++        return goroutine;
++    }
+     // Add to scheduler
+     scheduler_add_goroutine(goroutine);
+     

@@ -1,0 +1,25 @@
+// Package bank moves money between two accounts.
+package bank
+
+import "sync"
+
+type account struct {
+	id      int
+	mu      sync.Mutex
+	balance int
+}
+
+// THE REPAIR: each transfer locks the account with the lower id first, so no
+// two transfers can wait for each other.
+func transfer(from *account, to *account, amount int) {
+	first, second := from, to
+	if second.id < first.id {
+		first, second = second, first
+	}
+	first.mu.Lock()
+	second.mu.Lock()
+	from.balance -= amount
+	to.balance += amount
+	second.mu.Unlock()
+	first.mu.Unlock()
+}

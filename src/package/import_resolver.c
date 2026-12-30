@@ -22,7 +22,7 @@ static char* str_dup(const char* str) {
     return dup;
 }
 
-// Mirrors goo_runtime_archive_path()'s precedence (src/codegen/codegen.c),
+// Mirrors goo_runtime_archive_path()'s precedence (src/codegen/backend_link.c),
 // with one extra tier: env var -> exe-relative installed layout -> exe-
 // relative dev-tree layout -> cwd-relative fallback. Here the target is a
 // directory (GOOROOT), not a single archive file, so the fallback stays a
@@ -146,7 +146,7 @@ static int is_buildable_source(int dirfd, const char* fname, size_t len, int inc
 // Single choke point: this is the ONLY table of aliases in the codebase.
 // Every site that compares or resolves a raw import-path string against a
 // known set of names funnels through normalize_import_path() first (here,
-// and defensively in goo.c's is_stdlib_shim_import) so a future alias entry
+// and in goo.c's canonical_import_path) so a future alias entry
 // never needs a second copy of this list.
 typedef struct {
     const char* nested;      // Go-style nested spelling, as written in source

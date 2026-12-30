@@ -146,9 +146,14 @@ static void key_add(char* key, long long id) {
 
 static long long type_id(Type* t);   // forward: the key builder below recurses through it
 
-// Builds the malloc'd structural key for `t`. Separators are ':', which no
-// Goo identifier or package name contains, so no escaping is needed for any
-// key this compiler's own type names can produce.
+// Two packages can have the same name, so only the import path tells their types apart.
+static const char* owner_key(const Type* t) {
+    return t->owner_package ? t->owner_package->import_path : "";
+}
+
+// Builds the malloc'd structural key for `t`. Separators are ':', which no Goo
+// identifier contains. An import path is the last part of a key. So no escaping
+// is needed for any key that this compiler can produce.
 static char* type_key(Type* t) {
     StrBuf sb; sb_init(&sb);
     sb_append(&sb, type_kind_name(t->kind));   // aborts by name for the 4 attic kinds
@@ -156,7 +161,7 @@ static char* type_key(Type* t) {
         case TYPE_STRUCT:
             if (t->data.struct_type.name) {
                 sb_append(&sb, ":"); sb_append(&sb, t->data.struct_type.name);
-                sb_append(&sb, ":"); sb_append(&sb, t->owner_package ? t->owner_package->name : "");
+                sb_append(&sb, ":"); sb_append(&sb, owner_key(t));
             } else {
                 sb_append(&sb, ":ANON");
                 for (size_t i = 0; i < t->data.struct_type.field_count; i++) {
@@ -169,7 +174,7 @@ static char* type_key(Type* t) {
         case TYPE_ENUM:
             if (t->data.enum_type.name) {
                 sb_append(&sb, ":"); sb_append(&sb, t->data.enum_type.name);
-                sb_append(&sb, ":"); sb_append(&sb, t->owner_package ? t->owner_package->name : "");
+                sb_append(&sb, ":"); sb_append(&sb, owner_key(t));
             } else {
                 // Every AST_ENUM_TYPE body is reached only through a named
                 // `type X enum {...}` declaration (type_check_type_decl
@@ -188,7 +193,7 @@ static char* type_key(Type* t) {
         case TYPE_INTERFACE:
             if (t->data.interface.name) {
                 sb_append(&sb, ":"); sb_append(&sb, t->data.interface.name);
-                sb_append(&sb, ":"); sb_append(&sb, t->owner_package ? t->owner_package->name : "");
+                sb_append(&sb, ":"); sb_append(&sb, owner_key(t));
             } else {
                 sb_append(&sb, ":ANON");
                 for (InterfaceMethod* m = t->data.interface.methods; m; m = m->next) {
@@ -208,7 +213,8 @@ static char* type_key(Type* t) {
             sb_appendf(&sb, ":%lld:%lld", type_id(t->data.map.key_type), type_id(t->data.map.value_type));
             break;
         case TYPE_CHANNEL:
-            sb_appendf(&sb, ":%lld:%d:", type_id(t->data.channel.element_type), (int)t->data.channel.pattern);
+            sb_appendf(&sb, ":%lld:%d:%d:", type_id(t->data.channel.element_type), (int)t->data.channel.pattern,
+                       (int)t->data.channel.direction);
             sb_append(&sb, t->data.channel.endpoint ? t->data.channel.endpoint : "");
             break;
         case TYPE_FUNCTION:
@@ -420,6 +426,13 @@ static const char* pattern_name(PatternType p) {
         case PATTERN_OR: return "PATTERN_OR";
     }
     die_kind("pattern", p); return NULL;
+}
+
+// Writes nothing for a channel with both directions.
+static void emit_chan_direction(JsonW* w, ChannelDirection direction) {
+    if (direction != CHANNEL_BOTH) {
+        emit_str(w, "direction", (direction == CHANNEL_SEND_ONLY) ? "CHANNEL_SEND_ONLY" : "CHANNEL_RECEIVE_ONLY");
+    }
 }
 
 static const char* chan_pattern_name(ChannelPattern p) {
@@ -769,6 +782,7 @@ static void emit_node(JsonW* w, ASTNode* n) {
             ChanTypeNode* t = (ChanTypeNode*)n;
             begin_node(w, n, "CHAN_TYPE"); emit_child(w, "element_type", t->element_type);
             emit_str(w, "pattern", chan_pattern_name(t->pattern)); emit_str(w, "endpoint", t->endpoint);
+            emit_chan_direction(w, t->direction);
             jw_end_object(w); break;
         }
         case AST_FUNC_TYPE: {
@@ -884,7 +898,8 @@ static void emit_type_entry(JsonW* w, size_t id, Type* t) {
         case TYPE_CHANNEL:
             emit_type_ref(w, "element", t->data.channel.element_type);
             emit_str(w, "pattern", chan_pattern_name(t->data.channel.pattern));
-            emit_str(w, "endpoint", t->data.channel.endpoint); break;
+            emit_str(w, "endpoint", t->data.channel.endpoint);
+            emit_chan_direction(w, t->data.channel.direction); break;
         case TYPE_FUNCTION:
             jw_key(w, "params"); jw_begin_array(w);
             for (size_t i = 0; i < t->data.function.param_count; i++) jw_int(w, type_id(t->data.function.param_types[i]));

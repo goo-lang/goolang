@@ -25,6 +25,7 @@ different: the action fails (ruling R16), so Bazel does not cache it.
 """
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//tools/san:goo_san.bzl", "SanitizerInfo")
 
 _COMPILER = "//tools/san:goo"
 _ARCHIVE = "//src/runtime:goo_runtime_archive"
@@ -43,11 +44,18 @@ def _build_impl(ctx):
     args.add("--timeout", str(ctx.attr.compile_timeout))
     if ctx.attr.gooflags:
         args.add("--gooflags", " ".join(ctx.attr.gooflags))
+
+    # Under --config=asan the code that the compiler emits gets checks too. With
+    # --emit-llvm the output is the IR text that a gate reads, and not a program.
+    clang = []
+    if ctx.attr._runtime[SanitizerInfo].value == "address" and "--emit-llvm" not in ctx.attr.gooflags:
+        args.add("--asan-clang", ctx.file._clang)
+        clang = [ctx.file._clang] + ctx.files._clang_lib
     ctx.actions.run(
         executable = ctx.file._script,
         arguments = [args],
         inputs = depset(
-            [ctx.file.src, ctx.file.compiler, ctx.file.archive] + ctx.files.inputs,
+            [ctx.file.src, ctx.file.compiler, ctx.file.archive] + ctx.files.inputs + clang,
             transitive = [
                 ctx.attr._stdlib[DefaultInfo].files,
                 ctx.attr.compiler[DefaultInfo].default_runfiles.files,
@@ -93,6 +101,9 @@ goo_fixture_build = rule(
         "compiler": attr.label(allow_single_file = True, default = _COMPILER),
         "archive": attr.label(allow_single_file = True, default = _ARCHIVE),
         "_stdlib": attr.label(default = "//goostd:files"),
+        "_clang": attr.label(default = "@llvm_toolchain_llvm//:bin/clang", allow_single_file = True),
+        "_clang_lib": attr.label(default = "@llvm_toolchain_llvm//:lib"),
+        "_runtime": attr.label(default = "//tools/san:runtime"),
         "_script": attr.label(allow_single_file = True, default = "//tools:build_fixture.sh"),
     },
     outputs = {
