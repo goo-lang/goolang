@@ -170,6 +170,135 @@ static char* link_emit_object(CodeGenerator* codegen, const char* filename) {
     }
     return object_filename;
 }
+#ifndef _WIN32
+// The command of the linker: the argument vector of execvp and the memory that it owns.
+typedef struct {
+    char** argv;
+    size_t argn;
+    char** lib_flags;
+    size_t lib_count;
+#ifdef __APPLE__
+    char* triple;
+    bool owns_triple;
+#endif
+} LinkCommand;
+
+static void link_command_free(LinkCommand* command) {
+    if (command->lib_flags) {
+        for (size_t i = 0; i < command->lib_count; i++) {
+            free(command->lib_flags[i]);
+        }
+    }
+    free(command->lib_flags);
+    free(command->argv);
+#ifdef __APPLE__
+    if (command->owns_triple) {
+        LLVMDisposeMessage(command->triple);
+    }
+#endif
+}
+
+// Append one -l flag for each user library. False: out of memory.
+static bool link_command_add_libs(LinkCommand* command, const CodeGenerator* codegen) {
+    for (size_t i = 0; i < codegen->link_lib_count; i++) {
+        size_t need = strlen("-l") + strlen(codegen->link_libs[i]) + 1;
+        command->lib_flags[i] = malloc(need);
+        if (!command->lib_flags[i]) {
+            return false;
+        }
+        snprintf(command->lib_flags[i], need, "-l%s", codegen->link_libs[i]);
+        command->argv[command->argn++] = command->lib_flags[i];
+    }
+    return true;
+}
+
+// Build the command in a zeroed struct. False: a message was given. The caller
+// frees the command in both cases.
+static bool link_command_build(LinkCommand* command, CodeGenerator* codegen,
+                               const char* filename, char* object_filename) {
+#ifdef __APPLE__
+    const char* linker_name = "clang";
+#else
+    const char* linker_name = "gcc"; // Linux and generic Unix
+#endif
+    // --linker overrides the platform default. An instrumented
+    // libgoo_runtime.a must be linked by the driver that owns the sanitizer
+    // runtimes, and the gcc above cannot link them at all on some hosts
+    // (.bazelrc records the measurement).
+    if (codegen->linker) {
+        linker_name = codegen->linker;
+    }
+
+#ifdef __APPLE__
+    command->triple = codegen->target_triple;
+    if (!command->triple) {
+        command->triple = LLVMGetDefaultTargetTriple();
+        command->owns_triple = true;
+    }
+#endif
+
+    // argv layout: <linker> [-target <triple> | -no-pie] [<link-flag>]*
+    // -o <exe> <obj> <archive> [-l<userlib>]* -lm -lpthread NULL. 9 fixed
+    // non-NULL slots covers the larger (__APPLE__) branch with room to spare
+    // on Linux; + one slot per user lib, + one per --link-flag, + the NULL
+    // terminator. Both counts must be added here: this sizes the execvp
+    // argv, so an omission is an overflow rather than a dropped flag.
+    size_t fixed_slots = 9;
+    size_t max_argv = fixed_slots + (size_t)codegen->link_lib_count
+                    + (size_t)codegen->link_flag_count + 1U;
+    command->argv = malloc(max_argv * sizeof(char*));
+    // One spare slot, so lib_flags is never NULL after this check, even with
+    // no -l flag: link_command_add_libs indexes it, and gcc -fanalyzer cannot
+    // tie a NULL lib_flags to a zero link_lib_count read through codegen.
+    command->lib_flags = calloc((size_t)codegen->link_lib_count + 1U, sizeof(char*));
+    command->lib_count = codegen->link_lib_count;
+    if (!command->argv || !command->lib_flags) {
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Memory allocation failed");
+        return false;
+    }
+
+    command->argv[command->argn++] = (char*)linker_name;
+#ifdef __APPLE__
+    command->argv[command->argn++] = "-target";
+    command->argv[command->argn++] = command->triple;
+#else
+    // -no-pie: see the comment of link_exec_child.
+    command->argv[command->argn++] = "-no-pie";
+#endif
+    // User link flags precede -o, so a later flag beats the default set
+    // above (--link-flag=-pie against -no-pie, for one). These are borrowed
+    // strings, so unlike lib_flags there is nothing here to free.
+    for (size_t i = 0; i < codegen->link_flag_count; i++) {
+        command->argv[command->argn++] = codegen->link_flags[i];
+    }
+    command->argv[command->argn++] = "-o";
+    command->argv[command->argn++] = (char*)filename;
+    command->argv[command->argn++] = object_filename;
+    command->argv[command->argn++] = (char*)goo_link_archive_path(codegen);
+
+    // User-requested libs (-l flags collected by the driver) land AFTER the
+    // runtime archive and BEFORE -lm/-lpthread: user libs may depend on
+    // nothing of ours, and this preserves the archive-before-defaults
+    // ordering the -lm/-lpthread comment below documents (newer binutils
+    // enforces it).
+    if (!link_command_add_libs(command, codegen)) {
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Memory allocation failed");
+        return false;
+    }
+
+    // -lm/-lpthread must follow the archive (the runtime uses libm and
+    // pthreads); newer binutils enforces this ordering and otherwise fails
+    // with undefined references.
+    command->argv[command->argn++] = "-lm";
+    command->argv[command->argn++] = "-lpthread";
+    // max_argv above is counted by hand; a slot it missed would write past
+    // the allocation here.
+    GOO_ASSERT(command->argn < max_argv);
+    command->argv[command->argn] = NULL;
+    return true;
+}
+#endif
+
 #endif
 
 int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
@@ -210,109 +339,13 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
         return 0;
     }
 #else
-#ifdef __APPLE__
-    const char* linker_name = "clang";
-#else
-    const char* linker_name = "gcc"; // Linux and generic Unix
-#endif
-    // --linker overrides the platform default. An instrumented
-    // libgoo_runtime.a must be linked by the driver that owns the sanitizer
-    // runtimes, and the gcc above cannot link them at all on some hosts
-    // (.bazelrc records the measurement).
-    if (codegen->linker) {
-        linker_name = codegen->linker;
-    }
-
-#ifdef __APPLE__
-    char* link_triple = codegen->target_triple;
-    int owns_link_triple = 0;
-    if (!link_triple) {
-        link_triple = LLVMGetDefaultTargetTriple();
-        owns_link_triple = 1;
-    }
-#endif
-
-    // argv layout: <linker> [-target <triple> | -no-pie] [<link-flag>]*
-    // -o <exe> <obj> <archive> [-l<userlib>]* -lm -lpthread NULL. 9 fixed
-    // non-NULL slots covers the larger (__APPLE__) branch with room to spare
-    // on Linux; + one slot per user lib, + one per --link-flag, + the NULL
-    // terminator. Both counts must be added here: this sizes the execvp
-    // argv, so an omission is an overflow rather than a dropped flag.
-    size_t fixed_slots = 9;
-    size_t max_argv = fixed_slots + (size_t)codegen->link_lib_count
-                    + (size_t)codegen->link_flag_count + 1U;
-    char** argv = malloc(max_argv * sizeof(char*));
-    // One spare slot, so lib_flags is never NULL after this check, even with
-    // no -l flag: the cleanup loops index it, and gcc -fanalyzer cannot tie a
-    // NULL lib_flags to a zero link_lib_count read through codegen.
-    char** lib_flags = calloc((size_t)codegen->link_lib_count + 1U, sizeof(char*));
-    if (!argv || !lib_flags) {
-        codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Memory allocation failed");
-        free(argv);
-        free(lib_flags);
-#ifdef __APPLE__
-        if (owns_link_triple) LLVMDisposeMessage(link_triple);
-#endif
+    LinkCommand command = {0};
+    if (!link_command_build(&command, codegen, filename, object_filename)) {
+        link_command_free(&command);
         remove(object_filename);
         free(object_filename);
         return 0;
     }
-
-    size_t argn = 0;
-    argv[argn++] = (char*)linker_name;
-#ifdef __APPLE__
-    argv[argn++] = "-target";
-    argv[argn++] = link_triple;
-#else
-    // -no-pie: see the ordering/relocation comment preserved below.
-    argv[argn++] = "-no-pie";
-#endif
-    // User link flags precede -o, so a later flag beats the default set
-    // above (--link-flag=-pie against -no-pie, for one). These are borrowed
-    // strings, so unlike lib_flags below there is nothing here to free.
-    for (size_t i = 0; i < codegen->link_flag_count; i++) {
-        argv[argn++] = codegen->link_flags[i];
-    }
-    argv[argn++] = "-o";
-    argv[argn++] = (char*)filename;
-    argv[argn++] = object_filename;
-    argv[argn++] = (char*)goo_link_archive_path(codegen);
-
-    // User-requested libs (-l flags collected by the driver) land AFTER the
-    // runtime archive and BEFORE -lm/-lpthread: user libs may depend on
-    // nothing of ours, and this preserves the archive-before-defaults
-    // ordering the -lm/-lpthread comment below documents (newer binutils
-    // enforces it).
-    int lib_alloc_failed = 0;
-    for (size_t i = 0; i < codegen->link_lib_count; i++) {
-        size_t need = strlen("-l") + strlen(codegen->link_libs[i]) + 1;
-        lib_flags[i] = malloc(need);
-        if (!lib_flags[i]) { lib_alloc_failed = 1; break; }
-        snprintf(lib_flags[i], need, "-l%s", codegen->link_libs[i]);
-        argv[argn++] = lib_flags[i];
-    }
-    if (lib_alloc_failed) {
-        codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Memory allocation failed");
-        for (size_t i = 0; i < codegen->link_lib_count; i++) free(lib_flags[i]);
-        free(lib_flags);
-        free(argv);
-#ifdef __APPLE__
-        if (owns_link_triple) LLVMDisposeMessage(link_triple);
-#endif
-        remove(object_filename);
-        free(object_filename);
-        return 0;
-    }
-
-    // -lm/-lpthread must follow the archive (the runtime uses libm and
-    // pthreads); newer binutils enforces this ordering and otherwise fails
-    // with undefined references.
-    argv[argn++] = "-lm";
-    argv[argn++] = "-lpthread";
-    // max_argv above is counted by hand; a slot it missed would write past
-    // the allocation here.
-    GOO_ASSERT(argn < max_argv);
-    argv[argn] = NULL;
 
     // A close-on-exec pipe tells an exec failure apart from a linker that
     // ran and failed: a successful execvp closes it unwritten, a failed one
@@ -338,12 +371,7 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
         }
         codegen_error(codegen, (Position){0, 0, 0, "codegen"},
                      "Failed to fork for linking: %s", strerror(fork_errno));
-        for (size_t i = 0; i < codegen->link_lib_count; i++) free(lib_flags[i]);
-        free(lib_flags);
-        free(argv);
-#ifdef __APPLE__
-        if (owns_link_triple) LLVMDisposeMessage(link_triple);
-#endif
+        link_command_free(&command);
         remove(object_filename);
         free(object_filename);
         return 0;
@@ -358,7 +386,7 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
         if (have_exec_pipe) {
             (void)close(exec_fds[0]);
         }
-        execvp(argv[0], argv);
+        execvp(command.argv[0], command.argv);
         if (have_exec_pipe) {
             // Report errno, then close the pipe before leaving. A report that
             // did not go through exits 126, so the parent falls back to the
@@ -407,23 +435,23 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
     // One ENOENT test for both branches below: cppcheck reports each use of
     // the macro as a misra-config gap.
     bool exec_not_found = (exec_errno == ENOENT);
-    if (link_failed && exec_not_found && (strchr(argv[0], '/') != NULL)
-        && (access(argv[0], F_OK) == 0)) {
+    if (link_failed && exec_not_found && (strchr(command.argv[0], '/') != NULL)
+        && (access(command.argv[0], F_OK) == 0)) {
         // execvp also says ENOENT when the file exists but its #! interpreter
         // does not; for a path we can tell the two apart. A bare name found
         // on PATH with a missing interpreter still reads as not found.
         codegen_error(codegen, (Position){0, 0, 0, "codegen"},
-                     "cannot run linker '%s': its #! interpreter was not found", argv[0]);
+                     "cannot run linker '%s': its #! interpreter was not found", command.argv[0]);
     } else if (link_failed && exec_not_found) {
         // ADR 0006: the C toolchain is a named prerequisite, so name it.
         codegen_error(codegen, (Position){0, 0, 0, "codegen"},
                      "linker '%s' not found%s; install a C toolchain, or name one with --linker",
-                     argv[0], (strchr(argv[0], '/') == NULL) ? " on PATH" : "");
+                     command.argv[0], (strchr(command.argv[0], '/') == NULL) ? " on PATH" : "");
     } else if (link_failed && (exec_errno != 0)) {
         codegen_error(codegen, (Position){0, 0, 0, "codegen"},
-                     "cannot run linker '%s': %s", argv[0], strerror(exec_errno));
+                     "cannot run linker '%s': %s", command.argv[0], strerror(exec_errno));
     } else if (link_failed) {
-        char* joined = codegen_join_argv(argv);
+        char* joined = codegen_join_argv(command.argv);
         codegen_error(codegen, (Position){0, 0, 0, "codegen"},
                      "Linking failed with command: %s", joined ? joined : "(link command)");
         free(joined);
@@ -431,12 +459,7 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
         // linked
     }
 
-    for (size_t i = 0; i < codegen->link_lib_count; i++) free(lib_flags[i]);
-    free(lib_flags);
-    free(argv);
-#ifdef __APPLE__
-    if (owns_link_triple) LLVMDisposeMessage(link_triple);
-#endif
+    link_command_free(&command);
 
     if (link_failed) {
         remove(object_filename);   // don't leave a stray object behind
