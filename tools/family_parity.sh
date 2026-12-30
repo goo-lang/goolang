@@ -383,10 +383,25 @@ check_gate() {  # gate target control gates-array-name targets-array-name
 # ---------------------------------------------------------------------------
 self_test() {
     local rc=0 out status
-    S="$(mktemp -d)"  # global: the EXIT trap runs after this function returns
+    # Global: the EXIT trap runs after this function returns. The name holds a gate
+    # name on purpose: a step that edits a gate name in a path then fails each time,
+    # not only when mktemp gives such a name (that removed #780 from the merge queue).
+    S="$(mktemp -d -t g1.XXXXXXXXXX)"
     trap 'rm -rf "$S"' EXIT
     export PATH=/usr/bin:/bin
     echo "=== family_parity --self-test ==="
+
+    # write_control GATE: the red control of one gate. It records its name in w/applied.
+    write_control() {
+        cat >"$S/w/tools/teeth/fam/$1.sh" <<CTL
+#!/bin/bash
+case "\$1" in
+    apply) echo $1 >"$S/w/applied" ;;
+    revert) echo none >"$S/w/applied" ;;
+esac
+CTL
+        chmod +x "$S/w/tools/teeth/fam/$1.sh"
+    }
 
     # new_world: a scratch repository with three rows: g1 and g2 migrated, g3 not.
     new_world() {
@@ -401,16 +416,8 @@ self_test() {
         printf 'g2\tfam\t//t:g2\ttools/teeth/fam/g2.sh\n' >>"$S/w/tools/families.tsv"
         printf 'g3\tfam\t-\t-\n' >>"$S/w/tools/families.tsv"
         printf 'h1\tother\t-\t-\n' >>"$S/w/tools/families.tsv"
-        local g
-        for g in g1 g2; do
-            cat >"$S/w/tools/teeth/fam/$g.sh" <<CTL
-#!/bin/bash
-case "\$1" in
-    apply) echo $g >"$S/w/applied" ;;
-    revert) echo none >"$S/w/applied" ;;
-esac
-CTL
-        done
+        write_control g1
+        write_control g2
         # The stubs read the scenario tables. "<applied> <gate>" on a line.
         cat >"$S/make" <<STUB
 #!/bin/bash
@@ -473,7 +480,7 @@ done
 exit "$rc"
 STUB
         sed -i "s|@S@|$S|g" "$S/bazel"
-        chmod +x "$S/make" "$S/bazel" "$S"/w/tools/teeth/fam/*.sh
+        chmod +x "$S/make" "$S/bazel"
     }
 
     # run_case NAME FAMILY WANT_EXIT PATTERN...  (every PATTERN must appear in the output)
@@ -612,8 +619,7 @@ PATCH
     printf '#!/bin/bash\nexit 127\n' >"$S/make"; chmod +x "$S/make"
     printf 'g1 g1\ng2 g2\ng5 g5\n' >"$S/w/bazel.red"
     printf 'g5\tfam\t//t:g5\ttools/teeth/fam/g5.sh\n' >>"$S/w/tools/families.tsv"
-    sed 's/g1/g5/g' "$S/w/tools/teeth/fam/g1.sh" >"$S/w/tools/teeth/fam/g5.sh"
-    chmod +x "$S/w/tools/teeth/fam/g5.sh"
+    write_control g5
     run_case "bazel-only: the others are one --keep_going call for each gate -> PASS" fam 0 \
         'pass=3 fail=0 skipped=1'
     if [ "$(grep -c '^keep_going=1 ' "$S/w/calls")" -ne 3 ] ||
