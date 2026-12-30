@@ -194,6 +194,7 @@
 
 #include "ast.h"
 #include "escape_core.h"   // EscapeReasons, for the diagnostic field below
+#include "param_escape.h"
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -325,9 +326,11 @@ typedef struct ReleasePlan {
 
 // Analyze every function reachable from `program`'s top-level declarations.
 // Runs param_escape and local_escape internally, so a caller needs neither.
-// Pure: does not mutate `program`. Returns NULL only on allocation failure; a
+// In the AST, it writes only FuncDeclNode.escape_slot. Returns NULL only on allocation failure; a
 // NULL or malformed `program` yields a valid, empty (count == 0) plan.
 ReleasePlan* release_plan_analyze(ASTNode* program);
+// The same, with the results of the files that `program` can call into (param_escape.h).
+ReleasePlan* release_plan_analyze_after(ASTNode* program, ParamEscapeResult* earlier);
 void         release_plan_free(ReleasePlan* plan);
 
 // True ONLY when all four conditions hold. Conservative on every miss -- an
