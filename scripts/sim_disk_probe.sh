@@ -56,11 +56,11 @@ same_files() {
 	return 1
 }
 
-# $1 directory of traces, then the names of records: 0 when each one occurs.
+# $1 directory of traces, then patterns of records: 0 when each one occurs.
 each_occurs() {
 	local dir="$1" name; shift
 	for name in "$@"; do
-		grep -qr " $name " "$dir" || { red "no seed has a record $name"; return 1; }
+		grep -qrE " $name( |\$)" "$dir" || { red "no seed has a record $name"; return 1; }
 	done
 	echo "    ok: the seeds have the records $*"
 }
@@ -82,6 +82,8 @@ if [ "${1:-}" = "--self-test" ]; then
 	echo "1 2 3 disk_read a=4 b=5" >"$W/tr/1.trace"
 	each_occurs "$W/tr" disk_read >/dev/null; expect "a record that occurs is green" 0 $?
 	each_occurs "$W/tr" disk_read disk_cached >/dev/null; expect "a record that is absent is red" 1 $?
+	each_occurs "$W/tr" 'disk_read a=[0-9]+ b=[1-9]' >/dev/null; expect "a record with its numbers is green" 0 $?
+	each_occurs "$W/tr" 'disk_read a=[0-9]+ b=[6-9]' >/dev/null; expect "other numbers are red" 1 $?
 	end_self_test
 fi
 [ "$#" -eq 0 ] || die "usage: $0 [--self-test]"
@@ -106,7 +108,8 @@ rc=0
 files_of "$W/real" >"$W/before"
 check_contract "rules" "$W/ref" "$W/model" || rc=1
 same_files "$W/before" "$W/real" || rc=1
-each_occurs "$W/tr" disk_cached disk_read || rc=1
+# A small read too can come from the disk, and not from memory only.
+each_occurs "$W/tr" disk_cached 'disk_read a=[0-9]+ b=[1-9]' || rc=1
 check_replay "disk" "$REPLAY_SEEDS" "$W/model" || rc=1
 # The argument, the exit code (15 is the verdict of a limit), and what the run says.
 while IFS='|' read -r limit code want; do
@@ -120,6 +123,7 @@ while IFS='|' read -r limit code want; do
 	fi
 done <<'ROWS'
 bytes|15|detail=limit-disk-bytes
+replaced files|0|no limit
 files|15|detail=limit-disk-files
 opens|0|1024 open one: too many open files
 ROWS
