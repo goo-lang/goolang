@@ -1,6 +1,8 @@
 #include "runtime.h"
 #include "platform.h"
 #include "goo_os.h"
+#include <stdatomic.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -10,6 +12,22 @@ extern goo_scheduler_t* g_scheduler;
 // Mutex implementation moved to src/runtime/goo_os_posix.c (deterministic-
 // simulation task 1): goo_mutex_new/free/lock/unlock/try_lock are now seam
 // calls, declared in include/goo_os.h.
+
+goo_mutex_t* goo_mutex_once(goo_mutex_t* _Atomic* place) {
+    goo_mutex_t* current = atomic_load_explicit(place, memory_order_acquire);
+    if (current != NULL) {
+        return current;
+    }
+    goo_mutex_t* const fresh = goo_mutex_new();
+    // The exchange is outside the condition: the cppcheck of CI (2.13) does not
+    // resolve a name declared with `_Atomic(T)` in a controlling expression.
+    const bool installed = atomic_compare_exchange_strong(place, &current, fresh);
+    if (installed) {
+        return fresh;
+    }
+    goo_mutex_free(fresh);   // another thread was first
+    return current;
+}
 
 // The goroutine-owned sync.Mutex (design 4b and 4e). It has no OS owner, so a
 // goroutine that did not lock it, or main, can unlock it, which Go permits

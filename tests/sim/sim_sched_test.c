@@ -963,21 +963,21 @@ static char* child_trace(void (*fn)(uint64_t seed, const char* dir, int fd), uin
 }
 
 /* T17: the table holds each thread that the scheduler can make (GOO_MAX_THREADS
- * is 144), main and the timer thread. One more is limit-threads. */
+ * is 400), main and the timer thread. One more is limit-threads. */
 static int test_thread_table(void) {
-    char* full = child_trace(child_spawn_many, 146, "t17a");
-    char* over = child_trace(child_spawn_many, 147, "t17b");
+    char* full = child_trace(child_spawn_many, 402, "t17a");
+    char* over = child_trace(child_spawn_many, 403, "t17b");
     int rc = -1;
     if (full == nullptr || strstr(full, " verdict=pass ") == nullptr) {
-        fprintf(stderr, "sim_sched_test: T17 146 threads did not run: %.200s\n", full ? full : "no trace");
+        fprintf(stderr, "sim_sched_test: T17 402 threads did not run: %.200s\n", full ? full : "no trace");
     } else if (over == nullptr || strstr(over, " verdict=limit-threads ") == nullptr) {
-        fprintf(stderr, "sim_sched_test: T17 147 threads are not limit-threads: %.200s\n", over ? over : "no trace");
+        fprintf(stderr, "sim_sched_test: T17 403 threads are not limit-threads: %.200s\n", over ? over : "no trace");
     } else {
         rc = 0;
     }
     free(full);
     free(over);
-    if (rc == 0) printf("sim_sched_test: T17 thread table: PASS (146 run, 147 are limit-threads)\n");
+    if (rc == 0) printf("sim_sched_test: T17 thread table: PASS (402 run, 403 are limit-threads)\n");
     return rc;
 }
 

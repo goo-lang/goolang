@@ -1099,6 +1099,8 @@ struct goo_scheduler {
 // Synchronization primitives (now just function declarations)
 goo_mutex_t* goo_mutex_new(void);
 void goo_mutex_free(goo_mutex_t* mutex);
+// The lock in *place, which the first call makes. A static goo_mutex_t is not possible.
+goo_mutex_t* goo_mutex_once(goo_mutex_t* _Atomic* place);
 void goo_mutex_lock(goo_mutex_t* mutex);
 void goo_mutex_unlock(goo_mutex_t* mutex);
 int goo_mutex_try_lock(goo_mutex_t* mutex);

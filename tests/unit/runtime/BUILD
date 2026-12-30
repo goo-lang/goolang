@@ -1,4 +1,5 @@
 load("//tools:defs.bzl", "goo_cc_test")
+load("//tools/san:goo_san.bzl", "PARKING_TEST_COPTS")
 
 # The first suite ported, because it is the only one the Makefile already links
 # narrowly: obj_header_test takes $(RUNTIME_LIB), where every other suite takes
@@ -59,6 +60,29 @@ goo_cc_test(
     srcs = ["io_test.c"],
     deps = [
         "//include:runtime_h",
+        "//src/runtime:io",
+        "//tests/unit:goo_check",
+    ],
+)
+
+# The wraps rewrite the calls of io.c and file_posix.c, so the link is static. The
+# rows make about 400 threads that wait.
+goo_cc_test(
+    name = "file_test",
+    size = "small",
+    srcs = ["file_test.c"],
+    # Its goroutines park, as in //tests/concurrency.
+    copts = ["-fno-sanitize=thread"] + PARKING_TEST_COPTS,
+    linkopts = [
+        "-Wl,--wrap=open",
+        "-Wl,--wrap=read",
+        "-Wl,--wrap=write",
+    ],
+    linkstatic = True,
+    deps = [
+        "//include:goo_os_h",
+        "//include:runtime_h",
+        "//src/runtime:core",
         "//src/runtime:io",
         "//tests/unit:goo_check",
     ],
