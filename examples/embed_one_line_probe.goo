@@ -1,0 +1,54 @@
+// A struct or an interface on one line can end with an embedded type: Go needs no
+// semicolon before the closing brace.
+package main
+
+import (
+	"fmt"
+	"io"
+	"sync"
+)
+
+type base struct{ n int }
+
+func (b *base) add(k int) { b.n += k }
+
+type value struct{ base }
+type pointer struct{ *base }
+type locked struct{ sync.Mutex }
+type last struct{ name string; base }
+type writer struct{ io.Writer }
+type stringer interface{ String() string }
+type both interface{ io.Writer; stringer }
+type adder interface{ add(k int) }
+type empty struct{}
+
+type sink struct{ text string }
+
+func (s *sink) Write(p []byte) (int, error) { s.text += string(p); return len(p), nil }
+func (s *sink) String() string              { return s.text }
+
+func main() {
+	v := value{base{1}}
+	v.add(2)
+	p := pointer{&v.base}
+	p.add(3)
+	l := last{"l", base{10}}
+	l.add(1)
+	var one adder = &l.base
+	one.add(1)
+	fmt.Println(v.n, p.n, l.n, l.name)
+
+	var m locked
+	m.Lock()
+	m.Unlock()
+
+	s := &sink{}
+	w := writer{s}
+	io.WriteString(w, "one line")
+	var b both = s
+	fmt.Println(b.String(), empty{} == empty{})
+
+	var in struct{ base }
+	in.add(8)
+	fmt.Println(in.n)
+}
