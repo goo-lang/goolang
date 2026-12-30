@@ -1261,19 +1261,21 @@ static TestRow rows[] = {
         "f", { { "e", RELEASE_NO_NOT_OWNED } }, 1
     },
     {
-        // io.EOF is a selector, and so is a field. The box still owns its error.
-        164, "a Goo function returning a new error or a field -> not owned",
+        // io.EOF is a selector, and so is a field. The variable still owns its error.
+        // The field of a parameter would prove nothing: return_escapes refuses it.
+        164, "a Goo function returning a new error or a field of a global -> not owned",
         "package main\n"
         "import \"errors\"\n"
         "type box struct { EOF error }\n"
-        "func mk(b *box, n int) error {\n"
+        "var held box\n"
+        "func mk(n int) error {\n"
         "    if n == 1 {\n"
         "        return errors.New(\"x\")\n"
         "    }\n"
-        "    return b.EOF\n"
+        "    return held.EOF\n"
         "}\n"
-        "func f(b *box) {\n"
-        "    e := mk(b, 1)\n"
+        "func f() {\n"
+        "    e := mk(1)\n"
         "    _ = e == nil\n"
         "}\n",
         "f", { { "e", RELEASE_NO_NOT_OWNED } }, 1
