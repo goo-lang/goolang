@@ -71,10 +71,6 @@ mkdir "$W/tr" "$W/tr2" "$W/real"
 
 if [ "${1:-}" = "--self-test" ]; then
 	SELF="$PROBE --self-test"
-	fails=0
-	expect() { # label want-rc rc
-		if [ "$3" -eq "$2" ]; then echo "    ok: $1"; else echo "$SELF: FAIL: $1 (rc $3, want $2)"; fails=$((fails + 1)); fi
-	}
 	files_of "$W/real" >"$W/before"
 	same_files "$W/before" "$W/real" >/dev/null; expect "a reference with no file is red" 1 $?
 	echo text >"$W/real/a"; files_of "$W/real" >"$W/before"
@@ -86,9 +82,7 @@ if [ "${1:-}" = "--self-test" ]; then
 	echo "1 2 3 disk_read a=4 b=5" >"$W/tr/1.trace"
 	each_occurs "$W/tr" disk_read >/dev/null; expect "a record that occurs is green" 0 $?
 	each_occurs "$W/tr" disk_read disk_cached >/dev/null; expect "a record that is absent is red" 1 $?
-	if [ "$fails" -ne 0 ]; then echo "$SELF: $fails check(s) failed"; exit 1; fi
-	echo "$SELF: PASS"
-	exit 0
+	end_self_test
 fi
 [ "$#" -eq 0 ] || die "usage: $0 [--self-test]"
 [ -x "$COMPILER" ] || die "compiler not found at $COMPILER"

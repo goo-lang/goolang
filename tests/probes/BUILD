@@ -6213,11 +6213,22 @@ goo_script_probe(
     needs_compiler = False,
 )
 
+# The comparisons that both probes of the simulated computer use.
+goo_script_probe(
+    name = "sim_probe_lib_selftest",
+    size = "small",
+    script = "//:scripts/sim_probe_lib.sh",
+    args = ["--self-test"],
+    data = ["//:scripts/strip_asan_notice.sh"],
+    needs_compiler = False,
+)
+
 test_suite(
     name = "sim_disk_probe",
     tests = [
         ":sim_disk_contract",
         ":sim_disk_selftest",
+        ":sim_probe_lib_selftest",
     ],
 )
 

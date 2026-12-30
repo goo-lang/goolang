@@ -105,23 +105,6 @@ if [ "${1:-}" = "--self-test" ]; then
 	W="$(mktemp -d)" || die "mktemp -d failed"
 	trap 'rm -rf "$W"' EXIT
 	mkdir "$W/tr" "$W/tr2"
-	fails=0
-	expect() { # label want-rc rc
-		if [ "$3" -eq "$2" ]; then echo "    ok: $1"; else echo "$SELF: FAIL: $1 (rc $3, want $2)"; fails=$((fails + 1)); fi
-	}
-	stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" >"$1"; chmod +x "$1"; }
-	stub "$W/good" 'echo row; echo note >&2; exit 2'
-	stub "$W/bad_out" 'echo other; echo note >&2; exit 2'
-	stub "$W/bad_err" 'echo row; exit 2'
-	stub "$W/bad_rc" 'echo row; echo note >&2; exit 0'
-	# shellcheck disable=SC2016 # the stub expands it
-	stub "$W/bad_late" 'echo row; echo note >&2; [ "$GOO_SIM_SEED" = 40 ] && exit 10; exit 2'
-	capture "$W/ref" "$W/good"
-	check_contract equal "$W/ref" "$W/good" >/dev/null; expect "an equal run is green" 0 $?
-	check_contract out "$W/ref" "$W/bad_out" >/dev/null; expect "another stdout is red" 1 $?
-	check_contract err "$W/ref" "$W/bad_err" >/dev/null; expect "another stderr is red" 1 $?
-	check_contract rc "$W/ref" "$W/bad_rc" >/dev/null; expect "another exit code is red" 1 $?
-	check_contract late "$W/ref" "$W/bad_late" >/dev/null; expect "a difference in the last seed is red" 1 $?
 	# shellcheck disable=SC2016 # the stubs expand it
 	{
 		trace='printf "# goo-sim trace v1 seed=%s verdict=%s detail=x\n1 2 3 far_close a=4 b=5\n%s\n" "$GOO_SIM_SEED"'
@@ -129,23 +112,16 @@ if [ "${1:-}" = "--self-test" ]; then
 		stub "$W/w_good" "$trace pass x $put; echo \"ranks correct: 2 rounds: 9\""
 		stub "$W/w_hang" "$trace deadlock x $put; [ \$GOO_SIM_SEED = 3 ] && exit 10; echo \"ranks correct: 2 rounds: 9\""
 		stub "$W/w_wrong" "$trace pass x $put; echo \"ranks correct: 1 rounds: 9\""
-		stub "$W/w_random" "$trace pass \$\$ $put; echo \"ranks correct: 2 rounds: 9\""
-		stub "$W/w_none" 'echo "ranks correct: 2 rounds: 9"'
 	}
 	check_world 2 3 "$W/w_good" >/dev/null; expect "a world with the serial result is green" 0 $?
 	check_world 2 3 "$W/w_wrong" >/dev/null; expect "a wrong rank is red" 1 $?
 	check_world 2 3 "$W/w_hang" >"$W/said"; expect "a hang in one seed is red" 1 $?
 	grep -q 'world 2: 1 of 3 seeds, first seed 3: exit 10, verdict=deadlock, 5 message(s) lost' "$W/said"; expect "the FAIL line has the verdict and the loss" 0 $?
-	check_replay stub 2 "$W/w_good" >/dev/null; expect "equal traces are green" 0 $?
-	check_replay stub 2 "$W/w_random" >/dev/null; expect "traces that differ are red" 1 $?
-	check_replay stub 2 "$W/w_none" >/dev/null; expect "no trace is red" 1 $?
 	printf 'one\ntwo\nthree\n' >"$W/lines"
 	lines_match seq "$W/lines" '^one$' '^three$' >/dev/null; expect "lines in sequence are green" 0 $?
 	lines_match seq "$W/lines" '^three$' '^one$' >/dev/null; expect "lines in another sequence are red" 1 $?
 	lines_match seq "$W/lines" '^four$' >/dev/null; expect "a missing line is red" 1 $?
-	if [ "$fails" -ne 0 ]; then echo "$SELF: $fails check(s) failed"; exit 1; fi
-	echo "$SELF: PASS"
-	exit 0
+	end_self_test
 fi
 [ "$#" -eq 1 ] || die "usage: $0 contract | world | report | --self-test"
 
