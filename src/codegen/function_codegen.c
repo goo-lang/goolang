@@ -4323,8 +4323,93 @@ static bool check_comptime_int_const(CodeGenerator* codegen, TypeChecker* checke
     return true;
 }
 
+// Mirrors a constant into the type-checker scope so codegen-time
+// re-type-checks of later expressions that reference it resolve the
+// name. Codegen re-invokes type_check_* for e.g. a binary operand
+// (`n - 1`), and only params are mirrored into the type-checker scope on
+// function entry — a LOCAL const would otherwise read as "Undefined
+// variable". A package-level const's Variable already persists from the
+// type-check pass, so the caller registers only when the name is not
+// already in scope (avoids a duplicate). "In scope" is the const's OWN
+// scope: a local that shadows an outer const must be registered too, or a
+// later const that names it folds the outer value.
+static void mirror_constant(TypeChecker* checker, const char* name, Type* type, Position pos) {
+    Variable* tcv = variable_new(name, type, pos);
+    if (tcv) {
+        tcv->is_initialized = 1;
+        scope_add_variable(checker->current_scope, tcv);
+    }
+}
+
+// Emits one name of a constant declaration from the value of its initializer.
+static bool emit_value_name(CodeGenerator* codegen, TypeChecker* checker, Position pos,
+                            const char* name, ValueInfo* const_value) {
+    // Get the constant's type. A package-level const has a persisted
+    // type-checker Variable; a LOCAL const (inside a function body) does not
+    // — its type-check scope was torn down after that function was checked —
+    // so fall back to the type inferred for the initializer during codegen.
+    const Variable* var = const_decl_own_variable(codegen, checker, name);
+    Type* const_type = var ? var->type : const_value->goo_type;
+    if (!const_type) {
+        codegen_error(codegen, pos, "Cannot determine type for constant '%s'", name);
+        return false;
+    }
+
+    // Convert type to LLVM type
+    LLVMTypeRef llvm_type = codegen_type_to_llvm(codegen, const_type);
+    if (!llvm_type) {
+        codegen_error(codegen, pos, "Failed to convert type for constant '%s'", name);
+        return false;
+    }
+
+    // Create global constant
+    LLVMValueRef global_const =
+        add_constant_global(codegen, checker, llvm_type, name, const_value->llvm_value);
+
+    // Add to symbol table
+    ValueInfo* value_info = value_info_new(name, global_const, const_type);
+    if (!value_info) {
+        codegen_error(codegen, pos, "Failed to create value info for constant '%s'", name);
+        return false;
+    }
+
+    value_info->is_lvalue = 0;  // Constants are not lvalues
+    value_info->is_initialized = 1;
+
+    if (!vscope_add(codegen, value_info)) {
+        codegen_error(codegen, pos, "Failed to add constant '%s' to symbol table", name);
+        value_info_free(value_info);
+        return false;
+    }
+
+    if (!var) {
+        mirror_constant(checker, name, const_type, pos);
+    }
+    return true;
+}
+
+// The constants whose value the code generator makes from the initializer.
+static bool emit_value_const(CodeGenerator* codegen, TypeChecker* checker, const ConstDeclNode* decl) {
+    ValueInfo* const_value = LLVMGetInsertBlock(codegen->builder)
+        ? constant_value(codegen, checker, decl)
+        : package_constant_value(codegen, checker, decl);
+    if (!const_value) {
+        return false;
+    }
+
+    bool emitted = true;
+    for (size_t i = 0; emitted && i < decl->name_count; i++) {
+        emitted = emit_value_name(codegen, checker, decl->base.pos, decl->names[i], const_value);
+    }
+
+    value_info_free(const_value);
+    return emitted;
+}
+
 static int generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl) {
-    if (!codegen || !checker || !decl || decl->type != AST_CONST_DECL) return 0;
+    if (!codegen || !checker || !decl || decl->type != AST_CONST_DECL) {
+        return 0;
+    }
 
     ConstDeclNode* const_decl = (ConstDeclNode*)decl;
 
@@ -4349,80 +4434,7 @@ static int generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AST
         return result;
     }
 
-    ValueInfo* const_value = LLVMGetInsertBlock(codegen->builder)
-        ? constant_value(codegen, checker, const_decl)
-        : package_constant_value(codegen, checker, const_decl);
-    if (!const_value) {
-        return 0;
-    }
-
-    // Generate code for each constant
-    for (size_t i = 0; i < const_decl->name_count; i++) {
-        const char* const_name = const_decl->names[i];
-        
-        // Get the constant's type. A package-level const has a persisted
-        // type-checker Variable; a LOCAL const (inside a function body) does not
-        // — its type-check scope was torn down after that function was checked —
-        // so fall back to the type inferred for the initializer during codegen.
-        Variable* var = const_decl_own_variable(codegen, checker, const_name);
-        Type* const_type = var ? var->type : const_value->goo_type;
-        if (!const_type) {
-            codegen_error(codegen, decl->pos, "Cannot determine type for constant '%s'", const_name);
-            value_info_free(const_value);
-            return 0;
-        }
-
-        // Convert type to LLVM type
-        LLVMTypeRef llvm_type = codegen_type_to_llvm(codegen, const_type);
-        if (!llvm_type) {
-            codegen_error(codegen, decl->pos, "Failed to convert type for constant '%s'", const_name);
-            value_info_free(const_value);
-            return 0;
-        }
-
-        // Create global constant
-        LLVMValueRef global_const =
-            add_constant_global(codegen, checker, llvm_type, const_name, const_value->llvm_value);
-
-        // Add to symbol table
-        ValueInfo* value_info = value_info_new(const_name, global_const, const_type);
-        if (!value_info) {
-            codegen_error(codegen, decl->pos, "Failed to create value info for constant '%s'", const_name);
-            value_info_free(const_value);
-            return 0;
-        }
-        
-        value_info->is_lvalue = 0;  // Constants are not lvalues
-        value_info->is_initialized = 1;
-        
-        if (!vscope_add(codegen, value_info)) {
-            codegen_error(codegen, decl->pos, "Failed to add constant '%s' to symbol table", const_name);
-            value_info_free(value_info);
-            value_info_free(const_value);
-            return 0;
-        }
-
-        // Mirror the constant into the type-checker scope so codegen-time
-        // re-type-checks of later expressions that reference it resolve the
-        // name. Codegen re-invokes type_check_* for e.g. a binary operand
-        // (`n - 1`), and only params are mirrored into the type-checker scope on
-        // function entry — a LOCAL const would otherwise read as "Undefined
-        // variable". A package-level const's Variable already persists from the
-        // type-check pass, so only register when the name is not already in
-        // scope (avoids a duplicate). "In scope" is the const's OWN scope: a
-        // local that shadows an outer const must be registered too, or a
-        // later const that names it folds the outer value.
-        if (!var) {
-            Variable* tcv = variable_new(const_name, const_type, decl->pos);
-            if (tcv) {
-                tcv->is_initialized = 1;
-                scope_add_variable(checker->current_scope, tcv);
-            }
-        }
-    }
-
-    value_info_free(const_value);
-    return 1;
+    return emit_value_const(codegen, checker, const_decl) ? 1 : 0;
 }
 
 // See Variable.emitted_constant.
