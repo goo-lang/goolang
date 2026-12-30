@@ -330,14 +330,12 @@ typedef struct {
     bool is_open;
 } ExecPipe;
 
-static ExecPipe link_open_exec_pipe(void) {
-    ExecPipe report = {.fds = {-1, -1}, .is_open = false};
-    report.is_open = (pipe(report.fds) == 0);
-    GOO_ASSERT(!report.is_open || ((report.fds[0] >= 0) && (report.fds[1] >= 0)));
-    if (report.is_open) {
-        (void)fcntl(report.fds[1], F_SETFD, FD_CLOEXEC);
+static void link_open_exec_pipe(ExecPipe* report) {
+    report->is_open = (pipe(report->fds) == 0);
+    GOO_ASSERT(!report->is_open || ((report->fds[0] >= 0) && (report->fds[1] >= 0)));
+    if (report->is_open) {
+        (void)fcntl(report->fds[1], F_SETFD, FD_CLOEXEC);
     }
-    return report;
 }
 
 // The child: replace this process image with the linker. execvp only returns
@@ -422,7 +420,8 @@ static void link_report_failure(CodeGenerator* codegen, char* const argv[], int 
 
 // Run the linker in a child process. False: a message was given.
 static bool link_run(CodeGenerator* codegen, char* const argv[]) {
-    ExecPipe report = link_open_exec_pipe();
+    ExecPipe report = {.fds = {-1, -1}, .is_open = false};
+    link_open_exec_pipe(&report);
 
     pid_t link_pid = fork();
     if (link_pid < 0) {
