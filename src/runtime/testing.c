@@ -173,7 +173,9 @@ void goo_testing_run(goo_string_t name, void (*fn)(void*, void*), void* env) {
     // Not before the first test of a process: after a stop, the simulator gives that test the
     // values of its earlier starts.
     static bool one_ran = false;
-    if (one_ran) goo_crash_forget();
+    if (one_ran) {
+        goo_crash_forget();
+    }
     one_ran = true;
     GooTest t;
     t.name = (name.data && name.data[0]) ? name.data : "?";
