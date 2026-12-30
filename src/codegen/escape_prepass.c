@@ -129,7 +129,7 @@ static EscapeRoot escape_root_local(const ASTNode* lv) {
 }
 
 static void escape_add(EscapeRoot root, bool forced) {
-    if (!root.name) return;
+    if (!root.name) { return; }
     for (size_t i = 0; i < g_escape.count; i++) {
         if (strcmp(g_escape.names[i], root.name) != 0) { continue; }
         g_escape.forced[i] = g_escape.forced[i] || forced;  // dedup
@@ -300,7 +300,9 @@ static void escape_note_receiver(SelectorExprNode* sel, bool called, bool runs_l
         return;
     }
     if (recv->kind == TYPE_POINTER || recv->kind == TYPE_INTERFACE ||
-        recv->kind == TYPE_PACKAGE) return;
+        recv->kind == TYPE_PACKAGE) {
+        return;
+    }
     if (recv->kind == TYPE_PARAM) {
         escape_add(root, true);
         return;
@@ -358,8 +360,9 @@ static void escape_walk(ASTNode* n) {
             }
             case AST_UNARY_EXPR: {
                 UnaryExprNode* u = (UnaryExprNode*)n;
-                if (u->operator == TOKEN_BIT_AND)
+                if (u->operator == TOKEN_BIT_AND) {
                     escape_add(escape_root_local(u->operand), false);
+                }
                 escape_walk(u->operand);
                 break;
             }

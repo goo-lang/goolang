@@ -49,7 +49,7 @@ static void defer_prepass_walk(ASTNode* n, int for_depth) {
             case AST_DEFER_STMT:
                 g_defer_seen = 1;
                 g_defer_count++;
-                if (for_depth > 0) g_defer_in_loop = 1;
+                if (for_depth > 0) { g_defer_in_loop = 1; }
                 // The deferred call's arguments can themselves contain a
                 // statement-bearing expression (a catch body) — keep walking.
                 defer_prepass_walk(((DeferStmtNode*)n)->call, for_depth);
@@ -215,7 +215,7 @@ static void defer_prepass_walk(ASTNode* n, int for_depth) {
 // gets the SAME LLVMTypeRef.
 //   { prev, state, entries : ptr; len, cap : i64;
 //     inline_entries : [DEFER_FRAME_INLINE_ENTRIES x { fn, env : ptr; env_heap : i32 }] }
-LLVMTypeRef codegen_get_defer_frame_type(CodeGenerator* codegen) {
+LLVMTypeRef codegen_get_defer_frame_type(const CodeGenerator* codegen) {
     LLVMContextRef ctx = codegen->context;
     LLVMTypeRef ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
     LLVMTypeRef size_ty = LLVMInt64TypeInContext(ctx);
@@ -232,7 +232,8 @@ LLVMTypeRef codegen_get_defer_frame_type(CodeGenerator* codegen) {
 // The link stores below reset every header field, so codegen stores no zero
 // over the frame: that would be a 136-byte memset on the path of every call.
 // A function with no `defer` is left unchanged.
-void codegen_setup_defer_frame(CodeGenerator* codegen, FunctionInfo* func_info, ASTNode* body) {
+void codegen_setup_defer_frame(const CodeGenerator* codegen, FunctionInfo* func_info,
+                               ASTNode* body) {
     // Once for each function: a second call would make a second frame and
     // orphan the records pushed on the first.
     GOO_ASSERT(func_info->defer_frame == NULL);
@@ -247,7 +248,7 @@ void codegen_setup_defer_frame(CodeGenerator* codegen, FunctionInfo* func_info, 
     // of them fill the frame's own array and a push never needs to grow it.
     func_info->defer_inline_push = func_info->defer_inline_env &&
                                    g_defer_count <= DEFER_FRAME_INLINE_ENTRIES;
-    if (!func_info->has_defer) return;
+    if (!func_info->has_defer) { return; }
 
     LLVMContextRef ctx = codegen->context;
     LLVMBuilderRef b = codegen->builder;
@@ -264,7 +265,9 @@ void codegen_setup_defer_frame(CodeGenerator* codegen, FunctionInfo* func_info, 
     // reaches it.
     LLVMTypeRef state_fn_ty = LLVMFunctionType(ptr_ty, NULL, 0, 0);
     LLVMValueRef state_fn = LLVMGetNamedFunction(codegen->module, "goo_defer_current_state");
-    if (!state_fn) state_fn = LLVMAddFunction(codegen->module, "goo_defer_current_state", state_fn_ty);
+    if (!state_fn) {
+        state_fn = LLVMAddFunction(codegen->module, "goo_defer_current_state", state_fn_ty);
+    }
     LLVMValueRef st = LLVMBuildCall2(b, state_fn_ty, state_fn, NULL, 0, "defer_state");
 
     LLVMValueRef old_head = LLVMBuildLoad2(b, ptr_ty, st, "defer_old_head");

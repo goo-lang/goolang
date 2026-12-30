@@ -68,7 +68,7 @@ LLVMValueRef codegen_get_func_thunk(CodeGenerator* codegen, TypeChecker* checker
     if (!thunk_ty || !named_fn_ty) return NULL;
 
     LLVMValueRef thunk = get_or_add_thunk(codegen, base_name, ".__thunk", thunk_ty);
-    if (LLVMCountBasicBlocks(thunk) > 0U) return thunk;
+    if (LLVMCountBasicBlocks(thunk) > 0U) { return thunk; }
 
     // Emit the thunk body, saving/restoring the outer insert point.
     LLVMBasicBlockRef saved = LLVMGetInsertBlock(codegen->builder);
@@ -137,7 +137,7 @@ LLVMValueRef codegen_get_method_bound_thunk(CodeGenerator* codegen, Type* stripp
     if (!thunk_ty || !method_llvm_ty) return NULL;
 
     LLVMValueRef thunk = get_or_add_thunk(codegen, mangled_name, ".__bound_thunk", thunk_ty);
-    if (LLVMCountBasicBlocks(thunk) > 0U) return thunk;
+    if (LLVMCountBasicBlocks(thunk) > 0U) { return thunk; }
 
     LLVMBasicBlockRef saved = LLVMGetInsertBlock(codegen->builder);
     LLVMBasicBlockRef entry = LLVMAppendBasicBlockInContext(codegen->context, thunk, "entry");
