@@ -82,6 +82,7 @@ exports_files([
     "gen_compile_commands.sh",
     "gen_probe_targets.py",
     "goo0_subset.py",
+    "defect.py",
     "parity.sh",
     "probe_census.sh",
     "run_fixture_test.sh",
@@ -101,6 +102,14 @@ sh_test(
     size = "small",
     srcs = ["gen_probe_targets_test.py"],
     data = ["gen_probe_targets.py"],
+)
+
+# Unit test of the tool behind goo_defect_tests (tools/goo_defect.bzl).
+sh_test(
+    name = "defect_test",
+    size = "small",
+    srcs = ["defect_test.py"],
+    data = ["defect.py"],
 )
 
 # Unit test of the generator of random programs (tools/go_compare.py). It checks the

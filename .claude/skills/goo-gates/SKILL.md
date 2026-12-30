@@ -62,6 +62,22 @@ Background on the build and on `make verify-core` is in `docs/reference/build.md
   `tools/no_skip_bazel_probe.sh` proves that `archive_determinism_probe` fails
   when `ar` is missing.
 
+## Planted defects of a unit test
+
+A control patch proves that one gate goes red. `goo_defect_tests` (`tools/goo_defect.bzl`)
+proves that a C unit test finds a list of known mistakes. Example:
+`tests/unit/runtime/file_defects.bzl`.
+
+- Each defect names a text that occurs exactly once in the source, its replacement and
+  a part of the check that must fail. Read the check from the first run
+  (`bazel-testlogs/.../test.log`), and do not guess it: a defect that fails for another
+  reason proves nothing about that check.
+- The build fails if the text occurs zero times or more than once. Then the source
+  changed: write the defect again for the new code, and delete it only if the mistake
+  is not possible there.
+- `MISSED` means that the unit test does not find the defect. Extend the unit test.
+- Keep a defect only if its mistake is likely or expensive. Each one links a program in CI.
+
 ## Red controls in CI, and quarantine
 
 The merge queue runs `family_parity.sh <family> --bazel-only` for every

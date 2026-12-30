@@ -1,4 +1,6 @@
+load("//tests/unit/runtime:file_defects.bzl", "FILE_CALL_DEFECTS", "FILE_ERROR_DEFECTS", "FILE_TABLE_DEFECTS", "LAST_GENERATION_DEFECTS", "SHORT_WRITE_DEFECTS", "THREAD_LIMIT_DEFECTS")
 load("//tools:defs.bzl", "goo_cc_test")
+load("//tools:goo_defect.bzl", "goo_defect_tests")
 load("//tools/san:goo_san.bzl", "PARKING_TEST_COPTS")
 
 # The first suite ported, because it is the only one the Makefile already links
@@ -108,6 +110,73 @@ goo_cc_test(
         "//src/runtime:file_table_4_generations",
         "//tests/unit:goo_check",
     ],
+)
+
+# Defects of the file calls, planted one at a time (tools/goo_defect.bzl).
+_FILE_TEST_LINKOPTS = [
+    "-Wl,--wrap=open",
+    "-Wl,--wrap=read",
+    "-Wl,--wrap=write",
+]
+
+_FILE_TEST_DEPS = [
+    "//include:goo_file_h",
+    "//include:goo_os_h",
+    "//include:runtime_h",
+    "//src/runtime:core",
+    "//src/runtime:io",
+    "//src/runtime:platform_h",
+    "//tests/unit:goo_check",
+]
+
+_FILE_TABLE_DEPS = [
+    "//include:goo_file_h",
+    "//include:goo_os_h",
+    "//include:runtime_h",
+    "//src/runtime:core",
+    "//src/runtime:file_table",
+    "//tests/unit:goo_check",
+]
+
+[
+    goo_defect_tests(
+        name = name,
+        src = "//src/runtime:" + src,
+        defects = defects,
+        linkopts = _FILE_TEST_LINKOPTS,
+        program = "file_test.c",
+        deps = _FILE_TEST_DEPS,
+    )
+    for name, src, defects in [
+        ("file_call_defect", "file_posix.c", FILE_CALL_DEFECTS),
+        ("short_write_defect", "io.c", SHORT_WRITE_DEFECTS),
+        ("thread_limit_defect", "concurrency.c", THREAD_LIMIT_DEFECTS),
+    ]
+]
+
+goo_defect_tests(
+    name = "file_error_defect",
+    src = "//src/runtime:file_posix.c",
+    defects = FILE_ERROR_DEFECTS,
+    program = "io_test.c",
+    deps = _FILE_TEST_DEPS,
+)
+
+goo_defect_tests(
+    name = "file_table_defect",
+    src = "//src/runtime:file_table.c",
+    defects = FILE_TABLE_DEFECTS,
+    program = "file_table_test.c",
+    deps = _FILE_TABLE_DEPS,
+)
+
+goo_defect_tests(
+    name = "last_generation_defect",
+    src = "//src/runtime:file_table.c",
+    defects = LAST_GENERATION_DEFECTS,
+    local_defines = ["GENERATION_MAX=3U"],
+    program = "file_generation_test.c",
+    deps = _FILE_TABLE_DEPS,
 )
 
 goo_cc_test(
