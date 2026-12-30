@@ -58,6 +58,7 @@ typedef struct {
     char*        name;     /* nullptr: no name, and the data goes with the last close */
     uint32_t     dir;      /* the directory that has the name; of `/`, itself */
     bool         is_dir;
+    bool         differs;  /* a Sync failed, so `data` can have bytes that the disk lost */
     uint32_t     opens;
     disk_bytes_t data;
 } disk_file_t;
@@ -93,15 +94,49 @@ static disk_name_t name_of(uint32_t file) {
     return (disk_name_t){ .name = g_files[file].name, .dir = g_files[file].dir };
 }
 
+/* The end of a Sync that began after the change `last_change`: 0, or -EIO. As on Linux, a
+ * second Sync after an error succeeds and repairs nothing. The kernel can also forget the
+ * pages, and then a read gives the bytes of the disk. */
+static int64_t end_sync(uint32_t i, uint64_t last_change) {
+    disk_file_t* const file = &g_files[i];
+    if (file->is_dir) {
+        disk_stop_sync_dir(i, last_change);
+        return 0;
+    }
+    if (!disk_stop_fails_sync(i, last_change)) {
+        disk_stop_sync_file(i, last_change);
+        return 0;
+    }
+    file->differs = true;
+    if (sim_random_below(2) == 0) {
+        const int64_t size = file->data.size;
+        disk_bytes_free(&file->data);
+        file->data = disk_stop_data_now(i);
+        disk_bytes_resize(&file->data, size);
+    }
+    return -EIO;
+}
+
+/* The kernel writes full pages. That shows only when a page has bytes that the disk lost. */
+static void note_write(uint32_t i, int64_t from, int64_t to) {
+    const disk_bytes_t* const data = &g_files[i].data;
+    if (g_files[i].differs) {
+        from -= from % DISK_BLOCK_BYTES;
+        to += DISK_BLOCK_BYTES - 1 - (to - 1) % DISK_BLOCK_BYTES;
+        if (to > data->size) to = data->size;
+    }
+    disk_stop_write(i, &data->bytes[from], (size_t)(to - from), from);
+}
+
 static int64_t put_bytes(const disk_open_t* open, const void* data, size_t size, int64_t offset) {
     if (size == 0) return 0;
     if (offset >= FILE_SIZE_MAX || size > (size_t)(FILE_SIZE_MAX - offset)) return -EFBIG;
     const disk_name_t name = name_of(open->file);
     disk_stop_operation("Write", &name);
     disk_bytes_put(&g_files[open->file].data, data, size, offset);
-    disk_stop_write(open->file, data, size, offset);
-    if (open->syncs) disk_stop_sync_file(open->file, disk_stop_last_change());
-    return (int64_t)size;
+    note_write(open->file, offset, offset + (int64_t)size);
+    const int64_t error = open->syncs ? end_sync(open->file, disk_stop_last_change()) : 0;
+    return error < 0 ? error : (int64_t)size;
 }
 
 static void set_size(uint32_t file, int64_t size) {
@@ -208,6 +243,7 @@ static uint32_t new_file(const place_t* place) {
         if (g_files_used == DISK_FILES_MAX) sim_exit_with(SIM_LIMIT, "limit-disk-files");
         g_files_used++;
     }
+    g_files[i].differs = false;
     set_name(i, name);
     return i;
 }
@@ -391,11 +427,10 @@ int64_t goo_file_sync(int64_t file) {
     take_time(SYNC_EXPONENT_MIN, SYNC_EXPONENT_MAX);
     const disk_name_t name = name_of(on_disk);
     disk_stop_operation("Sync", &name);
-    if (g_files[on_disk].is_dir) disk_stop_sync_dir(on_disk, last_change);
-    else disk_stop_sync_file(on_disk, last_change);
+    const int64_t error = end_sync(on_disk, last_change);
     sim_trace_note("disk_sync", on_disk, 0);
     goo_file_wait_end(true);
-    return 0;
+    return error;
 }
 
 /* ---- calls on names ---- */

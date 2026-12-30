@@ -59,6 +59,27 @@ DISK_DATA_DEFECTS = {
     ),
 }
 
+# src/runtime/sim/disk_data.c against disk_fault_test.c
+DISK_FAULT_DEFECTS = {
+    "a_failed_sync_loses_later_writes": defect(
+        "the later writes are there",
+        ("    while (disk_history_waits(history, number)) {\n        failed.newest", "    while (history->oldest != nullptr) {\n        failed.newest"),
+    ),
+    "a_failed_sync_loses_nothing": defect(
+        "the disk can have the old bytes",
+        ("disk_history_cut(&failed, choose, context)", "disk_history_cut(&failed, disk_keep_all, context)"),
+    ),
+    "a_truncate_damages_a_block": defect(
+        "a truncate writes no data",
+        ("writes += c->truncates ? 0 : 1;", "writes++;"),
+        ("while (c->truncates || skip > 0) {\n        skip -= c->truncates ? 0 : 1;", "while (skip > 0) {\n        skip--;"),
+    ),
+    "only_the_first_block_is_damaged": defect(
+        "each block of each write",
+        ("(first + choose(context, (uint32_t)(last - first) + 1))", "(first + 0 * last)"),
+    ),
+}
+
 # src/runtime/sim/disk_names.c
 DISK_NAME_DEFECTS = {
     "a_file_keeps_its_old_name": defect(

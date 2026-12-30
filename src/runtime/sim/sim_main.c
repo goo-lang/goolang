@@ -131,7 +131,7 @@ int main(int argc, char** argv) {
     sim_set_start((uint32_t)start, getenv("GOO_SIM_START_NAME"));
 
     sim_init(seed, step_limit, time_limit_ns, (uint32_t)preempt_ppm, trace_dir);
-    if (stops) sim_disk_begin(disk, (uint32_t)start, stop_at);
+    if (stops || sim_fault_on(SIM_FAULT_SYNC_ERROR)) sim_disk_begin(stops ? disk : nullptr, (uint32_t)start, stop_at);
     uint32_t id = sim_thread_spawn(program_thread, nullptr);
     GOO_ASSERT(id == 0);
     sim_run_until_done();

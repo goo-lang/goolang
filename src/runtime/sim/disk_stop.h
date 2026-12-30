@@ -2,14 +2,14 @@
  * (--fault=kill), and the disk that the next start of the program gets.
  *
  * It holds what is safe on the disk, and each change since then. sim_disk.c tells it about
- * each change, and holds what the running program sees. Without one of the two faults it
- * keeps nothing, and each call does nothing. */
+ * each change, and holds what the running program sees. `--fault=sync-error` needs the
+ * changes too. Without one of these faults it keeps nothing, and each call does nothing. */
 #ifndef GOO_SIM_DISK_STOP_H
 #define GOO_SIM_DISK_STOP_H
 
 #include "disk_names.h"
 
-/* Before the program runs. `start` counts from 0. A start after the first one gets the disk
+/* Before the program runs. `image` is nullptr when no fault stops it. `start` counts from 0. A start after the first one gets the disk
  * in the file `image`. A stop writes that file and ends the process with SIM_STOPPED. The
  * seed selects the operation before which the first start stops, or `stop_at` when it is
  * not 0: then no later start stops. */
@@ -28,6 +28,10 @@ void disk_stop_name(uint32_t file, disk_name_t from, disk_name_t to);
 /* The number of the last change. A Sync that begins now confirms the changes up to it. */
 uint64_t disk_stop_last_change(void);
 void     disk_stop_sync_file(uint32_t file, uint64_t last_change);
+/* With --fault=sync-error, the seed selects the Sync that fails: true, in place of
+ * disk_stop_sync_file. Then the disk does not have all changes, and a later Sync that
+ * succeeds does not write them. */
+bool     disk_stop_fails_sync(uint32_t file, uint64_t last_change);
 void     disk_stop_sync_dir(uint32_t dir, uint64_t last_change);
 
 /* The program has no name and no open file for `file`. False when a power cut can give the

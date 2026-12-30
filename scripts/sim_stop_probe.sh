@@ -15,6 +15,8 @@
 #   - a process stop loses nothing, so the store without Sync passes under `kill` alone;
 #   - the replay line of a failed seed gives the same report;
 #   - --power-cut-at=1 stops each test one time, before its first operation;
+#   - tests/sim_cli/pkg_log appends records to a file. It passes under torn-block and
+#     sync-error, and three logs with one other line fail, each under its own fault only;
 #   - a stop at the end of the program occurs: the last write is not safe without a Sync.
 #
 # --self-test drives the comparisons of this file with texts. It needs no compiler.
@@ -83,16 +85,23 @@ fi
 [ "$#" -eq 0 ] || die "usage: $0 [--self-test]"
 [ -x "$COMPILER" ] || die "compiler not found at $COMPILER"
 
-mkdir "$W/good" "$W/tr" || die "mkdir failed"
+mkdir "$W/good" "$W/log" "$W/tr" || die "mkdir failed"
 cp "$ROOT"/tests/sim_cli/pkg_store/*.goo "$W/good/" || die "cannot copy the store"
+cp "$ROOT"/tests/sim_cli/pkg_log/*.goo "$W/log/" || die "cannot copy the log"
 
-# $1 the name of a new store, $2 the line that it does not have.
-store_without() {
-	[ "$(grep -cF -- "$2" "$W/good/store.goo")" -eq 1 ] || die "the store does not have one line '$2'"
-	{ cp -r "$W/good" "$W/$1" && grep -vF -- "$2" "$W/good/store.goo" >"$W/$1/store.goo"; } || die "cannot write $1"
+# $1 the package to copy, $2 its source file, $3 the name of the copy, $4 the text of the
+# line to change, $5 the new line, or nothing.
+wrong_copy() {
+	[ "$(grep -cF -- "$4" "$W/$1/$2")" -eq 1 ] || die "$1/$2 does not have one line '$4'"
+	cp -r "$W/$1" "$W/$3" || die "cannot copy $1"
+	OLD="$4" NEW="$5" awk 'index($0, ENVIRON["OLD"]) { if (ENVIRON["NEW"] != "") print ENVIRON["NEW"]; next } { print }' \
+		"$W/$1/$2" >"$W/$3/$2" || die "cannot write $3"
 }
-store_without no_sync 'f.Sync() // before the name leads to the data'
-store_without early 'dir.Sync() // before the caller can confirm n'
+wrong_copy good store.goo no_sync 'err = f.Sync() // before the name leads to the data' ''
+wrong_copy good store.goo early 'dir.Sync() // before the caller can confirm n' ''
+wrong_copy log log.goo log_small 'const recordBytes = 4096' 'const recordBytes = 512'
+wrong_copy log log.goo log_no_check '!= checksum(l.Records, amount) { break }' ''
+wrong_copy log log.goo log_again 'l.write(b) // a failed Sync lost the record' ''
 cd "$W" || die "cannot enter $W"
 
 store() { # prefix, package, then flags
@@ -131,6 +140,22 @@ fi
 
 store first good --seeds=10 --fault=power-cut --power-cut-at=1
 ran "--power-cut-at=1 stops each test one time" 0 '^sim: 20 power cuts, 0 of them lost a change, 0 of them came after a crash\.Confirm$' "$W/first" || rc=1
+
+# The package, the faults, the exit code, and what the run says.
+while IFS='|' read -r pkg faults code want; do
+	store disk "$pkg" --seeds="$SEEDS" --fault="$faults"
+	ran "$pkg under $faults" "$code" "$want" "$W/disk" || rc=1
+	lacks "$pkg under $faults" "mismatch" "$W/disk" || rc=1
+done <<'ROWS'
+good|power-cut,sync-error,torn-block|0|seeds: [0-9]+ pass$
+log|power-cut,sync-error,torn-block|0|seeds: [0-9]+ pass$
+log_small|power-cut|0|seeds: [0-9]+ pass$
+log_small|power-cut,torn-block|1|lost: .*a damaged block of log
+log_no_check|power-cut,torn-block|1|the log has [0-9]+ records with the total
+log_again|power-cut|0|seeds: [0-9]+ pass$
+log_again|power-cut,sync-error|1|after [0-9]+ failed Syncs?, lost: nothing$
+log_again|sync-error|1|fault sync-error: Sync [0-9]+ of a file failed, and its bytes are lost$
+ROWS
 
 if [ "$rc" -eq 0 ]; then echo "$PROBE: PASS"; else echo "$PROBE: FAIL"; fi
 exit "$rc"

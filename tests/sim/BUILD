@@ -1,6 +1,6 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load("//tests/sim:disk_defects.bzl", "DISK_DATA_DEFECTS", "DISK_NAME_DEFECTS")
+load("//tests/sim:disk_defects.bzl", "DISK_DATA_DEFECTS", "DISK_FAULT_DEFECTS", "DISK_NAME_DEFECTS")
 load("//tools:defs.bzl", "PRELUDE_COPTS", "PRELUDE_DEPS", "goo_cc_test")
 load("//tools:goo_defect.bzl", "goo_defect_tests")
 load("//tools/san:goo_san.bzl", "RUNTIME_COPTS")
@@ -238,6 +238,24 @@ goo_cc_test(
     size = "small",
     srcs = ["disk_crash_test.c"],
     linkstatic = True,
+    deps = _DISK_CRASH_DEPS,
+)
+
+# A failed Sync and a damaged block.
+goo_cc_test(
+    name = "disk_fault_test",
+    size = "small",
+    srcs = ["disk_fault_test.c"],
+    linkstatic = True,
+    deps = _DISK_CRASH_DEPS,
+)
+
+goo_defect_tests(
+    name = "disk_fault_defect",
+    src = "//src/runtime/sim:disk_data.c",
+    copts = RUNTIME_COPTS,
+    defects = DISK_FAULT_DEFECTS,
+    program = "disk_fault_test.c",
     deps = _DISK_CRASH_DEPS,
 )
 

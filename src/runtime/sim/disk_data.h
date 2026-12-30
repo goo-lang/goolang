@@ -46,7 +46,15 @@ void disk_history_write(disk_history_t* history, uint64_t number, const void* da
 void disk_history_truncate(disk_history_t* history, uint64_t number, int64_t size);
 /* A Sync that began after the change `number` and is done now. */
 void disk_history_confirm(disk_history_t* history, uint64_t number);
+/* True when a Sync that began after the change `number` has something to write. */
+bool disk_history_waits(const disk_history_t* history, uint64_t number);
+/* A Sync that began after the change `number` failed. The changes up to it leave a state that
+ * a power cut could leave, and no later Sync brings back what is absent. */
+void disk_history_fail(disk_history_t* history, uint64_t number, disk_choose_t* choose, void* context);
 void disk_history_free(disk_history_t* history);
+
+/* The start of one block that a change since the last Sync wrote, or -1. */
+int64_t disk_history_block(const disk_history_t* history, disk_choose_t* choose, void* context);
 
 /* A disk goes from one process to the next one in a file of the computer. Only the same
  * binary reads it, so it has no version. */

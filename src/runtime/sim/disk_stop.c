@@ -13,10 +13,13 @@
 #define STOP_EXPONENTS 10u
 #define LOSSES_NAMED   3u
 
+static bool            g_keeps;      /* a fault needs the changes */
 static const char*     g_image;      /* nullptr: no fault stops the program */
 static uint64_t        g_stop_at;    /* 0: this start has no stop */
 static uint64_t        g_operation;
 static uint64_t        g_change;
+static uint64_t        g_syncs;      /* of files, when they had something to write */
+static uint64_t        g_failed_syncs;
 static disk_names_t    g_names;
 static disk_history_t* g_data;       /* one for each file */
 
@@ -28,36 +31,46 @@ static uint32_t choose_from_seed(void* context, uint32_t bound) {
 /* ---- changes ---- */
 
 void disk_stop_write(uint32_t file, const void* data, size_t size, int64_t offset) {
-    if (g_image != nullptr) disk_history_write(&g_data[file], ++g_change, data, size, offset);
+    if (g_keeps) disk_history_write(&g_data[file], ++g_change, data, size, offset);
 }
 
 void disk_stop_truncate(uint32_t file, int64_t size) {
-    if (g_image != nullptr) disk_history_truncate(&g_data[file], ++g_change, size);
+    if (g_keeps) disk_history_truncate(&g_data[file], ++g_change, size);
 }
 
 void disk_stop_name(uint32_t file, disk_name_t from, disk_name_t to) {
-    if (g_image != nullptr) disk_names_change(&g_names, ++g_change, file, from, to);
+    if (g_keeps) disk_names_change(&g_names, ++g_change, file, from, to);
 }
 
 uint64_t disk_stop_last_change(void) { return g_change; }
 
 void disk_stop_sync_file(uint32_t file, uint64_t last_change) {
-    if (g_image != nullptr) disk_history_confirm(&g_data[file], last_change);
+    if (g_keeps) disk_history_confirm(&g_data[file], last_change);
+}
+
+bool disk_stop_fails_sync(uint32_t file, uint64_t last_change) {
+    if (!g_keeps || !disk_history_waits(&g_data[file], last_change)) return false;
+    g_syncs++;
+    if (!sim_fault_draw(SIM_FAULT_SYNC_ERROR)) return false;
+    g_failed_syncs++;
+    disk_history_fail(&g_data[file], last_change, choose_from_seed, nullptr);
+    sim_trace_event(sim_fault_event(SIM_FAULT_SYNC_ERROR), file, g_syncs);
+    return true;
 }
 
 void disk_stop_sync_dir(uint32_t dir, uint64_t last_change) {
-    if (g_image != nullptr) disk_names_confirm(&g_names, dir, last_change);
+    if (g_keeps) disk_names_confirm(&g_names, dir, last_change);
 }
 
 bool disk_stop_release(uint32_t file) {
-    if (g_image == nullptr) return true;
+    if (!g_keeps) return true;
     if (disk_names_can_return(&g_names, file)) return false;
     disk_history_free(&g_data[file]);
     return true;
 }
 
 void disk_stop_names_now(disk_name_t* names) {
-    if (g_image != nullptr) disk_names_cut(&g_names, names, disk_keep_all, nullptr);
+    if (g_keeps) disk_names_cut(&g_names, names, disk_keep_all, nullptr);
 }
 
 disk_bytes_t disk_stop_data_now(uint32_t file) {
@@ -112,6 +125,18 @@ static void compare_data(report_t* report, const disk_name_t* name, const disk_b
     put_loss(report, what, name);
 }
 
+/* A disk with blocks of 4 KiB can damage a full block when the power stops during a write. */
+static void tear(report_t* report, uint32_t file, const disk_name_t* name, disk_bytes_t* data) {
+    if (!sim_fault_on(SIM_FAULT_TORN_BLOCK) || sim_random_below(2) == 0) return;
+    const int64_t start = disk_history_block(&g_data[file], choose_from_seed, nullptr);
+    if (start < 0 || start >= data->size) return;
+    const int64_t left = data->size - start;
+    const int64_t end = start + (left < DISK_BLOCK_BYTES ? left : DISK_BLOCK_BYTES);
+    for (int64_t at = start; at < end; at++) data->bytes[at] = (unsigned char)sim_random_below(256);
+    sim_trace_event(sim_fault_event(SIM_FAULT_TORN_BLOCK), file, (uint64_t)start);
+    put_loss(report, "a damaged block of ", name);
+}
+
 /* Gives the disk the state of a power cut. */
 static void cut(report_t* report) {
     disk_name_t* const before = xcalloc(g_names.files, sizeof *before);
@@ -126,6 +151,7 @@ static void cut(report_t* report) {
             if (now == i) compare_data(report, &before[i], &old, &new);
             else put_loss(report, now == g_names.files ? "the file " : "the new version of ", &before[i]);
         }
+        if (after[i].name != nullptr) tear(report, i, &after[i], &new);
         disk_history_free(&g_data[i]);
         if (after[i].name != nullptr) g_data[i].confirmed = new;
         else disk_bytes_free(&new);
@@ -181,6 +207,9 @@ static void load_confirmed(FILE* image) {
         put_name(report.image, file);
         fputc(')', report.image);
     }
+    if (g_failed_syncs > 0) {
+        fprintf(report.image, " after %llu failed Sync%s", (unsigned long long)g_failed_syncs, g_failed_syncs == 1 ? "" : "s");
+    }
     if (cuts) {
         fputs(", ", report.image);
         cut(&report);
@@ -228,8 +257,10 @@ static void load(void) {
 void disk_stop_begin(const char* image, uint32_t start, uint64_t stop_at, uint32_t files) {
     GOO_ASSERT(start < SIM_STARTS_MAX);
     g_image = image;
+    g_keeps = image != nullptr || sim_fault_on(SIM_FAULT_SYNC_ERROR);
     g_names = disk_names_new(files);
     g_data = xcalloc(files, sizeof *g_data);
+    if (g_image == nullptr) return;
     if (start > 0) load();
     if (stop_at != 0) g_stop_at = start == 0 ? stop_at : 0;
     else if (start + 1 < SIM_STARTS_MAX) g_stop_at = 1 + sim_random_below(1u << sim_random_below(STOP_EXPONENTS));

@@ -100,8 +100,12 @@ static void drop_oldest(disk_history_t* history) {
     free(change);
 }
 
+bool disk_history_waits(const disk_history_t* history, uint64_t number) {
+    return history->oldest != nullptr && history->oldest->number <= number;
+}
+
 void disk_history_confirm(disk_history_t* history, uint64_t number) {
-    while (history->oldest != nullptr && history->oldest->number <= number) {
+    while (disk_history_waits(history, number)) {
         const disk_change_t* const change = history->oldest;
         if (change->truncates) disk_bytes_resize(&history->confirmed, change->offset);
         else disk_bytes_put(&history->confirmed, change->bytes, change->size, change->offset);
@@ -112,6 +116,36 @@ void disk_history_confirm(disk_history_t* history, uint64_t number) {
 void disk_history_free(disk_history_t* history) {
     while (history->oldest != nullptr) drop_oldest(history);
     disk_bytes_free(&history->confirmed);
+}
+
+void disk_history_fail(disk_history_t* history, uint64_t number, disk_choose_t* choose, void* context) {
+    disk_history_t failed = { .confirmed = history->confirmed };
+    disk_change_t** end = &failed.oldest;
+    while (disk_history_waits(history, number)) {
+        failed.newest = history->oldest;
+        history->oldest = failed.newest->next;
+        failed.newest->next = nullptr;
+        *end = failed.newest;
+        end = &failed.newest->next;
+    }
+    if (history->oldest == nullptr) history->newest = nullptr;
+    history->confirmed = disk_history_cut(&failed, choose, context);
+    disk_history_free(&failed);
+}
+
+int64_t disk_history_block(const disk_history_t* history, disk_choose_t* choose, void* context) {
+    uint32_t writes = 0;
+    for (const disk_change_t* c = history->oldest; c != nullptr; c = c->next) writes += c->truncates ? 0 : 1;
+    if (writes == 0) return -1;
+    uint32_t skip = choose(context, writes);
+    const disk_change_t* c = history->oldest;
+    while (c->truncates || skip > 0) {
+        skip -= c->truncates ? 0 : 1;
+        c = c->next;
+    }
+    const int64_t first = c->offset / DISK_BLOCK_BYTES;
+    const int64_t last = (c->offset + (int64_t)c->size - 1) / DISK_BLOCK_BYTES;
+    return (first + choose(context, (uint32_t)(last - first) + 1)) * DISK_BLOCK_BYTES;
 }
 
 /* ---- the disk between two processes ---- */

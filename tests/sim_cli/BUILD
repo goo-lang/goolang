@@ -12,6 +12,7 @@ filegroup(
         "*.txt",
         "pkg_deadlock/*.goo",
         "pkg_far_lost/*.goo",
+        "pkg_log/*.goo",
         "pkg_pass/*.goo",
         "pkg_store/*.goo",
         "shapes/*.goo",

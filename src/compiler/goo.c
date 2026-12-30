@@ -397,6 +397,13 @@ static bool check_sim_flags(const CompilerOptions* options, GooMode mode) {
                   "--fault: kill and power-cut are for 'goo test' only, because a test starts again after them");
         return false;
     }
+    uint32_t faults = 0;
+    const bool any = (options->sim_faults != NULL) && sim_faults_parse(options->sim_faults, &faults);
+    if (any && (((faults >> (uint32_t)SIM_FAULT_TORN_BLOCK) & 1U) != 0U) &&
+        (((faults >> (uint32_t)SIM_FAULT_POWER_CUT) & 1U) == 0U)) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--fault: torn-block needs power-cut");
+        return false;
+    }
     if (!stops && (options->sim_stop_at != 0U)) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--power-cut-at needs --fault=power-cut or --fault=kill");
         return false;

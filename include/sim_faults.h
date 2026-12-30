@@ -18,17 +18,20 @@ typedef enum {
     SIM_FAULT_POWER_CUT,   // the computer stops, and the disk loses what no Sync confirmed
     SIM_FAULT_REPEAT,
     SIM_FAULT_SPLIT,
+    SIM_FAULT_SYNC_ERROR,  // a Sync of a file fails, and its bytes are lost
+    SIM_FAULT_TORN_BLOCK,  // a power cut damages a block that the program was writing
     SIM_FAULT_COUNT
 } sim_fault_t;
 
-#define SIM_FAULT_NAMES "disconnect, kill, late, loss, power-cut, repeat, split"
+#define SIM_FAULT_NAMES "disconnect, kill, late, loss, power-cut, repeat, split, sync-error, torn-block"
 
 static inline const char* sim_fault_name(sim_fault_t fault) {
     static const char* const names[SIM_FAULT_COUNT] = {
         [SIM_FAULT_DISCONNECT] = "disconnect", [SIM_FAULT_KILL] = "kill",
         [SIM_FAULT_LATE] = "late",             [SIM_FAULT_LOSS] = "loss",
         [SIM_FAULT_POWER_CUT] = "power-cut",   [SIM_FAULT_REPEAT] = "repeat",
-        [SIM_FAULT_SPLIT] = "split",
+        [SIM_FAULT_SPLIT] = "split",           [SIM_FAULT_SYNC_ERROR] = "sync-error",
+        [SIM_FAULT_TORN_BLOCK] = "torn-block",
     };
     return names[fault];
 }
@@ -39,7 +42,8 @@ static inline const char* sim_fault_event(sim_fault_t fault) {
         [SIM_FAULT_DISCONNECT] = "fault_disc", [SIM_FAULT_KILL] = "fault_kill",
         [SIM_FAULT_LATE] = "fault_late",       [SIM_FAULT_LOSS] = "fault_loss",
         [SIM_FAULT_POWER_CUT] = "fault_cut",   [SIM_FAULT_REPEAT] = "fault_rep",
-        [SIM_FAULT_SPLIT] = "fault_split",
+        [SIM_FAULT_SPLIT] = "fault_split",     [SIM_FAULT_SYNC_ERROR] = "fault_sync",
+        [SIM_FAULT_TORN_BLOCK] = "fault_torn",
     };
     return events[fault];
 }

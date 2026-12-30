@@ -90,6 +90,18 @@ production runtime. The design is
   power cuts after a `crash.Confirm`. Read them: with no such cut, the run proves nothing
   about lost data. The traces are `<seed>.test<n>.start<n>.trace`. Gated by
   `//tests/probes:sim_stop_probe`.
+- **Two more disk faults.** The seed selects each occurrence.
+
+  | Fault | Effect |
+  |---|---|
+  | `sync-error` | 1 `Sync` of a file in 64 gives the error `input/output error`. The disk then has a state that a power cut could leave. A second `Sync` succeeds and repairs nothing, as on Linux: the program must write the bytes again. A read gives the new bytes or those of the disk |
+  | `torn-block` | it needs `power-cut`. A cut can fill one block of 4 KiB with other bytes, when the program wrote in that block since the last `Sync`. Confirmed bytes in the same block are lost too |
+
+  `sync-error` works alone, also with `goo run`. The `Sync` of a directory does not fail. A
+  file that is written in full and gets its name after the `Sync` needs no checksum. A file
+  that grows does: `tests/sim_cli/pkg_log` gives each record its own block with a checksum.
+  The gate above changes one line of it at a time, and each wrong log fails under its own
+  fault only.
 - **`testing/crash` holds what a program promised.** After a cut, the disk can have an old
   state that is correct in itself. Only the client knows that the program confirmed a newer
   one. So the test calls `crash.Confirm(name, value)` at the point where the program gives

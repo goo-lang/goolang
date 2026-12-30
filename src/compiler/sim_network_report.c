@@ -240,6 +240,8 @@ static void print_fault(FILE* out, const char* prefix, const Fault* f) {
     } else if (f->fault == SIM_FAULT_SPLIT) {
         fprintf(out, "the ranks are in two groups for %llu ms, and %llu connection%s broke\n", b / NS_PER_MS, a,
                 (a == 1U) ? "" : "s");
+    } else if (f->fault == SIM_FAULT_SYNC_ERROR) {
+        fprintf(out, "Sync %llu of a file failed, and its bytes are lost\n", b);
     } else {
         fprintf(out, "message %llu of socket %llu\n", b, a);
     }
