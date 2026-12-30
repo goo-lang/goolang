@@ -22,7 +22,7 @@
 //
 // Explicitly NOT this module's job: no codegen change, no arena free, no
 // allocation-site promotion decision (that is task 7b, which consumes these
-// summaries). This module does not mutate the AST it analyzes.
+// summaries). In the AST, this module writes only FuncDeclNode.escape_slot.
 
 #include "ast.h"
 #include <stdbool.h>
@@ -58,19 +58,28 @@ typedef struct ParamEscapeSummary {
     const ASTNode* decl;
 } ParamEscapeSummary;
 
-typedef struct ParamEscapeResult {
+typedef struct ParamEscapeResult ParamEscapeResult;
+struct ParamEscapeResult {
     ParamEscapeSummary* summaries;   // one per user-defined function/method
     size_t count;
     // The fixpoint hit its cap and every summary is a fail-closed guess.
     // returns_fresh_compute then proves nothing.
     bool fail_closed;
-} ParamEscapeResult;
+    // The files that were analysed before this one, or NULL. Only
+    // param_escape_method_arguments reads it. Borrowed.
+    ParamEscapeResult* earlier;
+};
 
 // Analyze every AST_FUNC_DECL reachable from `program`'s top-level
 // declarations (methods included — a method's receiver is parameter 0).
-// Pure: does not mutate `program`. Returns NULL ONLY on allocation failure;
+// Writes only FuncDeclNode.escape_slot. Returns NULL ONLY on allocation failure;
 // a NULL/malformed `program` yields a valid, empty (count == 0) result.
 ParamEscapeResult* param_escape_analyze(ASTNode* program);
+// The same, with the results of the files that `program` can call into. The programs of
+// `earlier` must stay alive, because a declaration is known by its address.
+ParamEscapeResult* param_escape_analyze_after(ASTNode* program, ParamEscapeResult* earlier);
+// Frees `last` and each earlier result.
+void param_escape_chain_free(ParamEscapeResult* last);
 void param_escape_result_free(ParamEscapeResult* result);
 
 // Lookup helpers. Conservative on a miss, per the soundness contract: an
@@ -98,6 +107,11 @@ const ParamEscapeSummary* param_escape_of_decl(const ParamEscapeResult* result,
 // is no lookup by name, because a name says nothing about the type of the receiver:
 // a harmless method of the same name was a false proof (#656).
 bool param_escape_method_keeps_receiver(const ParamEscapeResult* result, const ASTNode* decl);
+
+// EscapeHooks.method_retention, from the finished summaries of this file and the earlier ones.
+bool param_escape_method_arguments(const ParamEscapeResult* result, const ASTNode* decl,
+                                   const bool** out_escapes, size_t* out_count,
+                                   bool* out_return_escapes);
 
 // Is every value that a bare call `fn()` returns fresh memory? Only a summary
 // with no receiver can match, because a bare call never calls a method. The

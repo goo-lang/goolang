@@ -182,6 +182,19 @@ length while the block count holds. The figures in this section are for a progra
   different type answered for it: with `T.reg` in one file and `U.reg` in the
   other, `t.reg()` left a dangling pointer to `t`. In one file, the methods of a
   name no longer share one answer. Fixture: examples/method_two_files.goo.
+  **An argument of a method follows the summary of that method** (2026-12-30).
+  Before, a method call kept each argument, so `buf := make([]byte, n); r.Read(buf)`
+  lost buf in each call, whatever Read did. Now `EscapeHooks.method_retention`
+  looks for the declaration that the call names. It also asks the summaries of the
+  files that were compiled before this one (`ParamEscapeResult.earlier`), so a
+  method of an imported package has an answer. The caller still keeps the argument
+  if the call names no declaration (a method of an interface, a method value, a
+  type parameter), for `go` and `defer`, and for a spread `x...`. The RECEIVER does
+  not follow this rule: each method call still marks it, and a receiver of another
+  file still goes to the heap. `copy(dst, src)` and `append(dst, src...)` in the
+  method still keep both slices, also for bytes, so a method that copies its
+  argument is not helped yet. Arena blocks do not ask a method either.
+  Fixtures: tests/arc_uaf/method_argument_{read,kept}.goo.
   **The name `len` is not always the builtin** (#656). A program can declare a
   function named `len`, `cap`, `append`, `byte` and so on. The escape and release
   rules for a builtin apply only when `CallExprNode.callee_is_declared` is false.
@@ -387,6 +400,12 @@ length while the block count holds. The figures in this section are for a progra
   *q = v`; an append that is not a self-append, `append(xs[:1], v)`, which
   writes slot 1 in place; a nested or field store `q[0][0] = v`,
   `b.f[0] = v`; and a callee that writes its argument, `fill(xs, v)`.
+  A callee also writes each array that its argument HOLDS. Until 2026-12-30,
+  `w := W{parts: xs}; lend(w)` counted as a store into a slot of w only, so the
+  exit walk freed the string that lend put in xs. A slice of slices, a pointer, a
+  map and a slice of structs had the same defect. A `[]string` holds no other
+  array, so it reaches its own slots only (element row 47). Fixture:
+  tests/arc_uaf/element_write_in_callee.goo.
   release_decision now records every such write, finding calls and appends
   through returns_fresh_calls, the same complete scan condition 8 uses.
   `mark_shared_elems` visits each local that can write such an array one time.

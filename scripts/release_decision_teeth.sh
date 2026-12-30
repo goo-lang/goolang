@@ -155,6 +155,10 @@ MUTATIONS=(
 # Issue #602: a key that has a NAME is never handed to the map, because the
 # owning setter frees a string key at the store. Key rows 2, 6 and 8.
 "key-ident-owned	                    if (binding_is_owned(&c, pe, c.key_sites[i])) {	                    if (c.key_sites[i]->type == AST_IDENTIFIER || binding_is_owned(&c, pe, c.key_sites[i])) {"
+
+# A callee writes each array that its argument HOLDS: with `w := W{parts: x}`,
+# `lend(w)` can put a string of the caller in x. Element rows 45 and 46.
+"callee-writes-held	    if (record && !holds_none) {	    if (record && !holds_none && false) {"
 )
 
 # The table size is PINNED, in the shape of scripts/grammar-tripwire.sh's
@@ -163,7 +167,7 @@ MUTATIONS=(
 # them run. A gate whose work can shrink to nothing while its verdict holds
 # still is not a gate. Change this number in the same commit that adds or
 # removes a mutation, and give the reason in the message.
-EXPECTED_MUTATIONS=19
+EXPECTED_MUTATIONS=20
 [ "${#MUTATIONS[@]}" -eq "$EXPECTED_MUTATIONS" ] \
     || die "mutation table holds ${#MUTATIONS[@]} entries, expected $EXPECTED_MUTATIONS"
 

@@ -351,6 +351,9 @@ typedef struct {
     // functions. Linked list of VarDeclNode: names[] = a type-param group's
     // names, type = the constraint (Tier A: always `any`). Owned by this node.
     struct ASTNode* type_params;
+    // The place of this declaration in the summaries of param_escape, plus 1. Only that
+    // pass reads and writes it. 0 before the pass runs.
+    size_t escape_slot;
 } FuncDeclNode;
 
 // Variable declaration
