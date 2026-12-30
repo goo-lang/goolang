@@ -392,7 +392,7 @@ LLVMTypeRef codegen_get_function_type(CodeGenerator* codegen, const Type* type) 
 //
 // LITERAL (unnamed) struct types with identical field lists are
 // automatically uniqued by LLVM within a context — every call site that
-// builds this type (here; codegen_get_func_thunk, function_codegen.c; the
+// builds this type (here; codegen_get_func_thunk, function_values.c; the
 // indirect-call site in call_codegen.c, via codegen_get_funcval_call_type
 // below) gets the SAME LLVMTypeRef with no caching of our own, exactly like
 // TYPE_STRING's `{ptr,i64}` struct above.
@@ -406,7 +406,7 @@ LLVMTypeRef codegen_get_funcval_pair_type(CodeGenerator* codegen) {
 // The LLVM function type for CALLING THROUGH a function value: `fn_type`'s
 // signature with an i8* env parameter PREPENDED (env FIRST — see
 // codegen_get_funcval_pair_type above). Shared by codegen_get_func_thunk
-// (function_codegen.c, which uses it as the thunk's OWN definition type) and
+// (function_values.c, which uses it as the thunk's OWN definition type) and
 // the indirect-call site in codegen_generate_call_expr (call_codegen.c,
 // which uses it as the LLVMBuildCall2 call-through type for `fn_ptr`) — the
 // two must agree byte-for-byte or an indirect call through a thunk-wrapped

@@ -1210,13 +1210,13 @@ static int type_checker_record_capture(TypeChecker* checker, Variable* var,
     // Go (1.22+) gives each loop iteration its OWN variable, so `for i := 0;
     // i < 3; i = i + 1 { fs = append(fs, func() int { return i }) }` sums to
     // 3 there. Codegen makes a slot for each iteration only when the ADDRESS of
-    // the variable outlives one (escape_outlives_iteration, function_codegen.c).
+    // the variable outlives one (escape_outlives_iteration, escape_prepass.c).
     // A capture is not in that rule, so it would silently compute the
     // pre-Go-1.22 shared-slot answer (9). Reject-rather-than-silently-deviate,
     // per the #101 precedent. The suggested `i := i`
     // body-local copy works because an ordinary local's captured slot is
     // minted per EXECUTION of its declaration — once per iteration inside a
-    // loop body (see codegen_alloc_local_promoted, function_codegen.c).
+    // loop body (see codegen_alloc_local_promoted, local_slots.c).
     if (var->is_loop_var) {
         type_error(checker, pos,
                    "cannot capture loop variable '%s' in a closure "
