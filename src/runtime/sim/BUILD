@@ -80,6 +80,7 @@ goo_cc_library(
     for name, deps in [
         ("disk_data", []),
         ("disk_names", [":disk_data"]),
+        ("disk_stop", [":disk_data", ":disk_names"]),
     ]
 ]
 
@@ -94,6 +95,7 @@ goo_cc_library(
     ],
     deps = [
         ":disk_data",
+        ":disk_stop",
         ":sim_sched",
         "//include:goo_file_h",
         "//include:goo_os_h",
@@ -111,7 +113,10 @@ goo_cc_library(
         "//src/runtime:__pkg__",
         "//tests/sim:__pkg__",
     ],
-    deps = [":sim_sched"],
+    deps = [
+        ":sim_disk",
+        ":sim_sched",
+    ],
 )
 
 # The simulator sources as files, for sim-false-deadlock-selftest, which runs
@@ -122,4 +127,4 @@ filegroup(
     visibility = ["//tests/probes:__pkg__"],
 )
 
-exports_files(["sim.h", "sim_sched.c", "sim_os.c", "sim_far.c", "sim_disk.c", "disk_data.c", "disk_names.c", "sim_main.c"])
+exports_files(["sim.h", "sim_sched.c", "sim_os.c", "sim_far.c", "sim_disk.c", "disk_data.c", "disk_names.c", "disk_stop.c", "sim_main.c"])

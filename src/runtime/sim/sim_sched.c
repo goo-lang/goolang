@@ -75,6 +75,9 @@ static bool               g_handlers_installed;
 static volatile sig_atomic_t g_trace_written;
 static uint32_t           g_faults;                     /* sim_set_faults */
 static void             (*g_verdict_hook)(void);        /* sim_at_verdict */
+static void             (*g_success_hook)(void);        /* sim_at_success */
+static uint32_t           g_start;                      /* sim_set_start */
+static const char*        g_start_name;
 static const char*        g_exit_label;                 /* set by sim_exit_program for the atexit write */
 static char               g_out[SIM_OUT_BUFFER_BYTES];
 static uint32_t           g_out_len;
@@ -172,6 +175,17 @@ void sim_trace_event(const char* what, uint64_t a, uint64_t b) {
     g_events[slot].number = g_trace_count;
     g_events[slot].rec = *note_append(what, a, b);
     g_event_count++;
+}
+
+void sim_set_start(uint32_t start, const char* name) {
+    GOO_ASSERT(!g_initialized);
+    g_start = start;
+    g_start_name = name;
+}
+
+void sim_at_success(void (*hook)(void)) {
+    GOO_ASSERT(hook != nullptr && g_success_hook == nullptr);
+    g_success_hook = hook;
 }
 
 void sim_set_faults(uint32_t set) {
@@ -281,6 +295,7 @@ static const char* verdict_label(enum sim_verdict verdict) {
     case SIM_TIME_LIMIT:       return "time-limit";
     case SIM_REPLAY_MISMATCH:  return "replay-mismatch";
     case SIM_LIMIT:            return "limit-";
+    case SIM_STOPPED:          return "stopped";
     }
     return nullptr;
 }
@@ -389,9 +404,11 @@ static void trace_write(const char* label, const char* detail) {
 /* The label is the program's own verdict when its main returned
  * (sim_exit_program), else "exit": the runtime or the program called exit
  * itself, as a panic does with status 2. */
-static void on_process_exit(void) {
+static void on_process_exit(int status, void* arg) {
     GOO_ASSERT(g_handlers_installed);
+    (void)arg;
     if (!g_initialized) return;
+    if (status == 0 && g_success_hook != nullptr) g_success_hook();
     if (g_exit_label != nullptr) {
         trace_write(g_exit_label, "main returned");
         return;
@@ -411,7 +428,7 @@ static void on_abort_signal(int signo) {
 static void install_handlers_once(void) {
     GOO_ASSERT(!g_initialized);
     if (g_handlers_installed) return;
-    int rc = atexit(on_process_exit);
+    int rc = on_exit(on_process_exit, nullptr);
     GOO_ASSERT(rc == 0);
     struct sigaction sa = { .sa_handler = on_abort_signal };
     sigemptyset(&sa.sa_mask);
@@ -676,7 +693,7 @@ void sim_init(uint64_t seed, uint64_t step_limit, uint64_t time_limit_ns,
     g_current = SIM_NONE;
     g_seed = seed;
     /* splitmix64 spreads neighbouring seeds (7, 8) across the state space */
-    uint64_t mix = seed + 0x9E3779B97F4A7C15ull;
+    uint64_t mix = seed + (g_start + 1) * 0x9E3779B97F4A7C15ull;
     mix = (mix ^ (mix >> 30)) * 0xBF58476D1CE4E5B9ull;
     mix = (mix ^ (mix >> 27)) * 0x94D049BB133111EBull;
     g_rng = mix ^ (mix >> 31);
@@ -693,11 +710,9 @@ void sim_init(uint64_t seed, uint64_t step_limit, uint64_t time_limit_ns,
     g_exit_label = nullptr;
     char seed_digits[21];
     uint32_t seed_bytes = fmt_u64(seed_digits, seed);
-    GOO_ASSERT(dir_bytes + 1 + seed_bytes + sizeof ".trace" <= SIM_TRACE_PATH_BYTES);
-    memcpy(g_trace_path, trace_dir, dir_bytes);
-    g_trace_path[dir_bytes] = '/';
-    memcpy(g_trace_path + dir_bytes + 1, seed_digits, seed_bytes);
-    memcpy(g_trace_path + dir_bytes + 1 + seed_bytes, ".trace", sizeof ".trace");
+    const int path_bytes = snprintf(g_trace_path, sizeof g_trace_path, "%s/%.*s%s%s.trace", trace_dir, (int)seed_bytes,
+                                    seed_digits, g_start_name == nullptr ? "" : ".", g_start_name == nullptr ? "" : g_start_name);
+    GOO_ASSERT(path_bytes > 0 && (size_t)path_bytes < sizeof g_trace_path);
     g_initialized = true;
     GOO_ASSERT(g_rng != 0);
 }

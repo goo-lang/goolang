@@ -1,7 +1,7 @@
 # The crash model of the simulated disk, and how to check it on a real kernel
 
 `src/runtime/sim/disk_data.c` and `disk_names.c` decide what a power cut leaves of the
-simulated disk. `//tests/sim:disk_crash_test` counts through all choices and compares the
+simulated disk under `--fault=power-cut`. `//tests/sim:disk_crash_test` counts through all choices and compares the
 list of states with a table. That proves that the code follows the model. It does not prove
 that the model is right about a real kernel. This page is the plan for that measurement.
 

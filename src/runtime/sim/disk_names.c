@@ -93,6 +93,69 @@ void disk_names_confirm(disk_names_t* names, uint32_t dir, uint64_t number) {
     }
 }
 
+bool disk_names_can_return(const disk_names_t* names, uint32_t file) {
+    const disk_naming_t* c = names->oldest;
+    while (c != nullptr && c->file != file) c = c->next;
+    return c != nullptr || names->confirmed[file].name != nullptr;
+}
+
+void disk_names_set(disk_names_t* names, const disk_name_t* after) {
+    while (names->oldest != nullptr) drop_change(names, names->oldest);
+    for (uint32_t i = 0; i < names->files; i++) {
+        free(names->confirmed[i].name);
+        names->confirmed[i] = (disk_name_t){ .dir = after[i].dir };
+        if (after[i].name != nullptr) names->confirmed[i].name = xstrdup(after[i].name);
+    }
+}
+
+/* ---- the disk between two processes ---- */
+
+static void save_name(const disk_name_t* name, FILE* image) {
+    const size_t bytes = name->name == nullptr ? 0 : strlen(name->name) + 1;
+    disk_image_put(image, &name->dir, sizeof name->dir);
+    disk_image_put(image, &bytes, sizeof bytes);
+    disk_image_put(image, name->name, bytes);
+}
+
+static disk_name_t load_name(FILE* image) {
+    disk_name_t name = { 0 };
+    size_t bytes = 0;
+    disk_image_get(image, &name.dir, sizeof name.dir);
+    disk_image_get(image, &bytes, sizeof bytes);
+    if (bytes == 0) return name;
+    name.name = xmalloc(bytes);
+    disk_image_get(image, name.name, bytes);
+    return name;
+}
+
+void disk_names_save(const disk_names_t* names, FILE* image) {
+    for (uint32_t i = 0; i < names->files; i++) save_name(&names->confirmed[i], image);
+    uint32_t changes = 0;
+    for (const disk_naming_t* c = names->oldest; c != nullptr; c = c->next) changes++;
+    disk_image_put(image, &changes, sizeof changes);
+    for (const disk_naming_t* c = names->oldest; c != nullptr; c = c->next) {
+        disk_image_put(image, c, sizeof *c);
+        save_name(&c->to, image);
+    }
+}
+
+void disk_names_load(disk_names_t* names, FILE* image) {
+    for (uint32_t i = 0; i < names->files; i++) {
+        free(names->confirmed[i].name);
+        names->confirmed[i] = load_name(image);
+    }
+    uint32_t changes = 0;
+    disk_image_get(image, &changes, sizeof changes);
+    for (uint32_t i = 0; i < changes; i++) {
+        disk_naming_t saved;
+        disk_image_get(image, &saved, sizeof saved);
+        disk_name_t to = load_name(image);
+        /* disk_names_change reads only the directory of the earlier name. */
+        disk_names_change(names, saved.number, saved.file, (disk_name_t){ .name = to.name, .dir = saved.from_dir }, to);
+        free(to.name);
+    }
+}
+
 void disk_names_cut(const disk_names_t* names, disk_name_t* after, disk_choose_t* choose, void* context) {
     for (uint32_t i = 0; i < names->files; i++) {
         const char* const name = names->confirmed[i].name;

@@ -16,6 +16,10 @@
  *
  * The standard output and error are the real ones, and they are no files of the disk.
  *
+ * A STOP. disk_stop.c hears of each change, and can end the program before one. The changes
+ * of a file with O_SYNC are safe when the write returns, with all earlier changes of the file.
+ * On Linux the earlier ones can still be lost.
+ *
  * NO LOCK, for the reason that sim_far.c gives. */
 #include "goo_file.h"
 
@@ -27,7 +31,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "disk_data.h"
+#include "disk_stop.h"
 #include "goo_os.h"
 #include "sim.h"
 #include "src/runtime/file_wait.h"
@@ -63,6 +67,7 @@ typedef struct {
     bool     can_read;
     bool     can_write;
     bool     appends;
+    bool     syncs;     /* O_SYNC */
     uint32_t file;
     int64_t  position;
 } disk_open_t;
@@ -81,11 +86,29 @@ static void take_time(uint32_t exponent_min, uint32_t exponent_max) {
     sim_sleep_until(sim_now_ns() + sim_random_ns(exponent_min, exponent_max));
 }
 
-static int64_t put_bytes(disk_file_t* file, const void* data, size_t size, int64_t offset) {
+/* The name of a file for the report of a stop. */
+static disk_name_t name_of(uint32_t file) {
+    static char here[] = ".";
+    if (file == WORKING_DIR) return (disk_name_t){ .name = here, .dir = WORKING_DIR };
+    return (disk_name_t){ .name = g_files[file].name, .dir = g_files[file].dir };
+}
+
+static int64_t put_bytes(const disk_open_t* open, const void* data, size_t size, int64_t offset) {
     if (size == 0) return 0;
     if (offset >= FILE_SIZE_MAX || size > (size_t)(FILE_SIZE_MAX - offset)) return -EFBIG;
-    disk_bytes_put(&file->data, data, size, offset);
+    const disk_name_t name = name_of(open->file);
+    disk_stop_operation("Write", &name);
+    disk_bytes_put(&g_files[open->file].data, data, size, offset);
+    disk_stop_write(open->file, data, size, offset);
+    if (open->syncs) disk_stop_sync_file(open->file, disk_stop_last_change());
     return (int64_t)size;
+}
+
+static void set_size(uint32_t file, int64_t size) {
+    const disk_name_t name = name_of(file);
+    disk_stop_operation("Truncate", &name);
+    disk_bytes_resize(&g_files[file].data, size);
+    disk_stop_truncate(file, size);
 }
 
 /* ---- names ---- */
@@ -155,23 +178,37 @@ static void drop_if_unused(disk_file_t* file) {
     if (file->name == nullptr && file->opens == 0) disk_bytes_free(&file->data);
 }
 
-static void set_name(disk_file_t* file, const place_t* place) {
+/* The caller owns the name. */
+static disk_name_t name_at(const place_t* place) {
     char* const name = xmalloc(place->length + 1);
     memcpy(name, place->name, place->length);
     name[place->length] = '\0';
+    return (disk_name_t){ .name = name, .dir = place->dir };
+}
+
+/* The file takes the name `to` over. */
+static void set_name(uint32_t i, disk_name_t to) {
+    disk_file_t* const file = &g_files[i];
+    disk_stop_name(i, (disk_name_t){ .name = file->name, .dir = file->dir }, to);
     free(file->name);
-    file->name = name;
-    file->dir = place->dir;
+    file->name = to.name;
+    file->dir = to.dir;
+}
+
+static bool is_free(uint32_t i) {
+    return g_files[i].name == nullptr && g_files[i].opens == 0 && disk_stop_release(i);
 }
 
 static uint32_t new_file(const place_t* place) {
+    const disk_name_t name = name_at(place);
+    disk_stop_operation("Create", &name);
     uint32_t i = FIRST_FILE;
-    while (i < g_files_used && (g_files[i].name != nullptr || g_files[i].opens > 0)) i++;
+    while (i < g_files_used && !is_free(i)) i++;
     if (i == g_files_used) {
         if (g_files_used == DISK_FILES_MAX) sim_exit_with(SIM_LIMIT, "limit-disk-files");
         g_files_used++;
     }
-    set_name(&g_files[i], place);
+    set_name(i, name);
     return i;
 }
 
@@ -198,7 +235,7 @@ static int64_t file_to_open(const char* path, int flags) {
     if (creates && (flags & O_EXCL) != 0) return -EEXIST;
     if (!is_dir(place.file)) {
         if (place.slash) return -ENOTDIR;
-        if ((flags & O_TRUNC) != 0) disk_bytes_resize(&g_files[place.file].data, 0);
+        if ((flags & O_TRUNC) != 0) set_size((uint32_t)place.file, 0);
         return place.file;
     }
     const bool only_reads = (flags & (O_ACCMODE | O_TRUNC)) == O_RDONLY;
@@ -222,6 +259,7 @@ static int64_t open_now(const char* path, int flags) {
         .can_read = access != O_WRONLY,
         .can_write = access != O_RDONLY,
         .appends = (flags & O_APPEND) != 0,
+        .syncs = (flags & O_SYNC) == O_SYNC,
         .file = (uint32_t)file,
     };
     return (int64_t)i + STDERR_FILENO + 1;
@@ -312,11 +350,12 @@ static int64_t standard_write(int fd, const void* data, size_t size) {
 static int64_t write_at(disk_open_t* open, const void* data, size_t size, const int64_t* offset) {
     if (!open->can_write) return -EBADF;
     goo_file_wait_begin(true);
-    take_time(CALL_EXPONENT_MIN, CALL_EXPONENT_MAX);
-    disk_file_t* const file = &g_files[open->file];
+    if (open->syncs) take_time(SYNC_EXPONENT_MIN, SYNC_EXPONENT_MAX);
+    else take_time(CALL_EXPONENT_MIN, CALL_EXPONENT_MAX);
+    const disk_file_t* const file = &g_files[open->file];
     const int64_t position = offset != nullptr ? *offset : open->position;
     const int64_t at = open->appends ? file->data.size : position;
-    const int64_t n = put_bytes(file, data, size, at);
+    const int64_t n = put_bytes(open, data, size, at);
     if (offset == nullptr && n > 0) open->position = at + n;
     sim_trace_note("disk_write", open->file, (uint64_t)at);
     goo_file_wait_end(true);
@@ -338,7 +377,7 @@ int64_t goo_file_truncate(int64_t file, int64_t size) {
     const uint32_t on_disk = open_of(file)->file;
     goo_file_wait_begin(true);
     take_time(CALL_EXPONENT_MIN, CALL_EXPONENT_MAX);
-    disk_bytes_resize(&g_files[on_disk].data, size);
+    set_size(on_disk, size);
     sim_trace_note("disk_trunc", on_disk, (uint64_t)size);
     goo_file_wait_end(true);
     return 0;
@@ -346,9 +385,15 @@ int64_t goo_file_truncate(int64_t file, int64_t size) {
 
 int64_t goo_file_sync(int64_t file) {
     if (is_standard(file)) return -EINVAL;   /* as for a pipe */
+    const uint32_t on_disk = open_of(file)->file;
+    const uint64_t last_change = disk_stop_last_change();
     goo_file_wait_begin(true);
     take_time(SYNC_EXPONENT_MIN, SYNC_EXPONENT_MAX);
-    sim_trace_note("disk_sync", open_of(file)->file, 0);
+    const disk_name_t name = name_of(on_disk);
+    disk_stop_operation("Sync", &name);
+    if (g_files[on_disk].is_dir) disk_stop_sync_dir(on_disk, last_change);
+    else disk_stop_sync_file(on_disk, last_change);
+    sim_trace_note("disk_sync", on_disk, 0);
     goo_file_wait_end(true);
     return 0;
 }
@@ -373,7 +418,9 @@ static int64_t rename_now(const char* from, const char* to) {
     if (old.file == new.file) return 0;
     if (is_dir(old.file)) return -EBUSY;
     if (old.slash || new.slash) return -ENOTDIR;
-    set_name(&g_files[old.file], &new);
+    const disk_name_t name = name_at(&new);
+    disk_stop_operation("Rename to", &name);
+    set_name((uint32_t)old.file, name);
     if (new.file >= 0) {
         disk_file_t* const replaced = &g_files[new.file];
         free(replaced->name);
@@ -407,4 +454,21 @@ int64_t goo_file_path_size(const char* path) {
 
 int64_t goo_file_size(int64_t file) {
     return is_standard(file) ? 0 : size_of(open_of(file)->file);
+}
+
+/* ---- the start of the program ---- */
+
+void sim_disk_begin(const char* image, uint32_t start, uint64_t stop_at) {
+    disk_stop_begin(image, start, stop_at, DISK_FILES_MAX);
+    sim_at_success(disk_stop_end);
+    disk_name_t* const names = xcalloc(DISK_FILES_MAX, sizeof *names);
+    disk_stop_names_now(names);
+    for (uint32_t i = FIRST_FILE; i < DISK_FILES_MAX; i++) {
+        if (names[i].name == nullptr && disk_stop_release(i)) continue;
+        g_files_used = i + 1;
+        g_files[i].name = names[i].name;
+        g_files[i].dir = names[i].dir;
+        if (names[i].name != nullptr) g_files[i].data = disk_stop_data_now(i);
+    }
+    free(names);
 }

@@ -19,6 +19,9 @@ typedef struct {
     const char* replay_hint_dir;  // the package argument, as given, for the replay line
     const char* faults;        // the value of --fault, or NULL
     bool expect_deadlock;      // a seed succeeds when it ends `deadlock`, not `pass`
+    const char* const* tests;  // the names of the tests, in the order in which they run
+    size_t test_count;
+    uint64_t stop_at;          // the value of --power-cut-at, or 0
 } SimDriverOptions;
 
 // The exit code of the `deadlock` verdict (SIM_DEADLOCK in src/runtime/sim/sim.h).
@@ -30,7 +33,8 @@ typedef struct {
 // `buf` holds the name of a code that has no static string.
 const char* sim_verdict_name(int code, char* buf, size_t buf_size);
 
-// Set the simulator's variables in the CURRENT process, for a child before exec.
+// Set the simulator's variables in the CURRENT process, for a child before exec. It is
+// the only start of the program, so the variables of the starts are removed.
 // `faults` is the value of --fault. NULL removes a GOO_SIM_FAULTS of the shell,
 // because the replay line would not have it.
 void sim_child_env(uint64_t seed, const char* trace_dir, int workers, const char* faults);
@@ -59,11 +63,14 @@ bool sim_ensure_dir(const char* dir, const char** err);
 // frees it. A directory gives its last path element, or "pkg" for ".".
 char* sim_argv0(const char* input, bool is_dir);
 
-// Write what the simulated network did in the run of `seed`: the faults of
+// Write what the simulated network did in the run of the trace file: the faults of
 // --fault, the messages that were lost, and the sockets that wait at the end. Each line starts with
 // `prefix`. A run with neither writes nothing. For a verdict that says that the
 // program did not end (sim_verdict_is_hang), and for each failure under --fault.
-void sim_print_network_report(FILE* out, const char* prefix, const char* trace_dir, uint64_t seed);
+void sim_print_network_report(FILE* out, const char* prefix, const char* trace_path);
+
+// The trace file of a run with one start: `<trace_dir>/<seed>.trace`.
+void sim_trace_path(char* out, size_t size, const char* trace_dir, uint64_t seed);
 
 // deadlock, step-limit or time-limit: the program did not end by itself.
 bool sim_verdict_is_hang(int code);

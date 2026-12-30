@@ -299,6 +299,26 @@ static void cut(const disk_t* disk, counter_t* counter, states_t* states) {
 
 static int by_text(const void* a, const void* b) { return strcmp(a, b); }
 
+/* The disk goes into a file and comes back, as it does from one start of a program to the
+ * next one. */
+static disk_t saved_and_loaded(const disk_t* disk) {
+    disk_t copy = { .names = disk_names_new(FILES), .files = disk->files, .number = disk->number };
+    FILE* const image = tmpfile();
+    if (image == nullptr) fail("open", "a temporary file");
+    disk_names_save(&disk->names, image);
+    for (uint32_t i = 0; i < FILES; i++) disk_history_save(&disk->data[i], image);
+    rewind(image);
+    disk_names_load(&copy.names, image);
+    for (uint32_t i = 0; i < FILES; i++) disk_history_load(&copy.data[i], image);
+    if (fgetc(image) != EOF || fclose(image) != 0) fail("read", "all of the temporary file");
+    return copy;
+}
+
+static void free_disk(disk_t* disk) {
+    for (uint32_t i = 0; i < FILES; i++) disk_history_free(&disk->data[i]);
+    disk_names_free(&disk->names);
+}
+
 /* Writes "case step: state, state" to `list`. */
 static void list_states(const disk_t* disk, const case_t* c, int done, char* list) {
     static states_t states;
@@ -322,11 +342,12 @@ static void model_case(const case_t* c, void (*see)(const char* list)) {
     for (int done = 0; done <= steps; done++) {
         if (done > 0) model_step(&disk, &c->steps[done - 1]);
         if (done < c->setup) continue;
-        list_states(&disk, c, done, list);
+        disk_t copy = saved_and_loaded(&disk);
+        list_states(&copy, c, done, list);
+        free_disk(&copy);
         see(list);
     }
-    for (uint32_t i = 0; i < FILES; i++) disk_history_free(&disk.data[i]);
-    disk_names_free(&disk.names);
+    free_disk(&disk);
 }
 
 /* ---- a real disk ---- */

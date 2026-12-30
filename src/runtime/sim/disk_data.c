@@ -1,6 +1,7 @@
 /* src/runtime/sim/disk_data.c: see disk_data.h. */
 #include "disk_data.h"
 
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -113,7 +114,52 @@ void disk_history_free(disk_history_t* history) {
     disk_bytes_free(&history->confirmed);
 }
 
+/* ---- the disk between two processes ---- */
+
+void disk_image_put(FILE* image, const void* data, size_t size) {
+    if (size > 0 && fwrite(data, size, 1, image) != 1) sim_exit_with(SIM_INVARIANT, "disk-image-write");
+}
+
+void disk_image_get(FILE* image, void* data, size_t size) {
+    if (size > 0 && fread(data, size, 1, image) != 1) sim_exit_with(SIM_INVARIANT, "disk-image-read");
+}
+
+void disk_history_save(const disk_history_t* history, FILE* image) {
+    disk_image_put(image, &history->confirmed.size, sizeof history->confirmed.size);
+    disk_image_put(image, history->confirmed.bytes, (size_t)history->confirmed.size);
+    uint32_t changes = 0;
+    for (const disk_change_t* c = history->oldest; c != nullptr; c = c->next) changes++;
+    disk_image_put(image, &changes, sizeof changes);
+    for (const disk_change_t* c = history->oldest; c != nullptr; c = c->next) {
+        disk_image_put(image, c, offsetof(disk_change_t, bytes));
+        disk_image_put(image, c->bytes, c->size);
+    }
+}
+
+void disk_history_load(disk_history_t* history, FILE* image) {
+    GOO_ASSERT(history->oldest == nullptr && history->confirmed.bytes == nullptr);
+    int64_t size = 0;
+    disk_image_get(image, &size, sizeof size);
+    disk_bytes_resize(&history->confirmed, size);
+    disk_image_get(image, history->confirmed.bytes, (size_t)size);
+    uint32_t changes = 0;
+    disk_image_get(image, &changes, sizeof changes);
+    for (uint32_t i = 0; i < changes; i++) {
+        disk_change_t saved;
+        disk_image_get(image, &saved, offsetof(disk_change_t, bytes));
+        disk_change_t* const change = add_change(history, saved.number, saved.size);
+        change->truncates = saved.truncates;
+        change->offset = saved.offset;
+        disk_image_get(image, change->bytes, saved.size);
+    }
+}
+
 /* ---- a power cut ---- */
+
+uint32_t disk_keep_all(void* context, uint32_t bound) {
+    (void)context;
+    return bound - 1;
+}
 
 /* The size after `change`, for a file of `size` bytes. */
 static int64_t size_after(const disk_change_t* change, int64_t size) {

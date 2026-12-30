@@ -13,6 +13,7 @@ filegroup(
         "pkg_deadlock/*.goo",
         "pkg_far_lost/*.goo",
         "pkg_pass/*.goo",
+        "pkg_store/*.goo",
         "shapes/*.goo",
     ]),
     visibility = ["//tests/probes:__pkg__"],

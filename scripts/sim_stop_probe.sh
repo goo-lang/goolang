@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# sim_stop_probe.sh: `goo test --sim` with --fault=power-cut and --fault=kill. A stop ends a
+# test, and the test starts again on the disk that is left (src/runtime/sim/disk_stop.c).
+#
+# Usage: scripts/sim_stop_probe.sh
+#        scripts/sim_stop_probe.sh --self-test
+#
+# tests/sim_cli/pkg_store keeps a number in a file, in the correct way. This probe makes a
+# second store without the Sync of the file. Then:
+#
+#   - the correct store passes under both faults, and the run had stops that lost a change;
+#   - a power cut finds the missing Sync, and it does not need another start to see it;
+#   - a process stop loses nothing, so the store without Sync passes under `kill` alone;
+#   - the replay line of a failed seed gives the same report;
+#   - --power-cut-at=1 stops each test one time, before its first operation;
+#   - a stop at the end of the program occurs: the last write is not safe without a Sync.
+#
+# --self-test drives the comparisons of this file with texts. It needs no compiler.
+#
+# Exit: 0 pass, 1 the gate is red (a FAIL line says why), 2 the probe's own tool failure.
+set -u
+ulimit -c 0 2>/dev/null
+
+PROBE="sim-stop-probe"
+if [ -n "${TEST_SRCDIR:-}" ]; then
+	ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
+else
+	ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fi
+COMPILER="${COMPILER:-$ROOT/bin/goo}"
+case "$COMPILER" in /*) ;; *) COMPILER="$PWD/$COMPILER" ;; esac
+case "${GOO_RUNTIME_SIM:-/}" in /*) ;; *) export GOO_RUNTIME_SIM="$PWD/$GOO_RUNTIME_SIM" ;; esac
+case "${GOO_RUNTIME:-/}" in /*) ;; *) export GOO_RUNTIME="$PWD/$GOO_RUNTIME" ;; esac
+export GOOROOT="${GOOROOT:-$ROOT}"
+unset GOO_SIM_PREEMPT_PPM GOO_SIM_STEP_LIMIT GOO_SIM_TIME_LIMIT_NS GOO_SIM_WORKERS GOO_SIM_FAULTS
+
+SEEDS=100
+
+# shellcheck source=scripts/sim_probe_lib.sh
+. "$ROOT/scripts/sim_probe_lib.sh" || exit 2
+
+# $1 label, $2 exit code, $3 a regular expression for one line, $4 the prefix of a run: 0
+# when the run ended with the code and has the line.
+ran() {
+	if [ "$(cat "$4.rc")" -ne "$2" ]; then
+		red "$1: exit $(cat "$4.rc"), want $2: $(tail -5 "$4.out" | tr '\n' '|') $(head -3 "$4.err" | tr '\n' '|')"
+		return 1
+	fi
+	grep -qE -- "$3" "$4.out" || { red "$1: no line for '$3': $(tail -5 "$4.out" | tr '\n' '|')"; return 1; }
+	echo "    ok: $1"
+}
+
+# $1 label, $2 text, $3 the prefix of a run: 0 when no line has the text.
+lacks() {
+	! grep -qF -- "$2" "$3.out" && return 0
+	red "$1: '$2' is in the output: $(grep -F -m1 -- "$2" "$3.out")"
+	return 1
+}
+
+# $1 the prefix of a run: the report of its first failed seed.
+first_report() {
+	awk '/^sim: seed /{n++} n==1 && /^(sim: seed|      )/' "$1.out"
+}
+
+W="$(mktemp -d)" || die "mktemp -d failed"
+trap 'rm -rf "$W"' EXIT
+
+if [ "${1:-}" = "--self-test" ]; then
+	SELF="$PROBE --self-test"
+	printf 'sim: 12 power cuts, 3 of them lost a change\n' >"$W/a.out"; : >"$W/a.err"; echo 0 >"$W/a.rc"
+	ran cuts 0 '^sim: [1-9][0-9]* power cuts, [1-9]' "$W/a" >/dev/null; expect "cuts that lost a change are green" 0 $?
+	ran cuts 1 '^sim: [1-9][0-9]* power cuts, [1-9]' "$W/a" >/dev/null; expect "another exit code is red" 1 $?
+	printf 'sim: 12 power cuts, 0 of them lost a change\n' >"$W/a.out"
+	ran cuts 0 '^sim: [1-9][0-9]* power cuts, [1-9]' "$W/a" >/dev/null; expect "cuts that lost nothing are red" 1 $?
+	lacks text "lost a" "$W/a" >/dev/null; expect "a text that occurs is red" 1 $?
+	lacks text "mismatch" "$W/a" >/dev/null; expect "a text that does not occur is green" 0 $?
+	printf 'panic\nsim: seed 1 x\n      cut\nsim: seed 2 y\n      cut\n' >"$W/a.out"
+	[ "$(first_report "$W/a")" = "$(printf 'sim: seed 1 x\n      cut')" ]; expect "the first report is one seed" 0 $?
+	end_self_test
+fi
+[ "$#" -eq 0 ] || die "usage: $0 [--self-test]"
+[ -x "$COMPILER" ] || die "compiler not found at $COMPILER"
+
+mkdir "$W/good" "$W/no_sync" "$W/tr" || die "mkdir failed"
+cp "$ROOT"/tests/sim_cli/pkg_store/*.goo "$W/good/" || die "cannot copy the store"
+cp "$ROOT"/tests/sim_cli/pkg_store/*.goo "$W/no_sync/" || die "cannot copy the store"
+line='f\.Sync() // before the name leads to the data'
+[ "$(grep -c "$line" "$W/good/store.goo")" -eq 1 ] || die "the store has another Sync line"
+sed "\|$line|d" "$W/good/store.goo" >"$W/no_sync/store.goo" || die "sed failed"
+cd "$W" || die "cannot enter $W"
+
+store() { # prefix, package, then flags
+	local to="$1" pkg="$2"; shift 2
+	capture "$W/$to" "$COMPILER" test --sim --trace-dir="$W/tr" "$@" "./$pkg"
+}
+
+rc=0
+CUTS='^sim: [1-9][0-9]* power cuts, [1-9][0-9]* of them lost a change$'
+STOPS='^sim: [1-9][0-9]* process stops$'
+store good good --seeds="$SEEDS" --fault=power-cut,kill
+ran "the correct store passes after power cuts" 0 "$CUTS" "$W/good" || rc=1
+ran "the correct store passes after process stops" 0 "$STOPS" "$W/good" || rc=1
+
+store cut no_sync --seeds="$SEEDS" --fault=power-cut
+ran "a power cut finds the missing Sync" 1 'power cut before disk operation [0-9]+ \(.*\), lost: 1 of 1 sectors of count$' "$W/cut" || rc=1
+ran "a power cut comes also at the end of the program" 1 'power cut at the end of the program' "$W/cut" || rc=1
+lacks "each failed seed replays" "mismatch" "$W/cut" || rc=1
+
+store kill no_sync --seeds="$SEEDS" --fault=kill
+ran "a process stop loses nothing" 0 "$STOPS" "$W/kill" || rc=1
+
+seed="$(sed -n 's/^sim: seed \([0-9]*\) .*/\1/p' "$W/cut.out" | head -1)"
+store again no_sync --seeds=1 --first-seed="${seed:-1}" --fault=power-cut
+if [ -n "$seed" ] && [ "$(first_report "$W/cut")" = "$(first_report "$W/again")" ]; then
+	echo "    ok: seed $seed gives the same report again"
+else
+	red "seed ${seed:-none} gives another report: $(first_report "$W/again" | tr '\n' '|')"
+	rc=1
+fi
+
+store first good --seeds=10 --fault=power-cut --power-cut-at=1
+ran "--power-cut-at=1 stops each test one time" 0 '^sim: 20 power cuts, 0 of them lost a change$' "$W/first" || rc=1
+
+if [ "$rc" -eq 0 ]; then echo "$PROBE: PASS"; else echo "$PROBE: FAIL"; fi
+exit "$rc"

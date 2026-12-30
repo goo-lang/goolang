@@ -5,6 +5,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #define DISK_SECTOR_BYTES 512   /* a disk writes this much at once, or nothing of it */
 #define DISK_BLOCK_BYTES  4096  /* a file system gives this much to a file */
@@ -28,6 +29,9 @@ void   disk_bytes_free(disk_bytes_t* file);
  * answers, so it sees each state that a power cut can leave. */
 typedef uint32_t disk_choose_t(void* context, uint32_t bound);
 
+/* The answers with which each change survives. */
+uint32_t disk_keep_all(void* context, uint32_t bound);
+
 typedef struct disk_change disk_change_t;
 
 /* The bytes that a Sync made safe, and each change since then in its order. The `number`
@@ -43,6 +47,13 @@ void disk_history_truncate(disk_history_t* history, uint64_t number, int64_t siz
 /* A Sync that began after the change `number` and is done now. */
 void disk_history_confirm(disk_history_t* history, uint64_t number);
 void disk_history_free(disk_history_t* history);
+
+/* A disk goes from one process to the next one in a file of the computer. Only the same
+ * binary reads it, so it has no version. */
+void disk_history_save(const disk_history_t* history, FILE* image);
+void disk_history_load(disk_history_t* history, FILE* image);
+void disk_image_put(FILE* image, const void* data, size_t size);
+void disk_image_get(FILE* image, void* data, size_t size);
 
 /* One state that a power cut can leave. The caller owns it.
  *

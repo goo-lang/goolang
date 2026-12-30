@@ -461,6 +461,8 @@ genrule(
         "//src/runtime/sim:sim_far",
         "//src/runtime/sim:sim_disk",
         "//src/runtime/sim:disk_data",
+        "//src/runtime/sim:disk_names",
+        "//src/runtime/sim:disk_stop",
         "//src/runtime/sim:sim_main",
     ],
     outs = ["libgoo_runtime_sim.a"],

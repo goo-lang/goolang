@@ -41,6 +41,7 @@ that name no directory are in `tests/sim/`.
 | `src/runtime/sim/sim_os.c` | the seam (`goo_os.h`) over the simulator, plus the invariant checks |
 | `src/runtime/sim/sim_far.c` | the simulated network: package `far` (`goo_far_*`) in place of `far_transport.c` |
 | `src/runtime/sim/sim_disk.c` | the simulated disk: the files of a program (`include/goo_file.h`) in place of `file_posix.c` |
+| `src/runtime/sim/disk_stop.c` | `--fault=power-cut` and `--fault=kill`: the operation before which the program stops, and the disk of its next start |
 | `src/runtime/sim/disk_data.c`, `disk_names.c` | the bytes and the names of the simulated disk, and each state that a power cut can leave (`bazel test //tests/sim:disk_crash_test`) |
 | `src/runtime/sim/sim_main.c` | process entry: reads the environment, runs the program's `main` as coroutine 0 |
 | `sim_sched_test.c` | scheduler tests T1-T18 (`bazel test //tests/sim:sim_sched_test`) |

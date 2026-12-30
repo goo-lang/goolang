@@ -6232,6 +6232,42 @@ test_suite(
     ],
 )
 
+# A test that a power cut or a kill stops, and that starts again on its disk. The control of
+# the gate lets a power cut keep all data.
+goo_script_probe(
+    name = "sim_stop_store",
+    size = "small",
+    script = "//:scripts/sim_stop_probe.sh",
+    data = [
+        "//:scripts/sim_probe_lib.sh",
+        "//:scripts/strip_asan_notice.sh",
+        "//goostd:files",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/sim_cli:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "sim_stop_selftest",
+    size = "small",
+    script = "//:scripts/sim_stop_probe.sh",
+    args = ["--self-test"],
+    data = [
+        "//:scripts/sim_probe_lib.sh",
+        "//:scripts/strip_asan_notice.sh",
+    ],
+    needs_compiler = False,
+)
+
+test_suite(
+    name = "sim_stop_probe",
+    tests = [
+        ":sim_stop_selftest",
+        ":sim_stop_store",
+    ],
+)
+
 # The network faults of --fault. The control of the gate turns every fault off.
 goo_script_probe(
     name = "sim_fault_effects",

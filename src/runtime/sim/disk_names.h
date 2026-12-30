@@ -35,6 +35,15 @@ void disk_names_change(disk_names_t* names, uint64_t number, uint32_t file, disk
 /* A Sync of the directory `dir` that began after the change `number` and is done now. */
 void disk_names_confirm(disk_names_t* names, uint32_t dir, uint64_t number);
 
+/* True if a power cut can give the file a name. Its data must stay until then. */
+bool disk_names_can_return(const disk_names_t* names, uint32_t file);
+
+/* The disk has the names `after`, and all of them are safe. */
+void disk_names_set(disk_names_t* names, const disk_name_t* after);
+
+void disk_names_save(const disk_names_t* names, FILE* image);
+void disk_names_load(disk_names_t* names, FILE* image);
+
 /* One state that a power cut can leave: `after` gets a name, which the caller owns, for each
  * file. For each directory, a prefix of its changes survives. A change of two directories
  * survives in both or in none. */

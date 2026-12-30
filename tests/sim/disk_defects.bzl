@@ -32,6 +32,10 @@ DISK_DATA_DEFECTS = {
         "the states of append 5",
         ("sizes == 0 ? 0 : choose(context, sizes + 1)", "sizes"),
     ),
+    "a_loaded_truncate_is_a_write": defect(
+        "the states of shorter 5",
+        ("        change->truncates = saved.truncates;\n", ""),
+    ),
     "growth_is_no_size_change": defect(
         "the states of append 4",
         ("return end > size ? end : size;", "return size;"),
@@ -64,6 +68,10 @@ DISK_NAME_DEFECTS = {
     "a_lost_change_loses_nothing_more": defect(
         "the states of move 5",
         ("            lost_dirs[c->from_dir] = true;\n", ""),
+    ),
+    "a_loaded_move_has_one_directory": defect(
+        "the states of move 5",
+        (".dir = saved.from_dir }", ".dir = to.dir }"),
     ),
     "a_move_is_safe_in_one_directory": defect(
         "the states of move 7",

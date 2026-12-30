@@ -64,9 +64,31 @@ production runtime. The design is
   the time of each call, and if the bytes of a read are in memory. The rules are
   those of Linux, and `//tests/probes:sim_disk_contract` compares the two: one
   program (`tests/sim_cli/disk_contract.goo`) gives the same output on a real disk
-  and on 40 seeds. The standard output and error are the real ones. The model of a power
-  cut exists (`disk_data.c`, `disk_names.c`), and no option uses it yet. Its rules, and
-  the plan to check them on a real kernel, are in `docs/reference/disk-crash-check.md`.
+  and on 40 seeds. The standard output and error are the real ones.
+- **`--fault=power-cut` and `--fault=kill` stop a test and start it again** on the disk
+  that is left. Only `goo test` has them. The seed selects the disk operation before which
+  the test stops: Create, Write, Truncate, Sync or Rename, or the end of the program.
+  `--power-cut-at=<n>` selects it by its number, for the first start only.
+
+  | Fault | The disk of the next start |
+  |---|---|
+  | `kill` | each change is there. A later power cut can still lose the changes that no `Sync` confirmed |
+  | `power-cut` | what a `Sync` confirmed is there. The seed selects which other changes are there, by the rules of `docs/reference/disk-crash-check.md` |
+
+  Each test function has its own process and its own disk, which is empty at its first
+  start. A test starts 4 times at most, and the last start has no stop. So a test must be
+  able to go on from what it finds: `tests/sim_cli/pkg_store` is an example. A seed passes
+  when the last start ends with code 0. The report of a failed seed has a line for each
+  stop:
+
+  ```
+  sim: seed 2 program-exit in TestCount at start 2
+        power cut before disk operation 7 (Rename to count), lost: 1 of 1 sectors of count
+  ```
+
+  The last lines of the run count the stops and the power cuts that lost a change. Read
+  them: with no such cut, the run proves nothing about lost data. The traces are
+  `<seed>.test<n>.start<n>.trace`. Gated by `//tests/probes:sim_stop_probe`.
 - **`--fault=<list>` adds network faults** that the seed selects, for example
   `--fault=loss,late`. The names and the parser are in `include/sim_faults.h`. Each
   fault in the list occurs at 1 departure of a message in 64. `split` occurs only at
