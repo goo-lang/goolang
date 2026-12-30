@@ -619,26 +619,22 @@ static ValueInfo* codegen_generate_method_value(CodeGenerator* codegen, TypeChec
 }
 
 #if LLVM_AVAILABLE
-// The address of an object that the runtime owns. The module declares it as an
-// opaque byte, because only the address is used.
-static LLVMValueRef runtime_object(CodeGenerator* codegen, const char* symbol) {
+// The address of the value in a goo_fixed_error or a goo_fixed_file of the runtime. The
+// value begins after the header of the object, as it does in memory of goo_alloc.
+static LLVMValueRef fixed_value_address(CodeGenerator* codegen, const char* symbol) {
+    LLVMTypeRef byte = LLVMInt8TypeInContext(codegen->context);
     LLVMValueRef object = LLVMGetNamedGlobal(codegen->module, symbol);
     if (!object) {
-        object = LLVMAddGlobal(codegen->module, LLVMInt8TypeInContext(codegen->context), symbol);
+        object = LLVMAddGlobal(codegen->module, byte, symbol);
         LLVMSetLinkage(object, LLVMExternalLinkage);
     }
-    return object;
+    LLVMValueRef offset = LLVMConstInt(LLVMInt64TypeInContext(codegen->context), GOO_OBJ_HEADER_SIZE, 0);
+    return LLVMConstInBoundsGEP2(byte, object, &offset, 1);
 }
 
-// A struct goo_fixed_error as a value of type `error`. The error begins after the
-// header of the object, as it does for each error that goo_alloc gives.
+// An error of the runtime as a value of type `error`.
 static ValueInfo* fixed_error_value(CodeGenerator* codegen, const char* symbol, Type* error_type) {
-    LLVMValueRef offset = LLVMConstInt(LLVMInt64TypeInContext(codegen->context), GOO_OBJ_HEADER_SIZE, 0);
-    LLVMValueRef fields[2] = {
-        codegen_nullable_flag_const(codegen, 0),
-        LLVMConstInBoundsGEP2(LLVMInt8TypeInContext(codegen->context), runtime_object(codegen, symbol),
-                              &offset, 1),
-    };
+    LLVMValueRef fields[2] = {codegen_nullable_flag_const(codegen, 0), fixed_value_address(codegen, symbol)};
     return value_info_new(NULL, LLVMConstStructInContext(codegen->context, fields, 2, 0), error_type);
 }
 #endif
@@ -698,20 +694,13 @@ ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* c
         // os.Stdout / os.Stderr (*os.File): a reference to a RUNTIME-owned
         // global, not a fresh object.
         //
-        // These used to lower to a constant file descriptor, which needed no
-        // runtime representation at all. They are now *os.File, so they need
-        // storage with a stable address — otherwise `os.Stdout == os.Stdout`
-        // would be false and two io.Writer boxes of the same stream would
-        // carry different pointers. goo_os_stdout_file / goo_os_stderr_file
-        // (src/runtime/io.c) provide exactly one object each, and the
-        // descriptor lives at offset 0 by agreement with the seeded File
-        // struct (seed_os_package_exports).
+        // So `os.Stdout == os.Stdout` is true.
         if (strcmp(dispatch_pkg, "os") == 0 &&
             (strcmp(selector->selector, "Stdout") == 0 ||
              strcmp(selector->selector, "Stderr") == 0)) {
             const char* sym = (strcmp(selector->selector, "Stdout") == 0)
-                                  ? "goo_os_stdout_file" : "goo_os_stderr_file";
-            return value_info_new(NULL, runtime_object(codegen, sym), expr->node_type);
+                                  ? "goo_os_stdout" : "goo_os_stderr";
+            return value_info_new(NULL, fixed_value_address(codegen, sym), expr->node_type);
         }
         const char* fixed_error = shim_error_value_symbol(dispatch_pkg, selector->selector);
         if (fixed_error) {

@@ -61,6 +61,7 @@ typedef struct {
 static const ShimParamKind PARAMS_STRING[]              = { SHIM_PARAM_STRING };
 static const ShimParamKind PARAMS_STRING_STRING[]        = { SHIM_PARAM_STRING, SHIM_PARAM_STRING };
 static const ShimParamKind PARAMS_STRING_BYTES_INT64[]   = { SHIM_PARAM_STRING, SHIM_PARAM_BYTE_SLICE, SHIM_PARAM_INT64 };
+static const ShimParamKind PARAMS_INT64_STRING_BYTES[]   = { SHIM_PARAM_INT64, SHIM_PARAM_STRING, SHIM_PARAM_BYTE_SLICE };
 static const ShimParamKind PARAMS_STRING_INT64[]         = { SHIM_PARAM_STRING, SHIM_PARAM_INT64 };
 static const ShimParamKind PARAMS_STRING_SLICE_STRING[]  = { SHIM_PARAM_STRING_SLICE, SHIM_PARAM_STRING };
 static const ShimParamKind PARAMS_INT64[]                = { SHIM_PARAM_INT64 };
@@ -135,6 +136,9 @@ static const ShimSignature SHIM_TABLE[] = {
     // WriteFile(name string, data []byte, perm int) error: Go's signature,
     // with perm an int until Goo has os.FileMode, so `0644` ports unchanged.
     { "os", "WriteFile", SHIM_RET_ERROR, PARAMS_STRING_BYTES_INT64, NPARAMS(PARAMS_STRING_BYTES_INT64), 0, 1, 0 },
+    // A name with a small letter is for goostd/os only. fileWrite keeps no pointer to the
+    // name or to the bytes (goo_os_file_write_all).
+    { "os", "fileWrite", SHIM_RET_INT64_ERROR, PARAMS_INT64_STRING_BYTES, NPARAMS(PARAMS_INT64_STRING_BYTES), 0, 1, 0 },
     { "os", "ReadByte",  SHIM_RET_INT32, PARAMS_STRING_INT64, NPARAMS(PARAMS_STRING_INT64), 0, 0, 0 },
     { "os", "FileSize",  SHIM_RET_INT64, PARAMS_STRING,       NPARAMS(PARAMS_STRING), 0, 0, 0 },
     // P4.8: os.ReadFile(string) ![]byte, os.ReadLine() !string — see the
@@ -380,6 +384,19 @@ static Type* shim_param_type(TypeChecker* checker, ShimParamKind kind) {
     return NULL;
 }
 
+// The results (int, error), as declare_function_signature builds them for a function in
+// Goo source.
+static Type* int_and_error(const TypeChecker* checker) {
+    Type* results = type_new(TYPE_STRUCT);
+    StructField* fields = xcalloc(2, sizeof(StructField));
+    fields[0] = (StructField){ .name = xstrdup("_0"), .type = type_checker_get_builtin(checker, TYPE_INT64) };
+    fields[1] = (StructField){ .name = xstrdup("_1"), .type = type_checker_error_type(checker) };
+    results->data.struct_type.fields = fields;
+    results->data.struct_type.field_count = 2;
+    results->data.struct_type.is_result_list = true;
+    return results;
+}
+
 static Type* shim_ret_type(TypeChecker* checker, ShimRetKind kind) {
     switch (kind) {
         case SHIM_RET_VOID:         return type_checker_get_builtin(checker, TYPE_VOID);
@@ -393,6 +410,7 @@ static Type* shim_ret_type(TypeChecker* checker, ShimRetKind kind) {
         case SHIM_RET_BOOL:         return type_checker_get_builtin(checker, TYPE_BOOL);
         case SHIM_RET_STRING_SLICE: return type_slice(type_checker_get_builtin(checker, TYPE_STRING));
         case SHIM_RET_ERROR:        return type_checker_error_type(checker);
+        case SHIM_RET_INT64_ERROR:  return int_and_error(checker);
         case SHIM_RET_QUBIT:        return shim_qir_exported_type(checker, "Qubit");
         case SHIM_RET_QRESULT:      return shim_qir_exported_type(checker, "Result");
         case SHIM_RET_ATOI_RESULT: {
@@ -446,9 +464,8 @@ Type* shim_signature_lookup(TypeChecker* checker, const char* package, const cha
     // Fixed prefix params, built from the table; a variadic entry appends
     // one more slot: a slice of the empty-interface "any" type, standing in
     // for the unchecked variadic tail (Printf/Sprintf/Errorf).
-    size_t total = sig->param_count + (sig->is_variadic ? 1 : 0);
-    Type** params = total ? malloc(total * sizeof(Type*)) : NULL;
-    if (total && !params) return NULL;
+    const size_t total = sig->param_count + (sig->is_variadic ? 1U : 0U);
+    Type** params = xcalloc(sig->param_count + 1U, sizeof(Type*));
     for (size_t i = 0; i < sig->param_count; i++) {
         params[i] = shim_param_type(checker, sig->params[i]);
         if (!params[i]) { free(params); return NULL; }
@@ -473,6 +490,11 @@ static const struct {
     const char* symbol;
 } ERROR_VALUES[] = {
     { "io", "EOF", "goo_io_eof" },
+    { "os", "ErrInvalid", "goo_os_err_invalid" },
+    { "os", "ErrPermission", "goo_os_err_permission" },
+    { "os", "ErrExist", "goo_os_err_exist" },
+    { "os", "ErrNotExist", "goo_os_err_not_exist" },
+    { "os", "ErrClosed", "goo_os_err_closed" },
 };
 
 const char* shim_error_value_symbol(const char* package, const char* name) {

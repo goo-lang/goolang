@@ -22,11 +22,14 @@
 #define GENERATION_MAX    (((uint64_t)1 << 31) - 1U)
 #endif
 
+#define CACHE_LINE 64
+
 // Each slot has its own cache line, because calls on different files must not slow
 // each other. A slot never moves: another thread can read it at each moment.
 struct file_slot {
-    _Alignas(64) _Atomic uint64_t state;
+    __attribute__((aligned(CACHE_LINE))) _Atomic uint64_t state;
     int64_t file;
+    _Atomic(goo_gmutex_t*) write_lock;   // made by the first write, and then of the slot
     uint32_t next_free;
 };
 
@@ -79,7 +82,7 @@ static uint32_t slot_take_locked(void) {
         return 0;
     }
     if ((g_used % BLOCK_SLOTS) == 0U) {
-        struct file_slot* const block = aligned_alloc(_Alignof(struct file_slot), sizeof g_first_block);
+        struct file_slot* const block = aligned_alloc(CACHE_LINE, sizeof g_first_block);
         if (block == NULL) {
             return 0;
         }
@@ -101,7 +104,8 @@ int64_t goo_file_table_add(int64_t file) {
     const uint64_t state = atomic_load_explicit(&slot->state, memory_order_relaxed);
     slot->file = file;
     atomic_store_explicit(&slot->state, state | OPEN, memory_order_release);
-    return (int64_t)((GENERATION(state) << 32) | index);
+    const uint64_t handle = (GENERATION(state) << 32) | index;
+    return (int64_t)handle;
 }
 
 // Nobody holds the slot now, and nobody can begin a call on it.
@@ -135,6 +139,12 @@ bool goo_file_table_acquire(int64_t handle, int64_t* file) {
                                                     memory_order_acquire, memory_order_relaxed));
     *file = slot->file;
     return true;
+}
+
+goo_gmutex_t* goo_file_table_write_lock(int64_t handle) {
+    struct file_slot* const slot = slot_of(handle);
+    GOO_ASSERT(slot != NULL);
+    return goo_gmutex_once(&slot->write_lock);
 }
 
 void goo_file_table_release(int64_t handle) {

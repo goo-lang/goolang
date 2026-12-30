@@ -43,6 +43,16 @@ RUNTIME_UNITS = [
     ":time_shim",
 ]
 
+# The files of a program. :runtime does not have them, because only an archive names
+# the body of goo_file.h.
+FILE_UNITS = [
+    ":file_posix",
+    ":file_table",
+    ":io",
+    ":os_error",
+    ":os_file",
+]
+
 # The files that //tests/unit/runtime plants defects in (tools/goo_defect.bzl).
 exports_files(
     [
@@ -50,6 +60,8 @@ exports_files(
         "file_posix.c",
         "file_table.c",
         "io.c",
+        "os_error.c",
+        "os_file.c",
     ],
     visibility = ["//tests/unit/runtime:__pkg__"],
 )
@@ -270,6 +282,7 @@ goo_cc_library(
     visibility = ["//tests/unit/runtime:__pkg__"],
     deps = [
         ":core",
+        ":file_posix",
         "//include:goo_file_h",
         "//include:goo_os_h",
         "//include:runtime_h",
@@ -294,7 +307,35 @@ goo_cc_library(
     ],
 )
 
-# The files of the real computer, behind goo_file.h. Only io.c calls it.
+goo_cc_library(
+    name = "os_error",
+    srcs = ["os_error.c"],
+    hdrs = ["os_error.h"],
+    copts = RUNTIME_COPTS,
+    visibility = ["//tests/unit/runtime:__pkg__"],
+    deps = [
+        ":core",
+        "//include:runtime_h",
+    ],
+)
+
+goo_cc_library(
+    name = "os_file",
+    srcs = ["os_file.c"],
+    copts = RUNTIME_COPTS,
+    visibility = ["//tests/unit/runtime:__pkg__"],
+    deps = [
+        ":core",
+        ":file_posix",
+        ":file_table",
+        ":os_error",
+        "//include:goo_file_h",
+        "//include:runtime_h",
+    ],
+)
+
+# The files of the real computer, behind goo_file.h. A test that defines the functions of
+# goo_file.h itself gets its own ones: the linker then takes nothing from here.
 goo_cc_library(
     name = "file_posix",
     srcs = ["file_posix.c"],
@@ -307,8 +348,8 @@ goo_cc_library(
     ],
 )
 
-# The files of the Makefile's RUNTIME_SRCS, as an aggregate. io.c, file_posix.c and
-# far_transport.c are excluded, because RUNTIME_SRCS excludes them and this
+# The files of the Makefile's RUNTIME_SRCS, as an aggregate. FILE_UNITS and
+# far_transport.c are not in it, because RUNTIME_SRCS excludes them and this
 # target must match what $(RUNTIME_LIB) contains. Consumers: obj_header_test,
 # default_thread_count_test (goo_default_thread_count lives in concurrency.c)
 # and the simulator targets of //tests/sim, which link these same eight
@@ -350,7 +391,7 @@ cc_library(
 # obj_header_test.
 genrule(
     name = "goo_runtime_archive",
-    srcs = RUNTIME_UNITS + [":io", ":file_posix", ":far_transport", "@nng//:nng"],
+    srcs = RUNTIME_UNITS + FILE_UNITS + [":far_transport", "@nng//:nng"],
     outs = ["libgoo_runtime.a"],
     # A MERGE, not a copy. It used to copy one 12-object archive, which stopped
     # working the moment the package was split: an aggregate cc_library has no
@@ -392,10 +433,8 @@ root=$$PWD
 # Members keep the order of srcs, and -D zeroes uid, gid and mtime, as above.
 genrule(
     name = "goo_runtime_sim_archive",
-    srcs = [u for u in RUNTIME_UNITS if u != ":qir_sim"] + [
+    srcs = [u for u in RUNTIME_UNITS if u != ":qir_sim"] + FILE_UNITS + [
         ":qir_sim_sim",
-        ":io",
-        ":file_posix",
         "//src/runtime/sim:sim_sched",
         "//src/runtime/sim:sim_os",
         "//src/runtime/sim:sim_far",

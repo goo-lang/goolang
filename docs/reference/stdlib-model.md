@@ -55,6 +55,26 @@ when the package is the entry package, so its tests are external, in
 `tests/stdlib/math`. The gate `package_test_probe` runs the tests of every
 library package.
 
+`os` is part source and part shim also. `goostd/os/file.go` holds the type `File` and
+its methods. A method calls a shim function whose name begins with a small letter
+(`fileWrite`), and only the source of the package can use that name. `os.Stdout` and
+`os.Stderr` are fixed objects of the runtime (`goo_os_stdout`), with the layout of
+`File` and an immortal header.
+
+- A `File` holds a handle and not a descriptor. The table `src/runtime/file_table.c`
+  gives the handle, and a handle of a closed file stays invalid.
+- `Write` gives the count and the error of the system, with the text of Go. An empty
+  write is one call too, so a full disk is an error there. The bytes of two calls of
+  `Write` on one file do not mix. `fmt.Println` does not use that lock, so its text can go
+  between the parts of a large `Write` to `os.Stdout`.
+- A `Write` waits while a non-blocking pipe is full, as in Go.
+- `os.ErrInvalid`, `ErrPermission`, `ErrExist`, `ErrNotExist` and `ErrClosed` are fixed
+  objects, as `io.EOF` is. `errors.Is` finds them behind an error of `os.WriteFile` and
+  of `Write`. It does not find them behind an error of `os.ReadFile`: a `![]byte` holds a
+  text and no error object.
+- Two differences from Go: there is no type `PathError`, and a write to `&os.File{}` gives
+  `os.ErrInvalid`, where Go panics.
+
 `math.Float64bits`, `Float64frombits`, `Float32bits` and `Float32frombits` have
 no runtime function. Codegen emits one LLVM `bitcast`, so the bits are exact,
 also those of a NaN, and a call allocates nothing. Goo source cannot read the bits
@@ -71,13 +91,10 @@ different sequence than Go's, and the shared generator starts at seed 1 (Go
 before 1.20). `Read`, `ExpFloat64`, `NormFloat64` and `NewZipf` are absent.
 
 A shim package that exports a TYPE WITH A METHOD SET (`sync.Mutex`,
-`time.Time`, `testing.T`, `os.File`) cannot use the signature table — it has
+`time.Time`, `testing.T`) cannot use the signature table — it has
 no way to spell a receiver — so it gets a bespoke `seed_<pkg>_package_exports`
 in `src/types/package_exports.c`. `imported_package` in `src/types/type_checker.c` calls it
 for each file that imports the package.
 
-A seeded method has no Goo source, so nothing implements it. Codegen emits an
-ADAPTER under the ordinary mangled package symbol
-(`codegen_get_or_emit_shim_method_adapter`), which is what lets the direct
-method-call path and the interface thunk builder both resolve it with no
-special case. `os.File.Write` is the first.
+A seeded method has no Goo source, so it is not in a vtable. A type that programs put
+in an interface needs a source half, as `os.File` has.

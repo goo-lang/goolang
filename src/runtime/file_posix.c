@@ -6,6 +6,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <sys/stat.h>
@@ -76,6 +77,10 @@ static int64_t code_of(int64_t result) {
 // A signal is not a failure.
 static bool is_interrupted(int64_t code) {
     return code == -(int64_t)EINTR;
+}
+
+static bool is_not_ready(int64_t code) {
+    return code == -(int64_t)EAGAIN;
 }
 
 #define UNTIL_NOT_INTERRUPTED(code, call) \
@@ -175,11 +180,22 @@ int64_t goo_file_read(int64_t file, void* data, size_t size) {
     return wait_end(is_on_disk(file), n);
 }
 
-int64_t goo_file_write(int64_t file, const void* data, size_t size) {
+// A program can get a non-blocking pipe as its output, and a full one is no error in Go.
+// When poll fails, the next write tells the reason.
+static int64_t write_when_ready(int fd, const void* data, size_t size) {
     int64_t n = 0;
+    UNTIL_NOT_INTERRUPTED(n, write(fd, data, size));
+    while (is_not_ready(n)) {
+        struct pollfd full = { .fd = fd, .events = POLLOUT };
+        (void)poll(&full, 1, -1);
+        UNTIL_NOT_INTERRUPTED(n, write(fd, data, size));
+    }
+    return n;
+}
+
+int64_t goo_file_write(int64_t file, const void* data, size_t size) {
     wait_begin(is_on_disk(file));
-    UNTIL_NOT_INTERRUPTED(n, write(descriptor(file), data, size));
-    return wait_end(is_on_disk(file), n);
+    return wait_end(is_on_disk(file), write_when_ready(descriptor(file), data, size));
 }
 
 int64_t goo_file_pread(int64_t file, void* data, size_t size, int64_t offset) {

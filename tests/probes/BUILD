@@ -105,6 +105,7 @@ goo_script_probe(
     script = "//:scripts/goo0_probe.sh",
     data = [
         "//:goo0_sources",
+        "//goostd:files",
         "//tools:goo0_subset.py",
         "@llvm_toolchain_llvm//:bin/clang",
     ],
@@ -145,6 +146,7 @@ goo_script_probe(
     data = [
         "//:goo0_sources",
         "//:goo0_stage1_files",
+        "//goostd:files",
         "//tools:goo0_subset.py",
     ],
 )
@@ -158,6 +160,7 @@ goo_script_probe(
     data = [
         "//:goo0_sources",
         "//:goo0_stage1_files",
+        "//goostd:files",
         "//tools:goo0_subset.py",
     ],
 )
@@ -172,6 +175,7 @@ goo_script_probe(
     data = [
         "//:goo0_sources",
         "//:goo0_stage1_files",
+        "//goostd:files",
         "//tools:goo0_subset.py",
     ],
 )
@@ -186,6 +190,7 @@ goo_script_probe(
     script = "//:scripts/goo0_emit_probe.sh",
     data = [
         "//:goo0_stage1_files",
+        "//goostd:files",
         "@llvm_toolchain_llvm//:bin/clang",
     ],
     env = {
@@ -206,7 +211,10 @@ goo_script_probe(
 goo_script_probe(
     name = "goo0_rss_probe",
     script = "//:scripts/goo0_rss_probe.sh",
-    data = ["//:goo0_stage1_files"],
+    data = [
+        "//:goo0_stage1_files",
+        "//goostd:files",
+    ],
 )
 
 goo_script_probe(
@@ -418,20 +426,24 @@ goo_script_probe(
 goo_script_probe(
     name = "run_exit_probe",
     script = "//:scripts/run_exit_probe.sh",
+    data = ["//goostd:files"],
 )
 goo_script_probe(
     name = "run_exit_selftest",
     script = "//:scripts/run_exit_probe.sh",
     args = ["--self-test"],
+    data = ["//goostd:files"],
 )
 goo_script_probe(
     name = "subcommand_probe",
     script = "//:scripts/subcommand_probe.sh",
+    data = ["//goostd:files"],
 )
 goo_script_probe(
     name = "subcommand_selftest",
     script = "//:scripts/subcommand_probe.sh",
     args = ["--self-test"],
+    data = ["//goostd:files"],
 )
 goo_script_probe(
     name = "gpu_kernel_reject_probe",
@@ -1599,6 +1611,7 @@ _PARK_GATES = [
     ], False, 4),
     ("park_handoff", [
         "//:scripts/park_readline_sticky_eof.py",
+        "//goostd:files",
         "//tests/concurrency:park_handoff_stress.c",
     ], True, 2),
     ("far_world", [
@@ -5833,6 +5846,7 @@ goo_script_probe(
     script = "//:scripts/env_probes.sh",
     size = "small",
     args = ["readline-probe"],
+    data = ["//goostd:files"],
 )
 
 # The runbook gate needs no compiler. Its comment in the Makefile: helgrind is
@@ -6005,6 +6019,7 @@ goo_script_probe(
     size = "medium",
     script = "//:scripts/sim_deadlock_probe.sh",
     data = [
+        "//goostd:files",
         "//src/runtime:goo_runtime_sim_archive",
         "//tests/sim_cli:fixtures",
     ],
@@ -6085,6 +6100,7 @@ goo_script_probe(
     tags = ["notsan"],
     data = [
         "//:scripts/strip_asan_notice.sh",
+        "//goostd:files",
         "//src/runtime:goo_runtime_sim_archive",
         "//tests/sim_cli:fixtures",
     ],
@@ -6179,6 +6195,7 @@ goo_script_probe(
     args = ["report"],
     data = [
         "//:scripts/strip_asan_notice.sh",
+        "//goostd:files",
         "//src/runtime:goo_runtime_sim_archive",
         "//tests/sim_cli:fixtures",
     ],

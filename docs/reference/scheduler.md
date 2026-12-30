@@ -17,8 +17,8 @@ node on the wait queue of the object, and the worker runs the next goroutine. So
 | channel send and receive, `sync.WaitGroup`, `sync.Mutex`, `time.Sleep` | the goroutine parks, the worker runs other goroutines |
 | `select` with no ready case | the goroutine parks for 0.2 ms, then polls again |
 | `os.ReadLine`, and a `far` send or receive | the goroutine keeps its thread, and another worker takes its run token |
-| the file calls (`os.ReadFile`, `os.WriteFile`, `os.ReadByte`, `os.FileSize`) | the same. At most 256 calls on a disk run at one time, and the next goroutine parks |
-| other system calls (output) and a `far` close | the goroutine keeps its thread AND its run token |
+| the file calls (`os.ReadFile`, `os.WriteFile`, `os.File.Write`, `os.ReadByte`, `os.FileSize`) | the same. At most 256 calls on a disk run at one time, and the next goroutine parks |
+| other system calls (`fmt` output) and a `far` close | the goroutine keeps its thread AND its run token |
 
 - **Run tokens.** At most `GOMAXPROCS` goroutines run at once (clamped to 16). A
   foreign call that can block releases its token (`goo_sched_enter_blocking`) and

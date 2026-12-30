@@ -144,6 +144,14 @@ static bool writes(const char* path, const char* text) {
 static void read_the_file(void* arg) { atomic_fetch_add(&g_right, reads(g_file, arg) ? 1 : 0); }
 static void read_the_fifo(void* arg) { atomic_fetch_add(&g_right, reads(g_fifo, arg) ? 1 : 0); }
 static void write_the_fifo(void* arg) { atomic_fetch_add(&g_right, writes(g_fifo, arg) ? 1 : 0); }
+// `arg` is the file number of a non-blocking FIFO.
+static void write_the_full_fifo(void* arg) {
+    atomic_fetch_add(&g_right, (goo_file_write(*(int64_t*)arg, "last", 4) == 4) ? 1 : 0);
+}
+static void read_a_page(void* arg) {
+    static char page[4096];
+    atomic_fetch_add(&g_right, (goo_file_read(*(int64_t*)arg, page, sizeof page) == (int64_t)sizeof page) ? 1 : 0);
+}
 static void compute(void* arg) { (void)arg; atomic_store(&g_computed, 1); }
 
 // Reads the first byte of the file `reads` times while another goroutine is always ready.
@@ -188,7 +196,7 @@ static bool reaches(atomic_int* count, int want) {
 }
 
 int main(void) {
-    goo_check_expect(8);
+    goo_check_expect(9);
     const char* tmp = getenv("TEST_TMPDIR");
     snprintf(g_dir, sizeof g_dir, "%s/file_test.XXXXXX", tmp ? tmp : "/tmp");
     goo_check(mkdtemp(g_dir) != NULL, "a directory for the files");
@@ -288,6 +296,18 @@ int main(void) {
     goo_check(goo_file_pread(file, large, 64U * 1024U, 0) == (int64_t)strlen(text), "a read of 64 KiB gives the text");
     goo_check(atomic_load(&g_first_tries) == 1, "one first try");
     (void)goo_file_close(file);
+
+    goo_check_row(8, "a write to a full non-blocking FIFO waits for the goroutine that reads");
+    (void)alarm(ROW_LIMIT_S);
+    atomic_store(&g_right, 0);
+    int64_t full = goo_file_open(g_fifo, O_RDWR | O_NONBLOCK, 0);
+    while (__real_write((int)full, large, 4096) == 4096) { }
+    // The writer is first in the queue, so the reader runs only after the writer waits.
+    goo_go(write_the_full_fifo, &full);
+    goo_go(read_a_page, &full);
+    goo_scheduler_wait();
+    goo_check(atomic_load(&g_right) == 2, "the write gives its four bytes and not EAGAIN");
+    (void)goo_file_close(full);
     (void)alarm(0);
 
     unlink(g_file);

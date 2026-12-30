@@ -280,6 +280,11 @@ struct goo_fixed_error {
     char text[32];
 };
 extern const struct goo_fixed_error goo_io_eof;
+extern struct goo_fixed_error goo_os_err_invalid;
+extern struct goo_fixed_error goo_os_err_permission;
+extern struct goo_fixed_error goo_os_err_exist;
+extern struct goo_fixed_error goo_os_err_not_exist;
+extern struct goo_fixed_error goo_os_err_closed;
 
 goo_error_t* goo_new_error_with_code(const char* message, int code);
 goo_error_t* goo_error_from_string(goo_string_t msg);
@@ -306,8 +311,8 @@ void goo_print_string(goo_string_t str);
 void goo_println_string(goo_string_t str);
 // Write all n bytes of p to fd, also after a short write or a signal, and wait
 // while a non-blocking fd is full. Returns the count written, which is less than
-// n only if write(2) stopped making progress, or -errno on failure. The one write
-// loop of the runtime: the print functions, os.File.Write and os.WriteFile use it.
+// n only if write(2) stopped making progress, or -errno on failure. The print
+// functions use it. os.File.Write and os.WriteFile go through goo_file.h.
 int64_t goo_fd_write_all(int fd, const char* p, int64_t n);
 
 // `goo test` runtime (src/runtime/testing.c). testing.Run takes the test
@@ -411,22 +416,30 @@ goo_error_t* goo_os_write_file(const char* path, int64_t path_len, const goo_sli
                                int64_t perm);
 int goo_os_read_line(goo_string_t* out);
 
-// os.File — the write side (io arc). One opaque word holding the descriptor;
-// the compiler seeds a matching one-field struct for the TYPE, and the two
-// agree on exactly one thing: the fd sits at offset 0.
-//
-// os.Stdout / os.Stderr are *os.File, so they need storage with a STABLE
-// address. Codegen emits a reference to these globals rather than building a
-// file object per use, which is what makes pointer identity hold and lets a
-// boxed io.Writer carry the same address.
+// os.Stdout and os.Stderr. `file` has the layout of os.File (goostd/os/file.go), and a
+// program gets its address. Each header says GOO_RC_IMMORTAL, because a program can put
+// the pointer or the name where ARC releases it.
+struct goo_fixed_file {
+    uint64_t header[2];
+    struct {
+        int64_t handle;
+        goo_string_t name;
+    } file;
+    uint64_t name_header[2];
+    char name[16];
+};
+extern struct goo_fixed_file goo_os_stdout;
+extern struct goo_fixed_file goo_os_stderr;
+
+// (*os.File).Write. Gives the count of the bytes that arrived. *error is NULL, or an
+// error that the caller owns.
+int64_t goo_os_file_write_all(int64_t handle, const char* name, int64_t name_len,
+                              const goo_slice_t* data, goo_error_t** error);
+
+// The same for the programs of the stage 1 compiler (src/runtime/io.c).
 struct goo_os_file;
 extern struct goo_os_file goo_os_stdout_file;
 extern struct goo_os_file goo_os_stderr_file;
-
-// Scalar in, scalar out, per this header's file-I/O convention. Go's
-// `Write(p []byte) (int, error)` returns a 24-byte tuple; rather than
-// ABI-match it in C, the compiler emits an adapter carrying the Goo method
-// ABI and that adapter calls this. Returns the byte count, or -errno.
 int64_t goo_os_file_write(void* file, const void* buf, int64_t n);
 
 // os.Args ([]string): argc/argv captured ONCE from the generated
@@ -1135,6 +1148,8 @@ typedef struct goo_gmutex {
 
 goo_gmutex_t* goo_gmutex_new(void);
 void          goo_gmutex_free(goo_gmutex_t* m);
+// The lock in *place, which the first call makes.
+goo_gmutex_t* goo_gmutex_once(goo_gmutex_t* _Atomic* place);
 void          goo_gmutex_lock(goo_gmutex_t* m);
 // Panics "sync: unlock of unlocked mutex" on an unlocked Mutex. It releases
 // lk before it panics.

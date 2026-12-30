@@ -1,4 +1,4 @@
-load("//tests/unit/runtime:file_defects.bzl", "FILE_CALL_DEFECTS", "FILE_ERROR_DEFECTS", "FILE_TABLE_DEFECTS", "LAST_GENERATION_DEFECTS", "OLD_KERNEL_DEFECTS", "SCHEDULER_DEFECTS", "SHORT_WRITE_DEFECTS")
+load("//tests/unit/runtime:file_defects.bzl", "FILE_CALL_DEFECTS", "FILE_ERROR_DEFECTS", "FILE_TABLE_DEFECTS", "LAST_GENERATION_DEFECTS", "OLD_KERNEL_DEFECTS", "OS_ERROR_DEFECTS", "OS_FILE_DEFECTS", "SCHEDULER_DEFECTS")
 load("//tools:defs.bzl", "goo_cc_test")
 load("//tools:goo_defect.bzl", "goo_defect_tests")
 load("//tools/san:goo_san.bzl", "PARKING_TEST_COPTS")
@@ -63,6 +63,7 @@ goo_cc_test(
     deps = [
         "//include:runtime_h",
         "//src/runtime:io",
+        "//src/runtime:os_file",
         "//tests/unit:goo_check",
     ],
 )
@@ -96,6 +97,7 @@ goo_cc_test(
         "//include:runtime_h",
         "//src/runtime:core",
         "//src/runtime:io",
+        "//src/runtime:os_file",
         "//tests/unit:goo_check",
     ],
 )
@@ -115,8 +117,27 @@ goo_cc_test(
         "//include:runtime_h",
         "//src/runtime:core",
         "//src/runtime:io",
+        "//src/runtime:os_file",
         "//tests/unit:goo_check",
     ],
+)
+
+_OS_FILE_DEPS = [
+    "//include:goo_file_h",
+    "//include:runtime_h",
+    "//src/runtime:core",
+    "//src/runtime:file_table",
+    "//src/runtime:os_error",
+    "//src/runtime:os_file",
+    "//tests/unit:goo_check",
+]
+
+goo_cc_test(
+    name = "os_file_test",
+    size = "small",
+    srcs = ["os_file_test.c"],
+    copts = PARKING_TEST_COPTS,
+    deps = _OS_FILE_DEPS,
 )
 
 goo_cc_test(
@@ -148,6 +169,7 @@ _FILE_TEST_DEPS = [
     "//include:runtime_h",
     "//src/runtime:core",
     "//src/runtime:io",
+    "//src/runtime:os_file",
     "//src/runtime:platform_h",
     "//tests/unit:goo_check",
 ]
@@ -172,7 +194,6 @@ _FILE_TABLE_DEPS = [
     )
     for name, src, defects in [
         ("file_call_defect", "file_posix.c", FILE_CALL_DEFECTS),
-        ("short_write_defect", "io.c", SHORT_WRITE_DEFECTS),
         ("scheduler_defect", "concurrency.c", SCHEDULER_DEFECTS),
     ]
 ]
@@ -194,6 +215,20 @@ goo_defect_tests(
     program = "io_test.c",
     deps = _FILE_TEST_DEPS,
 )
+
+[
+    goo_defect_tests(
+        name = name,
+        src = "//src/runtime:" + src,
+        defects = defects,
+        program = "os_file_test.c",
+        deps = _OS_FILE_DEPS,
+    )
+    for name, src, defects in [
+        ("os_error_defect", "os_error.c", OS_ERROR_DEFECTS),
+        ("os_file_defect", "os_file.c", OS_FILE_DEFECTS),
+    ]
+]
 
 goo_defect_tests(
     name = "file_table_defect",

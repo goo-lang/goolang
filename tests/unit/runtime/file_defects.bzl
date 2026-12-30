@@ -12,6 +12,10 @@ FILE_CALL_DEFECTS = {
         ("    goo_sched_enter_blocking();\n", ""),
         ("    goo_sched_exit_blocking();\n", ""),
     ),
+    "a_full_pipe_is_an_error": defect(
+        "the write gives its four bytes and not EAGAIN",
+        ("while (is_not_ready(n)) {", "while (n == INT64_MIN) {"),
+    ),
     "a_first_try_ends_the_file": defect(
         "each byte after a first try with no data",
         ("((n < 0) || ((n == 0) && !zero_is_the_end()))", "((n == 0) && !zero_is_the_end())"),
@@ -83,11 +87,61 @@ FILE_ERROR_DEFECTS = {
     ),
 }
 
-# src/runtime/io.c against file_test.c.
-SHORT_WRITE_DEFECTS = {
+# src/runtime/os_file.c against os_file_test.c.
+OS_FILE_DEFECTS = {
     "a_short_write_ends": defect(
-        "os.WriteFile gives no error",
-        ("        written += (size_t)n;\n", "        written += (size_t)n;\n        break;\n"),
+        "the count is that of all bytes",
+        ("while (*written < size)", "while (false)"),
+    ),
+    "a_write_loses_its_error": defect(
+        "the text is that of Go",
+        ('        *error = goo_os_error("write", path, err);\n', ""),
+    ),
+    "a_write_never_ends_its_call": defect(
+        "so no Write holds it",
+        ("    goo_file_table_release(handle);\n", ""),
+    ),
+    "no_bytes_are_no_call": defect(
+        "the call gives its error",
+        ("    *written = 0;\n    do {", "    *written = 0;\n    if (size == 0) { return 0; }\n    do {"),
+    ),
+    "no_progress_is_no_error": defect(
+        "a write with no progress is an error",
+        ("return EIO;", "return 0;"),
+    ),
+    "the_count_is_lost": defect(
+        "four bytes arrived",
+        ("            return (int)-n;\n", "            *written = 0;\n            return (int)-n;\n"),
+    ),
+    "the_file_stays_open_after_an_error": defect(
+        "the file closes after an error too",
+        ("    const int64_t closed = goo_file_close(file);\n    if (err != 0) {", "    if (err != 0) {"),
+        ("    return (closed < 0) ?", "    const int64_t closed = goo_file_close(file);\n    return (closed < 0) ?"),
+    ),
+    "the_zero_file_is_a_closed_file": defect(
+        "the zero File gives os.ErrInvalid",
+        ("(handle == 0) ? &goo_os_err_invalid.error : ", ""),
+    ),
+    "two_writes_mix": defect(
+        "no byte of the other goroutine is between them",
+        ("    goo_gmutex_lock(lock);\n", ""),
+        ("    goo_gmutex_unlock(lock);\n", "    (void)lock;\n"),
+    ),
+}
+
+# src/runtime/os_error.c against os_file_test.c.
+OS_ERROR_DEFECTS = {
+    "a_closed_file_has_no_value": defect(
+        "errors.Is finds os.ErrClosed",
+        ("reason[0], &reason[1], &goo_os_err_closed.error)", "reason[0], &reason[1], NULL)"),
+    ),
+    "a_missing_file_has_no_value": defect(
+        "the value behind the text",
+        ("        case ENOENT:\n            return &goo_os_err_not_exist.error;\n", ""),
+    ),
+    "the_text_begins_with_a_capital": defect(
+        "the text is that of Go",
+        ("(char)tolower((unsigned char)reason[0])", "reason[0]"),
     ),
 }
 

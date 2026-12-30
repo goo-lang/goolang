@@ -13,6 +13,7 @@ unicode/utf8     goostd/utf8             go
 math             goostd/math             go
 math/bits        goostd/bits             go
 math/rand        goostd/rand             go
+os               goostd/os               go
 sort             goostd/sort             go
 path/filepath    goostd/filepath         go
 io               goostd/io               go

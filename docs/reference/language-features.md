@@ -64,7 +64,7 @@ Moved verbatim from `CLAUDE.md` on 2026-12-22. Update this file, not `CLAUDE.md`
   fills the rows after the last function body, so a package sees a type that
   main declares, and main sees a type that a package does not export. A method of
   a shim type (`sync.Mutex.Lock`) has no function to put in a vtable, so `x.(I)`
-  gives false for it. `os.File.Write` is the exception, through its adapter.
+  gives false for it. `os.File` is Goo source, so its methods work.
 - **`goo test`**: runs `func TestXxx(t *testing.T)` in a package's `_test`
   files, with Go's output format and exit status (see the section above)
 - **`io.Writer`**: `os.Stdout`/`os.Stderr` are real `*os.File` values, and
