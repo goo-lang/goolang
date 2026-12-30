@@ -5015,9 +5015,9 @@ goo_script_probe(
 # The self-test runs each fault in a temporary copy of that data, and it runs
 # package_toolchain.sh for fault (m), so the data is the same as the main
 # path. The copies use cp -RL, because Bazel data arrives as symlinks. It takes
-# about 225 s, which is near the 300 s limit of `medium`, so it is `large`.
+# about 135 s, and CI needs 1.6 times longer, so it is `large`.
 #
-# NIGHTLY ONLY. This one target takes about 225 s and reads every probe
+# NIGHTLY ONLY. This one target takes about 215 s in CI and reads every probe
 # script, so a one-line script edit would rerun it, past the Task 12 budget (b)
 # of 180 s for such a rerun. It is tagged `manual`, so
 # //:verify_core and `//...` in PR CI never run it. It runs when it is named:
