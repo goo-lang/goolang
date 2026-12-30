@@ -4246,6 +4246,83 @@ static bool check_folded_string_const(CodeGenerator* codegen, TypeChecker* check
     return true;
 }
 
+// Emits one name of a comptime integer constant from the value on `var`.
+static bool emit_comptime_int_name(CodeGenerator* codegen, TypeChecker* checker, Position pos,
+                                   const char* name, Variable* var) {
+    LLVMTypeRef llvm_type = codegen_type_to_llvm(codegen, var->type);
+    if (!llvm_type) {
+        codegen_error(codegen, pos,
+                      "Failed to convert type for comptime constant '%s'",
+                      name);
+        return false;
+    }
+    LLVMValueRef llvm_const = LLVMConstInt(
+        llvm_type,
+        (unsigned long long)var->comptime_value->int_value,
+        1 /* sign-extend */);
+    LLVMValueRef global_const = add_constant_global(codegen, checker, llvm_type, name, llvm_const);
+
+    ValueInfo* value_info = value_info_new(name, global_const, var->type);
+    if (!value_info) {
+        codegen_error(codegen, pos,
+                      "Failed to create value info for comptime constant '%s'",
+                      name);
+        return false;
+    }
+    value_info->is_lvalue = 0;
+    value_info->is_initialized = 1;
+    if (!vscope_add(codegen, value_info)) {
+        codegen_error(codegen, pos,
+                      "Failed to add comptime constant '%s' to symbol table",
+                      name);
+        value_info_free(value_info);
+        return false;
+    }
+    return true;
+}
+
+// M11-codegen-const: comptime fast path. If type_check_const_decl
+// attached a comptime-evaluated value to the Variable (see
+// include/types.h Variable.comptime_value + lesson-1778812208-594aea),
+// emit it directly as an LLVM constant. Bypasses
+// codegen_generate_expression entirely — important because that
+// path would refuse any RHS LLVM can't fold itself (call
+// expressions, etc.) at the LLVMIsConstant check in constant_value.
+//
+// Only int-typed comptime values are handled here for the MVP.
+// Float/bool/string fall through to the next path. Comptime
+// consts whose RHS the engine couldn't evaluate
+// (var->comptime_value == NULL) also fall through, to the error
+// in constant_value rather than to a silent miscompile.
+static bool check_comptime_int_const(CodeGenerator* codegen, TypeChecker* checker,
+                                     const ConstDeclNode* decl, int* result) {
+    if (!decl->is_comptime || decl->name_count == 0) {
+        return false;
+    }
+    const Variable* probe = type_checker_lookup_variable(checker, decl->names[0]);
+    if (!probe || !probe->comptime_value || probe->comptime_value->type != COMPTIME_VALUE_INT) {
+        return false;
+    }
+    for (size_t i = 0; i < decl->name_count; i++) {
+        const char* const_name = decl->names[i];
+        Variable* var = type_checker_lookup_variable(checker, const_name);
+        if (!var || !var->comptime_value || var->comptime_value->type != COMPTIME_VALUE_INT) {
+            // Defensive: multi-name comptime const where some
+            // names lack an attached value. Shouldn't happen
+            // given type_check_const_decl's copy-per-name
+            // pattern, but bail to the next path rather than
+            // crash.
+            return false;
+        }
+        if (!emit_comptime_int_name(codegen, checker, decl->base.pos, const_name, var)) {
+            *result = 0;
+            return true;
+        }
+    }
+    *result = 1;
+    return true;
+}
+
 static int generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl) {
     if (!codegen || !checker || !decl || decl->type != AST_CONST_DECL) return 0;
 
@@ -4268,73 +4345,9 @@ static int generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AST
         return result;
     }
 
-    // M11-codegen-const: comptime fast path. If type_check_const_decl
-    // attached a comptime-evaluated value to the Variable (see
-    // include/types.h Variable.comptime_value + lesson-1778812208-594aea),
-    // emit it directly as an LLVM constant. Bypasses
-    // codegen_generate_expression entirely — important because that
-    // path would refuse any RHS LLVM can't fold itself (call
-    // expressions, etc.) at the LLVMIsConstant check below.
-    //
-    // Only int-typed comptime values are handled here for the MVP.
-    // Float/bool/string fall through to the existing path. Comptime
-    // consts whose RHS the engine couldn't evaluate
-    // (var->comptime_value == NULL) also fall through, to the error
-    // below rather than to a silent miscompile.
-    if (const_decl->is_comptime && const_decl->name_count > 0) {
-        Variable* probe = type_checker_lookup_variable(checker, const_decl->names[0]);
-        if (probe && probe->comptime_value
-                  && probe->comptime_value->type == COMPTIME_VALUE_INT) {
-            for (size_t i = 0; i < const_decl->name_count; i++) {
-                const char* const_name = const_decl->names[i];
-                Variable* var = type_checker_lookup_variable(checker, const_name);
-                if (!var || !var->comptime_value
-                         || var->comptime_value->type != COMPTIME_VALUE_INT) {
-                    // Defensive: multi-name comptime const where some
-                    // names lack an attached value. Shouldn't happen
-                    // given type_check_const_decl's copy-per-name
-                    // pattern, but bail to existing path rather than
-                    // crash.
-                    goto fallback;
-                }
-                LLVMTypeRef llvm_type = codegen_type_to_llvm(codegen, var->type);
-                if (!llvm_type) {
-                    codegen_error(codegen, decl->pos,
-                                  "Failed to convert type for comptime constant '%s'",
-                                  const_name);
-                    return 0;
-                }
-                LLVMValueRef llvm_const = LLVMConstInt(
-                    llvm_type,
-                    (unsigned long long)var->comptime_value->int_value,
-                    1 /* sign-extend */);
-                LLVMValueRef global_const = add_constant_global(codegen, checker, llvm_type, const_name, llvm_const);
-
-                ValueInfo* value_info = value_info_new(const_name, global_const, var->type);
-                if (!value_info) {
-                    codegen_error(codegen, decl->pos,
-                                  "Failed to create value info for comptime constant '%s'",
-                                  const_name);
-                    return 0;
-                }
-                value_info->is_lvalue = 0;
-                value_info->is_initialized = 1;
-                if (!vscope_add(codegen, value_info)) {
-                    codegen_error(codegen, decl->pos,
-                                  "Failed to add comptime constant '%s' to symbol table",
-                                  const_name);
-                    value_info_free(value_info);
-                    return 0;
-                }
-            }
-            return 1;
-        }
+    if (check_comptime_int_const(codegen, checker, const_decl, &result)) {
+        return result;
     }
-fallback:;
-    // ^ empty statement after label — C99/CompCert require a label to
-    // precede a statement, not a declaration. The "ValueInfo*" line
-    // below is a declaration, so without this `;` ccomp rejects the
-    // file (clang/C23 allow label-before-decl, ccomp does not).
 
     ValueInfo* const_value = LLVMGetInsertBlock(codegen->builder)
         ? constant_value(codegen, checker, const_decl)
