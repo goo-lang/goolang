@@ -38,6 +38,7 @@ static atomic_bool g_hold_reads;    // a read waits until this is false
 static atomic_int  g_reads_now;
 static atomic_int  g_reads_most;
 static atomic_int  g_opens_now;
+static atomic_int  g_full_writes;   // writes that ended with EAGAIN
 // What preadv2 with RWF_NOWAIT does: 0 gives the data as if it is in memory, a positive
 // number is errno, and NO_DATA is a 0, which Linux 5.9 and 5.10 can give before the end.
 enum { IN_MEMORY = 0, NO_DATA = -1 };
@@ -106,7 +107,11 @@ ssize_t __wrap_write(int fd, const void* buf, size_t size) {
         errno = EINTR;
         return -1;
     }
-    return __real_write(fd, buf, shortened(size));
+    const ssize_t n = __real_write(fd, buf, shortened(size));
+    if ((n < 0) && (errno == EAGAIN)) {
+        atomic_fetch_add(&g_full_writes, 1);
+    }
+    return n;
 }
 
 int __wrap_open(const char* path, int flags, ...) {
@@ -144,13 +149,26 @@ static bool writes(const char* path, const char* text) {
 static void read_the_file(void* arg) { atomic_fetch_add(&g_right, reads(g_file, arg) ? 1 : 0); }
 static void read_the_fifo(void* arg) { atomic_fetch_add(&g_right, reads(g_fifo, arg) ? 1 : 0); }
 static void write_the_fifo(void* arg) { atomic_fetch_add(&g_right, writes(g_fifo, arg) ? 1 : 0); }
+
+// Returns false when `count` does not reach `want` in 20 seconds.
+static bool reaches(atomic_int* count, int want) {
+    for (int i = 0; (i < 20000) && (atomic_load(count) != want); i++) {
+        goo_platform_sleep_ns(MS);
+    }
+    return atomic_load(count) == want;
+}
+
 // `arg` is the file number of a non-blocking FIFO.
 static void write_the_full_fifo(void* arg) {
     atomic_fetch_add(&g_right, (goo_file_write(*(int64_t*)arg, "last", 4) == 4) ? 1 : 0);
 }
-static void read_a_page(void* arg) {
+// The write gives the token away before its system call. So the turn of the reader does not
+// show that the write found a full FIFO, and an early read would hide a lost EAGAIN.
+static void read_a_page_after_a_full_write(void* arg) {
     static char page[4096];
-    atomic_fetch_add(&g_right, (goo_file_read(*(int64_t*)arg, page, sizeof page) == (int64_t)sizeof page) ? 1 : 0);
+    const bool was_full = reaches(&g_full_writes, 1);
+    const bool is_read = goo_file_read(*(int64_t*)arg, page, sizeof page) == (int64_t)sizeof page;
+    atomic_fetch_add(&g_right, (was_full && is_read) ? 1 : 0);
 }
 static void compute(void* arg) { (void)arg; atomic_store(&g_computed, 1); }
 
@@ -185,14 +203,6 @@ static void read_in_a_loop(void* arg) {
     loop->turns = atomic_load(&g_turns);
     atomic_store(&g_loop_ended, true);
     (void)goo_file_close(file);
-}
-
-// Returns false when `count` does not reach `want` in 20 seconds.
-static bool reaches(atomic_int* count, int want) {
-    for (int i = 0; (i < 20000) && (atomic_load(count) != want); i++) {
-        goo_platform_sleep_ns(MS);
-    }
-    return atomic_load(count) == want;
 }
 
 int main(void) {
@@ -302,9 +312,8 @@ int main(void) {
     atomic_store(&g_right, 0);
     int64_t full = goo_file_open(g_fifo, O_RDWR | O_NONBLOCK, 0);
     while (__real_write((int)full, large, 4096) == 4096) { }
-    // The writer is first in the queue, so the reader runs only after the writer waits.
     goo_go(write_the_full_fifo, &full);
-    goo_go(read_a_page, &full);
+    goo_go(read_a_page_after_a_full_write, &full);
     goo_scheduler_wait();
     goo_check(atomic_load(&g_right) == 2, "the write gives its four bytes and not EAGAIN");
     (void)goo_file_close(full);
