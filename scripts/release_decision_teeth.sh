@@ -154,7 +154,7 @@ MUTATIONS=(
 
 # Issue #602: a key that has a NAME is never handed to the map, because the
 # owning setter frees a string key at the store. Key rows 2, 6 and 8.
-"key-ident-owned	                    if (binding_is_owned(&c, pe, c.key_sites[i])) {	                    if (c.key_sites[i]->type == AST_IDENTIFIER || binding_is_owned(&c, pe, c.key_sites[i])) {"
+"key-ident-owned	        if (binding_is_owned(c, pe, sites[i])) {	        if ((sites == c->key_sites && sites[i]->type == AST_IDENTIFIER) || binding_is_owned(c, pe, sites[i])) {"
 
 # A callee writes each array that its argument HOLDS: with `w := W{parts: x}`,
 # `lend(w)` can put a string of the caller in x. Element rows 45 and 46.
