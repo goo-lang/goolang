@@ -1,0 +1,16 @@
+// A slice of a nil pointer to an array ends the program, also when nothing reads it.
+// Go calculates the bounds first.
+package main
+
+import "fmt"
+
+func low() int {
+	fmt.Println("low")
+	return 1
+}
+
+func main() {
+	var p *[3]int
+	s := p[low():]
+	fmt.Println("not reached", len(s))
+}
