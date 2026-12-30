@@ -8,6 +8,7 @@
 #include "goo_assert.h"
 #include "src/codegen/alloc.h"
 #include "src/codegen/coerce.h"
+#include "src/codegen/function_frame.h"
 #include "src/codegen/interfaces.h"
 #include "src/codegen/map_slots.h"
 #include "src/codegen/nullable.h"

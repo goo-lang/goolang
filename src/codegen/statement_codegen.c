@@ -7,6 +7,8 @@
 #include "src/codegen/alloc.h"
 #include "src/codegen/arc_locals.h"
 #include "src/codegen/coerce.h"
+#include "src/codegen/function_frame.h"
+#include "src/codegen/instance_names.h"
 #include "src/codegen/interfaces.h"
 #include "src/codegen/map_slots.h"
 #include "src/codegen/nil_check.h"
@@ -2926,26 +2928,6 @@ int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, A
     }
     return return_one(codegen, checker, return_stmt->values);
 #endif
-}
-
-// Task C (explicit generic instantiation, f[T](...)): per-file static copy
-// of call_codegen.c's identically-named/identically-bodied helper (this
-// codebase's own convention for a small cross-TU-duplicated helper — see
-// e.g. str_dup's doc comment in monomorphize.c; no header declares a shared
-// non-static version). Recognizes a call's function node as either a bare
-// AST_IDENTIFIER (`f(...)`) or an AST_INDEX_EXPR wrapping one (`f[int]
-// (...)`, Go's own grammar shape for explicit instantiation — see the
-// checker-side dispatch in expression_checker.c), so the go/defer call-
-// rewiring branches below stay mirrored guard changes rather than
-// duplicated branches per shape. Returns NULL for anything else.
-static IdentifierNode* codegen_call_ident_callee(ASTNode* func_node) {
-    if (!func_node) return NULL;
-    if (func_node->type == AST_IDENTIFIER) return (IdentifierNode*)func_node;
-    if (func_node->type == AST_INDEX_EXPR) {
-        ASTNode* base = ((IndexExprNode*)func_node)->expr;
-        if (base && base->type == AST_IDENTIFIER) return (IdentifierNode*)base;
-    }
-    return NULL;
 }
 
 #if LLVM_AVAILABLE
