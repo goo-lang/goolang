@@ -2300,12 +2300,14 @@ static void copy_go_calls(ReleasePlanFunction* pf, const LocalEscapeSummary* les
 // answers now, because binding_is_owned reads `pe`, which the plan does not keep.
 static size_t owned_sites(Collected* c, const ParamEscapeResult* pe,
                           ASTNode* const* sites, size_t count, ASTNode*** owned) {
-    if (count == 0) return 0;
+    if (count == 0U) { return 0; }
     *owned = calloc(count, sizeof(ASTNode*));
-    if (!*owned) return 0;   // no site is owned, which is the safe answer
+    if (!*owned) { return 0; }   // no site is owned, which is the safe answer
     size_t owned_count = 0;
     for (size_t i = 0; i < count; i++) {
-        if (binding_is_owned(c, pe, sites[i])) (*owned)[owned_count++] = sites[i];
+        if (binding_is_owned(c, pe, sites[i])) {
+            (*owned)[owned_count++] = sites[i];
+        }
     }
     return owned_count;
 }
