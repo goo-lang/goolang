@@ -6061,6 +6061,37 @@ test_suite(
     ],
 )
 
+# --sim refuses a call of a C function, except with --sim-allow-extern. The control of
+# the gate accepts each call.
+goo_script_probe(
+    name = "sim_extern_run",
+    size = "small",
+    script = "//:scripts/sim_extern_probe.sh",
+    data = [
+        "//goostd:files",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/sim_cli:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "sim_extern_selftest",
+    size = "small",
+    script = "//:scripts/sim_extern_probe.sh",
+    args = ["--self-test"],
+    data = ["//tests/sim_cli:fixtures"],
+    needs_compiler = False,
+)
+
+test_suite(
+    name = "sim_extern_probe",
+    tests = [
+        ":sim_extern_run",
+        ":sim_extern_selftest",
+    ],
+)
+
 # The short demo of --sim. Its script checks each claim of demos/replay/README.md:
 # a rare deadlock, its replay with an identical trace, and the repaired code.
 goo_script_probe(

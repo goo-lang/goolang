@@ -19,6 +19,7 @@ typedef struct {
     const char* replay_hint_dir;  // the package argument, as given, for the replay line
     const char* faults;        // the value of --fault, or NULL
     bool expect_deadlock;      // a seed succeeds when it ends `deadlock`, not `pass`
+    bool allow_extern;         // the binary needed --sim-allow-extern: for the replay line
 } SimDriverOptions;
 
 // The exit code of the `deadlock` verdict (SIM_DEADLOCK in src/runtime/sim/sim.h).
