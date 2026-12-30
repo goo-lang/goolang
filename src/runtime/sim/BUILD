@@ -1,5 +1,5 @@
 load("//tools:defs.bzl", "goo_cc_library")
-load("//tools/san:goo_san.bzl", "RUNTIME_SANITIZE_COPTS")
+load("//tools/san:goo_san.bzl", "RUNTIME_COPTS")
 
 # The deterministic simulator: the scheduler, the OS seam replacement and the
 # process entry. They ship in libgoo_runtime_sim.a (//src/runtime:
@@ -20,7 +20,7 @@ goo_cc_library(
     name = "sim_sched",
     srcs = ["sim_sched.c"],
     hdrs = ["sim.h"],
-    copts = RUNTIME_SANITIZE_COPTS,
+    copts = RUNTIME_COPTS,
     includes = ["."],
     visibility = [
         "//src/runtime:__pkg__",
@@ -35,7 +35,7 @@ goo_cc_library(
 goo_cc_library(
     name = "sim_os",
     srcs = ["sim_os.c"],
-    copts = RUNTIME_SANITIZE_COPTS,
+    copts = RUNTIME_COPTS,
     visibility = [
         "//src/runtime:__pkg__",
         "//tests/sim:__pkg__",
@@ -50,7 +50,7 @@ goo_cc_library(
 goo_cc_library(
     name = "sim_far",
     srcs = ["sim_far.c"],
-    copts = RUNTIME_SANITIZE_COPTS,
+    copts = RUNTIME_COPTS,
     visibility = [
         "//src/runtime:__pkg__",
         "//tests/sim:__pkg__",
@@ -67,7 +67,7 @@ goo_cc_library(
 goo_cc_library(
     name = "sim_main",
     srcs = ["sim_main.c"],
-    copts = RUNTIME_SANITIZE_COPTS,
+    copts = RUNTIME_COPTS,
     visibility = [
         "//src/runtime:__pkg__",
         "//tests/sim:__pkg__",

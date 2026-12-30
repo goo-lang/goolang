@@ -27,10 +27,19 @@ and works with the pinned one, for both sanitizers (measured 2026-12-23).
 # unit tests keep the fake stack.
 _NO_FAKE_STACK = "-fsanitize-address-use-after-return=never"
 
-# The copts of each src/runtime target. -fno-sanitize=all comes after the
-# global --copt, so it wins. TSan keeps the opt-out: a goroutine can resume on
-# another OS thread, and TSan then crashed or gave false reports.
-RUNTIME_SANITIZE_COPTS = select({
+# The copts of each src/runtime target.
+#
+# -O2, because this code is in each compiled Goo program, and the build mode dbg adds no -O. The
+# gate is //tests/probes:runtime_optimized_probe. -fno-strict-aliasing, because the runtime reads
+# the values of a Goo program through pointers of other types.
+#
+# Do not add -flto here. A goroutine can resume on another OS thread, and it reads the state of
+# that thread through goo_os_tls(). With LTO the compiler can inline that call, and then it can
+# keep the address of the first thread.
+#
+# -fno-sanitize=all comes after the global --copt, so it wins. TSan keeps the opt-out: a goroutine
+# can resume on another OS thread, and TSan then crashed or gave false reports.
+RUNTIME_COPTS = ["-O2", "-fno-strict-aliasing"] + select({
     "//tools/san:asan": [_NO_FAKE_STACK],
     "//tools/san:ubsan": [],
     "//conditions:default": ["-fno-sanitize=all"],

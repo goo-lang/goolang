@@ -4,6 +4,7 @@
 #define _XOPEN_SOURCE 700  // For ucontext functions
 #endif
 
+#include "goo_file.h"
 #include "runtime.h"
 #include "platform.h"
 #include <errno.h>
@@ -45,10 +46,10 @@
 
 // RUN TOKENS AND THE HANDOFF (design 4c). GOO_MAX_OS_THREADS clamps GOMAXPROCS,
 // so it clamps the tokens. GOO_MAX_THREADS bounds all worker threads, spares
-// included: GOO_MAX_OS_THREADS + 2 * FAR_MAX_SOCKETS = 16 + 128. The timer
-// thread is not in that count. A worker without a token that waits longer than
+// included: the workers with a token, 2 * FAR_MAX_SOCKETS calls on sockets, and the
+// calls on files. The timer thread is not in that count. A worker without a token that waits longer than
 // GOO_SPARE_IDLE_NS, while more workers exist than tokens, retires.
-#define GOO_MAX_THREADS 144
+#define GOO_MAX_THREADS (GOO_MAX_OS_THREADS + 128 + GOO_FILE_CALLS_MAX)
 #define GOO_SPARE_IDLE_NS 100000000ULL
 
 #ifdef GOO_PLATFORM_UNIX
@@ -577,6 +578,13 @@ goo_goroutine_t* goo_current_goroutine(void) {
 // Lock order: wait-list lock, then the timer lock, then the scheduler mutex.
 // ---------------------------------------------------------------------------
 
+// The node is a local of the waiter, and the queue keeps its address. That is safe: the
+// waiter returns only after a waker removed the node. gcc sees the store at -O2 when it
+// puts this function into its caller, and it cannot see the waker.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdangling-pointer"
+#endif
 // Tail append, so that a wake of the head node (goo_sched_wake_one) is FIFO.
 // The caller holds the lock of *q.
 static void waitq_link(goo_waitq_t* q, goo_waiter_t* node) {
@@ -592,6 +600,9 @@ static void waitq_link(goo_waitq_t* q, goo_waiter_t* node) {
     }
     q->tail = node;
 }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 // Removes the head node and clears its link, or returns NULL if *q is empty.
 // The caller holds the lock of *q.

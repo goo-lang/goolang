@@ -48,6 +48,15 @@ Moved verbatim from `CLAUDE.md` on 2026-12-22. Update this file, not `CLAUDE.md`
   complete. `import _ "p"` runs the code of `p` and binds no name. A freestanding
   object and `--emit-qasm3` refuse an `init` function and the start code of a
   package. Gated by the `init_func_*` and `pkg_var_init_*` golden fixtures.
+- **A slice of an array** (`a[1:3]`, `s.arr[1:3]`) shares the memory of the array, and
+  `p[i]` and `p[1:3]` work for a pointer `p` to an array. The checker writes `a[1:3]`
+  as a slice of `&a`, and `p[i]` as `(*p)[i]`, as the Go specification defines them. An
+  array with no storage of its own is refused, as in Go: the result of a call, a
+  literal, and a value in a map. A slice of qubits is refused, and so is a slice in an
+  `fpga_` function. Not supported: `len(p)` for a pointer to an array (use `len(*p)`),
+  `new([3]int)`, an assignment through a slice expression (`s[1:][0] = v`), and a path
+  that starts at a call, a channel receive or a type assertion (`f().arr[1:3]`, as for
+  `&f().arr`). Give the slice or the result a name first.
 - **Error unions** `!T` with `try`/`catch` (incl. value-yielding `catch =>`)
 - **Nullable types** `?T` with `if let` / nil comparison
 - **Comptime** blocks/values and inference-only monomorphized generics. A
@@ -106,7 +115,8 @@ The name of a package is not unique in a program. Its import path is.
 ## Order of evaluation
 
 The Go specification does not set the order of a variable read and a call in one expression.
-Goo follows the Go compiler (`src/codegen/held_calls.c`):
+Goo follows the Go compiler (`src/codegen/evaluation_order.c` has the rules, and
+`src/codegen/held_calls.c` applies them):
 
 - The calls run first, in the order of the source. Then the variables, fields and elements
   are read. `x + f()` adds the `x` that `f` leaves.
@@ -157,11 +167,41 @@ rules of Go. Only the checker knows a direction: the runtime has one kind of cha
 Gated by `examples/chan_directions.goo`, `tests/golden/reject/chan_*` and
 `//tests/unit/types:channel_direction_test`.
 
+## `//goo:noheap`
+
+A function with this comment directly above it never allocates and never releases memory, and the
+compiler proves it. Go ignores the comment, so the file stays valid Go.
+
+    //goo:noheap
+    func (r *Ring) push(t Transfer) bool { ... }
+
+The proof reads the code that codegen emitted, before the optimiser, and follows each call. When a
+call can reach the heap, the program does not compile. The error names the statement in the marked
+function, the calls on the way and the reason:
+
+    error: 'total' is marked //goo:noheap, but it calls size, which calls label, where + on two strings allocates
+
+- Refused: `new` and `&T{}` on the heap, a local that the compiler puts on the heap, `append`,
+  `make`, `+` on strings, a closure, `go`, `defer`, a channel, a map (only `len` is permitted), and
+  each release of memory.
+- Refused because the compiler cannot see the function: a call of a function value or of an
+  interface method, and an `extern "C"` function.
+- Permitted: a call that ends the program, for example the panic of an index check.
+- A generic function is checked for each of its instances. One that the program never uses has no
+  instance, so nothing is checked.
+- A parameter whose address the function takes is always on the heap. Copy it to a local first.
+- The proof is not about the stack, and it gives no bound for the time of a function.
+
+A `//goo:` comment with another name, or at another place, is an error, so a spelling mistake does
+not look like a proof. The forms `// goo:noheap`, `//go:noheap` and `/*goo:noheap*/` are errors too. `src/codegen/no_heap.c` lists the runtime functions that use no heap, and
+`//tools:no_heap_list_test` follows each of them in the object code of the runtime. Fixtures:
+`examples/noheap_directive_probe.goo` and `tests/golden/reject/noheap_*.goo`.
+
 ## `extern "C"`
 
 `extern "C" func toupper(c int32) int32` declares a C function. `extern` stays an
 ordinary identifier, and `gofmt` rejects such a file. The rules are in
-`src/types/extern_check.c`, and the code is in `src/codegen/extern_codegen.c`.
+`src/types/extern_check.c`, and the code is in `src/codegen/extern_decl.c` and `src/codegen/extern_codegen.c`.
 
 - The types that cross are the integers with a fixed width, `float32`, `float64`, `bool`,
   `*T`, and named types over these. `size_t` is a type of an extern declaration only:

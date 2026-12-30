@@ -1,0 +1,11 @@
+package main
+
+func shared(xs []int) []int { return append(xs, 1) }
+
+//goo:noheap
+func first(xs []int) int { return len(shared(xs)) }
+
+//goo:noheap
+func second(xs []int) int { return len(shared(xs)) }
+
+func main() { println(first(nil), second(nil)) }

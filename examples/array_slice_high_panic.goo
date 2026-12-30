@@ -1,0 +1,11 @@
+// A variable bound above the length of the array ends the program.
+package main
+
+import "fmt"
+
+func main() {
+	a := [3]int{1, 2, 3}
+	n := 4
+	fmt.Println("before")
+	fmt.Println(a[1:n])
+}

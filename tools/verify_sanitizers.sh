@@ -125,7 +125,7 @@ asan|//testing/teeth:emitted_code_defect|#0 0x[0-9a-f]+ in main
 ubsan|//testing/teeth:runtime_defect|src/runtime/runtime\.c:[0-9]+:[0-9]+: runtime error: .*misaligned
 EOT
 
-# No row covers src/runtime under tsan, because RUNTIME_SANITIZE_COPTS
+# No row covers src/runtime under tsan, because RUNTIME_COPTS
 # (tools/san/goo_san.bzl) opts it out. Printing it keeps that visible.
 echo "coverage:"
 echo "  src/runtime is NOT instrumented under tsan: a green tsan run says nothing about the goroutine scheduler"

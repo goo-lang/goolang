@@ -1,0 +1,13 @@
+diff --git a/tools/san/goo_san.bzl b/tools/san/goo_san.bzl
+index aceaf045..b57324df 100644
+--- a/tools/san/goo_san.bzl
++++ b/tools/san/goo_san.bzl
+@@ -35,7 +35,7 @@ _NO_FAKE_STACK = "-fsanitize-address-use-after-return=never"
+ #
+ # -fno-sanitize=all comes after the global --copt, so it wins. TSan keeps the opt-out: a goroutine
+ # can resume on another OS thread, and TSan then crashed or gave false reports.
+-RUNTIME_COPTS = ["-O2", "-fno-strict-aliasing"] + select({
++RUNTIME_COPTS = ["-fno-strict-aliasing"] + select({
+     "//tools/san:asan": [_NO_FAKE_STACK],
+     "//tools/san:ubsan": [],
+     "//conditions:default": ["-fno-sanitize=all"],

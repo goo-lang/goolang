@@ -150,7 +150,7 @@
 #      blocking SLP/loop vectorization outright regardless of how
 #      constant the trip count was. arc-17 replaced that opaque call with
 #      an inline `icmp uge` + cond-br to a cold noreturn fail path
-#      (src/codegen/composite_codegen.c's codegen_emit_bounds_check) —
+#      (src/codegen/element_access.c's codegen_emit_bounds_check) —
 #      removing the structural blocker, not just re-attributing it (no
 #      attribute set on a conditional call into a non-LTO'd archive could
 #      have worked; see runtime.c's goo_bounds_fail comment). Measured

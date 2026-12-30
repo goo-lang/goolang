@@ -13,6 +13,14 @@ Two layers, both gated by `scripts/check_stdlib_coverage.sh` in verify-core:
   `bytes`, ...): real Goo/Go source under `goostd/`, resolved via GOOROOT
   (bare import = GOOROOT-then-local; `./name` = source-dir only).
 
+`io.EOF` is one fixed object of the runtime (`goo_io_eof`), and not a variable of
+`goostd/io`. `ERROR_VALUES` in `shim_signatures.c` names it for the checker,
+codegen and `returns_fresh.c`. The object and its message have an immortal
+header, so a release does nothing, and a function that returns `io.EOF` on one
+path still gives a new error on another path to its caller. Two differences from
+Go: a program cannot assign to `io.EOF` or take its address, and code inside
+`goostd/io` cannot use the bare name `EOF`.
+
 `os.ReadFile` returns `![]byte`, as Go's returns `[]byte`, so `data, err :=
 os.ReadFile(p)` ports unchanged; convert with `string(data)`. It returned
 `!string` until 2026-12-12, so older Goo code that compares or concatenates

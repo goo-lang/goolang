@@ -1,5 +1,8 @@
 load("//tools:defs.bzl", "goo_cc_library")
 
+# tools:no_heap_list_test reads the list in this file.
+exports_files(["no_heap.c"])
+
 # Makefile CODEGEN_SRCS. This package is the whole LLVM surface of the compiler apart from
 # src/compiler/goo.c.
 #
@@ -10,8 +13,10 @@ load("//tools:defs.bzl", "goo_cc_library")
 #
 #   :codegen_context, :extern_symbols, :coerce, :wasm, :runtime_functions,
 #   :alloc, :symbols, :values, :nil_check,
-#   :instance_names                                    the leaves
+#   :instance_names, :constant_strings,
+#   :element_access                                    the leaves
 #   :type_mapping, :cfctx                              on :codegen_context
+#   :no_heap                                           the proof of //goo:noheap, on :extern_symbols
 #   :equality                                          on :type_mapping
 #   :map_key                                           on :equality
 #   :package_values                                    the value table of each package, on :values
@@ -27,6 +32,10 @@ load("//tools:defs.bzl", "goo_cc_library")
 #   :local_slots                                       the slot of a local, on :escape_prepass
 #   :defer_frame                                       the deferred calls of a function: a leaf
 #   :function_values                                   a function as a value, on :type_mapping
+#   :extern_decl                                       a C function in the module, on :type_mapping
+#   :error_unions                                      the value of a !T, on :interfaces
+#   :call_arguments                                    what a call does with an argument, on :nullable
+#   :evaluation_order                                  what Go evaluates first, on :call_arguments
 #   :generator                                         a CodeGenerator, on :escape_prepass
 #   :backend                                           module -> IR, object, executable
 #   :freestanding                                      --target
@@ -93,6 +102,22 @@ goo_cc_library(
     hdrs = ["extern_symbols.h"],
     visibility = ["//visibility:private"],
     deps = [
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# The proof behind //goo:noheap: from a marked function, no call reaches the heap. The notes are
+# written by the lowering, and the driver asks for the verdict.
+goo_cc_library(
+    name = "no_heap",
+    srcs = ["no_heap.c"],
+    hdrs = ["no_heap.h"],
+    visibility = ["//src/compiler:__pkg__"],
+    deps = [
+        ":codegen_context",
+        ":extern_symbols",
+        "//include:ast_h",
         "//include:codegen_h",
         "//third_party/llvm:llvm_c",
     ],
@@ -298,6 +323,7 @@ goo_cc_library(
     deps = [
         ":alloc",
         ":codegen_context",
+        ":constant_strings",
         ":equality",
         ":nil_check",
         ":symbols",
@@ -453,6 +479,7 @@ goo_cc_library(
         ":alloc",
         ":codegen_context",
         ":escape_prepass",
+        ":no_heap",
         "//include:codegen_h",
         "//third_party/llvm:llvm_c",
     ],
@@ -483,6 +510,102 @@ goo_cc_library(
     ],
 )
 
+# What a call does with an argument: T(x) converts it, a print boxes it, and each other call
+# makes it fit the parameter.
+goo_cc_library(
+    name = "call_arguments",
+    srcs = ["call_arguments.c"],
+    hdrs = ["call_arguments.h"],
+    visibility = ["//tests/unit/codegen:__pkg__"],
+    deps = [
+        ":interfaces",
+        ":nullable",
+        ":type_mapping",
+        "//include:codegen_h",
+        "//include:types_h",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# Which parts of an expression Go evaluates in the order of the source. It emits no code.
+goo_cc_library(
+    name = "evaluation_order",
+    srcs = ["evaluation_order.c"],
+    hdrs = ["evaluation_order.h"],
+    visibility = ["//tests/unit/codegen:__pkg__"],
+    deps = [
+        ":call_arguments",
+        ":type_mapping",
+        "//include:codegen_h",
+        "//include:types_h",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# The declaration of an extern "C" function in the LLVM module.
+goo_cc_library(
+    name = "extern_decl",
+    srcs = ["extern_decl.c"],
+    hdrs = ["extern_decl.h"],
+    visibility = ["//tests/unit/codegen:__pkg__"],
+    deps = [
+        ":codegen_context",
+        ":extern_symbols",
+        ":type_mapping",
+        "//include:c_abi_h",
+        "//include:codegen_h",
+        "//include:freestanding_h",
+        "//include:types_h",
+        "//src/types:c_abi",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# A leaf: a string that is known when the program is compiled.
+goo_cc_library(
+    name = "constant_strings",
+    srcs = ["constant_strings.c"],
+    hdrs = ["constant_strings.h"],
+    visibility = ["//tests/unit/codegen:__pkg__"],
+    deps = [
+        "//include:codegen_h",
+        "//include:runtime_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# The value of a !T.
+goo_cc_library(
+    name = "error_unions",
+    srcs = ["error_unions.c"],
+    hdrs = ["error_unions.h"],
+    visibility = ["//tests/unit/codegen:__pkg__"],
+    deps = [
+        ":interfaces",
+        ":type_mapping",
+        "//include:codegen_h",
+        "//include:types_h",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# The index of an element, its bounds check, and the store of a whole array.
+goo_cc_library(
+    name = "element_access",
+    srcs = ["element_access.c"],
+    hdrs = ["element_access.h"],
+    visibility = ["//tests/unit/codegen:__pkg__"],
+    deps = [
+        "//include:codegen_h",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
 # The life of a CodeGenerator: its LLVM module, its tables and the results that it owns.
 goo_cc_library(
     name = "generator",
@@ -496,6 +619,7 @@ goo_cc_library(
         ":escape_prepass",
         ":extern_symbols",
         ":interfaces",
+        ":no_heap",
         ":package_values",
         ":runtime_functions",
         ":values",
@@ -533,13 +657,18 @@ goo_cc_library(
         ":alloc",
         ":arc_locals",
         ":binary_ops",
+        ":call_arguments",
         ":cfctx",
         ":codegen_context",
         ":coerce",
+        ":constant_strings",
         ":defer_frame",
+        ":element_access",
         ":equality",
+        ":error_unions",
         ":escape_prepass",
-        ":extern_symbols",
+        ":evaluation_order",
+        ":extern_decl",
         ":function_frame",
         ":function_values",
         ":instance_names",
@@ -548,6 +677,7 @@ goo_cc_library(
         ":map_key",
         ":map_slots",
         ":nil_check",
+        ":no_heap",
         ":nullable",
         ":package_values",
         ":scope_exit",
@@ -568,6 +698,7 @@ goo_cc_library(
         "//include:param_escape_h",
         "//include:release_decision_h",
         "//include:runtime_h",
+        "//include:shim_signatures_h",
         "//include:types_h",
         "//src/ast",
         "//src/comptime",

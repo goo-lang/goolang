@@ -43,23 +43,8 @@ static _Atomic(goo_mutex_t*) g_lock;
 // and those draws are not counted here). Guarded by the handle-table lock.
 static uint64_t g_draws;
 
-// The lock is made on first use. A thread that loses the race frees its copy.
 static goo_mutex_t* qsim_lock(void) {
-    goo_mutex_t* m = atomic_load_explicit(&g_lock, memory_order_acquire);
-    if (m != NULL) {
-        return m;
-    }
-    goo_mutex_t* fresh = goo_mutex_new();
-    goo_mutex_t* expected = NULL;
-    // The exchange is outside the condition: the cppcheck of CI (2.13) does
-    // not resolve a name declared with `_Atomic(T)` in a controlling
-    // expression.
-    const bool installed = atomic_compare_exchange_strong(&g_lock, &expected, fresh);
-    if (installed) {
-        return fresh;
-    }
-    goo_mutex_free(fresh);
-    return expected;
+    return goo_mutex_once(&g_lock);
 }
 
 // A panic message with one value in it. The caller holds the lock or not, as

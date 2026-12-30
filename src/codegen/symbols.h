@@ -19,4 +19,18 @@ char* codegen_symbol_name(const CodeGenerator* codegen, TypeChecker* checker, co
 // frees the result. NULL if an argument is NULL or the path is empty.
 char* codegen_pkg_mangled_symbol(const char* path, const char* base);
 
+// Resolve a bare identifier to its module-level (non-local) function global,
+// if any. A function is emitted under the symbol of codegen_symbol_name
+// (goo_pkg__<path>__<name>, or goo_main.<name>), so a reference must resolve that
+// symbol FIRST; the bare name is the fallback for main itself, for an object of
+// --target and for runtime/shim symbols.
+// (Without this, any package whose functions call each other — every real
+// stdlib leaf — fails codegen with "Undefined identifier".)
+//
+// Shared by codegen_generate_identifier (expression_codegen.c), which wraps the
+// result into the universal fat-pointer VALUE, and codegen_resolve_callee's
+// direct-call bypass (call_codegen.c), which takes it BARE.
+LLVMValueRef codegen_lookup_global_function(CodeGenerator* codegen, TypeChecker* checker,
+                                            const char* name);
+
 #endif

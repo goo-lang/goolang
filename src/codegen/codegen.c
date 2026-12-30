@@ -1,5 +1,5 @@
 #include "codegen.h"
-#include "extern_codegen.h"
+#include "src/codegen/extern_decl.h"
 #include "goo_assert.h"
 #include "block_escape.h"
 #include "release_decision.h"

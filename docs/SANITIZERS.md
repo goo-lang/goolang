@@ -127,7 +127,7 @@ which has no sanitizer runtime, so an instrumented `libgoo_runtime.a` failed
 that link. Three parts in `tools/san` close the gap:
 
 - `--//tools/san:runtime` names the sanitizer of `src/runtime`. The asan and
-  ubsan configs set it. `RUNTIME_SANITIZE_COPTS` reads it.
+  ubsan configs set it. `RUNTIME_COPTS` reads it.
 - `//tools/san:goo` is the compiler that the tests run. Under the two configs it
   is a wrapper that adds `--linker=<the pinned clang>` and
   `--link-flag=-fsanitize=<name>`. `//tools/san:cc_wrapper` does the same for a

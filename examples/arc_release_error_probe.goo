@@ -27,7 +27,10 @@
 // field offset, not because this probe's own code dereferences anything.
 package main
 
-import "errors"
+import (
+	"errors"
+	"io"
+)
 
 var sink int
 
@@ -39,10 +42,27 @@ func build(i int) int {
 	return 0
 }
 
+// io.EOF is one fixed object, so next still gives its new errors to the caller,
+// and a release of io.EOF does nothing.
+func next(i int) error {
+	if i%2 == 1 {
+		return errors.New("a read failed here")
+	}
+	return io.EOF
+}
+
+func read(i int) int {
+	err := next(i)
+	if errors.Is(err, io.EOF) {
+		return 1
+	}
+	return 0
+}
+
 func main() {
 	total := 0
 	for i := 0; i < 10000; i++ {
-		total = total + build(i)
+		total = total + build(i) + read(i)
 	}
 	sink = total
 	println(total)

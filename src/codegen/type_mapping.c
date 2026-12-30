@@ -104,7 +104,7 @@ LLVMTypeRef codegen_type_to_llvm(CodeGenerator* codegen, const Type* type) {
             // uses — a function's own declaration, and the callee of a
             // direct call / go statement, both of which resolve their
             // callee's Goo type via codegen_resolve_callee /
-            // codegen_lookup_global_function (call_codegen.c) and therefore
+            // codegen_lookup_global_function (symbols.c) and therefore
             // never reach this dispatcher case for the callee itself.
             return codegen_get_funcval_pair_type(codegen);
             

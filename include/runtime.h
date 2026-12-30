@@ -269,6 +269,18 @@ int goo_defer_unwinding(void);
 void goo_panic(const char* message) __attribute__((noreturn));
 void goo_panic_n(const char* message, int64_t len) __attribute__((noreturn));
 goo_error_t* goo_new_error(const char* message);
+
+// An error that is one object for the whole program, as io.EOF is. Its header says
+// GOO_RC_IMMORTAL, and so does the header of its text, because a program can keep
+// the string that Error() gives. Codegen refers to `error` by its offset.
+struct goo_fixed_error {
+    uint64_t header[2];
+    goo_error_t error;
+    uint64_t text_header[2];
+    char text[32];
+};
+extern const struct goo_fixed_error goo_io_eof;
+
 goo_error_t* goo_new_error_with_code(const char* message, int code);
 goo_error_t* goo_error_from_string(goo_string_t msg);
 goo_string_t goo_error_message(goo_error_t* e);
@@ -1099,6 +1111,8 @@ struct goo_scheduler {
 // Synchronization primitives (now just function declarations)
 goo_mutex_t* goo_mutex_new(void);
 void goo_mutex_free(goo_mutex_t* mutex);
+// The lock in *place, which the first call makes. A static goo_mutex_t is not possible.
+goo_mutex_t* goo_mutex_once(goo_mutex_t* _Atomic* place);
 void goo_mutex_lock(goo_mutex_t* mutex);
 void goo_mutex_unlock(goo_mutex_t* mutex);
 int goo_mutex_try_lock(goo_mutex_t* mutex);

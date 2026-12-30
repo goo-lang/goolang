@@ -344,3 +344,31 @@ filegroup(
     srcs = glob(["*.sh", "llvm/*.sh", "teeth/**/*.sh", "testdata/**/*.sh"]),
     visibility = ["//tests/probes:__pkg__"],
 )
+
+# The proof of //goo:noheap trusts the runtime functions that src/codegen/no_heap.c lists. This
+# test follows the calls of each of them in the object code of the runtime.
+sh_test(
+    name = "no_heap_list_test",
+    size = "small",
+    srcs = ["no_heap_list.py"],
+    args = [
+        "--objdump",
+        "$(rootpath @llvm_toolchain_llvm//:bin/llvm-objdump)",
+        "--source",
+        "$(rootpath //src/codegen:no_heap.c)",
+        "--runtime",
+        "$(rootpath //src/runtime:goo_runtime_archive)",
+    ],
+    data = [
+        "//src/codegen:no_heap.c",
+        "//src/runtime:goo_runtime_archive",
+        "@llvm_toolchain_llvm//:bin/llvm-objdump",
+    ],
+)
+
+sh_test(
+    name = "no_heap_list_selftest",
+    size = "small",
+    srcs = ["no_heap_list.py"],
+    args = ["--self-test"],
+)

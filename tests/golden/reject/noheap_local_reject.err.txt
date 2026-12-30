@@ -1,0 +1,1 @@
+noheap_local_reject.goo:9:2: error: 'round' is marked //goo:noheap, but 'v' is on the heap, because the compiler cannot prove that it stays in the function

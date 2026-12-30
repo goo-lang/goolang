@@ -121,6 +121,13 @@ cc_library(
 )
 
 cc_library(
+    name = "goo_file_h",
+    hdrs = ["goo_file.h"],
+    includes = ["."],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
     name = "import_resolver_h",
     hdrs = ["import_resolver.h"],
     includes = ["."],
@@ -403,6 +410,7 @@ cc_library(
     visibility = [
         "//src/codegen:__pkg__",
         "//src/compiler:__pkg__",
+        "//tests/unit/codegen:__pkg__",
     ],
     deps = [":codegen_h"],
 )

@@ -2,8 +2,11 @@
 #include "value_scope.h"
 #include "goo_assert.h"
 #include "runtime.h"   // GOO_RC_IMMORTAL / GOO_OBJ_HEADER_SIZE, for the headered slice backing
+#include "shim_signatures.h"
 #include "src/codegen/alloc.h"
+#include "src/codegen/call_arguments.h"
 #include "src/codegen/coerce.h"
+#include "src/codegen/element_access.h"
 #include "src/codegen/function_values.h"
 #include "src/codegen/interfaces.h"
 #include "src/codegen/local_slots.h"
@@ -22,78 +25,7 @@
 // Split from expression_codegen.c (refactor, no behavior change).
 
 #if LLVM_AVAILABLE
-// arc-17: emit an INLINE `index >= length` compare + conditional branch to a
-// cold fail block that calls the noreturn goo_bounds_fail(index, length,
-// file, line), instead of an opaque unconditional call into
-// goo_bounds_check. Negative indices SExt to a huge unsigned value and so
-// also fail the UNSIGNED comparison below — identical semantics to the old
-// runtime-side `size_t index >= length` check (see goo_bounds_fail's
-// comment in runtime.c). The old shape put the compare inside a prebuilt
-// (non-LTO'd) archive, so no attribute set on the always-executed call
-// could tell LLVM's O2 pipeline the common case was branch-free; this
-// shape makes the branch visible to the Goo module's own optimizer, and
-// the callee attributes (noreturn/cold/nounwind, runtime_functions.def)
-// mark the rare edge as unlikely and side-effect-terminal.
-//
-// Splits the current block: the builder is left positioned in the new
-// "continue" block on return, so every call site below this point in the
-// caller's original block keeps working unchanged.
-void codegen_emit_bounds_check(CodeGenerator* codegen, LLVMValueRef index,
-                               LLVMValueRef length, ASTNode* expr) {
-    LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_bounds_fail");
-    // Known footgun (arc-17 review): if goo_bounds_fail was never declared,
-    // indexing is silently UNGUARDED. runtime_functions_declare
-    // always declares it today; anyone changing that wiring must not rely
-    // on this best-effort return.
-    if (!fn) return;  // no symbol: index unguarded (best-effort)
-    LLVMTypeRef i64 = LLVMInt64TypeInContext(codegen->context);
-    LLVMValueRef idx64 = index;
-    unsigned iw = LLVMGetIntTypeWidth(LLVMTypeOf(index));
-    // Callers must pre-widen via codegen_widen_index (which picks ZExt vs
-    // SExt by the index's SIGNEDNESS); this fallback is defensive-only and
-    // sign-extends blindly — a raw unsigned narrow index passed here would
-    // be mis-extended. All current callers arrive already at i64.
-    if (iw < 64)      idx64 = LLVMBuildSExt(codegen->builder, index, i64, "bc_idx");
-    else if (iw > 64) idx64 = LLVMBuildTrunc(codegen->builder, index, i64, "bc_idx");
 
-    LLVMValueRef cond = LLVMBuildICmp(codegen->builder, LLVMIntUGE, idx64, length, "bc_cond");
-
-    LLVMValueRef cur_fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(codegen->builder));
-    LLVMBasicBlockRef fail_bb = LLVMAppendBasicBlockInContext(codegen->context, cur_fn, "bounds_fail");
-    LLVMBasicBlockRef cont_bb = LLVMAppendBasicBlockInContext(codegen->context, cur_fn, "bounds_ok");
-    LLVMBuildCondBr(codegen->builder, cond, fail_bb, cont_bb);
-
-    LLVMPositionBuilderAtEnd(codegen->builder, fail_bb);
-    LLVMValueRef file = LLVMBuildGlobalStringPtr(codegen->builder,
-        expr->pos.filename ? expr->pos.filename : "<input>", "bc_file");
-    LLVMValueRef line = LLVMConstInt(LLVMInt32TypeInContext(codegen->context),
-                                     (unsigned long long)expr->pos.line, 0);
-    LLVMValueRef args[4] = { idx64, length, file, line };
-    LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn, args, 4, "");
-    LLVMBuildUnreachable(codegen->builder);
-
-    LLVMPositionBuilderAtEnd(codegen->builder, cont_bb);
-}
-
-// Widen an integer index to a 64-bit offset with the correct signedness. Go
-// array/string/slice indices are non-negative offsets, so an UNSIGNED narrow
-// index (e.g. a uint8 of 255, as in the math/bits table lookup len8tab[x]) must
-// be ZERO-extended. LLVM's GEP default sign-extends, turning 255 into -1 and
-// reading before the buffer — the silent bug the table probe exposed. Signed
-// indices sign-extend (a genuinely negative index is a bounds panic, not a
-// wrap). The result feeds every element GEP and the bounds check, so they agree.
-LLVMValueRef codegen_widen_index(CodeGenerator* codegen, ValueInfo* idx) {
-    LLVMValueRef v = idx->llvm_value;
-    LLVMTypeRef i64 = LLVMInt64TypeInContext(codegen->context);
-    LLVMTypeRef vt = LLVMTypeOf(v);
-    if (vt == i64) return v;
-    unsigned w = LLVMGetIntTypeWidth(vt);
-    if (w > 64) return LLVMBuildTrunc(codegen->builder, v, i64, "idx.trunc");
-    if (w == 64) return v;
-    int is_unsigned = idx->goo_type && !type_is_signed(idx->goo_type);
-    return is_unsigned ? LLVMBuildZExt(codegen->builder, v, i64, "idx.zext")
-                       : LLVMBuildSExt(codegen->builder, v, i64, "idx.sext");
-}
 #endif
 
 #if LLVM_AVAILABLE
@@ -126,26 +58,6 @@ ValueInfo* codegen_generate_operand_in_place(CodeGenerator* codegen, TypeChecker
     return codegen_generate_expression(codegen, checker, expr);
 }
 
-// LLVM splits the store of a whole array into one node for each element, and
-// its backend crashes on a large one. A memset has no such limit.
-#define MEMSET_MIN_BYTES 1024U
-
-void codegen_build_store(CodeGenerator* codegen, LLVMValueRef value, LLVMValueRef ptr) {
-    LLVMTypeRef type = LLVMTypeOf(value);
-    LLVMTypeKind kind = LLVMGetTypeKind(type);
-    if (((kind == LLVMArrayTypeKind) || (kind == LLVMStructTypeKind)) &&
-        LLVMIsConstant(value) && LLVMIsNull(value)) {
-        unsigned long long bytes =
-            LLVMABISizeOfType(LLVMGetModuleDataLayout(codegen->module), type);
-        if (bytes >= MEMSET_MIN_BYTES) {
-            LLVMBuildMemSet(codegen->builder, ptr,
-                            LLVMConstInt(LLVMInt8TypeInContext(codegen->context), 0, 0),
-                            LLVMConstInt(LLVMInt64TypeInContext(codegen->context), bytes, 0), 1);
-            return;
-        }
-    }
-    LLVMBuildStore(codegen->builder, value, ptr);
-}
 #endif
 
 ValueInfo* codegen_generate_index_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
@@ -177,7 +89,7 @@ ValueInfo* codegen_generate_index_expr(CodeGenerator* codegen, TypeChecker* chec
     // `arr[s.id]`) before it is ever widened or used as a map key — mirrors
     // the write path's identical load in codegen_emit_lvalue_address's
     // AST_INDEX_EXPR arm (expression_codegen.c). Without this,
-    // codegen_widen_index below fed the field's ADDRESS into LLVMBuildSExt
+    // codegen_widen_index fed the field's ADDRESS into LLVMBuildSExt
     // ("SExt only operates on integer" module-verifier crash) on every
     // read whose index was itself an lvalue.
     if (index_val->is_lvalue && index_val->goo_type) {
@@ -417,10 +329,46 @@ static LLVMValueRef slice_bound_i64(CodeGenerator* codegen, TypeChecker* checker
 }
 #endif
 
+#if LLVM_AVAILABLE
+// The storage that a slice expression divides, in the terms of its result.
+typedef struct {
+    LLVMValueRef data;
+    LLVMValueRef len;
+    LLVMValueRef cap;  // NULL for a string, which has no capacity
+    Type* result;      // the type of the slice expression
+} SliceSource;
+
+// Reads the header of a string or a slice. A pointer to an array has no header: its
+// length and its capacity are the length of the array.
+static SliceSource slice_source(CodeGenerator* codegen, const ValueInfo* base) {
+    LLVMTypeRef base_llvm = codegen_type_to_llvm(codegen, base->goo_type);
+    LLVMValueRef value = base->llvm_value;
+    if (base->is_lvalue) {
+        value = LLVMBuildLoad2(codegen->builder, base_llvm, value, "slice_base_load");
+    }
+    if (base->goo_type->kind == TYPE_POINTER) {
+        const Type* array = base->goo_type->data.pointer.pointee_type;
+        GOO_ASSERT(array->kind == TYPE_ARRAY);
+        LLVMValueRef length = LLVMConstInt(LLVMInt64TypeInContext(codegen->context),
+                                           (unsigned long long)array->data.array.length, 0);
+        return (SliceSource){value, length, length, type_slice(array->data.array.element_type)};
+    }
+    SliceSource source = {.result = base->goo_type};
+    source.data = LLVMBuildExtractValue(codegen->builder, value, 0, "base_data");
+    source.len = LLVMBuildExtractValue(codegen->builder, value, 1, "base_len");
+    if (base->goo_type->kind != TYPE_STRING) {
+        source.cap = LLVMBuildExtractValue(codegen->builder, value, 2, "old_cap");
+    }
+    return source;
+}
+#endif
+
 // F5: `base[low:high]` slice/substring. Produces a fresh header value that
 // shares the base's backing storage — no copy:
-//   string -> goo_string { data+low,       high-low }
-//   slice  -> goo_slice  { data+low*esize, high-low, cap-low }
+//   string    -> goo_string { data+low,       high-low }
+//   slice     -> goo_slice  { data+low*esize, high-low, cap-low }
+//   *[N]T     -> goo_slice  { data+low*esize, high-low, N-low }
+// The checker gives a slice of an array `a` the base `&a`.
 // The element GEP scales `low` by the element size for slices (i8 for
 // strings). Bounds are widened to i64 to match the size_t header fields.
 // Bounds-checked via goo_slice_bounds_check before the new header is built:
@@ -440,25 +388,16 @@ ValueInfo* codegen_generate_slice_index_expr(CodeGenerator* codegen, TypeChecker
         codegen_error(codegen, expr->pos, "Failed to generate slice base");
         return NULL;
     }
-    Type* base_type = base_val->goo_type;
+    const bool base_is_pointer = (base_val->goo_type->kind == TYPE_POINTER);
+    const SliceSource source = slice_source(codegen, base_val);
+    Type* base_type = source.result;
     LLVMTypeRef i64 = LLVMInt64TypeInContext(codegen->context);
     LLVMTypeRef struct_ty = codegen_type_to_llvm(codegen, base_type);
-
-    // Load the base struct (string/slice) value if the base is an lvalue,
-    // mirroring the index path.
-    LLVMValueRef base_struct = base_val->llvm_value;
-    if (base_val->is_lvalue) {
-        base_struct = LLVMBuildLoad2(codegen->builder, struct_ty,
-                                     base_val->llvm_value, "slice_base_load");
-    }
-    // Length is field 1 in both the string and slice headers — the default for
-    // an omitted high bound (`s[low:]`).
-    LLVMValueRef base_len = LLVMBuildExtractValue(codegen->builder, base_struct, 1, "base_len");
 
     // Bounds, widened to i64. An omitted low defaults to 0; an omitted high to
     // the length (open-ended slices `s[low:]`, `s[:high]`, `s[:]`).
     LLVMValueRef low64 = LLVMConstInt(i64, 0, 0);
-    LLVMValueRef high64 = base_len;
+    LLVMValueRef high64 = source.len;
     if (sl->low) {
         low64 = slice_bound_i64(codegen, checker, sl->low);
     }
@@ -470,21 +409,19 @@ ValueInfo* codegen_generate_slice_index_expr(CodeGenerator* codegen, TypeChecker
         return NULL;
     }
 
-    LLVMValueRef data_ptr = LLVMBuildExtractValue(codegen->builder, base_struct, 0, "base_data");
+    // Go evaluates the bounds before it reads through a nil pointer.
+    if (base_is_pointer) { codegen_emit_nil_check(codegen, source.data, expr); }
+
+    LLVMValueRef data_ptr = source.data;
     LLVMValueRef new_len = LLVMBuildSub(codegen->builder, high64, low64, "new_len");
     LLVMValueRef result = LLVMGetUndef(struct_ty);
 
     // MAX for the bounds check: cap(base) for a slice (high may run up to
     // cap, past len — that's what lets a reslice recover previously-truncated
     // capacity), len(base) for a string (strings have no cap field at all).
-    LLVMValueRef old_cap = NULL;
-    LLVMValueRef max64 = base_len;
-    if (base_type->kind != TYPE_STRING) {
-        old_cap = LLVMBuildExtractValue(codegen->builder, base_struct, 2, "old_cap");
-        max64 = old_cap;
-    }
+    LLVMValueRef max64 = source.cap ? source.cap : source.len;
     // arc-17: same inline-compare-and-branch treatment as
-    // codegen_emit_bounds_check above, specialized to the three-way OR'd
+    // codegen_emit_bounds_check (element_access.c), specialized to the three-way OR'd
     // slice-bounds test (low < 0 || high < low || high > max) instead of a
     // single unsigned compare — see that function's comment for the
     // rationale (opaque call into a prebuilt archive blocks optimization
@@ -531,7 +468,7 @@ ValueInfo* codegen_generate_slice_index_expr(CodeGenerator* codegen, TypeChecker
         LLVMTypeRef elem_ty = codegen_type_to_llvm(codegen, elem);
         LLVMValueRef new_data = LLVMBuildGEP2(codegen->builder, elem_ty,
                                               data_ptr, &low64, 1, "resl_data");
-        LLVMValueRef new_cap = LLVMBuildSub(codegen->builder, old_cap, low64, "new_cap");
+        LLVMValueRef new_cap = LLVMBuildSub(codegen->builder, source.cap, low64, "new_cap");
         result = LLVMBuildInsertValue(codegen->builder, result, new_data, 0, "sl_data");
         result = LLVMBuildInsertValue(codegen->builder, result, new_len, 1, "sl_len");
         result = LLVMBuildInsertValue(codegen->builder, result, new_cap, 2, "sl_cap");
@@ -706,6 +643,31 @@ static ValueInfo* codegen_generate_method_value(CodeGenerator* codegen, TypeChec
     return value_info_new(NULL, pair, stripped_fn_type);
 }
 
+#if LLVM_AVAILABLE
+// The address of an object that the runtime owns. The module declares it as an
+// opaque byte, because only the address is used.
+static LLVMValueRef runtime_object(CodeGenerator* codegen, const char* symbol) {
+    LLVMValueRef object = LLVMGetNamedGlobal(codegen->module, symbol);
+    if (!object) {
+        object = LLVMAddGlobal(codegen->module, LLVMInt8TypeInContext(codegen->context), symbol);
+        LLVMSetLinkage(object, LLVMExternalLinkage);
+    }
+    return object;
+}
+
+// A struct goo_fixed_error as a value of type `error`. The error begins after the
+// header of the object, as it does for each error that goo_alloc gives.
+static ValueInfo* fixed_error_value(CodeGenerator* codegen, const char* symbol, Type* error_type) {
+    LLVMValueRef offset = LLVMConstInt(LLVMInt64TypeInContext(codegen->context), GOO_OBJ_HEADER_SIZE, 0);
+    LLVMValueRef fields[2] = {
+        codegen_nullable_flag_const(codegen, 0),
+        LLVMConstInBoundsGEP2(LLVMInt8TypeInContext(codegen->context), runtime_object(codegen, symbol),
+                              &offset, 1),
+    };
+    return value_info_new(NULL, LLVMConstStructInContext(codegen->context, fields, 2, 0), error_type);
+}
+#endif
+
 ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, expr->pos, "LLVM support not available");
@@ -774,15 +736,11 @@ ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* c
              strcmp(selector->selector, "Stderr") == 0)) {
             const char* sym = (strcmp(selector->selector, "Stdout") == 0)
                                   ? "goo_os_stdout_file" : "goo_os_stderr_file";
-            LLVMTypeRef i8 = LLVMInt8TypeInContext(codegen->context);
-            LLVMValueRef g = LLVMGetNamedGlobal(codegen->module, sym);
-            if (!g) {
-                // Declare it as an opaque byte; only its ADDRESS is ever used
-                // here, and the runtime owns the layout.
-                g = LLVMAddGlobal(codegen->module, i8, sym);
-                LLVMSetLinkage(g, LLVMExternalLinkage);
-            }
-            return value_info_new(NULL, g, expr->node_type);
+            return value_info_new(NULL, runtime_object(codegen, sym), expr->node_type);
+        }
+        const char* fixed_error = shim_error_value_symbol(dispatch_pkg, selector->selector);
+        if (fixed_error) {
+            return fixed_error_value(codegen, fixed_error, expr->node_type);
         }
         // P4.6 (packages-C, C1): time.{Nanosecond,Microsecond,Millisecond,
         // Second} — Duration-typed constants, same math.Pi-style intercept

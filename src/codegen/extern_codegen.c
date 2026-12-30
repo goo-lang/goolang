@@ -1,11 +1,10 @@
-// A C function and its calls. The symbol is the C name, the types are those of the C
-// function, and a small value gets the extension that the C side trusts.
+// A call of a C function. extern_decl.c declares the function. A small value gets the extension
+// that the C side trusts.
 #include "extern_codegen.h"
 
 #include "c_abi.h"
 #include "freestanding.h"
-#include "goo_assert.h"
-#include "src/codegen/extern_symbols.h"
+#include "src/codegen/extern_decl.h"
 #include "src/codegen/values.h"
 #include "src/types/const_fold.h"
 #include "xalloc.h"
@@ -13,106 +12,6 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-
-bool codegen_takes_extern_symbol(CodeGenerator* codegen, LLVMValueRef function, Position pos) {
-    size_t length = 0;
-    const char* name = function ? LLVMGetValueName2(function, &length) : NULL;
-    if (!name || !codegen_is_extern_name(codegen, name)) {
-        return false;
-    }
-    codegen_error(codegen, pos, "'%s' is declared as extern \"C\", so no Goo function can have this name", name);
-    return true;
-}
-
-// ---- The types ----
-
-static LLVMTypeRef size_type(CodeGenerator* codegen) {
-    const unsigned bytes = LLVMPointerSize(LLVMGetModuleDataLayout(codegen->module));
-    return LLVMIntTypeInContext(codegen->context, bytes * 8U);
-}
-
-static LLVMTypeRef crossing_type(CodeGenerator* codegen, const Type* type, bool is_size) {
-    if (is_size) {
-        return size_type(codegen);
-    }
-    if (type->kind == TYPE_STRING) {
-        return LLVMPointerTypeInContext(codegen->context, 0);
-    }
-    return codegen_type_to_llvm(codegen, type);
-}
-
-static bool is_size_param(const ExternDeclNode* decl, size_t index) {
-    return ((decl->size_params >> index) & 1U) != 0U;
-}
-
-static LLVMTypeRef function_type(CodeGenerator* codegen, const Type* type) {
-    const ExternDeclNode* decl = (const ExternDeclNode*)type->data.function.extern_decl;
-    const size_t count = type->data.function.param_count;
-    LLVMTypeRef* params = xcalloc(count + 1U, sizeof(LLVMTypeRef));
-    for (size_t i = 0; i < count; i++) {
-        params[i] = crossing_type(codegen, type->data.function.param_types[i], is_size_param(decl, i));
-    }
-    const Type* result = type->data.function.return_type;
-    LLVMTypeRef llvm_result = (result->kind == TYPE_VOID)
-        ? LLVMVoidTypeInContext(codegen->context)
-        : crossing_type(codegen, result, decl->size_result);
-    LLVMTypeRef llvm_type =
-        LLVMFunctionType(llvm_result, params, (unsigned)count, type->data.function.is_variadic);
-    free(params);
-    return llvm_type;
-}
-
-// The function with the C name. The runtime or codegen can have declared it (memcmp):
-// reuse it, because a second one would get the name memcmp.1.
-static LLVMValueRef c_function(CodeGenerator* codegen, const ExternDeclNode* decl, LLVMTypeRef type) {
-    LLVMValueRef function = LLVMGetNamedFunction(codegen->module, decl->name);
-    const bool is_goo = function && !LLVMIsDeclaration(function);
-    if (is_goo || LLVMGetNamedGlobal(codegen->module, decl->name)) {
-        codegen_error(codegen, decl->base.pos, "extern \"C\": the program already uses the symbol '%s'", decl->name);
-        return NULL;
-    }
-    const ExternSymbol* declared = extern_symbol_find(codegen, decl->name);
-    if (!declared) {
-        extern_symbol_record(codegen, decl->name, type);
-    } else if (declared->type != type) {
-        codegen_error(codegen, decl->base.pos, "extern \"C\": '%s' is declared with another type elsewhere",
-                      decl->name);
-        return NULL;
-    } else {
-        // The same declaration again, or a call of it.
-    }
-    return function ? function : LLVMAddFunction(codegen->module, decl->name, type);
-}
-
-// False after a diagnostic. See c_abi_is_float for the reason.
-static bool can_pass(CodeGenerator* codegen, const Type* type, Position pos) {
-    if (!codegen->freestanding || !c_abi_is_float(type)) {
-        return true;
-    }
-    codegen_error(codegen, pos, "extern \"C\": a %s cannot cross a C call for the target %s, which has soft floats",
-                  type_to_string(type), codegen->freestanding->triple);
-    return false;
-}
-
-static bool can_pass_all(CodeGenerator* codegen, const Type* function, Position pos) {
-    for (size_t i = 0; i < function->data.function.param_count; i++) {
-        if (!can_pass(codegen, function->data.function.param_types[i], pos)) {
-            return false;
-        }
-    }
-    return can_pass(codegen, function->data.function.return_type, pos);
-}
-
-int codegen_declare_extern(CodeGenerator* codegen, TypeChecker* checker, const ExternDeclNode* decl) {
-    const Variable* symbol = type_checker_lookup_variable(checker, decl->name);
-    GOO_ASSERT(symbol && (symbol->type->kind == TYPE_FUNCTION));
-    if (!can_pass_all(codegen, symbol->type, decl->base.pos)) {
-        return 0;
-    }
-    return (c_function(codegen, decl, function_type(codegen, symbol->type)) != NULL) ? 1 : 0;
-}
-
-// ---- The call ----
 
 bool codegen_is_extern_call(const CallExprNode* call) {
     const Type* type = call->function->node_type;
@@ -159,7 +58,7 @@ static LLVMValueRef to_width(CodeGenerator* codegen, LLVMValueRef value, const T
 
 // size_t has 32 bits on a 32-bit target, and a larger value must not lose bits.
 static LLVMValueRef to_size(CodeGenerator* codegen, LLVMValueRef value, const ASTNode* arg) {
-    LLVMTypeRef size = size_type(codegen);
+    LLVMTypeRef size = extern_decl_size_type(codegen);
     if (LLVMGetIntTypeWidth(size) == 64U) {
         return value;
     }
@@ -223,7 +122,9 @@ static LLVMValueRef variadic_argument(CodeGenerator* codegen, TypeChecker* check
     }
     if (c_abi_is_float(declared)) {
         LLVMTypeRef wide = LLVMDoubleTypeInContext(codegen->context);
-        return can_pass(codegen, declared, arg->pos) ? LLVMBuildFPCast(codegen->builder, value, wide, "cdouble") : NULL;
+        return extern_decl_can_pass(codegen, declared, arg->pos)
+                   ? LLVMBuildFPCast(codegen->builder, value, wide, "cdouble")
+                   : NULL;
     }
     // These keep their kind. Each other value is an int for C.
     const bool keeps_kind = (declared->kind == TYPE_INT64) || (declared->kind == TYPE_UINT64) ||
@@ -254,7 +155,7 @@ static bool lower_arguments(CodeGenerator* codegen, TypeChecker* checker, const 
     for (ASTNode* arg = call->args; arg; arg = arg->next) {
         const unsigned i = args->count;
         if (i < type->data.function.param_count) {
-            const bool is_size = is_size_param(decl, i);
+            const bool is_size = extern_decl_is_size_param(decl, i);
             const Type* param = type->data.function.param_types[i];
             args->values[i] = fixed_argument(codegen, checker, arg, param, is_size);
             args->types[i] = (is_size || (param->kind == TYPE_STRING)) ? NULL : param;
@@ -271,8 +172,8 @@ static bool lower_arguments(CodeGenerator* codegen, TypeChecker* checker, const 
 
 static ValueInfo* emit_call(CodeGenerator* codegen, const Type* type, const CallArguments* args) {
     const ExternDeclNode* decl = (const ExternDeclNode*)type->data.function.extern_decl;
-    LLVMTypeRef llvm_type = function_type(codegen, type);
-    LLVMValueRef function = c_function(codegen, decl, llvm_type);
+    LLVMTypeRef llvm_type = extern_decl_type(codegen, type);
+    LLVMValueRef function = extern_decl_function(codegen, decl, llvm_type);
     if (!function) {
         return NULL;
     }

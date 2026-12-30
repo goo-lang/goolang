@@ -249,6 +249,8 @@ struct CodeGenerator {
     // It is a pointer because the answer comes from the escape pre-pass of
     // escape_prepass.c, which is above the ARC code that asks.
     bool (*object_address_lives_on)(const CodeGenerator* codegen, const char* name);
+    // The functions with //goo:noheap, or NULL. src/codegen/no_heap.c owns it.
+    struct NoHeapFunctions* no_heap;
 
     // Arena-regions early-exit free: arena_loop_depth[i] is
     // codegen->cfctx.loop_depth at the moment arena_stack[i] was pushed. A
@@ -650,8 +652,6 @@ ValueInfo* codegen_emit_lvalue_address(CodeGenerator* codegen, TypeChecker* chec
 // address and no load is emitted. Each other operand is generated as usual.
 ValueInfo* codegen_generate_operand_in_place(CodeGenerator* codegen, TypeChecker* checker,
                                              ASTNode* expr);
-// LLVMBuildStore, but a large zero array or struct becomes a memset.
-void codegen_build_store(CodeGenerator* codegen, LLVMValueRef value, LLVMValueRef ptr);
 #endif
 int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl);
 
@@ -683,22 +683,7 @@ int codegen_setup_select_case(CodeGenerator* codegen, TypeChecker* checker,
 
 // Expression generation
 ValueInfo* codegen_generate_identifier(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
-#if LLVM_AVAILABLE
-// Resolve a bare identifier to its module-level (non-local) function global,
-// if any — an intra-package symbol goo_pkg__<path>__<name> first, then the
-// bare name. Shared by codegen_generate_identifier's value-position fallback
-// (expression_codegen.c, which wraps the result into the universal
-// fat-pointer VALUE) and codegen_resolve_callee's direct-call bypass
-// (call_codegen.c), which need the identical lookup but return it BARE.
-LLVMValueRef codegen_lookup_global_function(CodeGenerator* codegen, TypeChecker* checker,
-                                            const char* name);
-#endif
 ValueInfo* codegen_generate_literal(CodeGenerator* codegen, const TypeChecker* checker, ASTNode* expr);
-// Build a *constant* goo_string { i8* data, i64 len } value from `len` raw bytes
-// (embedded NULs preserved). Builder-free, so it is valid at global scope — used
-// by both string-literal codegen and folded const-string tables. The bytes are
-// copied into a private unnamed_addr global constant array.
-LLVMValueRef codegen_const_string_value(CodeGenerator* codegen, const char* bytes, size_t len);
 ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 ValueInfo* codegen_generate_unary_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
@@ -713,21 +698,6 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
 // required, not optional.
 ValueInfo* codegen_resolve_callee(CodeGenerator* codegen, TypeChecker* checker, ASTNode* callee_expr);
 ValueInfo* codegen_generate_index_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
-// Widen an integer index value to a signed-correct i64 offset (zero-extend for
-// unsigned index types, sign-extend for signed). Prevents a narrow unsigned
-// index (e.g. uint8 255) from sign-extending to -1 in an element GEP. Used by
-// both the index read path and the index-assignment lvalue path.
-LLVMValueRef codegen_widen_index(CodeGenerator* codegen, ValueInfo* idx);
-// Emit a goo_bounds_check(index, length, file, line) call. The runtime fn
-// panics if index >= length (negative indices SExt to a huge size_t and so
-// also fail), aborting before any out-of-range read/write. The bounds test is
-// inside the runtime fn, so no IR branching is emitted here. Internally
-// re-widens `index` via codegen_widen_index-equivalent logic, so passing an
-// already-i64 value is a safe no-op pass-through. Shared by every codegen
-// site that needs a bounds-checked index (composite_codegen.c's index-read
-// path and expression_codegen.c's slice-write lvalue path).
-void codegen_emit_bounds_check(CodeGenerator* codegen, LLVMValueRef index,
-                               LLVMValueRef length, ASTNode* expr);
 ValueInfo* codegen_generate_slice_index_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 ValueInfo* codegen_generate_struct_lit(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
@@ -758,11 +728,6 @@ ValueInfo* codegen_build_slice_from_elems(CodeGenerator* codegen, TypeChecker* c
 bool codegen_emit_call_args(CodeGenerator* codegen, TypeChecker* checker,
                             const CallExprNode* call, Type* func_type,
                             LLVMValueRef** args_out, size_t* count_out);
-// Makes `arg_val` a value that a slot of type `param_type` can hold: wraps a T
-// for a ?T, and boxes or converts a value for an interface. Other types stay as
-// they are. Gives 0 after an error.
-int codegen_coerce_arg_to_param(CodeGenerator* codegen, TypeChecker* checker,
-                                Type* param_type, ValueInfo* arg_val, Position pos);
 
 // Goo extension expression generation
 ValueInfo* codegen_generate_try_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
@@ -819,8 +784,6 @@ bool codegen_hold_calls_in_list(CodeGenerator* codegen, TypeChecker* checker, AS
 // The same for the operands of `expr`, but not for `expr` itself.
 // codegen_generate_expression calls it for each expression.
 bool codegen_hold_operands(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
-// True when Go runs `expr` in the order of the source, together with the calls.
-bool codegen_runs_in_order(TypeChecker* checker, const ASTNode* expr);
 // Evaluates `expr` now, loads it, and holds the value until codegen_drop_held.
 bool codegen_hold_value(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 // Like codegen_hold_calls, for a value that goes into a place of type `place`, which can
@@ -840,11 +803,6 @@ ValueInfo* codegen_held_value(const CodeGenerator* codegen, const ASTNode* expr)
 void codegen_resolve_held_type(CodeGenerator* codegen, const ASTNode* expr);
 // Drops what was held after `outer`, an earlier value of codegen->held.
 void codegen_drop_held(CodeGenerator* codegen, const struct HeldValue* outer);
-// True for `T(x)` with the name of a type, and false for `pkg.T(x)`.
-bool codegen_call_is_conversion(TypeChecker* checker, const CallExprNode* call);
-// True for a call that formats its arguments, which Go puts in interfaces: print,
-// println, a function of fmt, and a method of testing.T.
-bool codegen_call_boxes_args(const CallExprNode* call);
 
 // The target `m[k]` of a store. It has no address, so it is a map and a key that
 // a call of the runtime takes.
@@ -895,15 +853,6 @@ LLVMValueRef codegen_check_nullable_null(CodeGenerator* codegen, LLVMValueRef nu
 LLVMValueRef codegen_nullable_flag_const(CodeGenerator* codegen, int is_nil);
 LLVMValueRef codegen_nullable_has_value(CodeGenerator* codegen, LLVMValueRef nullable_value);
 
-// Error union helpers
-LLVMValueRef codegen_create_error_union_success(CodeGenerator* codegen, LLVMTypeRef union_type, 
-                                               LLVMValueRef value, Type* value_type);
-LLVMValueRef codegen_create_error_union_error(CodeGenerator* codegen, LLVMTypeRef union_type, 
-                                             LLVMValueRef error_value);
-LLVMValueRef codegen_error_union_is_error(CodeGenerator* codegen, LLVMValueRef error_union);
-LLVMValueRef codegen_error_union_get_value(CodeGenerator* codegen, LLVMValueRef error_union);
-LLVMValueRef codegen_error_union_get_error(CodeGenerator* codegen, LLVMValueRef error_union);
-
 // Channel operation helpers
 LLVMValueRef codegen_generate_channel_send_call(CodeGenerator* codegen, LLVMValueRef channel, LLVMValueRef value);
 LLVMValueRef codegen_generate_channel_recv_call(CodeGenerator* codegen, LLVMValueRef channel);
@@ -916,19 +865,6 @@ ValueInfo* codegen_generate_print_call(CodeGenerator* codegen, TypeChecker* chec
 // when neither is a string (Go's fmt.Print rule). Distinct from the builtin
 // `print` (codegen_generate_print_call) and from Println.
 ValueInfo* codegen_generate_fmt_print_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
-
-// Error return helper - works with LLVM types
-LLVMValueRef codegen_generate_error_return(CodeGenerator* codegen, LLVMValueRef return_value, 
-                                         Type* return_type, Type* function_return_type);
-
-#else
-
-// Stub version for when LLVM is not available
-void* codegen_generate_error_return_stub(CodeGenerator* codegen, void* return_value, 
-                                        Type* return_type, Type* function_return_type);
-
-// Map the function name to the stub
-#define codegen_generate_error_return codegen_generate_error_return_stub
 
 #endif
 

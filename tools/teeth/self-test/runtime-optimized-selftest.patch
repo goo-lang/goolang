@@ -1,0 +1,13 @@
+diff --git a/scripts/runtime_optimized_probe.sh b/scripts/runtime_optimized_probe.sh
+index 70320ca5..c280359b 100755
+--- a/scripts/runtime_optimized_probe.sh
++++ b/scripts/runtime_optimized_probe.sh
+@@ -30,7 +30,7 @@ judge() {
+         echo "$1 has debug data for $count objects, so the check sees too little"
+         return 1
+     fi
+-    slow="$(awk '$2 == 0 { print $1 }' <<<"$objects")"
++    slow="$(awk '$2 < 0 { print $1 }' <<<"$objects")"
+     if [ -n "$slow" ]; then
+         echo "$1 has objects with no optimisation: $(tr '\n' ' ' <<<"$slow")"
+         return 1
