@@ -1961,8 +1961,8 @@ static bool write_typed_dump(Compilation* c) {
     for (size_t fi = 0; fi < c->nfiles; fi++) {
         dump_names[fi] = fi < options->input_file_count ? options->input_files[fi] : kTestMainName;
     }
-    // Same plan codegen would build (codegen.c:378-384), built here so
-    // the dump needs no LLVM and no output file. GOO_ARC_RELEASE=0
+    // Same plan codegen would build (codegen_generate_program), built here so
+    // the dump needs no output file. GOO_ARC_RELEASE=0
     // yields NULL plans, emitted as null -- the kill switch is visible
     // in the dump.
     ReleasePlan** plans = calloc(c->nfiles, sizeof(ReleasePlan*));
@@ -1973,7 +1973,10 @@ static bool write_typed_dump(Compilation* c) {
     const char* arc_off = getenv("GOO_ARC_RELEASE");
     if (!(arc_off && strcmp(arc_off, "0") == 0)) {
         for (size_t fi = 0; fi < c->nfiles; fi++) {
-            plans[fi] = release_plan_analyze(c->asts[fi]);
+            plans[fi] = release_plan_analyze_after(c->asts[fi], c->codegen->param_escape);
+            ParamEscapeResult* escapes =
+                param_escape_analyze_after(c->asts[fi], c->codegen->param_escape);
+            if (escapes) { c->codegen->param_escape = escapes; }
         }
     }
     int dump_rc = program_dump_write(stdout, c->asts, dump_names, c->nfiles, plans, PROGRAM_DUMP_TYPED);

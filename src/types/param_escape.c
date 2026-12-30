@@ -113,6 +113,7 @@ static bool registry_add(Registry* reg, FuncDeclNode* decl) {
     }
     info->return_escapes = false;
     reg->count++;
+    decl->escape_slot = reg->count;
     return true;
 }
 
@@ -157,6 +158,7 @@ static bool collect_functions(Registry* reg, ASTNode* program) {
 // shared context because only this pass has one.
 typedef struct {
     Registry* reg;
+    const ParamEscapeResult* earlier;
     bool*     return_escapes;  // accumulator, single bool, only ever set true
 } ParamOwner;
 
@@ -190,6 +192,38 @@ static bool param_callee_retention(EscapeCtx* ctx, const char* name,
     return true;
 }
 
+// The place of `decl` among `count` summaries, or `count`. The declaration can belong to
+// another file, so the caller must compare the declaration that it finds there.
+static size_t decl_slot(const ASTNode* decl, size_t count) {
+    if (!decl || decl->type != AST_FUNC_DECL) { return count; }
+    const size_t slot = ((const FuncDeclNode*)decl)->escape_slot;
+    return (slot >= 1U && slot <= count) ? slot - 1U : count;
+}
+
+// Drops the receiver, which is parameter 0, from the summary of a method.
+static bool method_arguments(const bool* escapes, size_t param_count, const bool** out_escapes,
+                             size_t* out_count) {
+    if (param_count == 0U) { return false; }
+    *out_escapes = &escapes[1];
+    *out_count = param_count - 1U;
+    return true;
+}
+
+// The current iterate for a method of this file, as in param_callee_retention.
+static bool param_method_retention(const EscapeCtx* ctx, const ASTNode* decl,
+                                   const bool** out_escapes, size_t* out_count,
+                                   bool* out_return_escapes) {
+    const ParamOwner* own = (const ParamOwner*)ctx->owner;
+    const size_t slot = decl_slot(decl, own->reg->count);
+    if (slot < own->reg->count && &own->reg->items[slot].decl->base == decl) {
+        const FuncInfo* f = &own->reg->items[slot];
+        *out_return_escapes = f->return_escapes;
+        return method_arguments(f->escapes, f->param_count, out_escapes, out_count);
+    }
+    return param_escape_method_arguments(own->earlier, decl, out_escapes, out_count,
+                                         out_return_escapes);
+}
+
 static const EscapeHooks PARAM_HOOKS = {
     .bind = param_bind,
     // No expression is a source here: the sources are parameter NAMES, seeded
@@ -197,6 +231,7 @@ static const EscapeHooks PARAM_HOOKS = {
     .expr_source_slot = NULL,
     .on_return = param_on_return,
     .callee_retention = param_callee_retention,
+    .method_retention = param_method_retention,
     // At FUNCTION granularity a defer'd call runs as part of F's own teardown,
     // before the frame is gone, so it is an ordinary call rather than a
     // handover to a possibly-outlasting context. block_escape must answer
@@ -283,7 +318,8 @@ static size_t collect_result_names(const FuncDeclNode* decl, char*** out) {
 // applied). Sinks accumulate monotonically into local_reasons/
 // local_return_escapes across passes; re-firing an already-fired sink is
 // harmless.
-static void analyze_function_body(Registry* reg, FuncInfo* f, EscapeReasons* local_reasons, bool* local_return_escapes) {
+static void analyze_function_body(Registry* reg, const ParamEscapeResult* earlier, FuncInfo* f,
+                                  EscapeReasons* local_reasons, bool* local_return_escapes) {
     LocalEnv env = {0};
     for (size_t i = 0; i < f->param_count; i++) {
         TaintSet seed = escape_taint_new(f->param_count);
@@ -308,6 +344,7 @@ static void analyze_function_body(Registry* reg, FuncInfo* f, EscapeReasons* loc
 
     ParamOwner own = {
         .reg = reg,
+        .earlier = earlier,
         .return_escapes = local_return_escapes,
     };
     EscapeCtx ctx = {
@@ -347,6 +384,10 @@ static void analyze_function_body(Registry* reg, FuncInfo* f, EscapeReasons* loc
 // =============================================================================
 
 ParamEscapeResult* param_escape_analyze(ASTNode* program) {
+    return param_escape_analyze_after(program, NULL);
+}
+
+ParamEscapeResult* param_escape_analyze_after(ASTNode* program, ParamEscapeResult* earlier) {
     Registry reg = {0};
     if (!collect_functions(&reg, program)) {
         registry_free(&reg);
@@ -388,7 +429,7 @@ ParamEscapeResult* param_escape_analyze(ASTNode* program) {
                 for (size_t i = 0; i < f->param_count; i++) local_reasons[i] = ESCAPE_REASON_UNCLASSIFIED;
                 local_return_escapes = true;
             } else {
-                analyze_function_body(&reg, f, local_reasons, &local_return_escapes);
+                analyze_function_body(&reg, earlier, f, local_reasons, &local_return_escapes);
             }
 
             for (size_t i = 0; i < f->param_count; i++) {
@@ -414,6 +455,7 @@ ParamEscapeResult* param_escape_analyze(ASTNode* program) {
         return NULL;
     }
     result->count = reg.count;
+    result->earlier = earlier;
     result->summaries = NULL;
     if (reg.count > 0) {
         result->summaries = calloc(reg.count, sizeof(ParamEscapeSummary));
@@ -455,6 +497,14 @@ ParamEscapeResult* param_escape_analyze(ASTNode* program) {
     return result;
 }
 
+void param_escape_chain_free(ParamEscapeResult* last) {
+    while (last) {
+        ParamEscapeResult* earlier = last->earlier;
+        param_escape_result_free(last);
+        last = earlier;
+    }
+}
+
 void param_escape_result_free(ParamEscapeResult* result) {
     if (!result) return;
     for (size_t i = 0; i < result->count; i++) {
@@ -489,10 +539,9 @@ const ParamEscapeSummary* param_escape_lookup_bare_call(const ParamEscapeResult*
 const ParamEscapeSummary* param_escape_of_decl(const ParamEscapeResult* result,
                                                const ASTNode* decl) {
     if (!result) { return NULL; }
-    for (size_t i = 0; i < result->count; i++) {
-        if (result->summaries[i].decl == decl) { return &result->summaries[i]; }
-    }
-    return NULL;
+    const size_t slot = decl_slot(decl, result->count);
+    const bool found = slot < result->count && result->summaries[slot].decl == decl;
+    return found ? &result->summaries[slot] : NULL;
 }
 
 bool param_escape_param_escapes(const ParamEscapeResult* result, const char* fn, size_t param_idx) {
@@ -506,6 +555,19 @@ bool param_escape_method_keeps_receiver(const ParamEscapeResult* result, const A
     // Parameter 0 is the receiver, and return_escapes covers `return t`.
     const ParamEscapeSummary* s = param_escape_of_decl(result, decl);
     return !s || !s->is_method || s->param_count == 0U || s->escapes[0] || s->return_escapes;
+}
+
+bool param_escape_method_arguments(const ParamEscapeResult* result, const ASTNode* decl,
+                                   const bool** out_escapes, size_t* out_count,
+                                   bool* out_return_escapes) {
+    for (const ParamEscapeResult* r = result; r; r = r->earlier) {
+        const ParamEscapeSummary* s = param_escape_of_decl(r, decl);
+        if (s) {
+            *out_return_escapes = s->return_escapes;
+            return method_arguments(s->escapes, s->param_count, out_escapes, out_count);
+        }
+    }
+    return false;
 }
 
 // Every summary a bare call `fn()` could mean must pass `want_owned`'s test.

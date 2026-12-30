@@ -226,9 +226,7 @@ void codegen_free(CodeGenerator* codegen) {
     if (codegen->local_escape) {
         local_escape_result_free(codegen->local_escape);
     }
-    if (codegen->param_escape) {
-        param_escape_result_free(codegen->param_escape);
-    }
+    param_escape_chain_free(codegen->param_escape);
 #else
     free(codegen->error_message);
     free(codegen->current_file);

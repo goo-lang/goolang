@@ -232,6 +232,14 @@ static void record_go_call(EscapeCtx* ctx, const ASTNode* call, const TaintSet* 
     }
 }
 
+static bool local_method_retention(const EscapeCtx* ctx, const ASTNode* decl,
+                                   const bool** out_escapes, size_t* out_count,
+                                   bool* out_return_escapes) {
+    const LocalOwner* own = (const LocalOwner*)ctx->owner;
+    return param_escape_method_arguments(own->summaries, decl, out_escapes, out_count,
+                                         out_return_escapes);
+}
+
 static bool local_method_drops_receiver(const EscapeCtx* ctx, const ASTNode* decl) {
     const LocalOwner* own = (const LocalOwner*)ctx->owner;
     return !param_escape_method_keeps_receiver(own->summaries, decl);
@@ -247,6 +255,7 @@ static const EscapeHooks LOCAL_HOOKS = {
     .expr_source_slot = NULL,
     .on_return = NULL,
     .callee_retention = local_callee_retention,
+    .method_retention = local_method_retention,
     .method_drops_receiver = local_method_drops_receiver,
     // TRUE, and that is CONSERVATIVE RATHER THAN CORRECT — see
     // EscapeHooks.defer_is_like_go. This pass's boundary is the FUNCTION, so

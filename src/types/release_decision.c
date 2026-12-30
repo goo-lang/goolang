@@ -2302,11 +2302,15 @@ static const char* func_decl_name(ASTNode* decl) {
 }
 
 ReleasePlan* release_plan_analyze(ASTNode* program) {
+    return release_plan_analyze_after(program, NULL);
+}
+
+ReleasePlan* release_plan_analyze_after(ASTNode* program, ParamEscapeResult* earlier) {
     ReleasePlan* plan = calloc(1, sizeof(ReleasePlan));
     if (!plan) return NULL;
     if (!program || program->type != AST_PROGRAM) return plan;
 
-    ParamEscapeResult* pe = param_escape_analyze(program);
+    ParamEscapeResult* pe = param_escape_analyze_after(program, earlier);
     LocalEscapeResult* le = local_escape_analyze(program, pe);
     if (!le) { param_escape_result_free(pe); return plan; }
     // Condition 2 reads returns_fresh, and only this pass fills it.

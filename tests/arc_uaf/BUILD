@@ -22,10 +22,16 @@ _STEMS = sorted([s[:-len(".goo")] for s in glob(["*.goo"])])
     if not _STEMS
 ]
 
+# The package that a fixture imports from a directory next to it.
+_PKG_FILES = {
+    "method_argument_read": glob(["methodargs/*"]),
+}
+
 [goo_fixture_build(
     name = "uaf_" + stem,
     src = stem + ".goo",
     compile_env = {"GOO_ARC_DEBUG": "1"},
+    inputs = _PKG_FILES.get(stem, []),
     tags = ["manual"],
 ) for stem in _STEMS]
 
