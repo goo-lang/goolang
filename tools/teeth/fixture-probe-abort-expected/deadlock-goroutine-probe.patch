@@ -1,17 +1,17 @@
 diff --git a/src/codegen/function_codegen.c b/src/codegen/function_codegen.c
-index 318ac48c..7b875483 100644
+index 295befdd..859f59a8 100644
 --- a/src/codegen/function_codegen.c
 +++ b/src/codegen/function_codegen.c
-@@ -2009,6 +2009,12 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
-         //
-         // Run any registered defers (LIFO) on the fall-off-the-end exit path.
-         codegen_emit_deferred_calls(codegen);
-+        if (!func_decl->receiver && strcmp(func_decl->name, "main") == 0) {
-+            LLVMTypeRef wait_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context), NULL, 0, 0);
-+            LLVMValueRef wait_fn = LLVMGetNamedFunction(codegen->module, "goo_scheduler_wait");
-+            if (!wait_fn) wait_fn = LLVMAddFunction(codegen->module, "goo_scheduler_wait", wait_ty);
-+            LLVMBuildCall2(codegen->builder, wait_ty, wait_fn, NULL, 0, "");
-+        }
-         return_at_end_of_body(codegen, llvm_return_type, return_type);
-     }
-     
+@@ -2381,6 +2381,12 @@ static void end_function_body(CodeGenerator* codegen, const FunctionEmission* em
+     //
+     // Run any registered defers (LIFO) on the fall-off-the-end exit path.
+     codegen_emit_deferred_calls(codegen);
++    if (!emission->decl->receiver && strcmp(emission->decl->name, "main") == 0) {
++        LLVMTypeRef wait_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context), NULL, 0, 0);
++        LLVMValueRef wait_fn = LLVMGetNamedFunction(codegen->module, "goo_scheduler_wait");
++        if (!wait_fn) wait_fn = LLVMAddFunction(codegen->module, "goo_scheduler_wait", wait_ty);
++        LLVMBuildCall2(codegen->builder, wait_ty, wait_fn, NULL, 0, "");
++    }
+     return_at_end_of_body(codegen, emission->llvm_return_type, emission->return_type);
+ }
+ 

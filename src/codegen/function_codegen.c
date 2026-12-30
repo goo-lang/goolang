@@ -1064,7 +1064,7 @@ void codegen_setup_defer_frame(CodeGenerator* codegen, FunctionInfo* func_info,
 // var-decl/param whose VarDeclNode->is_captured is set — a nested func
 // literal reads or writes it, so its slot must outlive this frame; see
 // codegen_alloc_local's callers in codegen_generate_var_decl/
-// codegen_generate_function_decl/codegen_generate_func_lit). Else a stack
+// store_parameter/bind_named_result/codegen_generate_func_lit). Else a stack
 // entry alloca. Under opaque pointers both return `ptr`, so all downstream
 // loads/stores (which carry explicit types via ValueInfo->goo_type, never
 // LLVMGetAllocatedType) are unchanged — this is the design's core
@@ -1370,7 +1370,7 @@ static void return_at_end_of_body(CodeGenerator* codegen, LLVMTypeRef llvm_type,
 // Closures Task 2 (capture): a captured variable's storage was ALREADY
 // promoted to the heap at its declaration/param-binding site (codegen_alloc_
 // local_promoted, keyed off VarDeclNode->is_captured — see
-// codegen_generate_var_decl / codegen_generate_function_decl), so its
+// codegen_generate_var_decl / store_parameter / bind_named_result), so its
 // value-table entry is a `ptr` with is_lvalue=1 — IDENTICAL in shape to an
 // ordinary alloca'd local (the design's "uniformity trick": no load/store
 // path anywhere in this codebase special-cases LLVMIsAAllocaInst or calls
@@ -1697,9 +1697,9 @@ ValueInfo* codegen_generate_func_lit(CodeGenerator* codegen, TypeChecker* checke
 // `main`, independent of what Goo's `func main()` source declares (always
 // zero params). Two extra LLVM-level params are appended past the Goo
 // surface's own param_count to receive them; they are never bound as Goo
-// locals — the body's parameter-binding loop below walks func_decl->params,
+// locals — store_parameters walks the parameters of the declaration,
 // which is empty for main, so it never touches these two. is_entry_main's
-// prologue (codegen_generate_function_decl) reads them straight off the
+// prologue (call_os_args_init) reads them straight off the
 // LLVM function via LLVMGetParam and passes them to goo_os_args_init.
 // A single helper keeps the predeclare pass and the real definition
 // (which must agree byte-for-byte or LLVMGetNamedFunction's reuse below
@@ -1723,8 +1723,8 @@ static LLVMTypeRef* codegen_append_entry_main_params(CodeGenerator* codegen,
 // callee up with LLVMGetNamedFunction (see expression_codegen.c), so the
 // prototype merely needs to exist. This mirrors the type checker's
 // hoist_function_signatures. The symbol-name mangling and the LLVM function-type
-// construction deliberately parallel codegen_generate_function_decl below (which
-// now find-or-creates the same prototype, then fills in the body); keeping them
+// construction deliberately parallel name_function and declare_function (which
+// now find-or-create the same prototype, before the body is filled in); keeping them
 // in step is what makes the two passes agree on name and signature.
 //
 // An error-union function IS predeclared: its return type lowers to a literal
@@ -1876,214 +1876,243 @@ int codegen_predeclare_functions(CodeGenerator* codegen, TypeChecker* checker, A
     return 1;
 }
 
-int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl) {
-#if !LLVM_AVAILABLE
-    codegen_error(codegen, decl->pos, "LLVM support not available");
-    return 0;
-#else
-    if (!codegen || !checker || !decl || decl->type != AST_FUNC_DECL) return 0;
-    
-    FuncDeclNode* func_decl = (FuncDeclNode*)decl;
+#if LLVM_AVAILABLE
+// What the generation of one function or method holds. It owns `mangled`,
+// `pkg_mangled`, `param_types` and `func_info`: function_emission_release frees
+// them on each path.
+typedef struct {
+    FuncDeclNode* decl;
+    const char* emit_name;    // the name in the checker: the bare name or `T__m`
+    const char* symbol_name;  // the name in the LLVM module
+    char* mangled;            // `T__m` of a method
+    char* pkg_mangled;        // `goo_pkg__<path>__...`
+    Type* return_type;
+    LLVMTypeRef llvm_return_type;
+    bool is_entry_main;
+    const Type* signature;  // the function type of the checker, or NULL
+    LLVMTypeRef* param_types;
+    int param_count;
+    LLVMValueRef function;
+    FunctionInfo* func_info;
+} FunctionEmission;
 
-    // A method is emitted as an ordinary function under its mangled name
-    // "T__m" (matching the type checker's registration). The receiver is
-    // params[0] (spliced by the parser), so the param-binding loop below
-    // handles it with no special-casing. `emit_name` is the LLVM/symbol
-    // name; func_decl->name stays the bare method name for diagnostics.
-    char* mangled = NULL;
-    const char* emit_name = func_decl->name;
+static void function_emission_release(FunctionEmission* emission) {
+    free(emission->mangled);
+    free(emission->pkg_mangled);
+    free(emission->param_types);
+    function_info_free(emission->func_info);
+}
+
+// A method is emitted as an ordinary function under its mangled name "T__m"
+// (matching the type checker's registration). The receiver is params[0]
+// (spliced by the parser), so the parameter binding handles it with no
+// special-casing. `emit_name` is the LLVM/symbol name; func_decl->name stays the
+// bare method name for diagnostics.
+//
+// stdlib Phase 0 (Task 4): a non-main package's top-level functions (plain
+// AND methods) are emitted under a mangled symbol `goo_pkg__<path>__<base>`
+// so they never collide with main's names in the shared module. For the main
+// package (checker->current_package == NULL), see codegen_symbol_name. `emit_name`
+// (the bare function name, or the method-mangled `T__m`) stays the type-checker
+// lookup key; only the LLVM SYMBOL name is package-prefixed. Using emit_name
+// as the base means methods are prefixed too (fixes the earlier gap where a
+// package method emitted under the bare `T__m` and collided with main).
+static void name_function(const CodeGenerator* codegen, TypeChecker* checker, FunctionEmission* emission) {
+    FuncDeclNode* func_decl = emission->decl;
+    emission->emit_name = func_decl->name;
     if (func_decl->receiver) {
         VarDeclNode* recv = (VarDeclNode*)func_decl->receiver;
         Type* recv_type = recv->type ? type_from_ast(checker, recv->type) : NULL;
         const char* tn = type_receiver_name(recv_type);
         if (tn) {
-            mangled = type_method_mangled_name(tn, func_decl->name);
-            if (mangled) emit_name = mangled;
+            emission->mangled = type_method_mangled_name(tn, func_decl->name);
+            if (emission->mangled) { emission->emit_name = emission->mangled; }
         }
     }
 
-    // stdlib Phase 0 (Task 4): a non-main package's top-level functions (plain
-    // AND methods) are emitted under a mangled symbol `goo_pkg__<path>__<base>`
-    // so they never collide with main's names in the shared module. For the main
-    // package (checker->current_package == NULL), see codegen_symbol_name. `emit_name` (the bare
-    // function name, or the method-mangled `T__m`) stays the type-checker lookup
-    // key below; only the LLVM SYMBOL name is package-prefixed. Using emit_name
-    // as the base means methods are prefixed too (fixes the earlier gap where a
-    // package method emitted under the bare `T__m` and collided with main).
-    const char* symbol_name = emit_name;
-    char* pkg_mangled = function_symbol_name(codegen, checker, func_decl, emit_name);
-    if (pkg_mangled) symbol_name = pkg_mangled;
+    emission->symbol_name = emission->emit_name;
+    emission->pkg_mangled = function_symbol_name(codegen, checker, func_decl, emission->emit_name);
+    if (emission->pkg_mangled) { emission->symbol_name = emission->pkg_mangled; }
     // Function-generics Task 9: a monomorphized instance overrides whatever
     // symbol name was just computed with its mangled instance name (e.g.
     // `Id__int64`) — installed by codegen_generate_function_instance
     // (monomorphize.c) around this exact call, for the duration of stamping
     // one concrete instantiation of a generic template. Checked last so it
     // always wins over both the bare and package-mangled names. `emit_name`
-    // itself is untouched, so the type-checker lookup just below (which must
+    // itself is untouched, so the type-checker lookup of the signature (which must
     // still find the TEMPLATE's Variable, carrying its TYPE_PARAM-bearing
     // signature) keys on the ordinary bare/method name as usual.
-    if (codegen->symbol_override) symbol_name = codegen->symbol_override;
+    if (codegen->symbol_override) { emission->symbol_name = codegen->symbol_override; }
+}
 
-    // Get function type from AST
-    Type* return_type = NULL;
+static bool lower_return_type(CodeGenerator* codegen, TypeChecker* checker, FunctionEmission* emission) {
+    FuncDeclNode* func_decl = emission->decl;
     if (func_decl->return_type) {
-        return_type = type_from_ast(checker, func_decl->return_type);
+        emission->return_type = type_from_ast(checker, func_decl->return_type);
     } else {
-        return_type = type_checker_get_builtin(checker, TYPE_VOID);
+        emission->return_type = type_checker_get_builtin(checker, TYPE_VOID);
     }
-    
-    if (!return_type) {
-        codegen_error(codegen, decl->pos, "Failed to determine function return type");
-        return 0;
+    if (!emission->return_type) {
+        codegen_error(codegen, func_decl->base.pos, "Failed to determine function return type");
+        return false;
     }
-    
-    // Generate LLVM return type
-    LLVMTypeRef llvm_return_type = codegen_type_to_llvm(codegen, return_type);
-    if (!llvm_return_type) {
-        codegen_error(codegen, decl->pos, "Failed to generate LLVM return type");
-        return 0;
+
+    emission->llvm_return_type = codegen_type_to_llvm(codegen, emission->return_type);
+    if (!emission->llvm_return_type) {
+        codegen_error(codegen, func_decl->base.pos, "Failed to generate LLVM return type");
+        return false;
     }
 
     // The Goo `main` is the C program entry point: lower a void main to
     // `i32 @main` so it returns 0 on normal completion. Otherwise main emitted
     // `ret void`, leaving the process exit code as a garbage register value.
-    int is_entry_main = (!func_decl->receiver &&
-                         strcmp(func_decl->name, "main") == 0 &&
-                         return_type->kind == TYPE_VOID);
-    if (is_entry_main) {
-        llvm_return_type = LLVMInt32TypeInContext(codegen->context);
+    emission->is_entry_main = (!func_decl->receiver &&
+                               strcmp(func_decl->name, "main") == 0 &&
+                               emission->return_type->kind == TYPE_VOID);
+    if (emission->is_entry_main) {
+        emission->llvm_return_type = LLVMInt32TypeInContext(codegen->context);
     }
-    
-    // Get function type info from type checker
-    Variable* func_var = type_checker_lookup_variable(checker, emit_name);
-    Type* func_type_info = NULL;
+    return true;
+}
+
+// The LLVM types of the parameters, from the signature that the type checker
+// registered. The entry `main` gets argc and argv in addition.
+static bool lower_param_types(CodeGenerator* codegen, TypeChecker* checker, FunctionEmission* emission) {
+    Variable* func_var = type_checker_lookup_variable(checker, emission->emit_name);
     if (func_var && func_var->type->kind == TYPE_FUNCTION) {
-        func_type_info = func_var->type;
+        emission->signature = func_var->type;
     }
-    
-    // Handle function parameters
-    LLVMTypeRef* param_types = NULL;
-    int param_count = 0;
-    
-    if (func_type_info && func_type_info->data.function.param_count > 0) {
-        param_count = func_type_info->data.function.param_count;
-        param_types = malloc(sizeof(LLVMTypeRef) * param_count);
-        
-        for (int i = 0; i < param_count; i++) {
-            param_types[i] = codegen_type_to_llvm(codegen, func_type_info->data.function.param_types[i]);
-            if (!param_types[i]) {
-                codegen_error(codegen, decl->pos, "Failed to generate LLVM type for parameter %d", i);
-                free(param_types);
-                return 0;
+    const Type* signature = emission->signature;
+
+    if (signature && signature->data.function.param_count > 0) {
+        emission->param_count = signature->data.function.param_count;
+        emission->param_types = malloc(sizeof(LLVMTypeRef) * emission->param_count);
+
+        for (int i = 0; i < emission->param_count; i++) {
+            emission->param_types[i] = codegen_type_to_llvm(codegen, signature->data.function.param_types[i]);
+            if (!emission->param_types[i]) {
+                codegen_error(codegen, emission->decl->base.pos,
+                              "Failed to generate LLVM type for parameter %d", i);
+                return false;
             }
         }
     }
 
-    if (is_entry_main) {
-        param_types = codegen_append_entry_main_params(codegen, param_types, &param_count);
+    if (emission->is_entry_main) {
+        emission->param_types =
+            codegen_append_entry_main_params(codegen, emission->param_types, &emission->param_count);
     }
+    return true;
+}
 
-    LLVMTypeRef function_type = LLVMFunctionType(llvm_return_type, param_types, param_count, 0);
+// The exports and imports of a WebAssembly target come from the name of the function.
+static void add_wasm_linkage(CodeGenerator* codegen, const char* name, LLVMValueRef function) {
+    // TODO: attach a "noreturn" enum attribute to a void function only when
+    // control-flow analysis shows that it never returns.
+    // For now, export main function and any function starting with "export_"
+    if (strcmp(name, "main") == 0) {
+        codegen_add_wasm_export(codegen, function, "main");
+    } else if (strncmp(name, "export_", 7) == 0) {
+        // Export with the name without the prefix
+        codegen_add_wasm_export(codegen, function, name + 7);
+    } else if (strncmp(name, "import_", 7) == 0) {
+        // Import function - mark as external
+        LLVMSetLinkage(function, LLVMExternalLinkage);
+        // TODO: Add proper import module/name parsing
+        codegen_add_wasm_import(codegen, function, "env", name + 7);
+    }
+}
 
-    // Create the function (mangled symbol for non-main packages; bare for main),
-    // or reuse the prototype the forward-reference pre-pass
-    // (codegen_predeclare_function) already declared — creating a second
-    // LLVMAddFunction under the same name would make LLVM rename it and break
-    // call resolution.
-    LLVMValueRef function = LLVMGetNamedFunction(codegen->module, symbol_name);
+// Creates the LLVM function (mangled symbol for non-main packages; bare for
+// main), or reuses the prototype that the forward-reference pre-pass
+// (codegen_predeclare_function) declared — a second LLVMAddFunction under the
+// same name would make LLVM rename it and break call resolution.
+static bool declare_function(CodeGenerator* codegen, const TypeChecker* checker, FunctionEmission* emission) {
+    const FuncDeclNode* func_decl = emission->decl;
+    LLVMTypeRef function_type = LLVMFunctionType(emission->llvm_return_type, emission->param_types,
+                                                 emission->param_count, 0);
+
+    LLVMValueRef function = LLVMGetNamedFunction(codegen->module, emission->symbol_name);
     if (codegen_takes_extern_symbol(codegen, function, func_decl->base.pos)) {
-        if (param_types) {
-            free(param_types);
-        }
-        free(mangled);
-        free(pkg_mangled);
-        return 0;
+        return false;
     }
     if (!function) {
-        function = LLVMAddFunction(codegen->module, symbol_name, function_type);
+        function = LLVMAddFunction(codegen->module, emission->symbol_name, function_type);
     }
     // Set here as well as in the predeclare pass: a function the pre-pass did
     // not reach is created for the first time right above, and one it DID
     // reach is re-set to the same value, which is harmless.
-    codegen_set_package_linkage(checker, function, pkg_mangled, symbol_name);
-
-    // Handle WebAssembly exports/imports based on function attributes
+    codegen_set_package_linkage(checker, function, emission->pkg_mangled, emission->symbol_name);
     if (codegen_is_wasm_target(codegen)) {
-        // Check for export/import annotations in function name or comments
-        // For now, export main function and any function starting with "export_"
-        if (strcmp(func_decl->name, "main") == 0) {
-            codegen_add_wasm_export(codegen, function, "main");
-        } else if (strncmp(func_decl->name, "export_", 7) == 0) {
-            // Export with the name without the prefix
-            codegen_add_wasm_export(codegen, function, func_decl->name + 7);
-        } else if (strncmp(func_decl->name, "import_", 7) == 0) {
-            // Import function - mark as external
-            LLVMSetLinkage(function, LLVMExternalLinkage);
-            // TODO: Add proper import module/name parsing
-            codegen_add_wasm_import(codegen, function, "env", func_decl->name + 7);
-        }
-        
-        // Add WebAssembly-specific function attributes
-        if (return_type && return_type->kind == TYPE_VOID) {
-            // Add no-return attribute for void functions if they don't return
-            // TODO: attach a "noreturn" enum attribute only when control-flow
-            // analysis shows the function never returns.
-        }
+        add_wasm_linkage(codegen, func_decl->name, function);
     }
-    
+    emission->function = function;
+    return true;
+}
+
+static bool create_function_info(CodeGenerator* codegen, const TypeChecker* checker, FunctionEmission* emission) {
+    const FuncDeclNode* func_decl = emission->decl;
     // The release plan finds a plain function of package main by its name in the source.
     const bool is_planned = !checker->current_package && !func_decl->receiver && !codegen->symbol_override;
-    FunctionInfo* func_info = function_info_new(is_planned ? emit_name : symbol_name, function, return_type);
-    free(mangled);     // emit_name was copied by LLVMAddFunction / function_info_new
-    free(pkg_mangled); // symbol_name likewise copied; safe to free the mangled buffer
-    if (!func_info) {
-        codegen_error(codegen, decl->pos, "Failed to create function info");
-        if (param_types) free(param_types);
-        return 0;
+    emission->func_info = function_info_new(is_planned ? emission->emit_name : emission->symbol_name,
+                                            emission->function, emission->return_type);
+    if (!emission->func_info) {
+        codegen_error(codegen, func_decl->base.pos, "Failed to create function info");
+        return false;
     }
-    
-    func_info->is_planned = is_planned;
+    emission->func_info->is_planned = is_planned;
+    return true;
+}
 
-    // Create entry basic block
-    func_info->entry_block = LLVMAppendBasicBlockInContext(codegen->context, function, "entry");
-    
+// os.Args (Task 4): stash the OS-provided argc/argv — read straight off
+// main's two synthetic LLVM params (codegen_append_entry_main_params;
+// never Goo locals) — before ANY user or global-init code runs,
+// so os.Args is available even from a global initializer. This is
+// the first instruction in main's body; global-init (next) runs after it.
+static void call_os_args_init(CodeGenerator* codegen, const FunctionEmission* emission) {
+    LLVMValueRef args_init_fn = LLVMGetNamedFunction(codegen->module, "goo_os_args_init");
+    if (!args_init_fn) { return; }
+    LLVMValueRef argc_param = LLVMGetParam(emission->function, (unsigned)(emission->param_count - 2));
+    LLVMValueRef argv_param = LLVMGetParam(emission->function, (unsigned)(emission->param_count - 1));
+    LLVMValueRef init_args[] = { argc_param, argv_param };
+    LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(args_init_fn),
+                   args_init_fn, init_args, 2, "");
+}
+
+// Task 2 / var-init cluster: evaluate deferred (non-constant) global
+// initializers before any user code runs — must run ahead of the escape
+// pre-pass (which emits no IR, so ordering against it doesn't
+// matter) and everything else user-authored. The symbol only exists if
+// a package-level var initializer was deferred (codegen_defer_global_init
+// creates the prototype at the first one, and every const and var
+// declaration is generated before this body) — main's
+// own prologue never creates it, only looks it up, so a program with no
+// such initializer emits no call and no goo.global_init at all. (goo_init
+// in runtime_functions.def is a separate, still-unrelated symbol: it is
+// declared but never called from codegen.)
+static void call_global_init(CodeGenerator* codegen) {
+    LLVMValueRef global_init_fn = LLVMGetNamedFunction(codegen->module, "goo.global_init");
+    if (!global_init_fn) { return; }
+    LLVMTypeRef void_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context), NULL, 0, 0);
+    LLVMBuildCall2(codegen->builder, void_ty, global_init_fn, NULL, 0, "");
+}
+
+// Creates the entry block, enters the function and generates all that must come
+// before the first statement of the body.
+static void open_function(CodeGenerator* codegen, TypeChecker* checker, const FunctionEmission* emission) {
+    FuncDeclNode* func_decl = emission->decl;
+    FunctionInfo* func_info = emission->func_info;
+    func_info->entry_block = LLVMAppendBasicBlockInContext(codegen->context, emission->function, "entry");
+
     // Enter function scope
     codegen_enter_function(codegen, func_info);
     codegen_set_insert_point(codegen, func_info->entry_block);
 
-    // os.Args (Task 4): stash the OS-provided argc/argv — read straight off
-    // main's two synthetic LLVM params (codegen_append_entry_main_params
-    // above; never Goo locals) — before ANY user or global-init code runs,
-    // so os.Args is available even from a global initializer. This is now
-    // the first instruction in main's body; global-init (next) runs after it.
-    if (is_entry_main && !codegen->emit_qir) {
-        LLVMValueRef args_init_fn = LLVMGetNamedFunction(codegen->module, "goo_os_args_init");
-        if (args_init_fn) {
-            LLVMValueRef argc_param = LLVMGetParam(function, (unsigned)(param_count - 2));
-            LLVMValueRef argv_param = LLVMGetParam(function, (unsigned)(param_count - 1));
-            LLVMValueRef init_args[] = { argc_param, argv_param };
-            LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(args_init_fn),
-                           args_init_fn, init_args, 2, "");
+    if (emission->is_entry_main) {
+        if (!codegen->emit_qir) {
+            call_os_args_init(codegen, emission);
         }
-    }
-
-    // Task 2 / var-init cluster: evaluate deferred (non-constant) global
-    // initializers before any user code runs — must run ahead of the escape
-    // pre-pass below (which emits no IR, so ordering against it doesn't
-    // matter) and everything else user-authored. The symbol only exists if
-    // a package-level var initializer was deferred (codegen_defer_global_init
-    // creates the prototype at the first one, and every const and var
-    // declaration is generated before this body) — main's
-    // own prologue never creates it, only looks it up, so a program with no
-    // such initializer emits no call and no goo.global_init at all. (goo_init
-    // in runtime_functions.def is a separate, still-unrelated symbol: it is
-    // declared but never called from codegen.)
-    if (is_entry_main) {
-        LLVMValueRef global_init_fn = LLVMGetNamedFunction(codegen->module, "goo.global_init");
-        if (global_init_fn) {
-            LLVMTypeRef void_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context), NULL, 0, 0);
-            LLVMBuildCall2(codegen->builder, void_ty, global_init_fn, NULL, 0, "");
-        }
+        call_global_init(codegen);
     }
 
     // P3.4: decide (and, if needed, set up) this function's static/stack
@@ -2096,255 +2125,303 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
 
     // M8b/C1: compute which locals' addresses may outlive this frame.
     escape_prepass_compute(codegen, checker, func_decl->body, func_decl);
+}
 
-    // Mirror the type-checker scope so re-invocations of type_check_*
-    // from inside codegen (e.g. type_check_binary_expr at
-    // expression_codegen.c:208) can resolve `a` and `b` inside the
-    // function body. Without this the type-checker scope is whatever
-    // was last left around (usually global) and any identifier lookup
-    // from codegen fails. Mirror only the params; the body's nested
-    // blocks will push their own scopes the same way the type-check
-    // pass did.
+// Comptime value params Task 3: this instance's concrete value for a `comptime`
+// parameter — see codegen_generate_comptime_function_instance's doc comment
+// (monomorphize.c). Binds the SAME field set type_check_function_decl's template
+// pass binds to a placeholder (type_checker.c); this mirror Variable's binding is
+// what goo_fold_const_int_ctx actually resolves during THIS instance's codegen
+// (e.g. codegen_generate_var_decl's array-length re-fold).
+static void bind_comptime_value(Variable* pv, int64_t v) {
+    pv->has_const_int_value = 1;
+    pv->const_int_value = (uint64_t)v;
+    pv->const_int_sign = v < 0 ? GOO_CONST_NEG : GOO_CONST_NONNEG;
+    pv->comptime_value = comptime_value_new(COMPTIME_VALUE_INT);
+    if (pv->comptime_value) { pv->comptime_value->int_value = v; }
+}
+
+// `comptime_idx` is the number of comptime parameters before this one.
+static void mirror_parameter(const CodeGenerator* codegen, TypeChecker* checker, VarDeclNode* pd,
+                             size_t comptime_idx) {
+    Type* pt = pd->type ? type_from_ast(checker, pd->type)
+                        : type_checker_get_builtin(checker, TYPE_INT32);
+    // Task 2: mirror declare_function_signature's []T wrap for a
+    // variadic param so re-invoked type-check calls during codegen
+    // (e.g. `for _, n := range nums`) see the same slice type the
+    // signature and body-binding passes already agree on.
+    if (pd->is_variadic_param && pt) { pt = type_slice(pt); }
+    for (size_t i = 0; pt && i < pd->name_count; i++) {
+        Variable* pv = variable_new(pd->names[i], pt, pd->base.pos);
+        if (!pv) { continue; }
+        pv->is_initialized = 1;
+        // Closures Task 2: backref to the SAME VarDeclNode the
+        // original type-check pass used, so a captured-param
+        // re-resolution here (type_check_identifier) stamps the
+        // real AST node instead of tripping the "unsupported
+        // binding form" rejection against a mirror-only NULL.
+        pv->decl_node = (struct ASTNode*)pd;
+        // Guarded on the index staying in range — always true once a
+        // comptime-param function only ever reaches here via
+        // codegen_generate_comptime_function_instance (codegen.c's
+        // skip-guard keeps it off the ordinary single-emission path);
+        // out-of-range is a silent no-op rather than a crash if that
+        // invariant is ever violated.
+        if (pd->is_comptime_param && comptime_idx < codegen->active_comptime_value_n) {
+            bind_comptime_value(pv, codegen->active_comptime_values[comptime_idx]);
+        }
+        scope_add_variable(checker->current_scope, pv);
+    }
+}
+
+// Mirror the type-checker scope so re-invocations of type_check_*
+// from inside codegen (e.g. type_check_binary_expr at
+// expression_codegen.c:208) can resolve `a` and `b` inside the
+// function body. Without this the type-checker scope is whatever
+// was last left around (usually global) and any identifier lookup
+// from codegen fails. Mirror only the params; the body's nested
+// blocks will push their own scopes the same way the type-check
+// pass did. emit_function pops the scope.
+static void push_mirror_scope(const CodeGenerator* codegen, TypeChecker* checker, const FunctionEmission* emission) {
     scope_push(checker);
     // Closures Task 2: mark this mirror scope as a function boundary too —
     // codegen's own re-invocations of type_check_identifier (e.g. via
-    // type_check_binary_expr, above) must see the SAME boundary shape the
+    // type_check_binary_expr) must see the SAME boundary shape the
     // original type-check pass did, or a captured variable's re-resolution
     // here would spuriously fail to find it / miscount crossings. See
     // type_check_function_decl's identical marking (type_checker.c).
     checker->current_scope->is_function_boundary = 1;
-    if (func_decl->params) {
-        // Comptime value params Task 3: which comptime parameter (0-based,
-        // declaration order) the next is_comptime_param entry below binds —
-        // matches CallExprNode.comptime_value_args' own compact ordering
-        // (ast.h) and codegen->active_comptime_values' indexing (codegen.h),
-        // both set up by codegen_generate_comptime_function_instance
-        // (monomorphize.c) before this function's body is walked.
-        size_t comptime_idx = 0;
-        for (ASTNode* p = func_decl->params; p; p = p->next) {
-            if (p->type != AST_VAR_DECL) { continue; }
-            VarDeclNode* pd = (VarDeclNode*)p;
-            Type* pt = pd->type ? type_from_ast(checker, pd->type)
-                                : type_checker_get_builtin(checker, TYPE_INT32);
-            // Task 2: mirror declare_function_signature's []T wrap for a
-            // variadic param so re-invoked type-check calls during codegen
-            // (e.g. `for _, n := range nums`) see the same slice type the
-            // signature and body-binding passes already agree on.
-            if (pd->is_variadic_param && pt) pt = type_slice(pt);
-            for (size_t i = 0; pt && i < pd->name_count; i++) {
-                Variable* pv = variable_new(pd->names[i], pt, pd->base.pos);
-                if (pv) {
-                    pv->is_initialized = 1;
-                    // Closures Task 2: backref to the SAME VarDeclNode the
-                    // original type-check pass used, so a captured-param
-                    // re-resolution here (type_check_identifier) stamps the
-                    // real AST node instead of tripping the "unsupported
-                    // binding form" rejection against a mirror-only NULL.
-                    pv->decl_node = (struct ASTNode*)pd;
-                    // Comptime value params Task 3: this instance's concrete
-                    // value for a `comptime` parameter — see
-                    // codegen_generate_comptime_function_instance's doc
-                    // comment (monomorphize.c). Binds the SAME field set
-                    // type_check_function_decl's template pass binds to a
-                    // placeholder (type_checker.c); this mirror Variable's
-                    // binding is what goo_fold_const_int_ctx actually
-                    // resolves during THIS instance's codegen (e.g.
-                    // codegen_generate_var_decl's array-length re-fold,
-                    // below). Guarded on the index staying in range — always
-                    // true once a comptime-param function only ever reaches
-                    // here via codegen_generate_comptime_function_instance
-                    // (codegen.c's skip-guard keeps it off the ordinary
-                    // single-emission path); out-of-range is a silent no-op
-                    // rather than a crash if that invariant is ever violated.
-                    if (pd->is_comptime_param &&
-                        comptime_idx < codegen->active_comptime_value_n) {
-                        int64_t v = codegen->active_comptime_values[comptime_idx];
-                        pv->has_const_int_value = 1;
-                        pv->const_int_value = (uint64_t)v;
-                        pv->const_int_sign = v < 0 ? GOO_CONST_NEG : GOO_CONST_NONNEG;
-                        pv->comptime_value = comptime_value_new(COMPTIME_VALUE_INT);
-                        if (pv->comptime_value) pv->comptime_value->int_value = v;
-                    }
-                    scope_add_variable(checker->current_scope, pv);
-                }
-            }
-            if (pd->is_comptime_param) comptime_idx++;
-        }
+    // Comptime value params Task 3: which comptime parameter (0-based,
+    // declaration order) the next is_comptime_param entry binds —
+    // matches CallExprNode.comptime_value_args' own compact ordering
+    // (ast.h) and codegen->active_comptime_values' indexing (codegen.h),
+    // both set up by codegen_generate_comptime_function_instance
+    // (monomorphize.c) before this function's body is walked.
+    size_t comptime_idx = 0;
+    for (ASTNode* p = emission->decl->params; p; p = p->next) {
+        if (p->type != AST_VAR_DECL) { continue; }
+        VarDeclNode* pd = (VarDeclNode*)p;
+        mirror_parameter(codegen, checker, pd, comptime_idx);
+        if (pd->is_comptime_param) { comptime_idx++; }
+    }
+}
+
+// Stores the argument `param_index` in a local slot with the name of `param`.
+// Returns false, and stores nothing, when `param` has no name.
+static bool store_parameter(CodeGenerator* codegen, const FunctionEmission* emission, ASTNode* param,
+                            int param_index, size_t comptime_idx) {
+    const char* param_name = NULL;
+    int param_is_captured = 0;
+    int param_is_comptime = 0;
+    if (param->type == AST_VAR_DECL) {
+        VarDeclNode* pd = (VarDeclNode*)param;
+        if (pd->name_count > 0 && pd->names) { param_name = pd->names[0]; }
+        param_is_captured = pd->is_captured;
+        param_is_comptime = pd->is_comptime_param;
+    } else if (param->type == AST_IDENTIFIER) {
+        // Defensive: keep the old path working for any path that
+        // builds params as bare identifiers.
+        param_name = ((IdentifierNode*)param)->name;
+    }
+    if (!param_name) { return false; }
+    LLVMValueRef param_value = LLVMGetParam(emission->function, param_index);
+
+    // M2-B2 (Task 4b): this monomorphized instance's own
+    // comptime parameter is still an ordinary runtime SSA value
+    // at this point (LLVMGetParam above) — the call-site ABI is
+    // deliberately unchanged (only the SYMBOL is specialized per
+    // value, not the signature; see codegen_generate_function_
+    // instance's doc comment). That means every loop bound /
+    // branch derived from this parameter reads a non-constant
+    // i64 as far as LLVM is concerned, so SCCP/loop-unroll/
+    // vectorize never see a compile-time trip count even though
+    // the *value* is fixed and known for this instance (it is
+    // literally baked into the mangled symbol, e.g. __n2).
+    // Substitute the value STORED into this parameter's own
+    // alloca with that known instance constant — the same
+    // codegen->active_comptime_values[comptime_idx] source that
+    // mirror_parameter uses to constant-fold comptime array
+    // lengths. The incoming SSA argument is
+    // simply never stored, so from the first optimization pass
+    // onward this slot is a store-of-constant that SROA+SCCP
+    // propagate through the whole body at -O1+. Every call site
+    // that resolves to THIS mangled symbol passes exactly this
+    // literal value by construction (a comptime argument is
+    // rejected at type-check unless it folds to a compile-time
+    // constant, and mono_instantiate/comptime_instantiate mangle
+    // a distinct symbol per distinct value — see monomorphize.c)
+    // — so this substitution changes no computed value, only
+    // what LLVM can see at compile time. Does NOT touch the
+    // function's signature, LLVMGetParam count, or any call
+    // site: purely a body-local value substitution.
+    if (param_is_comptime && codegen->active_comptime_value_n > 0 &&
+        comptime_idx < codegen->active_comptime_value_n) {
+        int64_t v = codegen->active_comptime_values[comptime_idx];
+        param_value = LLVMConstInt(emission->param_types[param_index], (uint64_t)v, 1);
     }
 
-    // Generate function parameters as local variables. The parser builds
-    // params as AST_VAR_DECL nodes (see parser.y::func_param creating
-    // VarDeclNode with names[0]/name_count=1), not AST_IDENTIFIER as
-    // this loop previously assumed. The mismatched check meant the loop
-    // body never ran and `a` / `b` in any function body resolved to
-    // "Undefined identifier" — every user function with parameters was
-    // broken end-to-end.
-    if (func_decl->params && param_count > 0) {
-        ASTNode* param = func_decl->params;
-        int param_index = 0;
-        // M2-B2 (Task 4b, comptime specialization fold): which comptime
-        // parameter (0-based, declaration order) this iteration is looking
-        // at — same indexing discipline as the type-checker mirror loop
-        // above (matches CallExprNode.comptime_value_args' compact ordering,
-        // ast.h, and codegen->active_comptime_values' indexing, codegen.h),
-        // incremented once per AST_VAR_DECL param node regardless of
-        // param_name resolution, mirroring that loop's placement exactly.
-        size_t comptime_idx = 0;
+    // Closures Task 2: a captured param's slot must outlive this
+    // call frame (a closure returned/stored may read it after
+    // this function returns) — force the heap-allocated path
+    // regardless of M8b's escape-name promotion.
+    LLVMValueRef param_alloca = codegen_alloc_local_promoted(
+        codegen, emission->param_types[param_index], param_name, param_is_captured);
+    LLVMBuildStore(codegen->builder, param_value, param_alloca);
 
-        while (param && param_index < param_count) {
-            const char* param_name = NULL;
-            int param_is_captured = 0;
-            int param_is_comptime = 0;
-            if (param->type == AST_VAR_DECL) {
-                VarDeclNode* pd = (VarDeclNode*)param;
-                if (pd->name_count > 0 && pd->names) param_name = pd->names[0];
-                param_is_captured = pd->is_captured;
-                param_is_comptime = pd->is_comptime_param;
-            } else if (param->type == AST_IDENTIFIER) {
-                // Defensive: keep the old path working for any path that
-                // builds params as bare identifiers.
-                param_name = ((IdentifierNode*)param)->name;
-            }
-            if (param_name) {
-                LLVMValueRef param_value = LLVMGetParam(function, param_index);
+    ValueInfo* param_info = value_info_new(param_name, param_alloca,
+                                           emission->signature->data.function.param_types[param_index]);
+    param_info->is_lvalue = 1;
+    param_info->is_initialized = 1;
+    vscope_add_param(codegen, param_info);
+    return true;
+}
 
-                // M2-B2 (Task 4b): this monomorphized instance's own
-                // comptime parameter is still an ordinary runtime SSA value
-                // at this point (LLVMGetParam above) — the call-site ABI is
-                // deliberately unchanged (only the SYMBOL is specialized per
-                // value, not the signature; see codegen_generate_function_
-                // instance's doc comment). That means every loop bound /
-                // branch derived from this parameter reads a non-constant
-                // i64 as far as LLVM is concerned, so SCCP/loop-unroll/
-                // vectorize never see a compile-time trip count even though
-                // the *value* is fixed and known for this instance (it is
-                // literally baked into the mangled symbol, e.g. __n2).
-                // Substitute the value STORED into this parameter's own
-                // alloca with that known instance constant — the same
-                // codegen->active_comptime_values[comptime_idx] source the
-                // mirror-scope binding above already uses to constant-fold
-                // comptime array lengths. The incoming SSA argument is
-                // simply never stored, so from the first optimization pass
-                // onward this slot is a store-of-constant that SROA+SCCP
-                // propagate through the whole body at -O1+. Every call site
-                // that resolves to THIS mangled symbol passes exactly this
-                // literal value by construction (a comptime argument is
-                // rejected at type-check unless it folds to a compile-time
-                // constant, and mono_instantiate/comptime_instantiate mangle
-                // a distinct symbol per distinct value — see monomorphize.c)
-                // — so this substitution changes no computed value, only
-                // what LLVM can see at compile time. Does NOT touch the
-                // function's signature, LLVMGetParam count, or any call
-                // site: purely a body-local value substitution.
-                if (param_is_comptime && codegen->active_comptime_value_n > 0 &&
-                    comptime_idx < codegen->active_comptime_value_n) {
-                    int64_t v = codegen->active_comptime_values[comptime_idx];
-                    param_value = LLVMConstInt(param_types[param_index], (uint64_t)v, 1);
-                }
+// Generate function parameters as local variables. The parser builds
+// params as AST_VAR_DECL nodes (see parser.y::func_param creating
+// VarDeclNode with names[0]/name_count=1), not AST_IDENTIFIER as
+// this loop previously assumed. The mismatched check meant the loop
+// body never ran and `a` / `b` in any function body resolved to
+// "Undefined identifier" — every user function with parameters was
+// broken end-to-end.
+static void store_parameters(CodeGenerator* codegen, const FunctionEmission* emission) {
+    int param_index = 0;
+    // M2-B2 (Task 4b, comptime specialization fold): which comptime
+    // parameter (0-based, declaration order) this iteration is looking
+    // at — same indexing discipline as push_mirror_scope (matches
+    // CallExprNode.comptime_value_args' compact ordering, ast.h, and
+    // codegen->active_comptime_values' indexing, codegen.h), incremented
+    // once per AST_VAR_DECL param node regardless of param_name
+    // resolution, mirroring that loop's placement exactly.
+    size_t comptime_idx = 0;
 
-                // Closures Task 2: a captured param's slot must outlive this
-                // call frame (a closure returned/stored may read it after
-                // this function returns) — force the heap-allocated path
-                // regardless of M8b's escape-name promotion.
-                LLVMValueRef param_alloca = codegen_alloc_local_promoted(
-                    codegen, param_types[param_index], param_name, param_is_captured);
-                LLVMBuildStore(codegen->builder, param_value, param_alloca);
-
-                ValueInfo* param_info = value_info_new(param_name, param_alloca,
-                                                      func_type_info->data.function.param_types[param_index]);
-                param_info->is_lvalue = 1;
-                param_info->is_initialized = 1;
-                vscope_add_param(codegen, param_info);
-
-                param_index++;
-            }
-            if (param_is_comptime) comptime_idx++;
-            param = param->next;
+    for (ASTNode* param = emission->decl->params; param && param_index < emission->param_count;
+         param = param->next) {
+        if (store_parameter(codegen, emission, param, param_index, comptime_idx)) {
+            param_index++;
+        }
+        if (param->type == AST_VAR_DECL && ((const VarDeclNode*)param)->is_comptime_param) {
+            comptime_idx++;
         }
     }
-    
-    if (param_types) free(param_types);
+}
 
-    // Named return parameters (P3-5): bind each named result as a
-    // zero-initialized in-scope local (its own alloca), mirror it into the
-    // type-checker scope, and record its name on the FunctionInfo in field
-    // order. Assignments in the body write through these allocas, and every
-    // `return` goes through them (codegen_emit_return). The parser encodes
-    // named results as an inline
-    // StructTypeNode; anonymous tuple results use synthetic `_N` names and
-    // are skipped (they are produced by explicit `return a, b`).
-    ASTNode* const result_list = result_list_fields(func_decl->return_type);
-    if (result_list) {
-        size_t cap = 0;
-        for (ASTNode* f = result_list; f; f = f->next)
-            if (f->type == AST_VAR_DECL) cap++;
-        NamedResult* results = xcalloc(cap ? cap : 1U, sizeof(*results));
-        size_t nnamed = 0;
-        for (ASTNode* f = result_list; f; f = f->next) {
-            if (f->type != AST_VAR_DECL) { continue; }
-            VarDeclNode* fd = (VarDeclNode*)f;
-            if (fd->name_count == 0 || !fd->names) continue;
-            if (is_synthetic_result_name(fd->names[0])) continue;
-            const char* rname = fd->names[0];
-            Type* ft = fd->type ? type_from_ast(checker, fd->type) : NULL;
-            if (!ft) continue;
-            LLVMTypeRef llvm_ft = codegen_type_to_llvm(codegen, ft);
-            if (!llvm_ft) continue;
-            // Closures Task 2: a captured named-return can be read/written
-            // from a closure that outlives this call (e.g. a deferred or
-            // returned literal touching it) — force heap promotion the same
-            // as any other captured local/param.
-            LLVMValueRef slot = codegen_alloc_local_promoted(codegen, llvm_ft, rname, fd->is_captured);
-            LLVMBuildStore(codegen->builder, LLVMConstNull(llvm_ft), slot);
-            ValueInfo* vi = value_info_new(rname, slot, ft);
-            vi->is_lvalue = 1;
-            vi->is_initialized = 1;
-            vscope_add_param(codegen, vi);
-            // Mirror into the type-checker scope so re-checks from codegen
-            // (e.g. binary-expr type resolution) can resolve the name.
-            Variable* rv = variable_new(rname, ft, fd->base.pos);
-            if (rv) {
-                rv->is_initialized = 1;
-                rv->decl_node = (struct ASTNode*)fd;  // Closures Task 2 (see param mirror above)
-                scope_add_variable(checker->current_scope, rv);
-            }
-            results[nnamed++] = (NamedResult){ .name = xstrdup(rname), .slot = slot, .type = llvm_ft };
-        }
-        func_info->named_results = results;
-        func_info->named_result_count = nnamed;
+// Binds one named result as a zero-initialized in-scope local. Returns false
+// for a field that gives no local.
+static bool bind_named_result(CodeGenerator* codegen, TypeChecker* checker, VarDeclNode* fd,
+                              NamedResult* bound) {
+    if (fd->name_count == 0 || !fd->names) { return false; }
+    if (is_synthetic_result_name(fd->names[0])) { return false; }
+    const char* rname = fd->names[0];
+    Type* ft = fd->type ? type_from_ast(checker, fd->type) : NULL;
+    if (!ft) { return false; }
+    LLVMTypeRef llvm_ft = codegen_type_to_llvm(codegen, ft);
+    if (!llvm_ft) { return false; }
+    // Closures Task 2: a captured named-return can be read/written
+    // from a closure that outlives this call (e.g. a deferred or
+    // returned literal touching it) — force heap promotion the same
+    // as any other captured local/param.
+    LLVMValueRef slot = codegen_alloc_local_promoted(codegen, llvm_ft, rname, fd->is_captured);
+    LLVMBuildStore(codegen->builder, LLVMConstNull(llvm_ft), slot);
+    ValueInfo* vi = value_info_new(rname, slot, ft);
+    vi->is_lvalue = 1;
+    vi->is_initialized = 1;
+    vscope_add_param(codegen, vi);
+    // Mirror into the type-checker scope so re-checks from codegen
+    // (e.g. binary-expr type resolution) can resolve the name.
+    Variable* rv = variable_new(rname, ft, fd->base.pos);
+    if (rv) {
+        rv->is_initialized = 1;
+        rv->decl_node = (struct ASTNode*)fd;  // Closures Task 2 (see mirror_parameter)
+        scope_add_variable(checker->current_scope, rv);
     }
+    *bound = (NamedResult){ .name = xstrdup(rname), .slot = slot, .type = llvm_ft };
+    return true;
+}
+
+// Named return parameters (P3-5): bind each named result as a
+// zero-initialized in-scope local (its own alloca), mirror it into the
+// type-checker scope, and record its name on the FunctionInfo in field
+// order. Assignments in the body write through these allocas, and every
+// `return` goes through them (codegen_emit_return). The parser encodes
+// named results as an inline
+// StructTypeNode; anonymous tuple results use synthetic `_N` names and
+// are skipped (they are produced by explicit `return a, b`).
+static void bind_named_results(CodeGenerator* codegen, TypeChecker* checker, const FunctionEmission* emission) {
+    ASTNode* const result_list = result_list_fields(emission->decl->return_type);
+    if (!result_list) { return; }
+    size_t cap = 0;
+    for (const ASTNode* f = result_list; f; f = f->next) {
+        if (f->type == AST_VAR_DECL) { cap++; }
+    }
+    NamedResult* results = xcalloc(cap ? cap : 1U, sizeof(*results));
+    size_t nnamed = 0;
+    for (ASTNode* f = result_list; f; f = f->next) {
+        if (f->type != AST_VAR_DECL) { continue; }
+        NamedResult bound;
+        if (bind_named_result(codegen, checker, (VarDeclNode*)f, &bound)) {
+            results[nnamed++] = bound;
+        }
+    }
+    emission->func_info->named_results = results;
+    emission->func_info->named_result_count = nnamed;
+}
+
+// The return that the source does not write.
+static void end_function_body(CodeGenerator* codegen, const FunctionEmission* emission) {
+    if (LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) { return; }
+    // Go-parity main exit (P3.3, user decision 2026-07-10): main's
+    // return ends the process, abandoning running goroutines — exactly
+    // like Go. This REPLACES the former M8 implicit wait-all join
+    // (goo_scheduler_wait emitted here), which was inconsistent anyway:
+    // an explicit `return` in main always bypassed it, and a busy-loop
+    // goroutine hung the program forever. Programs that need goroutine
+    // side effects must synchronize (channels, and sync.WaitGroup once
+    // P4.7 lands), as in Go. goo_scheduler_wait stays in the runtime
+    // for the C stress tests; the deadlock detector's in-main path
+    // (sched_main_instant_check_locked) is independent of it and still active.
+    //
+    // Run any registered defers (LIFO) on the fall-off-the-end exit path.
+    codegen_emit_deferred_calls(codegen);
+    return_at_end_of_body(codegen, emission->llvm_return_type, emission->return_type);
+}
+
+// Generates the function of `emission->decl`. 0 means that a step failed.
+static int emit_function(CodeGenerator* codegen, TypeChecker* checker, FunctionEmission* emission) {
+    name_function(codegen, checker, emission);
+    if (!lower_return_type(codegen, checker, emission)) { return 0; }
+    if (!lower_param_types(codegen, checker, emission)) { return 0; }
+    if (!declare_function(codegen, checker, emission)) { return 0; }
+    if (!create_function_info(codegen, checker, emission)) { return 0; }
+
+    open_function(codegen, checker, emission);
+    push_mirror_scope(codegen, checker, emission);
+    store_parameters(codegen, emission);
+    bind_named_results(codegen, checker, emission);
 
     // Generate function body
     int result = 1;
-    if (func_decl->body) {
-        result = codegen_generate_statement(codegen, checker, func_decl->body);
+    if (emission->decl->body) {
+        result = codegen_generate_statement(codegen, checker, emission->decl->body);
     }
-    
-    // Add return if missing
-    if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
-        // Go-parity main exit (P3.3, user decision 2026-07-10): main's
-        // return ends the process, abandoning running goroutines — exactly
-        // like Go. This REPLACES the former M8 implicit wait-all join
-        // (goo_scheduler_wait emitted here), which was inconsistent anyway:
-        // an explicit `return` in main always bypassed it, and a busy-loop
-        // goroutine hung the program forever. Programs that need goroutine
-        // side effects must synchronize (channels, and sync.WaitGroup once
-        // P4.7 lands), as in Go. goo_scheduler_wait stays in the runtime
-        // for the C stress tests; the deadlock detector's in-main path
-        // (sched_main_instant_check_locked) is independent of it and still active.
-        //
-        // Run any registered defers (LIFO) on the fall-off-the-end exit path.
-        codegen_emit_deferred_calls(codegen);
-        return_at_end_of_body(codegen, llvm_return_type, return_type);
-    }
-    
+    end_function_body(codegen, emission);
+
     // Exit function scope (codegen value table and mirrored type-check scope)
     codegen_exit_function(codegen);
     scope_pop(checker);
+    return result;
+}
+#endif
 
-    // Clean up function info
-    function_info_free(func_info);
+int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl) {
+#if !LLVM_AVAILABLE
+    codegen_error(codegen, decl->pos, "LLVM support not available");
+    return 0;
+#else
+    if (!codegen || !checker || !decl || decl->type != AST_FUNC_DECL) { return 0; }
 
+    FunctionEmission emission = {.decl = (FuncDeclNode*)decl};
+    const int result = emit_function(codegen, checker, &emission);
+    function_emission_release(&emission);
     return result;
 #endif
 }
@@ -2712,7 +2789,7 @@ static Type* inferred_instance_type(CodeGenerator* codegen, TypeChecker* checker
 // comptime instance is active (active_comptime_value_n > 0 — set by
 // codegen_generate_comptime_function_instance, monomorphize.c, which
 // rebinds each comptime param's mirror Variable to THIS instance's
-// concrete value in codegen_generate_function_decl's param loop, before
+// concrete value in push_mirror_scope, before
 // the body is walked), re-derive the FULL declared type fresh from its
 // AST type node via type_from_ast against the checker's CURRENT scope:
 // its AST_ARRAY_TYPE case folds every length (at every nesting depth)
