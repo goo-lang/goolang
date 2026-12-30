@@ -911,6 +911,54 @@ static void qasm3_walk_if(Qasm3Ctx* ctx, ASTNode* stmt) {
                  "--emit-qasm3 cannot emit an if statement whose condition is not a compile-time constant, a qir.ReadResult call or a syndrome comparison, and whose branches hold a gate or an unknown form");
 }
 
+static void qasm3_walk_for(Qasm3Ctx* ctx, ASTNode* stmt) {
+    ForStmtNode* f = (ForStmtNode*)stmt;
+    if (f->range_expr) {
+        qasm3_refuse(ctx, stmt->pos, "--emit-qasm3 cannot emit a for range loop");
+        return;
+    }
+    qasm3_walk_stmt(ctx, f->init);
+    int guard = 0;
+    int finished = 0;
+    while (guard < 64) {
+        int64_t cval = 0;
+        if (!qasm3_eval_int(ctx, f->condition, &cval)) {
+            // A loop that holds no gate cannot change the circuit.
+            if (qasm3_scan_classical(ctx, stmt)) {
+                return;
+            }
+            qasm3_refuse(ctx, f->condition ? f->condition->pos : stmt->pos,
+                         "--emit-qasm3 cannot emit a for loop whose condition is not a compile-time constant");
+            return;
+        }
+        if (!cval) {
+            finished = 1;
+            break;
+        }
+        // Check if loop body calls `fmt.Println(..., runTrial(f))`
+        qasm3_walk_stmt(ctx, f->body);
+        qasm3_walk_stmt(ctx, f->post);
+        guard++;
+        // For pure shot-repetition loops (`shot < 16`), unroll 1 representative
+        // shot in QASM3 since QPU execution repeats shots via `shots=N`.
+        if (f->condition && f->condition->type == AST_BINARY_EXPR) {
+            BinaryExprNode* cb = (BinaryExprNode*)f->condition;
+            if (cb->left && cb->left->type == AST_IDENTIFIER &&
+                strcmp(((IdentifierNode*)cb->left)->name, "shot") == 0) {
+                finished = 1;
+                break;
+            }
+        }
+        if (ctx->failed) {
+            return;
+        }
+    }
+    if (!finished) {
+        qasm3_refuse(ctx, stmt->pos,
+                     "--emit-qasm3 cannot emit a for loop that runs more than 64 iterations");
+    }
+}
+
 static void qasm3_walk_stmt(Qasm3Ctx* ctx, ASTNode* stmt) {
     if (!stmt) return;
 
@@ -994,51 +1042,9 @@ static void qasm3_walk_stmt(Qasm3Ctx* ctx, ASTNode* stmt) {
         case AST_IF_STMT:
             qasm3_walk_if(ctx, stmt);
             return;
-        case AST_FOR_STMT: {
-            ForStmtNode* f = (ForStmtNode*)stmt;
-            if (f->range_expr) {
-                qasm3_refuse(ctx, stmt->pos, "--emit-qasm3 cannot emit a for range loop");
-                return;
-            }
-            qasm3_walk_stmt(ctx, f->init);
-            int guard = 0;
-            int finished = 0;
-            while (guard < 64) {
-                int64_t cval = 0;
-                if (!qasm3_eval_int(ctx, f->condition, &cval)) {
-                    // A loop that holds no gate cannot change the circuit.
-                    if (qasm3_scan_classical(ctx, stmt)) {
-                        return;
-                    }
-                    qasm3_refuse(ctx, f->condition ? f->condition->pos : stmt->pos,
-                                 "--emit-qasm3 cannot emit a for loop whose condition is not a compile-time constant");
-                    return;
-                }
-                if (!cval) { finished = 1; break; }
-                // Check if loop body calls `fmt.Println(..., runTrial(f))`
-                qasm3_walk_stmt(ctx, f->body);
-                qasm3_walk_stmt(ctx, f->post);
-                guard++;
-                // For pure shot-repetition loops (`shot < 16`), unroll 1 representative
-                // shot in QASM3 since QPU execution repeats shots via `shots=N`.
-                if (f->condition && f->condition->type == AST_BINARY_EXPR) {
-                    BinaryExprNode* cb = (BinaryExprNode*)f->condition;
-                    if (cb->left && cb->left->type == AST_IDENTIFIER &&
-                        strcmp(((IdentifierNode*)cb->left)->name, "shot") == 0) {
-                        finished = 1;
-                        break;
-                    }
-                }
-                if (ctx->failed) {
-                    return;
-                }
-            }
-            if (!finished) {
-                qasm3_refuse(ctx, stmt->pos,
-                             "--emit-qasm3 cannot emit a for loop that runs more than 64 iterations");
-            }
+        case AST_FOR_STMT:
+            qasm3_walk_for(ctx, stmt);
             return;
-        }
         default:
             qasm3_refuse(ctx, stmt->pos, "--emit-qasm3 cannot emit %s", qasm3_stmt_name(stmt->type));
             return;
