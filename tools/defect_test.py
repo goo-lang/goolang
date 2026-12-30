@@ -112,6 +112,10 @@ class Judge(unittest.TestCase):
         self.assertEqual(self.judge(script, "Row 1").returncode, 1)
         self.assertEqual(self.judge(script, "Row 10").returncode, 0)
 
+    def test_a_row_can_have_the_text_of_its_check(self):
+        script = "echo '=== Row 1: the sum is 3 ==='\necho '  FAIL: the sum is 3'\nexit 1\n"
+        self.assertEqual(self.judge(script, "the sum is 3").returncode, 0)
+
     def test_the_same_check_can_fail_again(self):
         script = "echo '  FAIL: the sum is 3'\necho '  FAIL: the sum is 3'\nexit 1\n"
         self.assertEqual(self.judge(script, "the sum is 3").returncode, 0)

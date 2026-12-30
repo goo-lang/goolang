@@ -53,16 +53,18 @@ def judge(program, text):
     if result.returncode == 0:
         return "MISSED: the program passes with the defect"
     lines = output.splitlines()
-    reasons = [line for line in lines if line.startswith("  FAIL: ")]
+    checks = [line for line in lines if line.startswith("  FAIL: ")]
+    rows = [line for line in lines if line.startswith("=== Row ")]
+    reasons = checks
     if was_stopped(result.returncode, lines):
-        reasons += [line for line in lines if line.startswith("=== Row ")][-1:]
+        reasons = checks + rows[-1:]
     elif result.returncode != 1:
         return f"no proof: the program ended with status {result.returncode}, and a failed check gives 1"
     if not any(text in reason for reason in reasons):
         return f"no proof: the program failed, but not because of {text!r}"
-    named = {line for line in lines if text in line and line.startswith(("  FAIL: ", "=== Row "))}
+    named = {line for line in checks if text in line} or {line for line in rows if text in line}
     if len(named) != 1:
-        return f"no proof: {text!r} is in {len(named)} different lines, so it names no single check"
+        return f"no proof: {text!r} is in {len(named)} different lines, so it names no single check or row"
     return None
 
 
