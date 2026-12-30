@@ -104,39 +104,43 @@ static char* codegen_join_argv(char* const argv[]) {
     return out;
 }
 
-int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
 #if LLVM_AVAILABLE
-    if (!codegen || !filename) return 0;
+// Make the module and the target machine ready for the object file. False: a message was given.
+static bool link_prepare_module(CodeGenerator* codegen) {
     backend_apply_sim_rename(codegen);
-    
+
     // Verify module first
     if (!codegen_verify_module(codegen)) {
         codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Module verification failed");
-        return 0;
+        return false;
     }
     // An import brings a whole package. Without -O, the machine code of its unused functions
     // took more than half of the compile time of a small program. --emit-llvm does not come
     // here, because the IR text of a build without -O shows the module as codegen made it.
     if (!codegen_remove_unused(codegen)) {
-        return 0;
+        return false;
     }
 
     if (!codegen->target_machine) {
         codegen->target_machine = backend_create_target_machine(codegen, backend_level(codegen->opt_level));
         if (!codegen->target_machine) {
-            return 0;
+            return false;
         }
     }
+    return true;
+}
 
-    // Generate object file first
+// Write the object file <filename>.o. Returns its name, which the caller owns,
+// or NULL after a message.
+static char* link_emit_object(CodeGenerator* codegen, const char* filename) {
     char* object_filename = malloc(strlen(filename) + 3); // +2 for ".o", +1 for null terminator
     if (!object_filename) {
         codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Memory allocation failed");
-        return 0;
+        return NULL;
     }
     sprintf(object_filename, "%s.o", filename);
 
-    // Defensive backstop: the verify at this function's entry already rejects any
+    // Defensive backstop: the verify of link_prepare_module already rejects any
     // verifier-visible IR, and only codegen_remove_unused changes the module
     // between there and here. Know its limits: LLVMVerifyModule accepts some
     // shapes that still crash SelectionDAG — the error-union-of-nullable
@@ -150,7 +154,7 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
                      verify_error_message);
         LLVMDisposeMessage(verify_error_message);
         free(object_filename);
-        return 0;
+        return NULL;
     }
     if (verify_error_message) {
         LLVMDisposeMessage(verify_error_message);
@@ -162,6 +166,22 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
         codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Failed to emit object file: %s", error_message);
         LLVMDisposeMessage(error_message);
         free(object_filename);
+        return NULL;
+    }
+    return object_filename;
+}
+#endif
+
+int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
+#if LLVM_AVAILABLE
+    if (!codegen || !filename) {
+        return 0;
+    }
+    if (!link_prepare_module(codegen)) {
+        return 0;
+    }
+    char* object_filename = link_emit_object(codegen, filename);
+    if (!object_filename) {
         return 0;
     }
     
