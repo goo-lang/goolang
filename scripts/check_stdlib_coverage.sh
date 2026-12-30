@@ -490,6 +490,23 @@ while IFS= read -r name; do
     record "math.${name}" "\\bmath\\.${name}\\b" "math.${name}"
 done <<< "$math_names"
 
+# --- 2c. error values (shim_signatures.c: the ERROR_VALUES table) --------
+error_pairs="$(awk '/^\} ERROR_VALUES\[\] = \{/{flag=1; next} /^\};/{flag=0} flag' "$SHIM_SRC" \
+    | sed -nE 's/^[[:space:]]*\{[[:space:]]*"([A-Za-z0-9_]+)",[[:space:]]*"([A-Za-z0-9_]+)".*/\1 \2/p')"
+
+ERROR_MIN=1
+error_count="$(printf '%s\n' "$error_pairs" | grep -c . || true)"
+if [ "${error_count:-0}" -lt "$ERROR_MIN" ]; then
+    echo "check-stdlib-coverage: FAIL (extracted only $error_count error values from the ERROR_VALUES table in $SHIM_SRC, expected >= $ERROR_MIN — the table may have moved or changed shape)"
+    exit 1
+fi
+
+while IFS=' ' read -r pkg name; do
+    [ -z "$pkg" ] && continue
+    REC_KIND=value REC_IPATH="$pkg" REC_TYPE=""
+    record "${pkg}.${name}" "\\b${pkg}\\.${name}\\b" "${pkg}.${name}"
+done <<< "$error_pairs"
+
 # --- 3. time.Duration constants (package_exports.c: time_export_value calls) --
 time_value_pairs="$(grep -oE 'time_export_value\(pkg, "[A-Za-z0-9_]+"' "$SEED_SRC" \
     | sed -E 's/time_export_value\(pkg, "([A-Za-z0-9_]+)"/time \1/')"
@@ -659,7 +676,7 @@ if [ "$goostd_method_total" -lt "$GOOSTD_METHOD_MIN" ]; then
 fi
 
 # --- Report ---------------------------------------------------------------
-echo "check-stdlib-coverage: extracted $shim_count shim rows, $value_count value members, $time_value_count time constants, $time_func_count time funcs, $method_count seeded methods, $goostd_total goostd funcs, $goostd_method_total goostd methods ($total symbols total) across $golden_count golden fixtures + $goostd_test_count goostd test files"
+echo "check-stdlib-coverage: extracted $shim_count shim rows, $value_count value members, $error_count error values, $time_value_count time constants, $time_func_count time funcs, $method_count seeded methods, $goostd_total goostd funcs, $goostd_method_total goostd methods ($total symbols total) across $golden_count golden fixtures + $goostd_test_count goostd test files"
 
 if [ "${#skipped[@]}" -gt 0 ]; then
     echo "check-stdlib-coverage: ${#skipped[@]} documented carve-out(s) (not golden-coverable, verified elsewhere):"

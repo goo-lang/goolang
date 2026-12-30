@@ -15,11 +15,11 @@
 #include "sim_faults.h"
 #include "goo_os.h"         /* goo_worker_tls_t: each coroutine holds its own copy */
 
-/* GOO_MAX_THREADS (144: 16 workers, and a spare for each goroutine that waits
+/* GOO_MAX_THREADS (400: 16 workers, and a spare for each goroutine that waits
  * in a foreign call) + main + the timer thread. */
-#define SIM_THREADS_MAX    146u
+#define SIM_THREADS_MAX    402u
 #define SIM_STACK_BYTES    262144u
-#define SIM_WAITERS_MAX    146u
+#define SIM_WAITERS_MAX    402u
 /* Live mutexes. The scheduler mutex plus one per channel, and codegen frees
  * no channel, so a program that makes many channels holds many mutexes. The
  * sim build of the heaviest program (fanin_stress) needs about 129; 16,384

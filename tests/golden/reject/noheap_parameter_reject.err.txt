@@ -1,0 +1,1 @@
+noheap_parameter_reject.goo:4:6: error: 'set' is marked //goo:noheap, but 'a' is on the heap, because the compiler cannot prove that it stays in the function

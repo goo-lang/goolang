@@ -1,0 +1,1 @@
+noheap_make_reject.goo:5:2: error: 'sum' is marked //goo:noheap, but a new slice allocates

@@ -1,0 +1,13 @@
+diff --git a/src/ast/directives.c b/src/ast/directives.c
+index dcc67375..959c9bc0 100644
+--- a/src/ast/directives.c
++++ b/src/ast/directives.c
+@@ -64,7 +64,7 @@ static int line_below(Cursor cursor) {
+     if (skip_blanks(cursor.line_start) != cursor.at) { return 0; }
+     while (strncmp(skip_blanks(cursor.at), "//", 2) == 0) {
+         cursor.at += strcspn(cursor.at, "\n");
+-        if (*cursor.at) { step(&cursor); }
++        if (*cursor.at) { cursor.at++; }  // RED CONTROL of directives-test: the line stays
+     }
+     return cursor.line;
+ }

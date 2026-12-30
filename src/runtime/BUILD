@@ -95,6 +95,7 @@ goo_cc_library(
     ],
     deps = [
         ":platform_h",
+        "//include:goo_file_h",
         "//include:goo_os_h",
         "//include:runtime_h",
     ],
@@ -241,11 +242,60 @@ goo_cc_library(
     visibility = ["//tests/unit/runtime:__pkg__"],
     deps = [
         ":core",
+        ":file_posix",
+        "//include:goo_file_h",
         "//include:runtime_h",
     ],
 )
 
-# The 11 files of the Makefile's RUNTIME_SRCS, as an aggregate. io.c and
+# The handles of open files, above goo_file.h. It names no body: the archive brings
+# one, and the unit test is one.
+goo_cc_library(
+    name = "file_table",
+    srcs = ["file_table.c"],
+    hdrs = ["file_table.h"],
+    copts = RUNTIME_COPTS,
+    visibility = ["//tests/unit/runtime:__pkg__"],
+    deps = [
+        ":core",
+        "//include:goo_file_h",
+        "//include:goo_os_h",
+        "//include:runtime_h",
+    ],
+)
+
+# The same file for file_generation_test: a slot has 4 generations, so the test can
+# reach the last one.
+goo_cc_library(
+    name = "file_table_4_generations",
+    testonly = True,
+    srcs = ["file_table.c"],
+    hdrs = ["file_table.h"],
+    copts = RUNTIME_COPTS,
+    local_defines = ["GENERATION_MAX=3U"],
+    visibility = ["//tests/unit/runtime:__pkg__"],
+    deps = [
+        ":core",
+        "//include:goo_file_h",
+        "//include:goo_os_h",
+        "//include:runtime_h",
+    ],
+)
+
+# The files of the real computer, behind goo_file.h. Only io.c calls it.
+goo_cc_library(
+    name = "file_posix",
+    srcs = ["file_posix.c"],
+    copts = RUNTIME_COPTS,
+    deps = [
+        ":core",
+        "//include:goo_file_h",
+        "//include:goo_os_h",
+        "//include:runtime_h",
+    ],
+)
+
+# The files of the Makefile's RUNTIME_SRCS, as an aggregate. io.c, file_posix.c and
 # far_transport.c are excluded, because RUNTIME_SRCS excludes them and this
 # target must match what $(RUNTIME_LIB) contains. Consumers: obj_header_test,
 # default_thread_count_test (goo_default_thread_count lives in concurrency.c)
@@ -276,7 +326,7 @@ cc_library(
 # The Makefile's recipe additionally does `addlib` on libnng.a, and so does the
 # genrule below, with @nng//:nng in place of libnng.a. far_transport.c is OUT of
 # RUNTIME_UNITS (it needs NNG) and is named by the genrule next to it, so the
-# archive holds the 16 runtime objects of RUNTIME_OBJS plus NNG's 89.
+# archive holds the runtime objects of RUNTIME_OBJS plus NNG's 89.
 #
 # Measured 2026-11-28: the global symbol set (nm --defined-only, LC_ALL=C) of
 # this archive equals the Makefile's, and the golden suite passes in full,
@@ -288,7 +338,7 @@ cc_library(
 # obj_header_test.
 genrule(
     name = "goo_runtime_archive",
-    srcs = RUNTIME_UNITS + [":io", ":far_transport", "@nng//:nng"],
+    srcs = RUNTIME_UNITS + [":io", ":file_posix", ":far_transport", "@nng//:nng"],
     outs = ["libgoo_runtime.a"],
     # A MERGE, not a copy. It used to copy one 12-object archive, which stopped
     # working the moment the package was split: an aggregate cc_library has no
@@ -333,6 +383,7 @@ genrule(
     srcs = [u for u in RUNTIME_UNITS if u != ":qir_sim"] + [
         ":qir_sim_sim",
         ":io",
+        ":file_posix",
         "//src/runtime/sim:sim_sched",
         "//src/runtime/sim:sim_os",
         "//src/runtime/sim:sim_far",

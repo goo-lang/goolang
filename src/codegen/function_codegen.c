@@ -14,6 +14,7 @@
 #include "src/codegen/interfaces.h"
 #include "src/codegen/local_slots.h"
 #include "src/codegen/map_slots.h"
+#include "src/codegen/no_heap.h"
 #include "src/codegen/nullable.h"
 #include "src/codegen/scope_exit.h"
 #include "src/codegen/symbols.h"
@@ -1135,9 +1136,11 @@ static int emit_function(CodeGenerator* codegen, TypeChecker* checker, FunctionE
     if (!create_function_info(codegen, checker, emission)) { return 0; }
 
     open_function(codegen, checker, emission);
+    if (emission->decl->no_heap) { no_heap_mark_function(codegen, emission->decl); }
     push_mirror_scope(codegen, checker, emission);
     store_parameters(codegen, emission);
     bind_named_results(codegen, checker, emission);
+    no_heap_note_position(codegen, emission->decl->base.pos);
 
     // Generate function body
     int result = 1;
