@@ -1,0 +1,17 @@
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+extern "C" func labs(n int64) int64
+
+// scripts/sim_extern_probe.sh: --sim refuses this call of a C function, except with
+// --sim-allow-extern. With an argument the program fails, so goo prints a replay line.
+func main() {
+	fmt.Println(labs(-42))
+	if len(os.Args) > 1 {
+		os.Exit(3)
+	}
+}

@@ -1,0 +1,10 @@
+package main
+
+import "fmt"
+
+extern "C" func labs(n int64) int64
+
+// scripts/sim_extern_probe.sh: a declaration calls no C code, so --sim accepts it.
+func main() {
+	fmt.Println("no call")
+}
