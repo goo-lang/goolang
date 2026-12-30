@@ -1260,6 +1260,24 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "e", RELEASE_NO_NOT_OWNED } }, 1
     },
+    {
+        // io.EOF is a selector, and so is a field. The box still owns its error.
+        164, "a Goo function returning a new error or a field -> not owned",
+        "package main\n"
+        "import \"errors\"\n"
+        "type box struct { EOF error }\n"
+        "func mk(b *box, n int) error {\n"
+        "    if n == 1 {\n"
+        "        return errors.New(\"x\")\n"
+        "    }\n"
+        "    return b.EOF\n"
+        "}\n"
+        "func f(b *box) {\n"
+        "    e := mk(b, 1)\n"
+        "    _ = e == nil\n"
+        "}\n",
+        "f", { { "e", RELEASE_NO_NOT_OWNED } }, 1
+    },
 
     // ---- CONDITION 7 FOR A SELF-APPENDED LOCAL (PR #376 review) ----------
     //
