@@ -1,7 +1,7 @@
 load("//tests/unit/runtime:file_defects.bzl", "FILE_CALL_DEFECTS", "FILE_ERROR_DEFECTS", "FILE_TABLE_DEFECTS", "LAST_GENERATION_DEFECTS", "OLD_KERNEL_DEFECTS", "OS_ERROR_DEFECTS", "OS_FILE_DEFECTS", "SCHEDULER_DEFECTS")
 load("//tools:defs.bzl", "goo_cc_test")
 load("//tools:goo_defect.bzl", "goo_defect_tests")
-load("//tools/san:goo_san.bzl", "PARKING_TEST_COPTS")
+load("//tools/san:goo_san.bzl", "PARKING_TEST_COPTS", "RUNTIME_COPTS")
 
 # The first suite ported, because it is the only one the Makefile already links
 # narrowly: obj_header_test takes $(RUNTIME_LIB), where every other suite takes
@@ -187,6 +187,7 @@ _FILE_TABLE_DEPS = [
     goo_defect_tests(
         name = name,
         src = "//src/runtime:" + src,
+        copts = RUNTIME_COPTS,
         defects = defects,
         linkopts = _FILE_TEST_LINKOPTS,
         program = "file_test.c",
@@ -201,6 +202,7 @@ _FILE_TABLE_DEPS = [
 goo_defect_tests(
     name = "old_kernel_defect",
     src = "//src/runtime:file_posix.c",
+    copts = RUNTIME_COPTS,
     defects = OLD_KERNEL_DEFECTS,
     linkopts = _FILE_TEST_LINKOPTS,
     local_defines = _OLD_KERNEL_DEFINES,
@@ -211,6 +213,7 @@ goo_defect_tests(
 goo_defect_tests(
     name = "file_error_defect",
     src = "//src/runtime:file_posix.c",
+    copts = RUNTIME_COPTS,
     defects = FILE_ERROR_DEFECTS,
     program = "io_test.c",
     deps = _FILE_TEST_DEPS,
@@ -233,6 +236,7 @@ goo_defect_tests(
 goo_defect_tests(
     name = "file_table_defect",
     src = "//src/runtime:file_table.c",
+    copts = RUNTIME_COPTS,
     defects = FILE_TABLE_DEFECTS,
     program = "file_table_test.c",
     deps = _FILE_TABLE_DEPS,
@@ -241,6 +245,7 @@ goo_defect_tests(
 goo_defect_tests(
     name = "last_generation_defect",
     src = "//src/runtime:file_table.c",
+    copts = RUNTIME_COPTS,
     defects = LAST_GENERATION_DEFECTS,
     local_defines = ["GENERATION_MAX=3U"],
     program = "file_generation_test.c",
