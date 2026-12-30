@@ -168,7 +168,10 @@ goo_cc_library(
 cc_library(
     name = "confirmed_h",
     hdrs = ["confirmed.h"],
-    visibility = ["//tests/unit/runtime:__pkg__"],
+    visibility = [
+        "//src/runtime/sim:__pkg__",
+        "//tests/unit/runtime:__pkg__",
+    ],
     deps = ["//include:runtime_h"],
 )
 
@@ -195,6 +198,7 @@ goo_cc_library(
     visibility = ["//tests/unit/runtime:__pkg__"],
     deps = [
         ":confirmed",
+        ":confirmed_h",
         ":core",
         "//include:goo_os_h",
         "//include:runtime_h",
@@ -372,9 +376,20 @@ goo_cc_library(
     deps = [
         ":core",
         ":file_wait",
+        ":file_wait_h",
         "//include:goo_file_h",
         "//include:goo_os_h",
         "//include:runtime_h",
+    ],
+)
+
+# Apart from the code, for a test that compiles its own copy of file_wait.c.
+cc_library(
+    name = "file_wait_h",
+    hdrs = ["file_wait.h"],
+    visibility = [
+        "//src/runtime/sim:__pkg__",
+        "//tests/unit/runtime:__pkg__",
     ],
 )
 
@@ -382,7 +397,6 @@ goo_cc_library(
 goo_cc_library(
     name = "file_wait",
     srcs = ["file_wait.c"],
-    hdrs = ["file_wait.h"],
     copts = RUNTIME_COPTS,
     visibility = [
         "//src/runtime/sim:__pkg__",
@@ -390,6 +404,7 @@ goo_cc_library(
     ],
     deps = [
         ":core",
+        ":file_wait_h",
         "//include:goo_file_h",
         "//include:goo_os_h",
         "//include:runtime_h",

@@ -171,6 +171,7 @@ _FILE_TEST_DEPS = [
     "//include:goo_os_h",
     "//include:runtime_h",
     "//src/runtime:core",
+    "//src/runtime:file_wait_h",
     "//src/runtime:io",
     "//src/runtime:os_file",
     "//src/runtime:platform_h",

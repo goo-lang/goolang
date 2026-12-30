@@ -80,7 +80,7 @@ goo_cc_library(
     for name, deps in [
         ("disk_data", []),
         ("disk_names", [":disk_data"]),
-        ("disk_stop", [":disk_data", ":disk_names", "//src/runtime:confirmed"]),
+        ("disk_stop", [":disk_data", ":disk_names", "//src/runtime:confirmed", "//src/runtime:confirmed_h"]),
     ]
 ]
 
@@ -100,6 +100,7 @@ goo_cc_library(
         "//include:goo_file_h",
         "//include:goo_os_h",
         "//src/runtime:file_wait",
+        "//src/runtime:file_wait_h",
     ],
 )
 
