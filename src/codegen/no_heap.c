@@ -67,14 +67,20 @@ static bool is_marked_function(const CodeGenerator* codegen) {
     return marked && (marked->items[marked->count - 1U].function == codegen->current_function);
 }
 
+// The marked functions of this program, empty at the first call.
+static struct NoHeapFunctions* marked_functions(CodeGenerator* codegen) {
+    if (!codegen->no_heap) { codegen->no_heap = xcalloc(1, sizeof(struct NoHeapFunctions)); }
+    return codegen->no_heap;
+}
+
 void no_heap_mark_function(CodeGenerator* codegen, const FuncDeclNode* decl) {
-    if (!codegen->no_heap) { codegen->no_heap = xcalloc(1, sizeof(*codegen->no_heap)); }
-    struct NoHeapFunctions* marked = codegen->no_heap;
+    struct NoHeapFunctions* marked = marked_functions(codegen);
     if (marked->count == marked->capacity) {
         marked->capacity = marked->capacity ? (marked->capacity * 2U) : 8U;
         marked->items = xrealloc(marked->items, marked->capacity * sizeof(*marked->items));
     }
-    marked->items[marked->count++] = (MarkedFunction){codegen->current_function, decl->name, decl->base.pos};
+    marked->items[marked->count] = (MarkedFunction){codegen->current_function, decl->name, decl->base.pos};
+    marked->count++;
 }
 
 void no_heap_note_position(CodeGenerator* codegen, Position pos) {

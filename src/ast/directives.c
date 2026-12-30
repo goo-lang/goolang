@@ -1,5 +1,6 @@
 #include "src/ast/directives.h"
 #include "diagnostic.h"
+#include <stddef.h>
 #include <string.h>
 
 static const char k_prefix[] = "//goo:";
@@ -72,13 +73,15 @@ static int line_below(Cursor cursor) {
 }
 
 // A comment that holds only the name of the directive, but in a form that has no effect:
-// `// goo:noheap`, `//go:noheap` or `/*goo:noheap*/`.
+// `// goo:noheap`, `//go:noheap`, or goo:noheap in a block comment.
 static bool is_misspelled(const char* comment) {
     const char* rest = skip_blanks(comment + 2);
     if (strncmp(rest, "go", 2) != 0) { return false; }
     rest += (rest[2] == 'o') ? 3 : 2;
-    if ((*rest != ':') || (strncmp(rest + 1, k_no_heap, strlen(k_no_heap)) != 0)) { return false; }
-    rest = skip_blanks(rest + 1 + strlen(k_no_heap));
+    if (*rest != ':') { return false; }
+    rest++;
+    if (strncmp(rest, k_no_heap, strlen(k_no_heap)) != 0) { return false; }
+    rest = skip_blanks(rest + strlen(k_no_heap));
     return (*rest == '\0') || (*rest == '\n') || (strncmp(rest, "*/", 2) == 0);
 }
 
@@ -91,7 +94,8 @@ static FuncDeclNode* function_at(ASTNode* program, int line) {
 
 // Applies the comment under the cursor. False after an error.
 static bool apply_comment(Cursor cursor, const char* filename, ASTNode* program) {
-    const Position pos = {cursor.line, (int)(cursor.at - cursor.line_start) + 1, 0, filename};
+    const ptrdiff_t bytes_before = cursor.at - cursor.line_start;
+    const Position pos = {cursor.line, (int)bytes_before + 1, 0, filename};
     if (strncmp(cursor.at, k_prefix, strlen(k_prefix)) != 0) {
         const bool misspelled = is_misspelled(cursor.at);
         if (misspelled) {
