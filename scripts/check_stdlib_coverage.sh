@@ -216,91 +216,96 @@ cat "$GOLDEN_LIST" "$GOOSTD_TEST_LIST" > "$COVERAGE_LIST"
 # `sort.Interface` credited the symbol. Import declarations keep their string
 # literals, because the method rule matches `"<import path>"` there.
 STRIP_PY='
-import re, sys
-src = open(sys.argv[1], encoding="utf-8", errors="replace").read()
-lines = src.split("\n")
-keep = set()
-block = False
-for i, ln in enumerate(lines):
-    s = ln.strip()
-    if block:
-        keep.add(i)
-        if s.startswith(")"):
-            block = False
-    elif re.match(r"import\b", s):
-        keep.add(i)
-        block = s.endswith("(")
+import os, re, sys
+
+QUOTE = chr(39)
 
 def blank(seg):
     return "".join("\n" if ch == "\n" else " " for ch in seg)
 
-QUOTE = chr(39)
-out = []
-i = 0
-line = 0
-n = len(src)
-while i < n:
-    c = src[i]
-    nxt = src[i + 1] if i + 1 < n else ""
-    if c == "\n":
-        out.append(c)
-        line += 1
-        i += 1
-    elif c == "/" and nxt == "/":
-        j = src.find("\n", i)
-        j = n if j < 0 else j
-        out.append(blank(src[i:j]))
-        i = j
-    elif c == "/" and nxt == "*":
-        j = src.find("*/", i + 2)
-        j = n if j < 0 else j + 2
-        seg = src[i:j]
-        out.append(blank(seg))
-        line += seg.count("\n")
-        i = j
-    elif c == "`" or c == "\"" or c == QUOTE:
-        j = i + 1
-        if c == "`":
-            while j < n and src[j] != "`":
-                j += 1
-            j = min(j + 1, n)
-        else:
-            while j < n and src[j] != c and src[j] != "\n":
-                j += 2 if src[j] == "\\" else 1
-            j = min(j + 1, n) if j < n and src[j] == c else min(j, n)
-        seg = src[i:j]
-        if c == "\"" and line in keep:
-            out.append(seg)
-        else:
+def strip(src):
+    lines = src.split("\n")
+    keep = set()
+    block = False
+    for i, ln in enumerate(lines):
+        s = ln.strip()
+        if block:
+            keep.add(i)
+            if s.startswith(")"):
+                block = False
+        elif re.match(r"import\b", s):
+            keep.add(i)
+            block = s.endswith("(")
+
+    out = []
+    i = 0
+    line = 0
+    n = len(src)
+    while i < n:
+        c = src[i]
+        nxt = src[i + 1] if i + 1 < n else ""
+        if c == "\n":
+            out.append(c)
+            line += 1
+            i += 1
+        elif c == "/" and nxt == "/":
+            j = src.find("\n", i)
+            j = n if j < 0 else j
+            out.append(blank(src[i:j]))
+            i = j
+        elif c == "/" and nxt == "*":
+            j = src.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            seg = src[i:j]
             out.append(blank(seg))
-        line += seg.count("\n")
-        i = j
-    else:
-        out.append(c)
-        i += 1
-sys.stdout.write("".join(out))
+            line += seg.count("\n")
+            i = j
+        elif c == "`" or c == "\"" or c == QUOTE:
+            j = i + 1
+            if c == "`":
+                while j < n and src[j] != "`":
+                    j += 1
+                j = min(j + 1, n)
+            else:
+                while j < n and src[j] != c and src[j] != "\n":
+                    j += 2 if src[j] == "\\" else 1
+                j = min(j + 1, n) if j < n and src[j] == c else min(j, n)
+            seg = src[i:j]
+            if c == "\"" and line in keep:
+                out.append(seg)
+            else:
+                out.append(blank(seg))
+            line += seg.count("\n")
+            i = j
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+for name in sys.stdin.read().splitlines():
+    copy = os.path.join(sys.argv[1], name)
+    try:
+        with open(name, encoding="utf-8", errors="replace") as f:
+            text = strip(f.read())
+        os.makedirs(os.path.dirname(copy), exist_ok=True)
+        with open(copy, "w", encoding="utf-8") as f:
+            f.write(text)
+    except OSError as e:
+        sys.exit("check-stdlib-coverage: cannot strip comments and literals from %s: %s" % (name, e.strerror))
 '
 
-# mirror_of FILE: write the stripped copy of a repo-relative FILE under
-# STRIP_ROOT, once. A failure is reported on stderr and returns 1, so the
-# caller cannot read an unstripped file.
-mirror_of() {
-    local m="$STRIP_ROOT/$1"
-    [ -f "$m" ] && return 0
-    mkdir -p "$(dirname "$m")" || return 1
-    if ! python3 -I -c "$STRIP_PY" "$1" > "$m"; then
-        rm -f "$m"
-        echo "check-stdlib-coverage: cannot strip comments and literals from $1" >&2
-        return 1
-    fi
+# strip_files: write the stripped copy of each repo-relative file that stdin
+# names under STRIP_ROOT. One Python process does them all, because one for
+# each file took 14 of the 21 seconds of this script. A failure names the file
+# and returns 1, so the caller cannot read an unstripped file.
+strip_files() {
+    python3 -I -c "$STRIP_PY" "$STRIP_ROOT"
 }
 
-while IFS= read -r f; do
-    if ! mirror_of "$f"; then
-        echo "check-stdlib-coverage: FAIL (cannot strip comments and literals from $f)"
-        exit 1
-    fi
-done < "$COVERAGE_LIST"
+if ! strip_files < "$COVERAGE_LIST"; then
+    echo "check-stdlib-coverage: FAIL (cannot strip the comments and literals of a coverage source)"
+    exit 1
+fi
 MIRROR_LIST="$STRIP_ROOT/.list"
 sed "s#^#$STRIP_ROOT/#" "$COVERAGE_LIST" > "$MIRROR_LIST"
 
@@ -345,7 +350,7 @@ own_test_files() {
     # $1 = package dir, $2 = bare-name extended-regex pattern
     local f
     while IFS= read -r f; do
-        mirror_of "$f" || continue
+        [ -f "$STRIP_ROOT/$f" ] || strip_files <<< "$f" || continue
         grep -qE -- "$2" "$STRIP_ROOT/$f" && printf '%s\n' "$f"
     done < <(find "$1" -maxdepth 1 \( -name '*_test.go' -o -name '*_test.goo' \) 2>/dev/null)
 }
