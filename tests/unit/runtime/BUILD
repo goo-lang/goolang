@@ -181,6 +181,7 @@ _FILE_TABLE_DEPS = [
 goo_defect_tests(
     name = "old_kernel_defect",
     src = "//src/runtime:file_posix.c",
+    copts = RUNTIME_COPTS,
     defects = OLD_KERNEL_DEFECTS,
     linkopts = _FILE_TEST_LINKOPTS,
     local_defines = _OLD_KERNEL_DEFINES,
