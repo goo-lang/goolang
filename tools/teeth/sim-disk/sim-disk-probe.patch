@@ -1,11 +1,14 @@
-diff --git a/src/runtime/sim/sim_disk.c b/src/runtime/sim/sim_disk.c
---- a/src/runtime/sim/sim_disk.c
-+++ b/src/runtime/sim/sim_disk.c
-@@ -108,7 +108,6 @@
-         while (room < (size_t)size) room *= 2;
-         set_room(file, room);
+diff --git a/src/runtime/sim/disk_data.c b/src/runtime/sim/disk_data.c
+--- a/src/runtime/sim/disk_data.c
++++ b/src/runtime/sim/disk_data.c
+@@ -48,10 +48,6 @@
+         file->bytes = xrealloc(file->bytes, room);
+         file->room = room;
      }
--    if (size > file->size) memset(&file->bytes[file->size], 0, (size_t)(size - file->size));
+-    if (size > file->size) {
+-        GOO_ASSERT(file->bytes != nullptr);
+-        memset(&file->bytes[file->size], 0, (size_t)(size - file->size));
+-    }
      file->size = size;
  }
  
