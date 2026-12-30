@@ -1,3 +1,4 @@
+load("//tools:goo_fixture.bzl", "goo_fixture")
 load("//tools:goo_probe.bzl", "goo_expect_probe", "goo_probe", "goo_reject_probe", "goo_script_probe")
 
 # Deliberate defects that prove the probe macros can report a failure.
@@ -135,5 +136,15 @@ goo_script_probe(
     ],
     needs_cc = True,
     size = "small",
+    tags = ["manual"],
+)
+
+# The same check for the code that the compiler emits: tools/build_fixture.sh must
+# put the checks of AddressSanitizer into it. The freed cell does not go through the
+# runtime, so the report can only come from the emitted code.
+goo_fixture(
+    name = "emitted_code_defect",
+    src = "emitted_code_defect.goo",
+    expected = "emitted_code_defect.expected.txt",
     tags = ["manual"],
 )

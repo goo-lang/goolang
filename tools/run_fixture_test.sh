@@ -100,6 +100,10 @@ if [ "${1:-}" = "--self-test" ]; then
     run_rft "$d" --expected "$d/exp"
     row "wrong stdout fails" 1 "output mismatch"
 
+    case_dir cause 'echo "the cause" >&2; exit 3'
+    run_rft "$d" --exit 0
+    row "a failed run shows the stderr of the program" 1 "the cause"
+
     # The comparison is byte for byte. Make's $(cat) drops trailing newlines
     # on both sides, and this runner does not: an expected file must end in
     # the final newline of the program output.
@@ -591,7 +595,16 @@ else
 fi
 rc=$?
 
-if [ "$rc" -eq 124 ]; then echo "run_fixture_test: FAIL $name (timeout after ${TIMEOUT}s)"; exit 1; fi
+# The stderr of the program has the cause: a panic, or the report of a sanitizer.
+fail_run() {
+    echo "run_fixture_test: FAIL $name ($1)"
+    if [ -s "$work/stderr" ]; then
+        echo "--- the first lines of its stderr"; head -40 "$work/stderr"
+    fi
+    exit 1
+}
+
+if [ "$rc" -eq 124 ]; then fail_run "timeout after ${TIMEOUT}s"; fi
 
 if [ -n "$EXPECTED" ]; then
     printed="$work/stdout"
@@ -602,8 +615,8 @@ if [ -n "$EXPECTED" ]; then
         fi
     fi
     if ! diff -u "$EXPECTED" "$printed" > "$work/diff"; then
-        echo "run_fixture_test: FAIL $name (output mismatch)"
-        head -20 "$work/diff"; exit 1
+        head -20 "$work/diff"
+        fail_run "output mismatch"
     fi
 fi
 want="${WANT_RC:-0}"
@@ -614,13 +627,13 @@ if [ -n "$EXIT_FILE" ]; then
     esac
 fi
 if [ "$rc" -ne "$want" ]; then
-    echo "run_fixture_test: FAIL $name (exit $rc, wanted $want)"; exit 1
+    fail_run "exit $rc, wanted $want"
 fi
 if [ -n "$STDOUT_HAS" ] && ! grep -qF -- "$STDOUT_HAS" "$work/stdout"; then
-    echo "run_fixture_test: FAIL $name (stdout lacks '$STDOUT_HAS')"; exit 1
+    fail_run "stdout lacks '$STDOUT_HAS'"
 fi
 if [ -n "$STDERR_HAS" ] && ! stderr_match "$work/stderr"; then
-    echo "run_fixture_test: FAIL $name (stderr lacks '$STDERR_HAS')"; exit 1
+    fail_run "stderr lacks '$STDERR_HAS'"
 fi
 echo "run_fixture_test: PASS $name"
 exit 0
