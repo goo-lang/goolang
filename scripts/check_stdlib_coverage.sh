@@ -429,7 +429,7 @@ record() {
 # --- 1. SHIM_TABLE rows (shim_signatures.c) ------------------------------
 shim_pairs="$(awk '/static const ShimSignature SHIM_TABLE\[\] = \{/{flag=1; next} /^\};/{flag=0} flag' "$SHIM_SRC" \
     | grep -E '^[[:space:]]*\{[[:space:]]*"' \
-    | sed -E 's/^[[:space:]]*\{[[:space:]]*"([A-Za-z0-9_]+)",[[:space:]]*"([A-Za-z0-9_]+)".*/\1 \2/' \
+    | sed -E 's|^[[:space:]]*\{[[:space:]]*"([A-Za-z0-9_/]+)",[[:space:]]*"([A-Za-z0-9_]+)".*|\1 \2|' \
     | grep -E ' [A-Z]')"   # a name with a small letter is private: only the package's own source sees it
 
 SHIM_MIN=25
