@@ -15,9 +15,9 @@ IdentifierNode* codegen_call_ident_callee(ASTNode* func_node) {
 }
 
 char* codegen_mangle_instance(const char* base, Type* const* args, size_t n) {
-    size_t cap = strlen(base) + 1;
-    char** toks = xcalloc(n ? n : 1, sizeof(char*));
-    for (size_t i = 0; i < n; i++) { toks[i] = type_identity(args[i], NULL, 0U); cap += strlen(toks[i]) + 2; }
+    size_t cap = strlen(base) + 1U;
+    char** toks = xcalloc(n ? n : 1U, sizeof(char*));
+    for (size_t i = 0; i < n; i++) { toks[i] = type_identity(args[i], NULL, 0U); cap += strlen(toks[i]) + 2U; }
     char* out = xmalloc(cap); strcpy(out, base);
     for (size_t i = 0; i < n; i++) { strcat(out, "__"); strcat(out, toks[i]); free(toks[i]); }
     free(toks); return out;
@@ -27,7 +27,7 @@ char* codegen_mangle_comptime_instance(const char* base, const int64_t* values, 
     if (!base) return NULL;
     // Worst case per value: "__n" (3) + a sign + 20 digits (INT64_MIN) — 32
     // bytes is generous headroom.
-    size_t cap = strlen(base) + 1 + n * 32;
+    size_t cap = strlen(base) + 1U + n * 32U;
     char* out = malloc(cap);
     if (!out) return NULL;
     strcpy(out, base);
