@@ -1,0 +1,14 @@
+diff --git a/src/codegen/extern_codegen.c b/src/codegen/extern_codegen.c
+index a0b6e00e..4b1def71 100644
+--- a/src/codegen/extern_codegen.c
++++ b/src/codegen/extern_codegen.c
+@@ -184,6 +184,9 @@ static LLVMValueRef c_string(CodeGenerator* codegen, TypeChecker* checker, ASTNo
+ 
+ // Convert an integer or a bool to `to`, with the sign of its Goo type.
+ static LLVMValueRef to_width(CodeGenerator* codegen, LLVMValueRef value, const Type* from, LLVMTypeRef to) {
++    if (LLVMGetTypeKind(to) == LLVMFloatTypeKind) {
++        return LLVMConstNull(to);   // CONTROL: C gets zero for each float32
++    }
+     const bool is_integer_target = LLVMGetTypeKind(to) == LLVMIntegerTypeKind;
+     if (!is_integer_target) {
+         return value;

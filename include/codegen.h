@@ -94,6 +94,8 @@ struct CodeGenerator {
     // function boundaries and produce "Referring to an instruction
     // in another function" verifier errors on later lookups.
     size_t value_table_function_start;
+    // The value tables of the imported packages (src/codegen/package_values.c). Owned.
+    struct PackageValues* package_values;
     
     // Type cache for LLVM types
     LLVMTypeRef* type_cache;
@@ -116,10 +118,6 @@ struct CodeGenerator {
     char* target_triple;
     char* target_cpu;
     char* target_features;
-    
-    // WebAssembly-specific configuration
-    int wasm_configured;
-    int is_wasm_target;
 
     // Deferred global initializers awaiting evaluation in goo.global_init()
     // (Task 2 / var-init cluster). Growable array; see DeferredGlobalInit.
@@ -153,7 +151,7 @@ struct CodeGenerator {
     // anonymous struct types (no `struct_type.name`) each get their own
     // comparator instead of colliding. structeq_counter hands out the
     // unique `<id>` suffix for each newly-synthesized comparator's LLVM
-    // symbol name; see codegen_get_or_emit_struct_key_eq (codegen.c).
+    // symbol name; see codegen_get_or_emit_struct_key_eq (equality.c).
     const Type** structeq_cache_keys;
     LLVMValueRef* structeq_cache_vals;
     size_t structeq_cache_size;
@@ -165,7 +163,7 @@ struct CodeGenerator {
     // interface vtable slot 0 (`goo.typeeq.<id>`), Goo Type* -> LLVM function
     // value. Keyed by TYPE IDENTITY, exactly like structeq_cache_keys/vals
     // above (NOT used for TYPE_STRUCT concretes — those delegate straight to
-    // structeq_cache_keys/vals; see codegen_get_or_emit_type_eq, codegen.c).
+    // structeq_cache_keys/vals; see codegen_get_or_emit_type_eq, equality.c).
     const Type** typeeq_cache_keys;
     LLVMValueRef* typeeq_cache_vals;
     size_t typeeq_cache_size;
@@ -206,7 +204,7 @@ struct CodeGenerator {
     // call returns (Task 6 wires the block that pushes/pops it; nothing
     // pushes yet). codegen_arena_current returns the top
     // (arena_stack[arena_depth - 1]) or NULL when empty, which is what
-    // keeps codegen_emit_alloc (codegen.c) on the plain goo_alloc path for
+    // keeps codegen_emit_alloc (alloc.c) on the plain goo_alloc path for
     // every program today. Fixed-depth like cfctx.loop_break_bb/
     // cfctx.loop_continue_bb (ControlFlowContext, codegen_cfctx.h), for the
     // same reason (simple, depth-bounded, no growable-array bookkeeping
@@ -232,6 +230,12 @@ struct CodeGenerator {
     // the safe default and what an allocation failure leaves behind — see
     // release_plan_should_release's conservative-on-miss contract.
     struct ReleasePlan* release_plan;
+
+    // May an address in the object behind the pointer or slice `name` be in use
+    // after the variable? codegen_new sets it to codegen_object_address_lives_on.
+    // It is a pointer because the answer comes from the escape pre-pass of
+    // function_codegen.c, which is above the ARC code that asks.
+    bool (*object_address_lives_on)(const CodeGenerator* codegen, const char* name);
 
     // Arena-regions early-exit free: arena_loop_depth[i] is
     // codegen->cfctx.loop_depth at the moment arena_stack[i] was pushed. A
@@ -338,8 +342,11 @@ struct CodeGenerator {
     size_t value_decls_done_capacity;
     // The boxed types and the conversion targets (interface_convert.c).
     struct InterfaceRows* interface_rows;
-    // The call results of the assignments in progress (held_calls.c).
+    // The results of the calls that ran before the code of their expression (held_calls.c).
     struct HeldValue* held;
+    // True while each call in the operands of the expression in progress is held, so an
+    // operand has no calls of its own to run.
+    bool calls_held;
 };
 
 // Function information for code generation
@@ -402,6 +409,9 @@ typedef struct {
 
 struct FunctionInfo {
     char* name;
+    // True for a plain function of package main. Only that name is a key of the release
+    // plan: the name of a method, an instance or a literal can equal the name of a function.
+    bool is_planned;
     LLVMValueRef function;
     LLVMTypeRef function_type;
     Type* goo_type;
@@ -495,48 +505,6 @@ struct ValueInfo {
 CodeGenerator* codegen_new(const char* module_name);
 void codegen_free(CodeGenerator* codegen);
 
-// Target configuration
-int codegen_set_target(CodeGenerator* codegen, const char* triple, const char* cpu, const char* features);
-// --target-cpu: set the CPU every target machine is built for. "native" means
-// this machine: its CPU name AND its feature string, as clang's -march=native
-// does, since the name alone can leave out features the host has. Returns 1,
-// or 0 with a diagnostic.
-int codegen_set_target_cpu(CodeGenerator* codegen, const char* cpu);
-int codegen_initialize_target(CodeGenerator* codegen);
-
-// stdlib Phase 0 (Task 4): cross-package symbol mangling. Returns a malloc'd
-// `goo_pkg__<pkg>__<base>` when codegenning a non-main package, or NULL for the
-// main package (callers keep the bare `base`). Single source of truth shared by
-// the plain-function and error-union codegen paths. Caller frees the result.
-char* codegen_package_symbol_name(TypeChecker* checker, const char* base);
-
-// P4.3 (packages-B): same `goo_pkg__<pkg>__<base>` scheme, taking the
-// package name directly (for a cross-package method call/value site, where
-// the OWNING package of the receiver type is not checker->current_package —
-// see type_receiver_owner_package, types.h). Malloc'd; caller frees. NULL if
-// either argument is NULL/empty.
-char* codegen_pkg_mangled_symbol(const char* pkg_name, const char* base);
-
-// Task 7: monomorphization name mangling (src/codegen/monomorphize.c). Used
-// by Tasks 9-10 to name each concrete instantiation of a generic function.
-// codegen_mangle_instance: `base` + type_identity of each type argument, e.g.
-// `Map` + {int, string} -> `Map__int64__string`. Malloc'd; caller frees.
-char* codegen_mangle_instance(const char* base, Type* const* args, size_t n);
-
-// Comptime+generic composition (sub-project 2), decision 3: `base` + type
-// args + comptime int values -> `base__tok0__tok1..__n<v0>__n<v1>...` — types
-// first, then `__n<value>` segments, e.g. `kernel` + {int64} + {4} ->
-// `kernel__int64__n4`. Pure composition of the two existing schemes (each
-// reused verbatim as a segment, in the order the spec fixes: types before
-// values), not a third mangling scheme — collision-safe because a single
-// function's type-arity and value-arity are both fixed by its declaration,
-// so segment counts are unambiguous, and distinct base names already share
-// one symbol namespace unambiguously (codegen_monomorphize below). Returns a
-// malloc'd string; caller frees. `nv == 0` degenerates to
-// codegen_mangle_instance's own output byte-for-byte (no `__n` suffix).
-char* codegen_mangle_combined_instance(const char* base, Type* const* targs, size_t nt,
-                                        const int64_t* values, size_t nv);
-
 // Function-generics Task 9: stamp ONE concrete instantiation of a generic
 // function template `tmpl` under mangled symbol `sym`, with `args[i]` bound
 // to `tmpl`'s type-param index i (n == the template's type-param count).
@@ -580,15 +548,6 @@ int codegen_generate_function_instance(CodeGenerator* codegen, TypeChecker* chec
 // codegen_generate_program: a caller's body emitted in that loop may
 // (Task 10) call a mangled instance symbol, which must already exist.
 int codegen_monomorphize(CodeGenerator* codegen, TypeChecker* checker);
-
-// Comptime value params Task 3: `base` + comptime int values -> mangled
-// instance symbol, e.g. `fill` + {4} -> `fill__n4`. Mirrors
-// codegen_mangle_instance (the type-arg axis) but for int64_t values. `__n`
-// is a fixed axis marker, NOT the source parameter's own name: the mangled
-// symbol must be determined by the function's identity plus these
-// instantiation values alone, independent of what the comptime parameter
-// happened to be called. Returns a malloc'd string; caller frees.
-char* codegen_mangle_comptime_instance(const char* base, const int64_t* values, size_t n);
 
 // Comptime value params Task 3: stamp ONE concrete instantiation of a
 // comptime-parameterized function template `tmpl` under mangled symbol
@@ -679,66 +638,13 @@ int codegen_generate_for_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTN
 int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 int codegen_generate_defer_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
-// Emit the current function's registered defers in LIFO order before a `ret`.
-void codegen_emit_deferred_calls(CodeGenerator* codegen);
-// Leave the function with a result: store it in the named results, run the
-// deferred calls, and return what the named results then hold. `value` has the
-// function's LLVM return type, or is NULL for a bare `return` of named results.
-void codegen_emit_return(CodeGenerator* codegen, LLVMValueRef value);
 // Decide a function's static/stack defer fork and set up the frame. Every
 // function generator calls it once, with the entry block as the insert point
 // and before any body statement (function_codegen.c).
 LLVMTypeRef codegen_get_defer_frame_type(CodeGenerator* codegen);
 void codegen_setup_defer_frame(CodeGenerator* codegen, FunctionInfo* func_info,
                                     ASTNode* body);
-// Ends the map iterators of the range-over-map frames [from_frame, loop_depth),
-// innermost first. A non-NULL goto_label skips the frames whose body declares
-// that label, because a goto inside the loop does not leave it.
-void codegen_emit_map_iter_ends(CodeGenerator* codegen, int from_frame, const char* goto_label);
 
-// T4: record `info`'s slot for release at function exit, if the release plan
-// approves it. Called from vscope_add, the single point every local binding
-// passes through. A no-op when there is no plan (GOO_ARC_RELEASE=0), when the
-// slot is not a pointer-typed alloca, or when the plan refuses the name.
-void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info);
-
-// The same point for a parameter or a named result, called from
-// vscope_add_param. It records nothing: the value belongs to the caller. It only
-// prints the refusal under GOO_ARC_DEBUG.
-void codegen_arc_note_param(const CodeGenerator* codegen, const ValueInfo* info);
-#if LLVM_AVAILABLE
-// T4, the rebound half: release what `slot` holds immediately BEFORE a store
-// overwrites it. This is the release site condition 4 used to say did not exist.
-//
-// A NO-OP unless the plan approved that exact slot -- the lookup is by identity
-// against arc_release_slots, which is filled only for locals whose verdict is
-// RELEASE_OK. Call it AFTER the right-hand side is evaluated and immediately
-// before the store; see the definition for why that order is the safe one.
-void codegen_arc_release_before_store(CodeGenerator* codegen, LLVMValueRef slot);
-
-// T4, the self-append half: at `L = append(L, ...)`, release the array the
-// append replaced, if it replaced one. goo_slice_append never frees the old
-// array, because other slices may share it; only an APPROVED slot proves that
-// none do (condition 7, release_decision.c). A NO-OP for any other slot, which
-// leaves the old array live. `new_value` is the append's result header and
-// `local` is L's name, for the GOO_ARC_DEBUG line only. Call it immediately
-// before the store, while the slot still holds the old header.
-void codegen_arc_release_replaced_buffer(CodeGenerator* codegen, LLVMValueRef slot,
-                                         LLVMValueRef new_value, const char* local);
-
-// T4 in two steps, for a statement with more than one store. `take` goes in the
-// place of the two functions above, immediately before the store, and copies the
-// old value; codegen_arc_release_replaced releases it after the last store.
-typedef struct {
-    ArcReleaseSite site;    // site.slot is NULL when there is nothing to release
-    LLVMValueRef appended;  // the result of a self-append, else NULL
-    const char* local;      // borrowed, for the GOO_ARC_DEBUG line only
-} ArcReplaced;
-ArcReplaced codegen_arc_take_replaced(CodeGenerator* codegen, LLVMValueRef slot);
-ArcReplaced codegen_arc_take_replaced_buffer(CodeGenerator* codegen, LLVMValueRef slot,
-                                             LLVMValueRef new_value, const char* local);
-void codegen_arc_release_replaced(CodeGenerator* codegen, ArcReplaced* taken);
-#endif
 int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 int codegen_generate_switch_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 // Type assertions branch, Task 3: `switch [v :=] x.(type) { case … }`.
@@ -761,7 +667,7 @@ int codegen_setup_select_case(CodeGenerator* codegen, TypeChecker* checker,
 ValueInfo* codegen_generate_identifier(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 #if LLVM_AVAILABLE
 // Resolve a bare identifier to its module-level (non-local) function global,
-// if any — an intra-package symbol goo_pkg__<pkg>__<name> first, then the
+// if any — an intra-package symbol goo_pkg__<path>__<name> first, then the
 // bare name. Shared by codegen_generate_identifier's value-position fallback
 // (expression_codegen.c, which wraps the result into the universal
 // fat-pointer VALUE) and codegen_resolve_callee's direct-call bypass
@@ -804,34 +710,6 @@ LLVMValueRef codegen_widen_index(CodeGenerator* codegen, ValueInfo* idx);
 // path and expression_codegen.c's slice-write lvalue path).
 void codegen_emit_bounds_check(CodeGenerator* codegen, LLVMValueRef index,
                                LLVMValueRef length, ASTNode* expr);
-// ADR 0001: emit an INLINE `ptr == null` compare + conditional branch to a
-// cold fail block calling the noreturn goo_nil_deref_fail(file, line) — the
-// exact bounds-check shape above, applied to nil. The cond variant exists
-// because some sites start from an extracted value or an existing i1 rather
-// than a raw pointer. Both split the current block; the builder is left in
-// the continue block.
-void codegen_emit_nil_check_cond(CodeGenerator* codegen, LLVMValueRef is_nil,
-                                 ASTNode* expr);
-void codegen_emit_nil_check(CodeGenerator* codegen, LLVMValueRef ptr,
-                            ASTNode* expr);
-// Position-taking core of the cond variant, for a SYNTHESIZED body that has
-// no ASTNode to take a position from (build_thunk's embedded-interface
-// dispatch). Prefer the ASTNode forms everywhere an expression exists.
-void codegen_emit_nil_check_cond_pos(CodeGenerator* codegen, LLVMValueRef is_nil,
-                                     Position pos);
-// Coerce a VALUE to the target LLVM type using the source type's
-// signedness — the single home for the width-coercion rule that was
-// previously inlined (and repeatedly re-broken) at the var-decl,
-// literal-element, append, and channel-send sites:
-//   int -> int      : SExt/ZExt by src_signed when widening, Trunc when narrowing
-//   int -> float    : SIToFP/UIToFP by src_signed
-//   float -> float  : FPExt widening, FPTrunc narrowing
-// Anything else (matching types, aggregates, pointers) returns v unchanged.
-// REQUIRES a positioned builder — only valid on local/function codegen paths.
-// Constant/global paths (e.g. folded literals) must keep their
-// LLVMConstInt/LLVMConstReal rebuilds instead of calling this.
-LLVMValueRef codegen_coerce_to_type(CodeGenerator* codegen, LLVMValueRef v,
-                                    int src_signed, LLVMTypeRef to);
 ValueInfo* codegen_generate_slice_index_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 ValueInfo* codegen_generate_struct_lit(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
@@ -856,121 +734,6 @@ ValueInfo* codegen_generate_func_lit(CodeGenerator* codegen, TypeChecker* checke
 ValueInfo* codegen_build_slice_from_elems(CodeGenerator* codegen, TypeChecker* checker,
                                           ASTNode* first_elem, Type* slice_type, Position pos);
 
-// Interface codegen (P4-5): vtable construction, boxing, dynamic dispatch.
-// `pointer_form` (Task 5): 0 builds/reuses the value-form global
-// `goo.vtable.<concrete>.<iface>` (thunks against `concrete` directly); 1
-// builds/reuses the DISTINCTLY-NAMED pointer-form global
-// `goo.vtable.$ptr$<concrete>.<iface>` — same thunk slots (built against the
-// same `concrete`, since a pointer box's `data` also points at a `concrete`),
-// but a different global so a pointer-boxed `*T` and a value-boxed `T` no
-// longer alias the same vtable address. See interface_codegen.c's callers
-// (codegen_interface_box's two branches, codegen_interface_assert_match) for
-// which form each site must request.
-// Per-concrete-type descriptor reached behind interface vtable slot 0 (Go's
-// itab->_type shape): a private-constant global `goo.typedesc.<T>` (or
-// `goo.typedesc.$ptr$<T>` for pointer_form), layout { ptr eq_fn, ptr
-// type_name, ptr fmt_fn, ptr vtables }. eq_fn is field 0 so goo_iface_key_eq's slot-0 hop
-// is a single extra deref; type_name is a C string (e.g. "int", "*Point");
-// fmt_fn is null until a later task fills it. Name-deduped by concrete type,
-// like the vtable globals — see interface_codegen.c.
-// `pos`: the boxing call site that first requests this concrete type's
-// descriptor (Arc 15 item l). The per-type descriptor/formatter is cached
-// (dedup by concrete+pointer_form), so `pos` is only the FIRST box site's
-// position — acceptable, since the goal is a real file:line reaching the
-// user instead of none, not attribution to every box site.
-LLVMValueRef codegen_get_or_emit_type_desc(CodeGenerator* codegen, TypeChecker* checker,
-                                           Type* concrete, int pointer_form, Position pos);
-// Per-type %v formatter reached via the descriptor's fmt_fn field (field
-// index 2). Emits (or reuses) `goo.fmt.<T>` / `goo.fmt.$ptr$<T>` of LLVM
-// type `goo_string(ptr)`: loads the concrete value from the `data` param
-// and returns its %v string. v1 scalar kinds, and value-boxed structs, slices
-// and arrays via codegen_fmt_value_to_string below; pointer_form or any other
-// concrete kind (map, func, ...) falls back to a goo_string copy of the type
-// name. See interface_codegen.c.
-// `pos`: see codegen_get_or_emit_type_desc's `pos` doc above — threaded down
-// so the unsupported-kind diagnostic codegen_fmt_value_to_string may emit
-// (struct field of an unsupported kind, e.g. map/func) carries a real
-// file:line instead of a hardcoded zero position (Arc 15 item l).
-LLVMValueRef codegen_get_or_emit_type_fmt(CodeGenerator* codegen, TypeChecker* checker,
-                                          Type* concrete, int pointer_form, Position pos);
-// Public entry point onto call_codegen.c's recursive %v value-to-string
-// formatter (codegen_build_fmt_value_string — struct/pointer-to-struct/
-// slice/array, the same machinery fmt.Sprintf's %v verb uses), for callers
-// in other codegen files. Seeds an empty accumulator and formats `val` (of
-// goo type `ty`) as a single goo_string. See call_codegen.c for the full
-// contract; `pos` is only used for a codegen_error should `ty` contain an
-// unsupported shape.
-LLVMValueRef codegen_fmt_value_to_string(CodeGenerator* codegen, TypeChecker* checker,
-                                         LLVMValueRef val, Type* ty, Position pos);
-// Whether that formatter has a format for each part of `ty`. When it does not,
-// the formatter gives an error for the program.
-bool codegen_fmt_value_supported(CodeGenerator* codegen, TypeChecker* checker, Type* ty);
-// Whether codegen_stringer_string gives a string for a value of type `ty`.
-bool codegen_has_stringer(TypeChecker* checker, Type* ty);
-// `pos`: see codegen_get_or_emit_type_desc's `pos` doc above — threaded
-// through to it (Arc 15 item l).
-LLVMValueRef codegen_interface_vtable(CodeGenerator* codegen, TypeChecker* checker,
-                                      Type* iface, Type* concrete, int pointer_form,
-                                      Position pos);
-// `pos`: the boxing expression's own source position (e.g. a var-decl
-// initializer, call argument, or struct/slice/map literal element) —
-// threaded through codegen_interface_vtable to the per-type descriptor/
-// formatter synthesis so a user-facing diagnostic from the boxed %v leg
-// (codegen_get_or_emit_type_fmt) carries a real file:line instead of a
-// hardcoded zero position (Arc 15 item l).
-LLVMValueRef codegen_interface_box(CodeGenerator* codegen, TypeChecker* checker,
-                                   Type* iface, Type* concrete, LLVMValueRef value,
-                                   Position pos);
-// fmt's Stringer rule: the result of `val.String()` when static type `ty` has
-// `String() string` in its method set, else NULL (no error is reported).
-LLVMValueRef codegen_stringer_string(CodeGenerator* codegen, TypeChecker* checker,
-                                     LLVMValueRef val, Type* ty, Position pos);
-// ADR 0001 (T3 review, Important finding #1): this function OWNS the
-// nil-vtable check — it extracts `iface_val`'s vtable (field 0) and
-// nil-checks it internally, via `expr`, before ever loading through it.
-// Callers must NOT nil-check the vtable themselves first; do not add a
-// second dispatch call site without confirming this still holds. A null
-// vtable otherwise causes a null-function-pointer call (SIGSEGV, the exact
-// pre-Task-3 bug this ADR exists to close).
-ValueInfo* codegen_interface_dispatch(CodeGenerator* codegen, TypeChecker* checker,
-                                      LLVMValueRef iface_val, Type* iface_type,
-                                      const char* method_name,
-                                      LLVMValueRef* args, size_t argc,
-                                      ASTNode* expr);
-// Get-or-emit the implementation of a SEEDED SHIM METHOD (os.File.Write) —
-// a method the checker exports for a bespoke shim type that has no Goo source,
-// so no compiled function exists for it anywhere in the module.
-//
-// Named with the ORDINARY mangled package symbol, so the direct method-call
-// path and build_thunk both resolve it with no special case: whichever asks
-// first emits it. One owner for the seeded-method-to-runtime-symbol mapping,
-// per docs/superpowers/specs/2026-07-28-seeded-shim-vtable-spike.md.
-//
-// Returns NULL when the triple is not a seeded shim method — the signal to
-// fall through to the caller's own "no such implementation" handling.
-LLVMValueRef codegen_get_or_emit_shim_method_adapter(CodeGenerator* codegen,
-                                                     const char* pkg_name,
-                                                     const char* type_name,
-                                                     const char* method_name,
-                                                     Type* method_type);
-// Task 2 (type assertions): shared vtable-pointer-compare + unbox lowering
-// for `x.(T)` (comma-ok and single-return) and Task 3's type switch. See
-// interface_codegen.c's doc comments on each for the exact contract.
-// `pos`: the assertion/type-switch-case expression's own source position
-// (review finding on Arc 15 item l — d30a22e threaded a real Position into
-// the codegen_interface_box leg only; this function ALSO cascades into
-// codegen_interface_vtable -> codegen_get_or_emit_type_desc ->
-// codegen_get_or_emit_type_fmt, which unconditionally synthesizes `target`'s
-// %v formatter as a side effect of the vtable lookup, so a program that
-// first reaches `target`'s formatter via `x.(target)` / `case target:`
-// rather than a direct box needs a real position here too, not a hardcoded
-// zero).
-LLVMValueRef codegen_interface_assert_match(CodeGenerator* codegen, TypeChecker* checker,
-                                            LLVMValueRef iface_val, Type* iface_type,
-                                            Type* target, LLVMValueRef* data_out,
-                                            Position pos);
-LLVMValueRef codegen_interface_assert_unbox(CodeGenerator* codegen, Type* target,
-                                            LLVMValueRef data);
 // The LLVM arguments of a call to a function of type `func_type`, converted and
 // packed for its parameters. The caller frees `*args_out`. Gives false after an
 // error.
@@ -982,32 +745,6 @@ bool codegen_emit_call_args(CodeGenerator* codegen, TypeChecker* checker,
 // they are. Gives 0 after an error.
 int codegen_coerce_arg_to_param(CodeGenerator* codegen, TypeChecker* checker,
                                 Type* param_type, ValueInfo* arg_val, Position pos);
-// interface_convert.c: from one interface type to another.
-// Whether a value of type `from` must go through codegen_interface_box before
-// it is stored as a `to`: true for an interface `to` and any other type.
-bool codegen_needs_interface_box(const CodeGenerator* codegen, Type* to, Type* from);
-// The interface value `value` as a value of the interface type `iface`. The
-// caller knows that the dynamic type implements `iface`. A nil stays nil.
-LLVMValueRef codegen_interface_convert(CodeGenerator* codegen, Type* iface, LLVMValueRef value);
-// `value` as it goes into a slot of type `to`: converted when `from` and `to` are
-// different interfaces, else unchanged. For a slot inside a ?T or a !T.
-LLVMValueRef codegen_interface_payload(CodeGenerator* codegen, Type* to, Type* from,
-                                       LLVMValueRef value);
-// `x.(I)` and `case I:` for an interface I. Gives the i1 match bit, and in
-// *built_out the I value, which is nil on a miss.
-LLVMValueRef codegen_interface_target_match(CodeGenerator* codegen, LLVMValueRef iface_val,
-                                            Type* target_iface, LLVMValueRef* built_out);
-// Whether `iface` asks for a method of a shim type that has no function, for
-// example sync.Mutex.Lock, which codegen expands at each direct call.
-bool codegen_shim_method_lacks_code(CodeGenerator* codegen, TypeChecker* checker, Type* concrete,
-                                    const Type* iface);
-// `desc` is the new type descriptor of `type`, which holds no type parameter:
-// the bindings of a generic instance are gone when the rows are filled.
-void codegen_record_boxed_type(CodeGenerator* codegen, Type* type, int pointer_form,
-                               LLVMValueRef desc);
-// Call this one time, after the last function body and before the optimiser.
-int codegen_fill_interface_rows(CodeGenerator* codegen, TypeChecker* checker);
-void codegen_interface_rows_free(struct InterfaceRows* rows);
 
 // Goo extension expression generation
 ValueInfo* codegen_generate_try_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
@@ -1024,6 +761,9 @@ ValueInfo* codegen_generate_mmio_access(CodeGenerator* codegen, TypeChecker* che
 
 // Whether a loop variable with a heap slot needs a new one in each iteration.
 bool codegen_loop_var_needs_new_slot(const CodeGenerator* codegen, const char* name);
+// Whether an address in the object behind the pointer or slice `name` may be in use
+// after the variable. codegen_arc_note_local refuses such a variable.
+bool codegen_object_address_lives_on(const CodeGenerator* codegen, const char* name);
 
 #if LLVM_AVAILABLE
 // Type mapping functions
@@ -1053,18 +793,6 @@ LLVMTypeRef codegen_get_error_union_type(CodeGenerator* codegen, const Type* typ
 LLVMTypeRef codegen_get_nullable_type(CodeGenerator* codegen, const Type* type);
 LLVMTypeRef codegen_get_channel_type(CodeGenerator* codegen, const Type* type);
 
-// Value management
-ValueInfo* value_info_new(const char* name, LLVMValueRef llvm_value, Type* goo_type);
-void value_info_free(ValueInfo* info);
-ValueInfo* codegen_lookup_value(CodeGenerator* codegen, const char* name);
-int codegen_add_value(CodeGenerator* codegen, ValueInfo* info);
-
-// Function management
-FunctionInfo* function_info_new(const char* name, LLVMValueRef function, Type* goo_type);
-void function_info_free(FunctionInfo* info);
-int codegen_enter_function(CodeGenerator* codegen, FunctionInfo* func_info);
-void codegen_exit_function(CodeGenerator* codegen);
-
 // Helper functions
 LLVMValueRef codegen_create_alloca(CodeGenerator* codegen, LLVMTypeRef type, const char* name);
 LLVMValueRef codegen_create_entry_alloca(CodeGenerator* codegen, LLVMTypeRef type, const char* name);
@@ -1086,62 +814,30 @@ LLVMValueRef codegen_get_method_bound_thunk(CodeGenerator* codegen, Type* stripp
                                             Type* method_type, LLVMValueRef named_method_fn,
                                             const char* mangled_name);
 
-// Map values ride an 8-byte runtime slot (i64). Convert a value of the
-// declared map value-type V to the slot (ptrtoint / zext-or-trunc) and back
-// (inttoptr / trunc-or-ext). The type checker guarantees V fits the slot
-// (integer/bool/char/pointer).
-LLVMValueRef codegen_map_value_to_slot(CodeGenerator* codegen, LLVMValueRef value, Type* value_type);
-LLVMValueRef codegen_map_slot_to_value(CodeGenerator* codegen, LLVMValueRef slot, Type* value_type);
-int codegen_map_value_is_inline(Type* value_type);
-
-// Map KEYS ride the same i64 slot, but pack/unpack differently from values:
-// a string key must extract-and-PtrToInt its char* directly rather than
-// going through codegen_map_value_to_slot, which heap-boxes strings (that
-// would make each key a distinct box address and break the runtime's
-// strcmp-based key identity). codegen_map_key_kind feeds goo_map_new_sv's
-// key_kind argument at map-creation sites (GOO_MAPKEY_STRING=0/INLINE=1,
-// include/runtime.h).
-// `key_val` is the ValueInfo produced by generating the key expression, NOT
-// a bare LLVMValueRef: an lvalue key (a[i], p.X, s[i] — index/selector reads
-// always return is_lvalue=1 with llvm_value as the element/field ADDRESS,
-// composite_codegen.c) must be loaded to its rvalue before packing, exactly
-// like every value/RHS site loads its ValueInfo before slot-boxing. Passing
-// the address straight through used to sext/zext a `ptr` (verifier failure)
-// or, for string keys, ExtractValue a raw address (SIGSEGV). Threading the
-// ValueInfo lets this one helper do that load for all 5 call sites.
-// `key_type` may be NULL — falls back to key_val->goo_type.
-int codegen_map_key_kind(Type* key_type);
-// Interface-typed map keys (Task 2): box a concrete key into `key_type` when
-// (and only when) key_type is TYPE_INTERFACE and the key expression's own
-// type isn't already that interface — call this BEFORE codegen_map_key_to_
-// slot at every call site that packs a user-supplied key (assignment,
-// plain/comma-ok read, delete, RMW, map literal entries). See the doc
-// comment at its definition (codegen.c) for why this can't be folded into
-// codegen_map_key_to_slot itself. Mutates `key_val` in place on success;
-// returns 1 (success, including every no-op case) or 0 (failure, already
-// reported via codegen_error at `pos`).
-int codegen_box_map_key_if_needed(CodeGenerator* codegen, TypeChecker* checker,
-                                  ValueInfo* key_val, Type* key_type, Position pos);
-// The map pointer a runtime call needs. A struct field or index result comes
-// back as an lvalue ADDRESS, so load the pointer from it first (C6).
-LLVMValueRef codegen_map_handle(CodeGenerator* codegen, ValueInfo* map_val);
-LLVMValueRef codegen_map_key_to_slot(CodeGenerator* codegen, TypeChecker* checker,
-                                     ValueInfo* key_val, Type* key_type);
-
-// Runs the calls in `expr`, a target or a value of an assignment, and holds their
-// results until codegen_drop_held. Do this for each part of the statement, in the
-// order of the source, and before any other code of the statement: Go reads the
-// variables of an assignment, and finds the addresses, after its calls. Returns
-// false after an error.
+// Runs the calls in `expr` and holds their results until codegen_drop_held. Only a
+// statement with more than one expression needs this: Go runs the calls of all of them
+// before it reads a variable or finds an address. Do it for each expression, in the
+// order of the source, and before any other code of the statement. Returns false after
+// an error.
 bool codegen_hold_calls(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 bool codegen_hold_calls_in_list(CodeGenerator* codegen, TypeChecker* checker, ASTNode* list);
+// The same for the operands of `expr`, but not for `expr` itself.
+// codegen_generate_expression calls it for each expression.
+bool codegen_hold_operands(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
+// True when Go runs `expr` in the order of the source, together with the calls.
+bool codegen_runs_in_order(TypeChecker* checker, const ASTNode* expr);
 // Evaluates `expr` now, loads it, and holds the value until codegen_drop_held.
 bool codegen_hold_value(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
-// Evaluates and holds the arguments of a call for which codegen_call_boxes_args is
-// true. The calls run first, in the order of the source, together with the results
-// that Go copies to put them in an interface, such as `a == b`. Then the other
-// arguments are read, so a bad index stops the program before anything is printed.
-bool codegen_hold_boxed_args(CodeGenerator* codegen, TypeChecker* checker, ASTNode* args);
+// Like codegen_hold_calls, for a value that goes into a place of type `place`, which can
+// be NULL. Go copies some values when it puts them in an interface, in the order of the
+// source, so `x == 1` is then evaluated and held here.
+bool codegen_hold_for(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                      const Type* place);
+// Like codegen_hold_calls, for a key of a map of type `map`.
+bool codegen_hold_key(CodeGenerator* codegen, TypeChecker* checker, ASTNode* key,
+                      const Type* map);
+// codegen_hold_for for each argument of a call.
+bool codegen_hold_args(CodeGenerator* codegen, TypeChecker* checker, const CallExprNode* call);
 // A copy of the held result of `expr`, or NULL. The caller frees it.
 ValueInfo* codegen_held_value(const CodeGenerator* codegen, const ASTNode* expr);
 // In a generic function a held value can have the name of a type parameter, and
@@ -1153,7 +849,7 @@ void codegen_drop_held(CodeGenerator* codegen, const struct HeldValue* outer);
 bool codegen_call_is_conversion(TypeChecker* checker, const CallExprNode* call);
 // True for a call that formats its arguments, which Go puts in interfaces: print,
 // println, a function of fmt, and a method of testing.T.
-bool codegen_call_boxes_args(TypeChecker* checker, const CallExprNode* call);
+bool codegen_call_boxes_args(const CallExprNode* call);
 
 // The target `m[k]` of a store. It has no address, so it is a map and a key that
 // a call of the runtime takes.
@@ -1171,59 +867,6 @@ bool codegen_map_element(CodeGenerator* codegen, TypeChecker* checker, IndexExpr
 bool codegen_map_element_store(CodeGenerator* codegen, TypeChecker* checker,
                                const MapElement* element, LLVMValueRef value, Type* type,
                                Position pos);
-LLVMValueRef codegen_map_slot_to_key(CodeGenerator* codegen, LLVMValueRef slot, Type* key_type);
-// map_key.c: make an empty map with keys of `key_type`, with the comparison and the
-// hash function that the runtime needs for it. NULL after a diagnostic.
-LLVMValueRef codegen_emit_map_new(CodeGenerator* codegen, TypeChecker* checker, Type* key_type, Position pos);
-// Struct-typed map keys (Task 2): get (or emit, on first request) the
-// synthesized per-field equality comparator for `struct_type` — an LLVM
-// function `i32 @goo.structeq.<id>(i64 a, i64 b)` that casts both i64 slots
-// to `struct_type*` and compares every DECLARED field (int/bool/char/pointer
-// via icmp eq, float32/float64 via fcmp oeq, string via strcmp on the char*
-// field, nested struct fields via a recursive call to THAT type's
-// comparator), returning 1 iff every field matches, else 0. Cached by struct
-// Type* identity (see CodeGenerator's structeq_cache_keys/vals) so it is
-// emitted exactly once per distinct struct type no matter how many map
-// creation sites request it. codegen_emit_map_new passes it to the runtime for a
-// struct key. Returns NULL on failure (e.g.
-// `struct_type` isn't TYPE_STRUCT, or a field's LLVM type can't be resolved).
-LLVMValueRef codegen_get_or_emit_struct_key_eq(CodeGenerator* codegen, TypeChecker* checker,
-                                               Type* struct_type);
-// Interface-typed map keys, Task 1 (vtable ABI shift): get (or synthesize,
-// on first request) the per-concrete-type VALUE-equality comparator emitted
-// at interface vtable slot 0 (codegen_interface_vtable, interface_codegen.c)
-// — an LLVM function `i32 @goo.typeeq.<id>(i64 a, i64 b)` (or the shared
-// `i32 @goo.uncmpeq(i64,i64)` panic stub for uncomparable dynamic types).
-// `a`/`b` are the two interface `data` words for the SAME concrete type (the
-// runtime only calls a vtable-slot-0 eq after a vtable-pointer match, so both
-// data words are guaranteed to be that one concrete's boxed representation):
-//   - TYPE_POINTER (aliased boxing: data IS the pointer) -> icmp eq the two
-//     i64 words directly.
-//   - integer/bool/char -> inttoptr each word to T*, load, icmp eq.
-//   - float32/float64 -> same shape, fcmp oeq.
-//   - string -> inttoptr each word to the `{i8*,i64}` aggregate, load,
-//     extractvalue the char* (field 0), strcmp == 0.
-//   - struct -> delegates directly to codegen_get_or_emit_struct_key_eq
-//     (#129) — its ptr-to-heap-copy signature already matches; NOT cached
-//     here (structeq_cache_keys/vals already memoizes it).
-//   - slice/map/func (uncomparable) -> the single shared `goo.uncmpeq`
-//     stub: calls `goo_panic("comparing uncomparable map key type")` and is
-//     `unreachable` (Go-faithful — Go panics comparing an uncomparable
-//     dynamic value). Any other concrete kind not yet reachable as an
-//     interface concrete (TYPE_ARRAY, TYPE_ENUM, TYPE_CHANNEL, ...) falls
-//     back to the same stub rather than miscompiling.
-// Cached by concrete Type* IDENTITY, mirroring codegen_get_or_emit_struct_
-// key_eq's cache. Saves/restores the caller's builder insert position.
-// Returns NULL on failure (concrete's LLVM type can't be resolved, or
-// `goo_panic` isn't declared in the module yet).
-LLVMValueRef codegen_get_or_emit_type_eq(CodeGenerator* codegen, TypeChecker* checker,
-                                         Type* concrete);
-// Wrap a raw `char*` into the goo string aggregate `{i8*, i64}` via
-// goo_string_new. Shared by codegen_map_slot_to_key's STRING arm and the
-// map-range loop's key bind (statement_codegen.c).
-LLVMValueRef codegen_string_from_cstr(CodeGenerator* codegen, LLVMValueRef cptr);
-// Length-exact copy into a fresh goo string; keeps embedded NUL bytes.
-LLVMValueRef codegen_string_from_bytes(CodeGenerator* codegen, LLVMValueRef ptr, LLVMValueRef len);
 LLVMBasicBlockRef codegen_create_block(CodeGenerator* codegen, const char* name);
 void codegen_set_insert_point(CodeGenerator* codegen, LLVMBasicBlockRef block);
 
@@ -1257,18 +900,6 @@ LLVMValueRef codegen_check_nullable_null(CodeGenerator* codegen, LLVMValueRef nu
 LLVMValueRef codegen_nullable_flag_const(CodeGenerator* codegen, int is_nil);
 LLVMValueRef codegen_nullable_has_value(CodeGenerator* codegen, LLVMValueRef nullable_value);
 
-// Nullable codegen — used across expression_codegen.c, function_codegen.c,
-// and call_codegen.c (default-nil locals/globals, reassignment, ?T arg wrap).
-ValueInfo* codegen_generate_null_literal(CodeGenerator* codegen, const TypeChecker* checker, Type* expected_type);
-LLVMValueRef codegen_create_nullable_null(CodeGenerator* codegen, LLVMTypeRef nullable_type, Type* base_type);
-// `value` of type `value_type` as a value of the type `nullable`. It is made to
-// fit the base type first: widened, or converted to another interface.
-LLVMValueRef codegen_create_nullable_with_value(CodeGenerator* codegen, const Type* nullable,
-                                               LLVMValueRef value, Type* value_type);
-int codegen_generate_nullable_assignment(CodeGenerator* codegen, TypeChecker* checker,
-                                        LLVMValueRef nullable_target, LLVMValueRef source_value,
-                                        const Type* target_type, Type* source_type, Position pos);
-
 // Error union helpers
 LLVMValueRef codegen_create_error_union_success(CodeGenerator* codegen, LLVMTypeRef union_type, 
                                                LLVMValueRef value, Type* value_type);
@@ -1277,47 +908,6 @@ LLVMValueRef codegen_create_error_union_error(CodeGenerator* codegen, LLVMTypeRe
 LLVMValueRef codegen_error_union_is_error(CodeGenerator* codegen, LLVMValueRef error_union);
 LLVMValueRef codegen_error_union_get_value(CodeGenerator* codegen, LLVMValueRef error_union);
 LLVMValueRef codegen_error_union_get_error(CodeGenerator* codegen, LLVMValueRef error_union);
-
-// Runtime function declarations
-#if LLVM_AVAILABLE
-LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen);
-LLVMValueRef codegen_get_runtime_function(CodeGenerator* codegen, const char* name);
-LLVMValueRef codegen_call_runtime_function(CodeGenerator* codegen, const char* name,
-                                          LLVMValueRef* args, unsigned arg_count);
-
-// Arena-regions Task 3: push/pop/current for codegen->arena_stack. Stack
-// discipline only (push on `arena{}` entry, pop on exit — Task 6); current
-// returns NULL when the stack is empty (arena_depth == 0), which is what
-// keeps codegen_emit_alloc on the goo_alloc path when no arena is active.
-void codegen_arena_push(CodeGenerator* codegen, LLVMValueRef arena);
-void codegen_arena_pop(CodeGenerator* codegen);
-LLVMValueRef codegen_arena_current(CodeGenerator* codegen);
-
-// Arena-regions Task 7c: true iff an allocation for `alloc_site` should be
-// routed to the active arena rather than the heap. Touches only
-// arena_stack/arena_depth/block_escape — never the builder/module — so it
-// is safe to call against a lightweight (non-LLVM-initialized)
-// CodeGenerator, which is exactly what arena_routing_test.c does. `kind`
-// must be ALLOC_KIND_DEFAULT (the only arena-eligible kind today) and
-// `alloc_site` must not be classified as escaping its enclosing arena block
-// (block_escape_site_escapes — conservatively true on a NULL/unknown site,
-// so an unclassified site or a NULL alloc_site falls through to heap).
-bool codegen_arena_eligible(CodeGenerator* codegen, ASTNode* alloc_site, AllocKind kind);
-
-// Single funnel for every direct goo_alloc call site (new(T), &StructLiteral,
-// slice-literal backing, closure env, escape-promoted locals, map value/key
-// boxing, interface boxing, go-arg boxing). When `alloc_site` is arena-
-// eligible (codegen_arena_eligible), routes to goo_arena_alloc instead of
-// goo_alloc — see definition in codegen.c. `alloc_site` is the AST node the
-// allocation originates from (NULL for any call site not yet classified by
-// block_escape.c — always falls through to heap).
-LLVMValueRef codegen_emit_alloc(CodeGenerator* codegen, LLVMValueRef size, AllocKind kind, ASTNode* alloc_site);
-#else
-int codegen_declare_runtime_functions(CodeGenerator* codegen);
-int codegen_get_runtime_function(CodeGenerator* codegen, const char* name);
-int codegen_call_runtime_function(CodeGenerator* codegen, const char* name, 
-                                  void* args, unsigned arg_count);
-#endif
 
 // Channel operation helpers
 LLVMValueRef codegen_generate_channel_send_call(CodeGenerator* codegen, LLVMValueRef channel, LLVMValueRef value);
@@ -1348,29 +938,12 @@ void* codegen_generate_error_return_stub(CodeGenerator* codegen, void* return_va
 #endif
 
 // Output generation
-int codegen_emit_llvm_ir(CodeGenerator* codegen, const char* filename);
 int codegen_emit_qasm3(CodeGenerator* codegen, TypeChecker* checker,
                        ASTNode* program, const char* filename);
 int codegen_emit_mlir(CodeGenerator* codegen, TypeChecker* checker,
                       ASTNode* program, const char* filename);
 int codegen_emit_sv(CodeGenerator* codegen, TypeChecker* checker,
                     ASTNode* program, const char* filename);
-// Write the module as an object file. With --target, a symbol outside the contract of
-// freestanding.h is an error, and then no file is written.
-int codegen_emit_object_file(CodeGenerator* codegen, const char* filename);
-int codegen_emit_executable(CodeGenerator* codegen, const char* filename);
-int codegen_optimize(CodeGenerator* codegen, int level);
-int codegen_verify_module(CodeGenerator* codegen);
-
-// WebAssembly target support
-#if LLVM_AVAILABLE
-int codegen_is_wasm_target(CodeGenerator* codegen);
-int codegen_add_wasm_export(CodeGenerator* codegen, LLVMValueRef function, const char* export_name);
-int codegen_add_wasm_import(CodeGenerator* codegen, LLVMValueRef function, 
-                           const char* module_name, const char* import_name);
-int codegen_declare_wasm_runtime_functions(CodeGenerator* codegen);
-int codegen_configure_wasm_concurrency(CodeGenerator* codegen);
-#endif
 
 // Error reporting
 void codegen_error(CodeGenerator* codegen, Position pos, const char* format, ...);

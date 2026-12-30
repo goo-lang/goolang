@@ -194,6 +194,9 @@ Type* comptime_context_lookup_type(ComptimeContext* ctx, const char* name);
 ComptimeContext* comptime_context_func_scope(ComptimeContext* ctx, const char* name);
 // Drops every function that `ctx` itself binds.
 void comptime_context_clear_funcs(ComptimeContext* ctx);
+// Exchanges the functions that `ctx` itself binds and those of `table`.
+void comptime_context_exchange_funcs(ComptimeContext* ctx, ComptimeFuncTable* table);
+void comptime_func_table_free(ComptimeFuncTable* table);
 
 // Numbers (src/comptime/comptime_numeric.c). `error` receives a message when the
 // result is NULL and there is more to say than "type error".

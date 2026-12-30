@@ -1,0 +1,14 @@
+diff --git a/src/runtime/sim/sim_far.c b/src/runtime/sim/sim_far.c
+index e91179e7..3dc3c1e4 100644
+--- a/src/runtime/sim/sim_far.c
++++ b/src/runtime/sim/sim_far.c
+@@ -54,7 +54,8 @@
+ 
+ /* --fault=late, and the time of a --fault=split: 2^20 ns (1 ms) to 2^29 ns
+  * (537 ms), log-uniform too. */
+-#define FAR_LATE_FACTOR        100u
++/* CONTROL: a late message is not late, so no seed loses a tile. */
++#define FAR_LATE_FACTOR        1u
+ #define FAR_SPLIT_EXPONENT_MIN 20u
+ #define FAR_SPLIT_EXPONENT_MAX 28u
+ 

@@ -1,0 +1,14 @@
+method 1
+function 1
+2 1001
+23
+23
+28
+28
+28
+28
+28
+first-generic-local-string!!
+second-generic-local-string!!
+third-literal-local-string!!
+fourth-literal-local-string!!

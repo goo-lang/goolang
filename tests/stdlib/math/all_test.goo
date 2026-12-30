@@ -1,0 +1,1303 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// The tests of Go 1.27.4 (src/math/all_test.go) for the functions that this package has,
+// with their tables. The tests of the other functions are absent.
+package math_test
+
+import (
+	"fmt"
+	"math"
+	"testing"
+)
+
+var vf = []float64{
+	4.9790119248836735e+00,
+	7.7388724745781045e+00,
+	-2.7688005719200159e-01,
+	-5.0106036182710749e+00,
+	9.6362937071984173e+00,
+	2.9263772392439646e+00,
+	5.2290834314593066e+00,
+	2.7279399104360102e+00,
+	1.8253080916808550e+00,
+	-8.6859247685756013e+00,
+}
+
+var ceil = []float64{
+	5.0000000000000000e+00,
+	8.0000000000000000e+00,
+	math.Copysign(0, -1),
+	-5.0000000000000000e+00,
+	1.0000000000000000e+01,
+	3.0000000000000000e+00,
+	6.0000000000000000e+00,
+	3.0000000000000000e+00,
+	2.0000000000000000e+00,
+	-8.0000000000000000e+00,
+}
+
+var copysign = []float64{
+	-4.9790119248836735e+00,
+	-7.7388724745781045e+00,
+	-2.7688005719200159e-01,
+	-5.0106036182710749e+00,
+	-9.6362937071984173e+00,
+	-2.9263772392439646e+00,
+	-5.2290834314593066e+00,
+	-2.7279399104360102e+00,
+	-1.8253080916808550e+00,
+	-8.6859247685756013e+00,
+}
+
+var fabs = []float64{
+	4.9790119248836735e+00,
+	7.7388724745781045e+00,
+	2.7688005719200159e-01,
+	5.0106036182710749e+00,
+	9.6362937071984173e+00,
+	2.9263772392439646e+00,
+	5.2290834314593066e+00,
+	2.7279399104360102e+00,
+	1.8253080916808550e+00,
+	8.6859247685756013e+00,
+}
+
+var fdim = []float64{
+	4.9790119248836735e+00,
+	7.7388724745781045e+00,
+	0.0000000000000000e+00,
+	0.0000000000000000e+00,
+	9.6362937071984173e+00,
+	2.9263772392439646e+00,
+	5.2290834314593066e+00,
+	2.7279399104360102e+00,
+	1.8253080916808550e+00,
+	0.0000000000000000e+00,
+}
+
+var floor = []float64{
+	4.0000000000000000e+00,
+	7.0000000000000000e+00,
+	-1.0000000000000000e+00,
+	-6.0000000000000000e+00,
+	9.0000000000000000e+00,
+	2.0000000000000000e+00,
+	5.0000000000000000e+00,
+	2.0000000000000000e+00,
+	1.0000000000000000e+00,
+	-9.0000000000000000e+00,
+}
+
+var fmod = []float64{
+	4.197615023265299782906368e-02,
+	2.261127525421895434476482e+00,
+	3.231794108794261433104108e-02,
+	4.989396381728925078391512e+00,
+	3.637062928015826201999516e-01,
+	1.220868282268106064236690e+00,
+	4.770916568540693347699744e+00,
+	1.816180268691969246219742e+00,
+	8.734595415957246977711748e-01,
+	1.314075231424398637614104e+00,
+}
+
+type fi struct {
+	f float64
+	i int
+}
+
+var frexp = []fi{
+	{6.2237649061045918750e-01, 3},
+	{9.6735905932226306250e-01, 3},
+	{-5.5376011438400318000e-01, -1},
+	{-6.2632545228388436250e-01, 3},
+	{6.02268356699901081250e-01, 4},
+	{7.3159430981099115000e-01, 2},
+	{6.5363542893241332500e-01, 3},
+	{6.8198497760900255000e-01, 2},
+	{9.1265404584042750000e-01, 1},
+	{-5.4287029803597508250e-01, 4},
+}
+
+var logb = []float64{
+	2.0000000000000000e+00,
+	2.0000000000000000e+00,
+	-2.0000000000000000e+00,
+	2.0000000000000000e+00,
+	3.0000000000000000e+00,
+	1.0000000000000000e+00,
+	2.0000000000000000e+00,
+	1.0000000000000000e+00,
+	0.0000000000000000e+00,
+	3.0000000000000000e+00,
+}
+
+var modf = [][2]float64{
+	[2]float64{4.0000000000000000e+00, 9.7901192488367350108546816e-01},
+	[2]float64{7.0000000000000000e+00, 7.3887247457810456552351752e-01},
+	[2]float64{math.Copysign(0, -1), -2.7688005719200159404635997e-01},
+	[2]float64{-5.0000000000000000e+00, -1.060361827107492160848778e-02},
+	[2]float64{9.0000000000000000e+00, 6.3629370719841737980004837e-01},
+	[2]float64{2.0000000000000000e+00, 9.2637723924396464525443662e-01},
+	[2]float64{5.0000000000000000e+00, 2.2908343145930665230025625e-01},
+	[2]float64{2.0000000000000000e+00, 7.2793991043601025126008608e-01},
+	[2]float64{1.0000000000000000e+00, 8.2530809168085506044576505e-01},
+	[2]float64{-8.0000000000000000e+00, -6.8592476857560136238589621e-01},
+}
+
+var nextafter32 = []float32{
+	4.979012489318848e+00,
+	7.738873004913330e+00,
+	-2.768800258636475e-01,
+	-5.010602951049805e+00,
+	9.636294364929199e+00,
+	2.926377534866333e+00,
+	5.229084014892578e+00,
+	2.727940082550049e+00,
+	1.825308203697205e+00,
+	-8.685923576354980e+00,
+}
+
+var nextafter64 = []float64{
+	4.97901192488367438926388786e+00,
+	7.73887247457810545370193722e+00,
+	-2.7688005719200153853520874e-01,
+	-5.01060361827107403343006808e+00,
+	9.63629370719841915615688777e+00,
+	2.92637723924396508934364647e+00,
+	5.22908343145930754047867595e+00,
+	2.72793991043601069534929593e+00,
+	1.82530809168085528249036997e+00,
+	-8.68592476857559958602905681e+00,
+}
+
+var remainder = []float64{
+	4.197615023265299782906368e-02,
+	2.261127525421895434476482e+00,
+	3.231794108794261433104108e-02,
+	-2.120723654214984321697556e-02,
+	3.637062928015826201999516e-01,
+	1.220868282268106064236690e+00,
+	-4.581668629186133046005125e-01,
+	-9.117596417440410050403443e-01,
+	8.734595415957246977711748e-01,
+	1.314075231424398637614104e+00,
+}
+
+var round = []float64{
+	5,
+	8,
+	math.Copysign(0, -1),
+	-5,
+	10,
+	3,
+	5,
+	3,
+	2,
+	-9,
+}
+
+var signbit = []bool{
+	false,
+	false,
+	true,
+	true,
+	false,
+	false,
+	false,
+	false,
+	false,
+	true,
+}
+
+var trunc = []float64{
+	4.0000000000000000e+00,
+	7.0000000000000000e+00,
+	math.Copysign(0, -1),
+	-5.0000000000000000e+00,
+	9.0000000000000000e+00,
+	2.0000000000000000e+00,
+	5.0000000000000000e+00,
+	2.0000000000000000e+00,
+	1.0000000000000000e+00,
+	-8.0000000000000000e+00,
+}
+
+var vfceilSC = []float64{
+	math.Inf(-1),
+	math.Copysign(0, -1),
+	0,
+	math.Inf(1),
+	math.NaN(),
+	1<<52 - 1,
+	1<<52 - 0.5, // largest fractional float64
+	1 << 52,
+	-1 << 52,
+	-1<<52 + 0.5, // smallest fractional float64
+	-1<<52 + 1,
+	1 << 53,
+	-1 << 53,
+}
+
+var ceilBaseSC = []float64{
+	math.Inf(-1),
+	math.Copysign(0, -1),
+	0,
+	math.Inf(1),
+	math.NaN(),
+}
+
+var ceilSC = append(ceilBaseSC, []float64{
+	1<<52-1,
+	1<<52,
+	1<<52,
+	-1<<52,
+	-1<<52+1,
+	-1<<52+1,
+	1<<53,
+	-1<<53,
+}...)
+
+var floorSC = append(ceilBaseSC, []float64{
+	1<<52-1,
+	1<<52-1,
+	1<<52,
+	-1<<52,
+	-1<<52,
+	-1<<52+1,
+	1<<53,
+	-1<<53,
+}...)
+
+var truncSC = append(ceilBaseSC, []float64{
+	1<<52-1,
+	1<<52-1,
+	1<<52,
+	-1<<52,
+	-1<<52+1,
+	-1<<52+1,
+	1<<53,
+	-1<<53,
+}...)
+
+var vfcopysignSC = []float64{
+	math.Inf(-1),
+	math.Inf(1),
+	math.NaN(),
+}
+
+var copysignSC = []float64{
+	math.Inf(-1),
+	math.Inf(-1),
+	math.NaN(),
+}
+
+var vffabsSC = []float64{
+	math.Inf(-1),
+	math.Copysign(0, -1),
+	0,
+	math.Inf(1),
+	math.NaN(),
+}
+
+var fabsSC = []float64{
+	math.Inf(1),
+	0,
+	0,
+	math.Inf(1),
+	math.NaN(),
+}
+
+var vffdimSC = [][2]float64{
+	[2]float64{math.Inf(-1), math.Inf(-1)},
+	[2]float64{math.Inf(-1), math.Inf(1)},
+	[2]float64{math.Inf(-1), math.NaN()},
+	[2]float64{math.Copysign(0, -1), math.Copysign(0, -1)},
+	[2]float64{math.Copysign(0, -1), 0},
+	[2]float64{0, math.Copysign(0, -1)},
+	[2]float64{0, 0},
+	[2]float64{math.Inf(1), math.Inf(-1)},
+	[2]float64{math.Inf(1), math.Inf(1)},
+	[2]float64{math.Inf(1), math.NaN()},
+	[2]float64{math.NaN(), math.Inf(-1)},
+	[2]float64{math.NaN(), math.Copysign(0, -1)},
+	[2]float64{math.NaN(), 0},
+	[2]float64{math.NaN(), math.Inf(1)},
+	[2]float64{math.NaN(), math.NaN()},
+}
+
+var nan = math.Float64frombits(0xFFF8000000000000) // SSE2 DIVSD 0/0
+
+var vffdim2SC = [][2]float64{
+	[2]float64{math.Inf(-1), math.Inf(-1)},
+	[2]float64{math.Inf(-1), math.Inf(1)},
+	[2]float64{math.Inf(-1), nan},
+	[2]float64{math.Copysign(0, -1), math.Copysign(0, -1)},
+	[2]float64{math.Copysign(0, -1), 0},
+	[2]float64{0, math.Copysign(0, -1)},
+	[2]float64{0, 0},
+	[2]float64{math.Inf(1), math.Inf(-1)},
+	[2]float64{math.Inf(1), math.Inf(1)},
+	[2]float64{math.Inf(1), nan},
+	[2]float64{nan, math.Inf(-1)},
+	[2]float64{nan, math.Copysign(0, -1)},
+	[2]float64{nan, 0},
+	[2]float64{nan, math.Inf(1)},
+	[2]float64{nan, nan},
+}
+
+var fdimSC = []float64{
+	math.NaN(),
+	0,
+	math.NaN(),
+	0,
+	0,
+	0,
+	0,
+	math.Inf(1),
+	math.NaN(),
+	math.NaN(),
+	math.NaN(),
+	math.NaN(),
+	math.NaN(),
+	math.NaN(),
+	math.NaN(),
+}
+
+var fmaxSC = []float64{
+	math.Inf(-1),
+	math.Inf(1),
+	math.NaN(),
+	math.Copysign(0, -1),
+	0,
+	0,
+	0,
+	math.Inf(1),
+	math.Inf(1),
+	math.Inf(1),
+	math.NaN(),
+	math.NaN(),
+	math.NaN(),
+	math.Inf(1),
+	math.NaN(),
+}
+
+var fminSC = []float64{
+	math.Inf(-1),
+	math.Inf(-1),
+	math.Inf(-1),
+	math.Copysign(0, -1),
+	math.Copysign(0, -1),
+	math.Copysign(0, -1),
+	0,
+	math.Inf(-1),
+	math.Inf(1),
+	math.NaN(),
+	math.Inf(-1),
+	math.NaN(),
+	math.NaN(),
+	math.NaN(),
+	math.NaN(),
+}
+
+var vffmodSC = [][2]float64{
+	[2]float64{math.Inf(-1), math.Inf(-1)},
+	[2]float64{math.Inf(-1), -math.Pi},
+	[2]float64{math.Inf(-1), 0},
+	[2]float64{math.Inf(-1), math.Pi},
+	[2]float64{math.Inf(-1), math.Inf(1)},
+	[2]float64{math.Inf(-1), math.NaN()},
+	[2]float64{-math.Pi, math.Inf(-1)},
+	[2]float64{-math.Pi, 0},
+	[2]float64{-math.Pi, math.Inf(1)},
+	[2]float64{-math.Pi, math.NaN()},
+	[2]float64{math.Copysign(0, -1), math.Inf(-1)},
+	[2]float64{math.Copysign(0, -1), 0},
+	[2]float64{math.Copysign(0, -1), math.Inf(1)},
+	[2]float64{math.Copysign(0, -1), math.NaN()},
+	[2]float64{0, math.Inf(-1)},
+	[2]float64{0, 0},
+	[2]float64{0, math.Inf(1)},
+	[2]float64{0, math.NaN()},
+	[2]float64{math.Pi, math.Inf(-1)},
+	[2]float64{math.Pi, 0},
+	[2]float64{math.Pi, math.Inf(1)},
+	[2]float64{math.Pi, math.NaN()},
+	[2]float64{math.Inf(1), math.Inf(-1)},
+	[2]float64{math.Inf(1), -math.Pi},
+	[2]float64{math.Inf(1), 0},
+	[2]float64{math.Inf(1), math.Pi},
+	[2]float64{math.Inf(1), math.Inf(1)},
+	[2]float64{math.Inf(1), math.NaN()},
+	[2]float64{math.NaN(), math.Inf(-1)},
+	[2]float64{math.NaN(), -math.Pi},
+	[2]float64{math.NaN(), 0},
+	[2]float64{math.NaN(), math.Pi},
+	[2]float64{math.NaN(), math.Inf(1)},
+	[2]float64{math.NaN(), math.NaN()},
+}
+
+var fmodSC = []float64{
+	math.NaN(),           // fmod(-Inf, -Inf)
+	math.NaN(),           // fmod(-Inf, -Pi)
+	math.NaN(),           // fmod(-Inf, 0)
+	math.NaN(),           // fmod(-Inf, Pi)
+	math.NaN(),           // fmod(-Inf, +Inf)
+	math.NaN(),           // fmod(-Inf, NaN)
+	-math.Pi,             // fmod(-Pi, -Inf)
+	math.NaN(),           // fmod(-Pi, 0)
+	-math.Pi,             // fmod(-Pi, +Inf)
+	math.NaN(),           // fmod(-Pi, NaN)
+	math.Copysign(0, -1), // fmod(-0, -Inf)
+	math.NaN(),           // fmod(-0, 0)
+	math.Copysign(0, -1), // fmod(-0, Inf)
+	math.NaN(),           // fmod(-0, NaN)
+	0,               // fmod(0, -Inf)
+	math.NaN(),           // fmod(0, 0)
+	0,               // fmod(0, +Inf)
+	math.NaN(),           // fmod(0, NaN)
+	math.Pi,              // fmod(Pi, -Inf)
+	math.NaN(),           // fmod(Pi, 0)
+	math.Pi,              // fmod(Pi, +Inf)
+	math.NaN(),           // fmod(Pi, NaN)
+	math.NaN(),           // fmod(+Inf, -Inf)
+	math.NaN(),           // fmod(+Inf, -Pi)
+	math.NaN(),           // fmod(+Inf, 0)
+	math.NaN(),           // fmod(+Inf, Pi)
+	math.NaN(),           // fmod(+Inf, +Inf)
+	math.NaN(),           // fmod(+Inf, NaN)
+	math.NaN(),           // fmod(NaN, -Inf)
+	math.NaN(),           // fmod(NaN, -Pi)
+	math.NaN(),           // fmod(NaN, 0)
+	math.NaN(),           // fmod(NaN, Pi)
+	math.NaN(),           // fmod(NaN, +Inf)
+	math.NaN(),           // fmod(NaN, NaN)
+}
+
+var vffrexpSC = []float64{
+	math.Inf(-1),
+	math.Copysign(0, -1),
+	0,
+	math.Inf(1),
+	math.NaN(),
+}
+
+var frexpSC = []fi{
+	{math.Inf(-1), 0},
+	{math.Copysign(0, -1), 0},
+	{0, 0},
+	{math.Inf(1), 0},
+	{math.NaN(), 0},
+}
+
+var ilogbSC = []int{
+	math.MaxInt32,
+	math.MinInt32,
+	math.MaxInt32,
+	math.MaxInt32,
+}
+
+var vfldexpSC = []fi{
+	{0, 0},
+	{0, -1075},
+	{0, 1024},
+	{math.Copysign(0, -1), 0},
+	{math.Copysign(0, -1), -1075},
+	{math.Copysign(0, -1), 1024},
+	{math.Inf(1), 0},
+	{math.Inf(1), -1024},
+	{math.Inf(-1), 0},
+	{math.Inf(-1), -1024},
+	{math.NaN(), -1024},
+	{10, int(1) << (uint64(8-1) * 8)},
+	{10, -(int(1) << (uint64(8-1) * 8))},
+}
+
+var ldexpSC = []float64{
+	0,
+	0,
+	0,
+	math.Copysign(0, -1),
+	math.Copysign(0, -1),
+	math.Copysign(0, -1),
+	math.Inf(1),
+	math.Inf(1),
+	math.Inf(-1),
+	math.Inf(-1),
+	math.NaN(),
+	math.Inf(1),
+	0,
+}
+
+var vflogbSC = []float64{
+	math.Inf(-1),
+	0,
+	math.Inf(1),
+	math.NaN(),
+}
+
+var logbSC = []float64{
+	math.Inf(1),
+	math.Inf(-1),
+	math.Inf(1),
+	math.NaN(),
+}
+
+var vfmodfSC = []float64{
+	math.Inf(-1),
+	math.Copysign(0, -1),
+	math.Inf(1),
+	math.NaN(),
+}
+
+var modfSC = [][2]float64{
+	[2]float64{math.Inf(-1), math.NaN()}, // [2]float64{Copysign(0, -1), Inf(-1)},
+	[2]float64{math.Copysign(0, -1), math.Copysign(0, -1)},
+	[2]float64{math.Inf(1), math.NaN()}, // [2]float64{0, Inf(1)},
+	[2]float64{math.NaN(), math.NaN()},
+}
+
+var vfnextafter32SC = [][2]float32{
+	[2]float32{0, 0},
+	[2]float32{0, float32(math.Copysign(0, -1))},
+	[2]float32{0, -1},
+	[2]float32{0, float32(math.NaN())},
+	[2]float32{float32(math.Copysign(0, -1)), 1},
+	[2]float32{float32(math.Copysign(0, -1)), 0},
+	[2]float32{float32(math.Copysign(0, -1)), float32(math.Copysign(0, -1))},
+	[2]float32{float32(math.Copysign(0, -1)), -1},
+	[2]float32{float32(math.NaN()), 0},
+	[2]float32{float32(math.NaN()), float32(math.NaN())},
+}
+
+var nextafter32SC = []float32{
+	0,
+	0,
+	-1.401298464e-45, // Float32frombits(0x80000001)
+	float32(math.NaN()),
+	1.401298464e-45, // Float32frombits(0x00000001)
+	float32(math.Copysign(0, -1)),
+	float32(math.Copysign(0, -1)),
+	-1.401298464e-45, // Float32frombits(0x80000001)
+	float32(math.NaN()),
+	float32(math.NaN()),
+}
+
+var vfnextafter64SC = [][2]float64{
+	[2]float64{0, 0},
+	[2]float64{0, math.Copysign(0, -1)},
+	[2]float64{0, -1},
+	[2]float64{0, math.NaN()},
+	[2]float64{math.Copysign(0, -1), 1},
+	[2]float64{math.Copysign(0, -1), 0},
+	[2]float64{math.Copysign(0, -1), math.Copysign(0, -1)},
+	[2]float64{math.Copysign(0, -1), -1},
+	[2]float64{math.NaN(), 0},
+	[2]float64{math.NaN(), math.NaN()},
+}
+
+var nextafter64SC = []float64{
+	0,
+	0,
+	-4.9406564584124654418e-324, // Float64frombits(0x8000000000000001)
+	math.NaN(),
+	4.9406564584124654418e-324, // Float64frombits(0x0000000000000001)
+	math.Copysign(0, -1),
+	math.Copysign(0, -1),
+	-4.9406564584124654418e-324, // Float64frombits(0x8000000000000001)
+	math.NaN(),
+	math.NaN(),
+}
+
+var vfpow10SC = []int{
+	math.MinInt32,
+	-324,
+	-323,
+	-50,
+	-22,
+	-1,
+	0,
+	1,
+	22,
+	50,
+	100,
+	200,
+	308,
+	309,
+	math.MaxInt32,
+}
+
+var pow10SC = []float64{
+	0,        // pow10(MinInt32)
+	0,        // pow10(-324)
+	1.0e-323, // pow10(-323)
+	1.0e-50,  // pow10(-50)
+	1.0e-22,  // pow10(-22)
+	1.0e-1,   // pow10(-1)
+	1.0e0,    // pow10(0)
+	1.0e1,    // pow10(1)
+	1.0e22,   // pow10(22)
+	1.0e50,   // pow10(50)
+	1.0e100,  // pow10(100)
+	1.0e200,  // pow10(200)
+	1.0e308,  // pow10(308)
+	math.Inf(1),   // pow10(309)
+	math.Inf(1),   // pow10(MaxInt32)
+}
+
+var vfroundSC = [][2]float64{
+	[2]float64{0, 0},
+	[2]float64{1.390671161567e-309, 0}, // denormal
+	[2]float64{0.49999999999999994, 0}, // 0.5-epsilon
+	[2]float64{0.5, 1},
+	[2]float64{0.5000000000000001, 1}, // 0.5+epsilon
+	[2]float64{-1.5, -2},
+	[2]float64{-2.5, -3},
+	[2]float64{math.NaN(), math.NaN()},
+	[2]float64{math.Inf(1), math.Inf(1)},
+	[2]float64{2251799813685249.5, 2251799813685250}, // 1 bit fraction
+	[2]float64{2251799813685250.5, 2251799813685251},
+	[2]float64{4503599627370495.5, 4503599627370496}, // 1 bit fraction, rounding to 0 bit fraction
+	[2]float64{4503599627370497, 4503599627370497},   // large integer
+}
+
+var vfroundEvenSC = [][2]float64{
+	[2]float64{0, 0},
+	[2]float64{1.390671161567e-309, 0}, // denormal
+	[2]float64{0.49999999999999994, 0}, // 0.5-epsilon
+	[2]float64{0.5, 0},
+	[2]float64{0.5000000000000001, 1}, // 0.5+epsilon
+	[2]float64{-1.5, -2},
+	[2]float64{-2.5, -2},
+	[2]float64{math.NaN(), math.NaN()},
+	[2]float64{math.Inf(1), math.Inf(1)},
+	[2]float64{2251799813685249.5, 2251799813685250}, // 1 bit fraction
+	[2]float64{2251799813685250.5, 2251799813685250},
+	[2]float64{4503599627370495.5, 4503599627370496}, // 1 bit fraction, rounding to 0 bit fraction
+	[2]float64{4503599627370497, 4503599627370497},   // large integer
+}
+
+var vfsignbitSC = []float64{
+	math.Inf(-1),
+	math.Copysign(0, -1),
+	0,
+	math.Inf(1),
+	math.NaN(),
+}
+
+var signbitSC = []bool{
+	true,
+	true,
+	false,
+	false,
+	false,
+}
+
+var vffrexpBC = []float64{
+	SmallestNormalFloat64,
+	LargestSubnormalFloat64,
+	math.SmallestNonzeroFloat64,
+	math.MaxFloat64,
+	-SmallestNormalFloat64,
+	-LargestSubnormalFloat64,
+	-math.SmallestNonzeroFloat64,
+	-math.MaxFloat64,
+}
+
+var frexpBC = []fi{
+	{0.5, -1021},
+	{0.99999999999999978, -1022},
+	{0.5, -1073},
+	{0.99999999999999989, 1024},
+	{-0.5, -1021},
+	{-0.99999999999999978, -1022},
+	{-0.5, -1073},
+	{-0.99999999999999989, 1024},
+}
+
+var vfldexpBC = []fi{
+	{SmallestNormalFloat64, -52},
+	{LargestSubnormalFloat64, -51},
+	{math.SmallestNonzeroFloat64, 1074},
+	{math.MaxFloat64, -(1023 + 1074)},
+	{1, -1075},
+	{-1, -1075},
+	{1, 1024},
+	{-1, 1024},
+	{1.0000000000000002, -1075},
+	{1, -1075},
+}
+
+var ldexpBC = []float64{
+	math.SmallestNonzeroFloat64,
+	1e-323, // 2**-1073
+	1,
+	1e-323, // 2**-1073
+	0,
+	math.Copysign(0, -1),
+	math.Inf(1),
+	math.Inf(-1),
+	math.SmallestNonzeroFloat64,
+	0,
+}
+
+var logbBC = []float64{
+	-1022,
+	-1023,
+	-1074,
+	1023,
+	-1022,
+	-1023,
+	-1074,
+	1023,
+}
+
+// Test cases were generated with Berkeley TestFloat-3e/testfloat_gen.
+// http://www.jhauser.us/arithmetic/TestFloat.html.
+// The default rounding mode is selected (nearest/even), and exception flags are ignored.
+var fmaC = []struct{ x, y, z, want float64 }{
+	// Large exponent spread
+	{-3.999999999999087, -1.1123914289620494e-16, -7.999877929687506, -7.999877929687505},
+	{-262112.0000004768, -0.06251525855623184, 1.1102230248837136e-16, 16385.99945072085},
+	{-6.462348523533467e-27, -2.3763644720331857e-211, 4.000000000931324, 4.000000000931324},
+
+	// Effective addition
+	{-2.0000000037252907, 6.7904383376e-313, -3.3951933161e-313, -1.697607001654e-312},
+	{-0.12499999999999999, 512.007568359375, -1.4193627164960366e-16, -64.00094604492188},
+	{-2.7550648847397148e-39, -3.4028301595800694e+38, 0.9960937495343386, 1.9335955376735676},
+	{5.723369164769208e+24, 3.8149300927159385e-06, 1.84489958778182e+19, 4.028324913621874e+19},
+	{-0.4843749999990904, -3.6893487872543293e+19, 9.223653786709391e+18, 2.7093936974938993e+19},
+	{-3.8146972665201165e-06, 4.2949672959999385e+09, -2.2204460489938386e-16, -16384.000003844263},
+	{6.98156394130982e-309, -1.1072962560000002e+09, -4.4414561548793455e-308, -7.73065965765153e-300},
+
+	// Effective subtraction
+	{5e-324, 4.5, -2e-323, 0},
+	{5e-324, 7, -3.5e-323, 0},
+	{5e-324, 0.5000000000000001, -5e-324, math.Copysign(0, -1)},
+	{-2.1240680525e-314, -1.233647078189316e+308, -0.25781249999954525, -0.25780987964919844},
+	{8.579992955364441e-308, 0.6037391876780558, -4.4501307410480706e-308, 7.29947236107098e-309},
+	{-4.450143471986689e-308, -0.9960937499927239, -4.450419332475649e-308, -1.7659233458788e-310},
+	{1.4932076393918112, -2.2248022430460833e-308, 4.449875571054211e-308, 1.127783865601762e-308},
+
+	// Overflow
+	{-2.288020632214759e+38, -8.98846570988901e+307, 1.7696041796300924e+308, math.Inf(0)},
+	{1.4888652783208255e+308, -9.007199254742012e+15, -6.807282911929205e+38, math.Inf(-1)},
+	{9.142703268902826e+192, -1.3504889569802838e+296, -1.9082200803806996e-89, math.Inf(-1)},
+
+	// Finite x and y, but non-finite z.
+	{31.99218749627471, -1.7976930544991702e+308, math.Inf(0), math.Inf(0)},
+	{-1.7976931281784667e+308, -2.0009765625002265, math.Inf(-1), math.Inf(-1)},
+
+	// Special
+	{0, 0, 0, 0},
+	{math.Copysign(0, -1), 0, 0, 0},
+	{0, 0, math.Copysign(0, -1), 0},
+	{math.Copysign(0, -1), 0, math.Copysign(0, -1), math.Copysign(0, -1)},
+	{-1.1754226043408471e-38, math.NaN(), math.Inf(0), math.NaN()},
+	{0, 0, 2.22507385643494e-308, 2.22507385643494e-308},
+	{-8.65697792e+09, math.NaN(), -7.516192799999999e+09, math.NaN()},
+	{-0.00012207403779029757, 3.221225471996093e+09, math.NaN(), math.NaN()},
+	{math.Inf(-1), 0.1252441407414153, -1.387184532981584e-76, math.Inf(-1)},
+	{math.Inf(0), 1.525878907671432e-05, -9.214364835452549e+18, math.Inf(0)},
+
+	// Random
+	{0.1777916152213626, -32.000015266239636, -2.2204459148334633e-16, -5.689334401293007},
+	{-2.0816681711722314e-16, -0.4997558592585846, -0.9465627129124969, -0.9465627129124968},
+	{-1.9999997615814211, 1.8518819259933516e+19, 16.874999999999996, -3.703763410463646e+19},
+	{-0.12499994039717421, 32767.99999976135, -2.0752587082923246e+19, -2.075258708292325e+19},
+	{7.705600568510257e-34, -1.801432979000528e+16, -0.17224197722973714, -0.17224197722973716},
+	{3.8988133103758913e-308, -0.9848632812499999, 3.893879244098556e-308, 5.40811742605814e-310},
+	{-0.012651981190687427, 6.911985574912436e+38, 6.669240527007144e+18, -8.745031148409496e+36},
+	{4.612811918325842e+18, 1.4901161193847641e-08, 2.6077032311277997e-08, 6.873625395187494e+10},
+	{-9.094947033611148e-13, 4.450691014249257e-308, 2.086006742350485e-308, 2.086006742346437e-308},
+	{-7.751454006381804e-05, 5.588653777189071e-308, -2.2207280111272877e-308, -2.2211612130544025e-308},
+
+	// Issue #61130
+	{-1, 1, 1, 0},
+	{1, 1, -1, 0},
+
+	// Issue #73757
+	{2.2250738585072014e-308, -2.2250738585072014e-308, 0, math.Copysign(0, -1)},
+	{math.Copysign(0, -1), 1, 0, 0},
+	{1, math.Copysign(0, -1), 0, 0},
+}
+
+func tolerance(a, b, e float64) bool {
+	// Multiplying by e here can underflow denormal values to zero.
+	// Check a==b so that at least if a and b are small and identical
+	// we say they match.
+	if a == b {
+		return true
+	}
+	d := a - b
+	if d < 0 {
+		d = -d
+	}
+
+	// note: b is correct (expected) value, a is actual value.
+	// make error tolerance a fraction of b, not a.
+	if b != 0 {
+		e = e * b
+		if e < 0 {
+			e = -e
+		}
+	}
+	return d < e
+}
+
+func veryclose(a, b float64) bool  { return tolerance(a, b, 4e-16) }
+
+func alike(a, b float64) bool {
+	switch {
+	case math.IsNaN(a) && math.IsNaN(b):
+		return true
+	case a == b:
+		return math.Signbit(a) == math.Signbit(b)
+	}
+	return false
+}
+
+func TestNaN(t *testing.T) {
+	f64 := math.NaN()
+	if f64 == f64 {
+		t.Fatalf("NaN() returns %v, expected NaN", f64)
+	}
+	f32 := float32(f64)
+	if f32 == f32 {
+		t.Fatalf("float32(NaN()) is %v, expected NaN", f32)
+	}
+}
+
+func TestCeil(t *testing.T) {
+	for i := 0; i < len(vf); i++ {
+		if f := math.Ceil(vf[i]); !alike(ceil[i], f) {
+			t.Errorf("Ceil(%v) = %v, want %v", vf[i], f, ceil[i])
+		}
+	}
+	for i := 0; i < len(vfceilSC); i++ {
+		if f := math.Ceil(vfceilSC[i]); !alike(ceilSC[i], f) {
+			t.Errorf("Ceil(%v) = %v, want %v", vfceilSC[i], f, ceilSC[i])
+		}
+	}
+}
+
+func TestCopysign(t *testing.T) {
+	for i := 0; i < len(vf); i++ {
+		if f := math.Copysign(vf[i], -1); copysign[i] != f {
+			t.Errorf("Copysign(%v, -1) = %v, want %v", vf[i], f, copysign[i])
+		}
+	}
+	for i := 0; i < len(vf); i++ {
+		if f := math.Copysign(vf[i], 1); -copysign[i] != f {
+			t.Errorf("Copysign(%v, 1) = %v, want %v", vf[i], f, -copysign[i])
+		}
+	}
+	for i := 0; i < len(vfcopysignSC); i++ {
+		if f := math.Copysign(vfcopysignSC[i], -1); !alike(copysignSC[i], f) {
+			t.Errorf("Copysign(%v, -1) = %v, want %v", vfcopysignSC[i], f, copysignSC[i])
+		}
+	}
+}
+
+func TestAbs(t *testing.T) {
+	for i := 0; i < len(vf); i++ {
+		if f := math.Abs(vf[i]); fabs[i] != f {
+			t.Errorf("Abs(%v) = %v, want %v", vf[i], f, fabs[i])
+		}
+	}
+	for i := 0; i < len(vffabsSC); i++ {
+		if f := math.Abs(vffabsSC[i]); !alike(fabsSC[i], f) {
+			t.Errorf("Abs(%v) = %v, want %v", vffabsSC[i], f, fabsSC[i])
+		}
+	}
+}
+
+func TestDim(t *testing.T) {
+	for i := 0; i < len(vf); i++ {
+		if f := math.Dim(vf[i], 0); fdim[i] != f {
+			t.Errorf("Dim(%v, %v) = %v, want %v", vf[i], 0.0, f, fdim[i])
+		}
+	}
+	for i := 0; i < len(vffdimSC); i++ {
+		if f := math.Dim(vffdimSC[i][0], vffdimSC[i][1]); !alike(fdimSC[i], f) {
+			t.Errorf("Dim(%v, %v) = %v, want %v", vffdimSC[i][0], vffdimSC[i][1], f, fdimSC[i])
+		}
+	}
+	for i := 0; i < len(vffdim2SC); i++ {
+		if f := math.Dim(vffdim2SC[i][0], vffdim2SC[i][1]); !alike(fdimSC[i], f) {
+			t.Errorf("Dim(%v, %v) = %v, want %v", vffdim2SC[i][0], vffdim2SC[i][1], f, fdimSC[i])
+		}
+	}
+}
+
+func TestFloor(t *testing.T) {
+	for i := 0; i < len(vf); i++ {
+		if f := math.Floor(vf[i]); !alike(floor[i], f) {
+			t.Errorf("Floor(%v) = %v, want %v", vf[i], f, floor[i])
+		}
+	}
+	for i := 0; i < len(vfceilSC); i++ {
+		if f := math.Floor(vfceilSC[i]); !alike(floorSC[i], f) {
+			t.Errorf("Floor(%v) = %v, want %v", vfceilSC[i], f, floorSC[i])
+		}
+	}
+}
+
+func TestMax(t *testing.T) {
+	for i := 0; i < len(vf); i++ {
+		if f := math.Max(vf[i], ceil[i]); ceil[i] != f {
+			t.Errorf("Max(%v, %v) = %v, want %v", vf[i], ceil[i], f, ceil[i])
+		}
+	}
+	for i := 0; i < len(vffdimSC); i++ {
+		if f := math.Max(vffdimSC[i][0], vffdimSC[i][1]); !alike(fmaxSC[i], f) {
+			t.Errorf("Max(%v, %v) = %v, want %v", vffdimSC[i][0], vffdimSC[i][1], f, fmaxSC[i])
+		}
+	}
+	for i := 0; i < len(vffdim2SC); i++ {
+		if f := math.Max(vffdim2SC[i][0], vffdim2SC[i][1]); !alike(fmaxSC[i], f) {
+			t.Errorf("Max(%v, %v) = %v, want %v", vffdim2SC[i][0], vffdim2SC[i][1], f, fmaxSC[i])
+		}
+	}
+}
+
+func TestMin(t *testing.T) {
+	for i := 0; i < len(vf); i++ {
+		if f := math.Min(vf[i], floor[i]); floor[i] != f {
+			t.Errorf("Min(%v, %v) = %v, want %v", vf[i], floor[i], f, floor[i])
+		}
+	}
+	for i := 0; i < len(vffdimSC); i++ {
+		if f := math.Min(vffdimSC[i][0], vffdimSC[i][1]); !alike(fminSC[i], f) {
+			t.Errorf("Min(%v, %v) = %v, want %v", vffdimSC[i][0], vffdimSC[i][1], f, fminSC[i])
+		}
+	}
+	for i := 0; i < len(vffdim2SC); i++ {
+		if f := math.Min(vffdim2SC[i][0], vffdim2SC[i][1]); !alike(fminSC[i], f) {
+			t.Errorf("Min(%v, %v) = %v, want %v", vffdim2SC[i][0], vffdim2SC[i][1], f, fminSC[i])
+		}
+	}
+}
+
+func TestMod(t *testing.T) {
+	for i := 0; i < len(vf); i++ {
+		if f := math.Mod(10, vf[i]); fmod[i] != f {
+			t.Errorf("Mod(10, %v) = %v, want %v", vf[i], f, fmod[i])
+		}
+	}
+	for i := 0; i < len(vffmodSC); i++ {
+		if f := math.Mod(vffmodSC[i][0], vffmodSC[i][1]); !alike(fmodSC[i], f) {
+			t.Errorf("Mod(%v, %v) = %v, want %v", vffmodSC[i][0], vffmodSC[i][1], f, fmodSC[i])
+		}
+	}
+	// verify precision of result for extreme inputs
+	if f := math.Mod(5.9790119248836734e+200, 1.1258465975523544); 0.6447968302508578 != f {
+		t.Errorf("Remainder(5.9790119248836734e+200, 1.1258465975523544) = %v, want 0.6447968302508578", f)
+	}
+}
+
+func TestFrexp(t *testing.T) {
+	for i := 0; i < len(vf); i++ {
+		if f, j := math.Frexp(vf[i]); !veryclose(frexp[i].f, f) || frexp[i].i != j {
+			t.Errorf("Frexp(%v) = %v, %d, want %v, %d", vf[i], f, j, frexp[i].f, frexp[i].i)
+		}
+	}
+	for i := 0; i < len(vffrexpSC); i++ {
+		if f, j := math.Frexp(vffrexpSC[i]); !alike(frexpSC[i].f, f) || frexpSC[i].i != j {
+			t.Errorf("Frexp(%v) = %v, %d, want %v, %d", vffrexpSC[i], f, j, frexpSC[i].f, frexpSC[i].i)
+		}
+	}
+	for i := 0; i < len(vffrexpBC); i++ {
+		if f, j := math.Frexp(vffrexpBC[i]); !alike(frexpBC[i].f, f) || frexpBC[i].i != j {
+			t.Errorf("Frexp(%v) = %v, %d, want %v, %d", vffrexpBC[i], f, j, frexpBC[i].f, frexpBC[i].i)
+		}
+	}
+}
+
+func TestIlogb(t *testing.T) {
+	for i := 0; i < len(vf); i++ {
+		a := frexp[i].i - 1 // adjust because fr in the interval [½, 1)
+		if e := math.Ilogb(vf[i]); a != e {
+			t.Errorf("Ilogb(%v) = %d, want %d", vf[i], e, a)
+		}
+	}
+	for i := 0; i < len(vflogbSC); i++ {
+		if e := math.Ilogb(vflogbSC[i]); ilogbSC[i] != e {
+			t.Errorf("Ilogb(%v) = %d, want %d", vflogbSC[i], e, ilogbSC[i])
+		}
+	}
+	for i := 0; i < len(vffrexpBC); i++ {
+		if e := math.Ilogb(vffrexpBC[i]); int(logbBC[i]) != e {
+			t.Errorf("Ilogb(%v) = %d, want %d", vffrexpBC[i], e, int(logbBC[i]))
+		}
+	}
+}
+
+func TestLdexp(t *testing.T) {
+	for i := 0; i < len(vf); i++ {
+		if f := math.Ldexp(frexp[i].f, frexp[i].i); !veryclose(vf[i], f) {
+			t.Errorf("Ldexp(%v, %d) = %v, want %v", frexp[i].f, frexp[i].i, f, vf[i])
+		}
+	}
+	for i := 0; i < len(vffrexpSC); i++ {
+		if f := math.Ldexp(frexpSC[i].f, frexpSC[i].i); !alike(vffrexpSC[i], f) {
+			t.Errorf("Ldexp(%v, %d) = %v, want %v", frexpSC[i].f, frexpSC[i].i, f, vffrexpSC[i])
+		}
+	}
+	for i := 0; i < len(vfldexpSC); i++ {
+		if f := math.Ldexp(vfldexpSC[i].f, vfldexpSC[i].i); !alike(ldexpSC[i], f) {
+			t.Errorf("Ldexp(%v, %d) = %v, want %v", vfldexpSC[i].f, vfldexpSC[i].i, f, ldexpSC[i])
+		}
+	}
+	for i := 0; i < len(vffrexpBC); i++ {
+		if f := math.Ldexp(frexpBC[i].f, frexpBC[i].i); !alike(vffrexpBC[i], f) {
+			t.Errorf("Ldexp(%v, %d) = %v, want %v", frexpBC[i].f, frexpBC[i].i, f, vffrexpBC[i])
+		}
+	}
+	for i := 0; i < len(vfldexpBC); i++ {
+		if f := math.Ldexp(vfldexpBC[i].f, vfldexpBC[i].i); !alike(ldexpBC[i], f) {
+			t.Errorf("Ldexp(%v, %d) = %v, want %v", vfldexpBC[i].f, vfldexpBC[i].i, f, ldexpBC[i])
+		}
+	}
+}
+
+func TestLogb(t *testing.T) {
+	for i := 0; i < len(vf); i++ {
+		if f := math.Logb(vf[i]); logb[i] != f {
+			t.Errorf("Logb(%v) = %v, want %v", vf[i], f, logb[i])
+		}
+	}
+	for i := 0; i < len(vflogbSC); i++ {
+		if f := math.Logb(vflogbSC[i]); !alike(logbSC[i], f) {
+			t.Errorf("Logb(%v) = %v, want %v", vflogbSC[i], f, logbSC[i])
+		}
+	}
+	for i := 0; i < len(vffrexpBC); i++ {
+		if f := math.Logb(vffrexpBC[i]); !alike(logbBC[i], f) {
+			t.Errorf("Logb(%v) = %v, want %v", vffrexpBC[i], f, logbBC[i])
+		}
+	}
+}
+
+func TestModf(t *testing.T) {
+	for i := 0; i < len(vf); i++ {
+		if f, g := math.Modf(vf[i]); !veryclose(modf[i][0], f) || !veryclose(modf[i][1], g) {
+			t.Errorf("Modf(%v) = %v, %v, want %v, %v", vf[i], f, g, modf[i][0], modf[i][1])
+		}
+	}
+	for i := 0; i < len(vfmodfSC); i++ {
+		if f, g := math.Modf(vfmodfSC[i]); !alike(modfSC[i][0], f) || !alike(modfSC[i][1], g) {
+			t.Errorf("Modf(%v) = %v, %v, want %v, %v", vfmodfSC[i], f, g, modfSC[i][0], modfSC[i][1])
+		}
+	}
+}
+
+func TestNextafter32(t *testing.T) {
+	for i := 0; i < len(vf); i++ {
+		vfi := float32(vf[i])
+		if f := math.Nextafter32(vfi, 10); nextafter32[i] != f {
+			t.Errorf("Nextafter32(%v, %v) = %v want %v", vfi, 10.0, f, nextafter32[i])
+		}
+	}
+	for i := 0; i < len(vfnextafter32SC); i++ {
+		if f := math.Nextafter32(vfnextafter32SC[i][0], vfnextafter32SC[i][1]); !alike(float64(nextafter32SC[i]), float64(f)) {
+			t.Errorf("Nextafter32(%v, %v) = %v want %v", vfnextafter32SC[i][0], vfnextafter32SC[i][1], f, nextafter32SC[i])
+		}
+	}
+}
+
+func TestNextafter64(t *testing.T) {
+	for i := 0; i < len(vf); i++ {
+		if f := math.Nextafter(vf[i], 10); nextafter64[i] != f {
+			t.Errorf("Nextafter64(%v, %v) = %v want %v", vf[i], 10.0, f, nextafter64[i])
+		}
+	}
+	for i := 0; i < len(vfnextafter64SC); i++ {
+		if f := math.Nextafter(vfnextafter64SC[i][0], vfnextafter64SC[i][1]); !alike(nextafter64SC[i], f) {
+			t.Errorf("Nextafter64(%v, %v) = %v want %v", vfnextafter64SC[i][0], vfnextafter64SC[i][1], f, nextafter64SC[i])
+		}
+	}
+}
+
+func TestPow10(t *testing.T) {
+	for i := 0; i < len(vfpow10SC); i++ {
+		if f := math.Pow10(vfpow10SC[i]); !alike(pow10SC[i], f) {
+			t.Errorf("Pow10(%d) = %v, want %v", vfpow10SC[i], f, pow10SC[i])
+		}
+	}
+}
+
+func TestRemainder(t *testing.T) {
+	for i := 0; i < len(vf); i++ {
+		if f := math.Remainder(10, vf[i]); remainder[i] != f {
+			t.Errorf("Remainder(10, %v) = %v, want %v", vf[i], f, remainder[i])
+		}
+	}
+	for i := 0; i < len(vffmodSC); i++ {
+		if f := math.Remainder(vffmodSC[i][0], vffmodSC[i][1]); !alike(fmodSC[i], f) {
+			t.Errorf("Remainder(%v, %v) = %v, want %v", vffmodSC[i][0], vffmodSC[i][1], f, fmodSC[i])
+		}
+	}
+	// verify precision of result for extreme inputs
+	if f := math.Remainder(5.9790119248836734e+200, 1.1258465975523544); -0.4810497673014966 != f {
+		t.Errorf("Remainder(5.9790119248836734e+200, 1.1258465975523544) = %v, want -0.4810497673014966", f)
+	}
+	// verify that sign is correct when r == 0.
+	test := func(x, y float64) {
+		if r := math.Remainder(x, y); r == 0 && math.Signbit(r) != math.Signbit(x) {
+			t.Errorf("Remainder(x=%f, y=%f) = %f, sign of (zero) result should agree with sign of x", x, y, r)
+		}
+	}
+	for x := 0.0; x <= 3.0; x += 1 {
+		for y := 1.0; y <= 3.0; y += 1 {
+			test(x, y)
+			test(x, -y)
+			test(-x, y)
+			test(-x, -y)
+		}
+	}
+}
+
+func TestRound(t *testing.T) {
+	for i := 0; i < len(vf); i++ {
+		if f := math.Round(vf[i]); !alike(round[i], f) {
+			t.Errorf("Round(%v) = %v, want %v", vf[i], f, round[i])
+		}
+	}
+	for i := 0; i < len(vfroundSC); i++ {
+		if f := math.Round(vfroundSC[i][0]); !alike(vfroundSC[i][1], f) {
+			t.Errorf("Round(%v) = %v, want %v", vfroundSC[i][0], f, vfroundSC[i][1])
+		}
+	}
+}
+
+func TestRoundToEven(t *testing.T) {
+	for i := 0; i < len(vf); i++ {
+		if f := math.RoundToEven(vf[i]); !alike(round[i], f) {
+			t.Errorf("RoundToEven(%v) = %v, want %v", vf[i], f, round[i])
+		}
+	}
+	for i := 0; i < len(vfroundEvenSC); i++ {
+		if f := math.RoundToEven(vfroundEvenSC[i][0]); !alike(vfroundEvenSC[i][1], f) {
+			t.Errorf("RoundToEven(%v) = %v, want %v", vfroundEvenSC[i][0], f, vfroundEvenSC[i][1])
+		}
+	}
+}
+
+func TestSignbit(t *testing.T) {
+	for i := 0; i < len(vf); i++ {
+		if f := math.Signbit(vf[i]); signbit[i] != f {
+			t.Errorf("Signbit(%v) = %t, want %t", vf[i], f, signbit[i])
+		}
+	}
+	for i := 0; i < len(vfsignbitSC); i++ {
+		if f := math.Signbit(vfsignbitSC[i]); signbitSC[i] != f {
+			t.Errorf("Signbit(%v) = %t, want %t", vfsignbitSC[i], f, signbitSC[i])
+		}
+	}
+}
+
+func TestTrunc(t *testing.T) {
+	for i := 0; i < len(vf); i++ {
+		if f := math.Trunc(vf[i]); !alike(trunc[i], f) {
+			t.Errorf("Trunc(%v) = %v, want %v", vf[i], f, trunc[i])
+		}
+	}
+	for i := 0; i < len(vfceilSC); i++ {
+		if f := math.Trunc(vfceilSC[i]); !alike(truncSC[i], f) {
+			t.Errorf("Trunc(%v) = %v, want %v", vfceilSC[i], f, truncSC[i])
+		}
+	}
+}
+
+var PortableFMA = func(x, y, z float64) float64 { return math.FMA(x, y, z) } // hide call from compiler intrinsic; falls back to portable code
+
+func TestFMA(t *testing.T) {
+	for _, c := range fmaC {
+		got := math.FMA(c.x, c.y, c.z)
+		if !alike(got, c.want) {
+			t.Errorf("FMA(%v,%v,%v) == %v; want %v", c.x, c.y, c.z, got, c.want)
+		}
+		got = PortableFMA(c.x, c.y, c.z)
+		if !alike(got, c.want) {
+			t.Errorf("PortableFMA(%v,%v,%v) == %v; want %v", c.x, c.y, c.z, got, c.want)
+		}
+	}
+}
+
+//go:noinline
+func fmsub(x, y, z float64) float64 {
+	return math.FMA(x, y, -z)
+}
+
+//go:noinline
+func fnmsub(x, y, z float64) float64 {
+	return math.FMA(-x, y, z)
+}
+
+//go:noinline
+func fnmadd(x, y, z float64) float64 {
+	return math.FMA(-x, y, -z)
+}
+
+func TestFMANegativeArgs(t *testing.T) {
+	// Some architectures have instructions for fused multiply-subtract and
+	// also negated variants of fused multiply-add and subtract. This test
+	// aims to check that the optimizations that generate those instructions
+	// are applied correctly, if they exist.
+	for _, c := range fmaC {
+		want := PortableFMA(c.x, c.y, -c.z)
+		got := fmsub(c.x, c.y, c.z)
+		if !alike(got, want) {
+			t.Errorf("FMA(%v, %v, -(%v)) == %v, want %v", c.x, c.y, c.z, got, want)
+		}
+		want = PortableFMA(-c.x, c.y, c.z)
+		got = fnmsub(c.x, c.y, c.z)
+		if !alike(got, want) {
+			t.Errorf("FMA(-(%v), %v, %v) == %v, want %v", c.x, c.y, c.z, got, want)
+		}
+		want = PortableFMA(-c.x, c.y, -c.z)
+		got = fnmadd(c.x, c.y, c.z)
+		if !alike(got, want) {
+			t.Errorf("FMA(-(%v), %v, -(%v)) == %v, want %v", c.x, c.y, c.z, got, want)
+		}
+	}
+}
+
+type floatTest struct {
+	val  any
+	name string
+	str  string
+}
+
+var floatTests = []floatTest{
+	{float64(math.MaxFloat64), "MaxFloat64", "1.7976931348623157e+308"},
+	{float64(math.SmallestNonzeroFloat64), "SmallestNonzeroFloat64", "5e-324"},
+	{float32(math.MaxFloat32), "MaxFloat32", "3.4028235e+38"},
+	{float32(math.SmallestNonzeroFloat32), "SmallestNonzeroFloat32", "1e-45"},
+}
+
+func TestFloatMinMax(t *testing.T) {
+	for _, tt := range floatTests {
+		s := fmt.Sprint(tt.val)
+		if s != tt.str {
+			t.Errorf("Sprint(%v) = %s, want %s", tt.name, s, tt.str)
+		}
+	}
+}
+
+func TestFloatMinima(t *testing.T) {
+	if q := float32(math.SmallestNonzeroFloat32 / 2); q != 0 {
+		t.Errorf("float32(SmallestNonzeroFloat32 / 2) = %v, want 0", q)
+	}
+	if q := float64(math.SmallestNonzeroFloat64 / 2); q != 0 {
+		t.Errorf("float64(SmallestNonzeroFloat64 / 2) = %v, want 0", q)
+	}
+}
+
+const (
+	SmallestNormalFloat64   = 2.2250738585072014e-308 // 2**-1022
+	LargestSubnormalFloat64 = SmallestNormalFloat64 - math.SmallestNonzeroFloat64
+)

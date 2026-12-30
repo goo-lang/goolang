@@ -41,7 +41,7 @@ if [ "${1:-}" = "--self-test" ]; then
 	SELF="$PROBE --self-test"
 	mk_tree() {
 		local t="$1"
-		mkdir -p "$t/scripts" "$t/src/compiler" "$t/src/codegen" "$t/src/package"
+		mkdir -p "$t/scripts" "$t/src/compiler" "$t/src/codegen" "$t/src/package" "$t/src/types"
 		# -L: under Bazel $ROOT/goostd holds symlinks to the source tree, and a copy of a
 		# symlink would send the injections below through it into the real files.
 		cp -rL "$ROOT/goostd" "$t/goostd"
@@ -49,7 +49,8 @@ if [ "${1:-}" = "--self-test" ]; then
 		mkdir -p "$t/tests/stdlib"
 		cp "$ROOT/tests/stdlib/goostd-packages.txt" "$t/tests/stdlib/"
 		cp "$ROOT/src/compiler/goo.c" "$t/src/compiler/"
-		cp "$ROOT/src/codegen/codegen.c" "$t/src/codegen/"
+		cp "$ROOT/src/codegen/backend_link.c" "$t/src/codegen/"
+		cp "$ROOT/src/types/type_checker.c" "$t/src/types/"
 		cp "$ROOT/src/package/import_resolver.c" "$t/src/package/"
 		cp "$ROOT/Makefile" "$t/"
 	}
@@ -83,11 +84,11 @@ if [ "${1:-}" = "--self-test" ]; then
 	inject "an unclassified goostd package" \
 		'mkdir -p goostd/newpkg && printf "package newpkg\nfunc F() int { return 1 }\n" > goostd/newpkg/newpkg.go'
 	inject "an unlisted package nested under a listed tree" \
-		'mkdir -p goostd/container/heap && printf "package heap\nfunc F() int { return 1 }\n" > goostd/container/heap/heap.go'
+		'mkdir -p goostd/container/absent && printf "package absent\nfunc F() int { return 1 }\n" > goostd/container/absent/absent.go'
 	inject "a vendored package with a pristine copy and no unshipped row" \
 		'mkdir -p goostd/newvend third_party/go1.27.4-src/newvend && printf "package newvend\nfunc F() int { return 1 }\n" > goostd/newvend/n.go && cp goostd/newvend/n.go third_party/go1.27.4-src/newvend/n.go'
 	inject "an unshipped row for the parent path only" \
-		'mkdir -p goostd/container/heap && printf "package heap\nfunc F() int { return 1 }\n" > goostd/container/heap/heap.go && printf "container\t-\tunshipped\tparent only\n" >> goostd/VENDOR.tsv'
+		'mkdir -p goostd/container/absent && printf "package absent\nfunc F() int { return 1 }\n" > goostd/container/absent/absent.go && printf "container\t-\tunshipped\tparent only\n" >> goostd/VENDOR.tsv'
 	inject "the unshipped row of cmp deleted" \
 		'sed -i "/^cmp\t-\tunshipped\t/d" goostd/VENDOR.tsv'
 	# An empty ship list must be red for its OWN reason. Every package turns
@@ -104,7 +105,7 @@ if [ "${1:-}" = "--self-test" ]; then
 		echo "    ok: 'an empty ship list' turns the probe red, for its own reason"
 	fi
 	inject "the shim list changes" \
-		'sed -i "s/\"qsim\"};/\"qsim\", \"json\"};/" src/compiler/goo.c'
+		'sed -i "s/\"qsim\"};/\"qsim\", \"json\"};/" src/types/type_checker.c'
 	inject "a third /proc/self/exe site" \
 		'printf "// /proc/self/exe\n" >> src/package/import_resolver.c && cp src/package/import_resolver.c src/compiler/third.c'
 	inject "make install regresses to a bare cp" \
@@ -133,7 +134,7 @@ else
 	shipped=0; fixture=0; unshipped=0; unclassified=0
 	# A PACKAGE directory is one that directly holds a .go or .goo file.
 	# Walking only the top-level directories let one entry classify a whole
-	# tree, so a new goostd/container/heap passed. -L follows the symlinks of
+	# tree, so a new goostd/container/absent passed. -L follows the symlinks of
 	# a Bazel runfiles tree, where a plain -type f would skip every file.
 	PKG_DIRS="$(find -L "$ROOT/goostd" -type f \( -name '*.go' -o -name '*.goo' \) -exec dirname {} + | sort -u)"
 	if [ -z "$PKG_DIRS" ]; then
@@ -144,7 +145,7 @@ else
 		# The path relative to goostd/, such as container/list or strings.
 		rel="${pkgdir#"$ROOT"/goostd/}"
 		# Exact match on the whole path: an entry for container/list does not
-		# classify container/heap, and no entry classifies the container tree.
+		# classify container/absent, and no entry classifies the container tree.
 		if printf '%s' "$PKGS" | tr ' ' '\n' | grep -Eq "^[^:]+:goostd/${rel}\$"; then
 			shipped=$((shipped+1)); continue
 		fi
@@ -170,22 +171,22 @@ else
 	[ "$unclassified" -eq 0 ] && note "goostd: $shipped shipped, $fixture fixtures, $unshipped unshipped, 0 unclassified"
 fi
 
-# --- 2. The shim package set, which ADR 0006 states as nine names, and ten since the
-# 2026-12-12 note that adds qsim. These
+# --- 2. The shim package set, which ADR 0006 states in its notes: `qsim` came on
+# 2026-12-12, and `math` left on 2026-12-28. These
 # short-circuit before the resolver, so a fetched package can never shadow
 # them -- a fact sub-project B's design depends on.
-EXPECTED_SHIMS='"fmt", "os", "math", "errors", "sync", "time", "far", "testing", "qir", "qsim"'
+EXPECTED_SHIMS='"fmt", "os", "errors", "sync", "time", "far", "testing", "qir", "qsim"'
 # EXACT comparison, not `grep -qF`. The first version of this check used a
 # substring match, and its own self-test caught the hole: adding an extra shim
 # leaves the prefix string present as a substring, so an ADDITION -- the
 # likeliest change of all -- passed silently.
-ACTUAL_SHIMS="$(sed -n 's/.*static const char\* const shim\[\] = {\(.*\)};.*/\1/p' "$ROOT/src/compiler/goo.c" | head -1)"
+ACTUAL_SHIMS="$(sed -n 's/.*static const char\* const shim\[\] = {\(.*\)};.*/\1/p' "$ROOT/src/types/type_checker.c" | head -1)"
 if [ "$ACTUAL_SHIMS" != "$EXPECTED_SHIMS" ]; then
-	bad "the shim list in goo.c no longer matches the ten names ADR 0006 states"
+	bad "the shim list in type_checker.c no longer matches the nine names ADR 0006 states"
 	note "expected: $EXPECTED_SHIMS"
 	note "found   : ${ACTUAL_SHIMS:-<no shim[] initialiser found>}"
 else
-	note "shim set: the documented ten, exactly"
+	note "shim set: the documented nine, exactly"
 fi
 
 # --- 3. /proc/self/exe lives in exactly two files. ADR 0006 names extracting

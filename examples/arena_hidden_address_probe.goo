@@ -1,0 +1,86 @@
+package main
+
+import "fmt"
+
+// Three ways to keep an address of an object that the block makes: a call in the
+// target of an assignment, a method value behind a pointer, and a method value on a
+// copy that holds the pointer. No such object can live in the arena. The same shapes
+// for a release are in tests/arc_uaf (target_call_keeps, method_value_*).
+
+type in struct {
+	pad int
+	n   int
+}
+
+type part struct {
+	pad int
+	in  in
+}
+
+type obj struct {
+	pad int
+	f   part
+}
+
+type holder struct {
+	pad int
+	p   *in
+}
+
+var kept *in
+
+func hold(i *in) *int {
+	kept = i
+	return &i.n
+}
+
+func (i *in) keep()         { kept = i }
+func (h holder) keepField() { kept = h.p }
+
+func target() {
+	arena {
+		p := new(in)
+		*hold(p) = 11
+	}
+}
+
+func behindPointer() {
+	arena {
+		p := &obj{f: part{in: in{n: 12}}}
+		q := &p.f
+		g := q.in.keep
+		g()
+	}
+}
+
+func inCopy() {
+	arena {
+		p := &in{n: 13}
+		h := holder{p: p}
+		g := h.keepField
+		g()
+	}
+}
+
+// Fills the memory that a wrong arena gave back.
+func fill() int {
+	s := 0
+	for i := 0; i < 50; i++ {
+		p := &obj{pad: -1, f: part{pad: -1, in: in{pad: -1, n: -1}}}
+		q := &in{pad: -1, n: -1}
+		s += p.pad + q.n
+	}
+	return s
+}
+
+func check(run func()) {
+	run()
+	fill()
+	fmt.Println(kept.n)
+}
+
+func main() {
+	check(target)
+	check(behindPointer)
+	check(inCopy)
+}

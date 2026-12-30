@@ -1,0 +1,256 @@
+// Go runs the calls of an expression first, and then it reads the variables (#686). The
+// Go specification leaves this order open, and Goo follows the Go compiler. The call of
+// set changes each variable from 1 to 2 and returns 10. So 11 shows a read before the
+// call, and 12 a read after it.
+package main
+
+import "fmt"
+
+type node struct{ f, g int }
+
+func (n node) get() int { return n.f }
+
+func (n *node) add(k int) int { return n.f + k }
+
+var i int
+var i32 int32
+var n node
+var p *node
+var q *int
+var is []int
+var ns []node
+var ar [2]int
+var m map[int]int
+var mk map[string]int
+var text string
+var an any
+var ans []any
+var fn func(int) int
+var chans []chan int
+var out = make(chan int, 4)
+var yes = true
+var no = false
+
+func fill(k int) {
+	i, i32 = k, int32(k)
+	n = node{f: k}
+	p = &node{f: k}
+	x := k
+	q = &x
+	is = []int{k, k, k, k}
+	ns = []node{node{f: k}, node{f: k}}
+	ar = [2]int{k, k}
+	m = map[int]int{1: k, 10: k}
+	mk = map[string]int{"k": k}
+	text = "\x01\x01"
+	if k == 2 {
+		text = "\x02\x02"
+	}
+	an = k
+	ans = []any{k, k}
+	fn = func(v int) int { return v * k }
+	c := make(chan int, 1)
+	c <- k
+	chans = []chan int{c, c}
+}
+
+func set() int {
+	fill(2)
+	return 10
+}
+
+func one() int {
+	fill(2)
+	return 1
+}
+
+func isTen() bool { return set() == 10 }
+
+func show(name string, v int) {
+	fmt.Println(name, v)
+	fill(1)
+}
+
+func show2(name string, v int, w int) { show(name, v+w) }
+
+func bit(b bool) int {
+	if b {
+		return 12
+	}
+	return 11
+}
+
+func give(v int, w int) { out <- v + w }
+
+func operands() {
+	a := i + set()
+	show("variable", a)
+	b := n.f + set()
+	show("field", b)
+	c := p.f + set()
+	show("field of a pointer", c)
+	d := *q + set()
+	show("pointer", d)
+	e := is[1] + set()
+	show("element", e)
+	f := ns[1].f + set()
+	show("field of an element", f)
+	g := ar[1] + set()
+	show("element of an array", g)
+	h := mk["k"] + set()
+	show("element of a map", h)
+	j := int(text[1]) + set()
+	show("byte of a string", j)
+	k := int(i32) + set()
+	show("conversion", k)
+	l := -i + set()
+	show("minus", 20-l)
+	o := (node{f: i}).f + set()
+	show("struct literal", o)
+	r := i*2 - i + set()
+	show("arithmetic", r)
+	// Go runs these in the order of the source, together with the calls.
+	s := n.get() + set()
+	show("method", s)
+	t := len(is[i:]) + set()
+	show("slice expression", t)
+	u := an.(int) + set()
+	show("assertion", u)
+	v := fn(i) + set()
+	show("function value", v)
+}
+
+func parts() {
+	a := is[one()]
+	show("index of a slice", a+10)
+	b := m[one()]
+	show("index of a map", b+10)
+	c := ns[one()].f
+	show("index and field", c+10)
+	d := <-chans[one()]
+	show("receive", d+10)
+	e := ans[one()].(int)
+	show("assertion of an element", e+10)
+	f := is[one():][0]
+	show("slice of a variable", f+10)
+	g := p.add(set())
+	show("receiver", g)
+	h := fn(set())
+	show("callee", h-8)
+	j := append(is, set())[0]
+	show("append", j+10)
+	k := i + bit(is[one()] == 2)
+	show("call in a call", k-2)
+}
+
+func ret() int { return i + set() }
+
+func retTwo() (int, int) { return i, set() }
+
+func deferred() {
+	defer show2("defer", i, set())
+}
+
+func contexts() {
+	var a int = i + set()
+	show("var", a)
+	b, c := i, set()
+	show2("two names", b, c)
+	var d any = i + set()
+	show("interface", d.(int))
+	show("return", ret())
+	e, f := retTwo()
+	show2("return of two values", e, f)
+	if i+set() == 12 {
+		show("if", 12)
+	} else {
+		show("if", 11)
+	}
+	if v := i + set(); v > 0 {
+		show("if with a declaration", v)
+	}
+	for k := 0; i+set() == 12 && k < 1; k++ {
+		show("for", 12)
+	}
+	fill(1)
+	switch i + set() {
+	case 12:
+		show("switch", 12)
+	default:
+		show("switch", 11)
+	}
+	switch 12 {
+	case i + set():
+		show("case", 12)
+	default:
+		show("case", 11)
+	}
+	out <- i + set()
+	show("send", <-out)
+	show("argument", i+set())
+	show2("two arguments", i, set())
+	go give(i, set())
+	show("go", <-out)
+	deferred()
+	show("and, right", bit(yes && i+set() == 12))
+	show("and, left", bit(i+set() == 12 && yes))
+	show("or, right", bit(no || i+set() == 12))
+	show("or, left", bit(i+set() == 12 || no))
+	show("operand of and", bit(i == 2 && isTen()))
+	show("and in an operand", bit((i == 1 && isTen()) == (i == 2)))
+	show("or in an operand", bit((i == 1 || no) == isTen()))
+	g := []int{i, set()}
+	show2("slice literal", g[0], g[1])
+	h := [2]int{i, set()}
+	show2("array literal", h[0], h[1])
+	j := node{f: i, g: set()}
+	show2("struct literal", j.f, j.g)
+	k := &node{f: i, g: set()}
+	show2("address of a literal", k.f, k.g)
+	l := map[string]int{"a": i, "b": set()}
+	show2("map literal", l["a"], l["b"])
+	o := map[string]int{"a": i + set()}
+	show("element of a map literal", o["a"])
+	r := []node{node{f: i}, node{f: set()}}
+	show2("nested literal", r[0].f, r[1].f)
+}
+
+// The variables of this function are local, and a function literal changes them.
+func locals() {
+	x := 1
+	xs := []int{1, 1}
+	change := func() int {
+		x, xs = 2, []int{2, 2}
+		return 10
+	}
+	a := x + change()
+	show("local variable", a)
+	x, xs = 1, []int{1, 1}
+	b := xs[0] + change()
+	show("local slice", b)
+	x, xs = 1, []int{1, 1}
+	c := func() int { return x + change() }()
+	show("function literal", c)
+	x, xs = 1, []int{1, 1}
+	// The call in the body belongs to the literal, and not to this declaration.
+	d := func() int { return change() }
+	e := x + d()
+	show("call of a literal", e)
+}
+
+// The compiler makes the instance of keep while it holds the results of the calls below.
+func keep[T any](v T, k int) T {
+	if k == 0 {
+		return v
+	}
+	return keep(v, k-one())
+}
+
+func main() {
+	fill(1)
+	operands()
+	parts()
+	contexts()
+	locals()
+	show("generic function", i+keep(set(), 1))
+}

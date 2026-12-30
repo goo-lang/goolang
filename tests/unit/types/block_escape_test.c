@@ -29,6 +29,7 @@
 #include "param_escape.h"
 #include "block_escape.h"
 #include "../goo_check.h"
+#include "seed_imports.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -298,6 +299,7 @@ static TestRow rows[] = {
         // the analysis decision is exercised here.
         18, "passed only to fmt.Println -> false (7a' whitelist, arena-eligible)",
         "package main\n"
+        "import \"fmt\"\n"
         "func f() {\n"
         "    arena {\n"
         "        p := new(int)\n"
@@ -349,6 +351,7 @@ static TestRow rows[] = {
         // callee-taint change must not leak into the plain-call path.
         21, "plain call is unaffected by the go-callee fix -> false",
         "package main\n"
+        "import \"fmt\"\n"
         "func f() {\n"
         "    arena {\n"
         "        p := new(int)\n"
@@ -696,6 +699,59 @@ static TestRow rows[] = {
         "}\n",
         3, { false, false, true }
     },
+    {
+        // The object must not go to the arena.
+        41, "a call in the target of an assignment keeps the object -> true",
+        "package main\n"
+        "type T struct { v int }\n"
+        "var G *T\n"
+        "func hold(t *T) *int {\n"
+        "    G = t\n"
+        "    return &t.v\n"
+        "}\n"
+        "func f() {\n"
+        "    arena {\n"
+        "        p := new(T)\n"
+        "        *hold(p) = 7\n"
+        "    }\n"
+        "}\n",
+        1, { true }
+    },
+    {
+        // The same for the receiver of a method value.
+        42, "a method value on a struct value behind a pointer -> true",
+        "package main\n"
+        "type T struct { v int }\n"
+        "var G *T\n"
+        "type Out struct { in T }\n"
+        "func (t *T) reg() { G = t }\n"
+        "func f() {\n"
+        "    arena {\n"
+        "        p := new(Out)\n"
+        "        g := p.in.reg\n"
+        "        g()\n"
+        "    }\n"
+        "}\n",
+        1, { true }
+    },
+    {
+        // CONTROL: param_escape proves that read keeps and returns nothing, so the
+        // object stays in the arena.
+        43, "a method value whose method keeps nothing -> false",
+        "package main\n"
+        "type T struct { v int }\n"
+        "type H struct { p *T }\n"
+        "func (h H) read() int { return h.p.v }\n"
+        "func f() {\n"
+        "    arena {\n"
+        "        p := new(T)\n"
+        "        h := H{p: p}\n"
+        "        g := h.read\n"
+        "        g()\n"
+        "    }\n"
+        "}\n",
+        1, { false }
+    },
 };
 
 
@@ -776,6 +832,7 @@ int main(void) {
         // resulting (partially-checked) AST.
         TypeChecker* checker = type_checker_new();
         if (checker) {
+            seed_imports(checker, ast_root);
             type_check_program(checker, ast_root);
         }
 

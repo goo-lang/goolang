@@ -25,7 +25,7 @@ This file holds what the code does not show. Details are in `docs/reference/`:
 - `tools/bazel_local.sh test //tests/probes:<gate_name>` runs one gate, and
   `tools/bazel_local.sh test //examples:golden__<stem>` runs one golden fixture.
   Use the wrapper and not bare `bazel`: it adds the local config and the shared cache.
-- `make verify-core` is the authoritative ccomp-free gate, safe for pre-push. The
+- `make verify-core` is the authoritative gate, safe for pre-push. The
   pre-push hook runs it and `make test`.
 - `make test` is the CLI suite. It is not part of `make verify-core`.
 - `./scripts/grammar-tripwire.sh` must pass before and after a grammar change. If a
@@ -58,8 +58,8 @@ This file holds what the code does not show. Details are in `docs/reference/`:
   equal to the source, because a second front end matches the text exactly. A `help:`
   line is a fix that compiles when pasted, or it is absent.
 - A shim package that exports a type with methods needs its own
-  `seed_<pkg>_package_exports`, wired into both the main-import path and the
-  vendored-import path. The signature table cannot spell a receiver.
+  `seed_<pkg>_package_exports`, and `imported_package` (`type_checker.c`) must call
+  it. The signature table cannot spell a receiver.
 - A claim about a feature counts only if a gate in `make verify-core` passes on it.
   `.taskmaster/` statuses are history, and some tasks marked `done` do not work.
 - Constraint inference, concept generics, HKT and type-level programming are not in
@@ -75,9 +75,9 @@ Read it before you change `release_decision.c`, `returns_fresh.c`, `local_escape
 - Known leaks, all sound: reference cycles, locals with a method set, every local of a
   method, closure environments, unbound temporaries, arguments to a callee that
   the analysis cannot see, and the elements of a slice that a goroutine can read.
-- Latent hazard: `&s.f` does not count as an address of `s`. It is harmless only while
-  no release frees the fields of a struct. Extend `addr_root_name` (`returns_fresh.c`)
-  before or with a change that frees them.
+- Latent hazard: `&p.f` through a pointer `p` does not count as an address of `p`.
+  That is correct for the release of the object, and wrong for a release of its
+  fields. Count these addresses before or with a change that frees the fields of `*p`.
 - `arena {}` reclaims only allocations that codegen emits directly in the block
   (`new`, `&T{}`). It does not reach `append`, literals, strings or a stdlib call.
 - To compare memory use, measure all builds in one sitting and read the valgrind block

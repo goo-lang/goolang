@@ -1,0 +1,11 @@
+--- a/scripts/package_test_probe.sh
++++ b/scripts/package_test_probe.sh
+@@ -74,7 +74,7 @@
+ for dir in "${dirs[@]}"; do
+     out="$("$COMPILER" test "$dir" 2>&1 </dev/null)"
+     code=$?
+-    if [ "$code" -eq 0 ] && [ "$out" = "ok" ]; then
++    if [ "$code" -eq 0 ]; then # mutation: the output is not read
+         echo "ok   $dir"
+     else
+         echo "FAIL $dir (exit $code)"

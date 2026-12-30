@@ -1,0 +1,12 @@
+// A package cannot declare a name that one of its files gives to an import (#654).
+//
+// Go 1.27.5: util already declared through import of package.
+package main
+
+import "./samepkg/a/util"
+
+type util struct{ n int }
+
+func main() {
+	println(util{3}.n)
+}

@@ -1,0 +1,13 @@
+diff --git a/src/types/BUILD b/src/types/BUILD
+index 1ccc92c7..869287ca 100644
+--- a/src/types/BUILD
++++ b/src/types/BUILD
+@@ -56,7 +56,7 @@ goo_cc_library(
+     srcs = ["nonretaining.c"],
+     visibility = ["//visibility:private"],
+     deps = [
+-        ":shim_signatures",
++        # RED CONTROL of module-borders-test: the target calls :shim_signatures and does not name it.
+         "//include:nonretaining_h",
+         "//include:shim_signatures_h",
+     ],

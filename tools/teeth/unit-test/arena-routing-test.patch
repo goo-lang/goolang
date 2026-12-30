@@ -1,9 +1,9 @@
-diff --git a/src/codegen/codegen.c b/src/codegen/codegen.c
-index 2b6692cb..f88eaf44 100644
---- a/src/codegen/codegen.c
-+++ b/src/codegen/codegen.c
-@@ -1002,7 +1002,7 @@ LLVMValueRef codegen_arena_current(CodeGenerator* codegen) {
- bool codegen_arena_eligible(CodeGenerator* codegen, ASTNode* alloc_site, AllocKind kind) {
+diff --git a/src/codegen/alloc.c b/src/codegen/alloc.c
+index 11d71fd1..ee16472c 100644
+--- a/src/codegen/alloc.c
++++ b/src/codegen/alloc.c
+@@ -54,7 +54,7 @@ LLVMValueRef codegen_arena_current(const CodeGenerator* codegen) {
+ bool codegen_arena_eligible(const CodeGenerator* codegen, const ASTNode* alloc_site, AllocKind kind) {
      return codegen_arena_current(codegen) != NULL
          && kind == ALLOC_KIND_DEFAULT
 -        && !block_escape_site_escapes(codegen ? codegen->block_escape : NULL, alloc_site);

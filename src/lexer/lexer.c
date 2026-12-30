@@ -59,7 +59,7 @@ void lexer_free(Lexer* lexer) {
 // previous shape here) was wrong twice over: it made every column one too
 // large, and it moved line/column onto the NEXT line the moment ch became
 // '\n' — so any position captured while ch == '\n', which is exactly what
-// the ASI path in lexer_next_token does, described the newline's successor
+// the ASI path in lexer_newline does, described the newline's successor
 // rather than the newline itself. That second effect is why simply seeding
 // column at 0 does not work: it turns the same captured position into
 // column 0, which is not a valid 1-based column.
@@ -333,563 +333,426 @@ static size_t utf8_encode(uint32_t cp, char* out) {
     return 4;
 }
 
-Token* lexer_next_token(Lexer* lexer) {
-    Token* token = NULL;
-    Position current_pos = lexer->pos;
+// The semicolon that automatic semicolon insertion (ASI) puts in the input.
+static Token* lexer_semicolon(Lexer* lexer, Position pos) {
+    lexer->prev_token_type = TOKEN_SEMICOLON;
+    return token_new(TOKEN_SEMICOLON, ";", 1, pos);
+}
 
-    // P0-3: iterate rather than tail-recurse over skipped newlines. A run of
-    // blank lines previously recursed once per line (the `return
-    // lexer_next_token(lexer)` in the '\n' case), overflowing the stack on
-    // large inputs (1,000,000 blank lines -> SIGSEGV). The loop body is kept
-    // at the original indentation to keep this a minimal, reviewable diff; the
-    // only behavioural change is recursion -> `continue`. Every non-newline
-    // path still falls through to the single `return token` that closes it.
-    for (;;) {
-    token = NULL;
+// Keyword terminators (unconditional). Go always ends the statement after these
+// keywords; their operand (a return expression, a break/continue label) must sit
+// on the same line, so a newline here is unambiguously a boundary. This is
+// separate from the value-ending rule because `return` <nl> `expr` has an
+// identifier (not an operator/bracket) starting line 2, which a next-char guard
+// would not catch.
+static int lexer_is_terminator_keyword(TokenType t) {
+    return t == TOKEN_RETURN || t == TOKEN_BREAK ||
+           t == TOKEN_CONTINUE || t == TOKEN_FALLTHROUGH;
+}
 
-    lexer_skip_whitespace(lexer);
-    current_pos = lexer->pos; // Update position after skipping whitespace
+// Generalized rule-1 ASI (P5.10). Go's actual rule: a newline after a
+// value-ending token terminates the statement, period. This replaced the old
+// hazard-targeted guard (insert only before continuation ops / `(` `[` `.` /
+// `<-`) when the grammar moved to Go-shaped SEMICOLON-terminated statement
+// lists — the parser now NEEDS the terminator between any two statements, so the
+// lexer supplies it at every value-ending newline. Two deliberate exceptions,
+// both pinned by golden fixtures (Goo is more lenient than Go here — Go would
+// insert and then reject):
+//   ')'  — a multi-line call's closing paren may follow the last argument
+//          without a trailing comma (asi_multiline_probe).
+//   '}'  — a composite literal's closing brace may follow the last element
+//          without a trailing comma, and a block's final statement needs no
+//          terminator (the grammar's final_stmt arm consumes the bare form).
+// EOF (ch == 0) deliberately gets the semicolon: the top-level decl arms carry
+// member-attached trailing-SEMICOLON tolerance.
+// Two more pinned Goo leniencies survive from the old targeted rule (both are
+// loud Go errors, tolerated here by fixtures):
+//   `...`  — a spread flowing onto its own line (`sum(a` <nl> `...)`,
+//            asi_spread_probe). There is no `..` operator in Goo, so the
+//            two-char peek is unambiguous.
+//   `else` — an else on the line after the closing `}` (asi_else_probe).
+//            Word-boundary checked so an identifier merely STARTING with "else"
+//            still gets the terminator.
+static int lexer_newline_ends_statement(Lexer* lexer) {
+    return token_ends_value(lexer->prev_token_type) &&
+           lexer->ch != ')' && lexer->ch != '}' &&
+           !(lexer->ch == '.' && lexer_peek_char(lexer) == '.') &&
+           !lexer_line_starts_with_else(lexer);
+}
 
-    switch (lexer->ch) {
-        case 0:
-            // Go ends the last statement here as at a newline, so a file needs no
-            // newline at its end.
-            if (token_ends_value(lexer->prev_token_type)) {
-                lexer->prev_token_type = TOKEN_SEMICOLON;
-                return token_new(TOKEN_SEMICOLON, ";", 1, current_pos);
-            }
-            token = token_new(TOKEN_EOF, NULL, 0, current_pos);
-            break;
-            
-        case '\n':
-            // Targeted automatic semicolon insertion. Newlines are normally
-            // skipped (the grammar tolerates statements without semicolons when
-            // the next token can't continue the previous one). But when the
-            // previous token ends a value AND the next line begins with a
-            // binary-operator char, the parser would greedily join them
-            // (e.g. `p := &x` <nl> `*p = v` -> `&x * p`). Insert a semicolon in
-            // exactly that case so the statement terminates at the newline.
-            lexer_read_char(lexer); // consume '\n'
-            while (lexer->ch == ' ' || lexer->ch == '\t' || lexer->ch == '\r') {
-                lexer_read_char(lexer);
-            }
-            // Part 1 — keyword terminators (unconditional). Go always ends the
-            // statement after these keywords; their operand (a return
-            // expression, a break/continue label) must sit on the same line, so
-            // a newline here is unambiguously a boundary. This is separate from
-            // the value-ending guard below because `return` <nl> `expr` has an
-            // identifier (not an operator/bracket) starting line 2, which the
-            // next-char guard would not catch.
-            if (lexer->prev_token_type == TOKEN_RETURN ||
-                lexer->prev_token_type == TOKEN_BREAK ||
-                lexer->prev_token_type == TOKEN_CONTINUE ||
-                lexer->prev_token_type == TOKEN_FALLTHROUGH) {
-                lexer->prev_token_type = TOKEN_SEMICOLON;
-                return token_new(TOKEN_SEMICOLON, ";", 1, current_pos);
-            }
-            // Part 2 — generalized rule-1 ASI (P5.10). Go's actual rule: a
-            // newline after a value-ending token terminates the statement,
-            // period. This replaced the old hazard-targeted guard (insert
-            // only before continuation ops / `(` `[` `.` / `<-`) when the
-            // grammar moved to Go-shaped SEMICOLON-terminated statement
-            // lists — the parser now NEEDS the terminator between any two
-            // statements, so the lexer supplies it at every value-ending
-            // newline. Two deliberate exceptions, both pinned by golden
-            // fixtures (Goo is more lenient than Go here — Go would insert
-            // and then reject):
-            //   ')'  — a multi-line call's closing paren may follow the last
-            //          argument without a trailing comma (asi_multiline_probe).
-            //   '}'  — a composite literal's closing brace may follow the last
-            //          element without a trailing comma, and a block's final
-            //          statement needs no terminator (the grammar's final_stmt
-            //          arm consumes the bare form).
-            // EOF (ch == 0) deliberately gets the semicolon: the top-level
-            // decl arms carry member-attached trailing-SEMICOLON tolerance.
-            // Two more pinned Goo leniencies survive from the old targeted
-            // rule (both are loud Go errors, tolerated here by fixtures):
-            //   `...`  — a spread flowing onto its own line (`sum(a` <nl>
-            //            `...)`, asi_spread_probe). There is no `..` operator
-            //            in Goo, so the two-char peek is unambiguous.
-            //   `else` — an else on the line after the closing `}`
-            //            (asi_else_probe). Word-boundary checked so an
-            //            identifier merely STARTING with "else" still gets
-            //            the terminator.
-            if (token_ends_value(lexer->prev_token_type) &&
-                lexer->ch != ')' && lexer->ch != '}' &&
-                !(lexer->ch == '.' && lexer_peek_char(lexer) == '.') &&
-                !lexer_line_starts_with_else(lexer)) {
-                lexer->prev_token_type = TOKEN_SEMICOLON;
-                return token_new(TOKEN_SEMICOLON, ";", 1, current_pos);
-            }
-            // Struct/interface-body and var-group ASI (embedding; method
-            // specs; grouped var specs): inside a struct body, interface
-            // body, or `var ( ... )` group, a newline after a value-ending
-            // token ends the member — Go's semicolon rule scoped to these
-            // bodies, so a 1-token embedded field (`Base`), a void method
-            // spec (`Inc()`), or a result-less func-typed var spec (`f
-            // func(int)`) stops at the line break instead of absorbing the
-            // next line's token (e.g. a following method/spec name mistaken
-            // for a return type via func_result's identifier-starting FIRST
-            // set).
-            if (lexer->asi_depth > 0 &&
-                lexer->asi_depth <= (int)sizeof(lexer->asi_ctx) &&
-                lexer->asi_ctx[lexer->asi_depth - 1] &&
-                token_ends_value(lexer->prev_token_type)) {
-                lexer->prev_token_type = TOKEN_SEMICOLON;
-                return token_new(TOKEN_SEMICOLON, ";", 1, current_pos);
-            }
-            continue; // otherwise just get the next token (was: tail recursion)
-            
-        // Single character tokens
-        case '(':
-            token = token_new(TOKEN_LPAREN, "(", 1, current_pos);
-            // Var-group-scoped ASI: a '(' immediately following `var` opens a
-            // grouped var block (`var ( ... )`), sharing the same depth stack
-            // as struct/interface '{' (see include/lexer.h asi_ctx). All
-            // other '(' (call args, parenthesized expressions, const/import
-            // groups, func param lists) push a no-emit (0) entry.
-            if (lexer->asi_depth >= 0 && lexer->asi_depth < (int)sizeof(lexer->asi_ctx)) {
-                lexer->asi_ctx[lexer->asi_depth] =
-                    (lexer->prev_token_type == TOKEN_VAR) ? 1 : 0;
-            }
-            lexer->asi_depth++;
-            lexer_read_char(lexer);
-            break;
-        case ')':
-            token = token_new(TOKEN_RPAREN, ")", 1, current_pos);
-            if (lexer->asi_depth > 0) lexer->asi_depth--;
-            lexer_read_char(lexer);
-            break;
-        case '{':
-            token = token_new(TOKEN_LBRACE, "{", 1, current_pos);
-            if (lexer->asi_depth >= 0 && lexer->asi_depth < (int)sizeof(lexer->asi_ctx)) {
-                lexer->asi_ctx[lexer->asi_depth] =
-                    (lexer->prev_token_type == TOKEN_STRUCT ||
-                     lexer->prev_token_type == TOKEN_INTERFACE) ? 1 : 0;
-            }
-            lexer->asi_depth++;
-            lexer_read_char(lexer);
-            break;
-        case '}':
-            token = token_new(TOKEN_RBRACE, "}", 1, current_pos);
-            if (lexer->asi_depth > 0) lexer->asi_depth--;
-            lexer_read_char(lexer);
-            break;
-        case '[':
-            token = token_new(TOKEN_LBRACKET, "[", 1, current_pos);
-            lexer_read_char(lexer);
-            break;
-        case ']':
-            token = token_new(TOKEN_RBRACKET, "]", 1, current_pos);
-            lexer_read_char(lexer);
-            break;
-        case ';':
-            token = token_new(TOKEN_SEMICOLON, ";", 1, current_pos);
-            lexer_read_char(lexer);
-            break;
-        case ',':
-            token = token_new(TOKEN_COMMA, ",", 1, current_pos);
-            lexer_read_char(lexer);
-            break;
-        case ':':
-            if (lexer_peek_char(lexer) == '=') {
-                lexer_read_char(lexer);
-                lexer_read_char(lexer);
-                token = token_new(TOKEN_SHORT_ASSIGN, ":=", 2, current_pos);
-            } else {
-                token = token_new(TOKEN_COLON, ":", 1, current_pos);
-                lexer_read_char(lexer);
-            }
-            break;
-        case '~':
-            token = token_new(TOKEN_BIT_NOT, "~", 1, current_pos);
-            lexer_read_char(lexer);
-            break;
-        case '?':
-            token = token_new(TOKEN_QUESTION, "?", 1, current_pos);
-            lexer_read_char(lexer);
-            break;
-        case '@':
-            token = token_new(TOKEN_DEREF, "@", 1, current_pos);
-            lexer_read_char(lexer);
-            break;
-            
-        // Multi-character operators
-        case '+':
-            if (lexer_peek_char(lexer) == '+') {
-                lexer_read_char(lexer);
-                lexer_read_char(lexer);
-                token = token_new(TOKEN_INCREMENT, "++", 2, current_pos);
-            } else if (lexer_peek_char(lexer) == '=') {
-                lexer_read_char(lexer);
-                lexer_read_char(lexer);
-                token = token_new(TOKEN_PLUS_ASSIGN, "+=", 2, current_pos);
-            } else {
-                token = token_new(TOKEN_PLUS, "+", 1, current_pos);
-                lexer_read_char(lexer);
-            }
-            break;
-            
-        case '-':
-            if (lexer_peek_char(lexer) == '-') {
-                lexer_read_char(lexer);
-                lexer_read_char(lexer);
-                token = token_new(TOKEN_DECREMENT, "--", 2, current_pos);
-            } else if (lexer_peek_char(lexer) == '=') {
-                lexer_read_char(lexer);
-                lexer_read_char(lexer);
-                token = token_new(TOKEN_MINUS_ASSIGN, "-=", 2, current_pos);
-            } else {
-                token = token_new(TOKEN_MINUS, "-", 1, current_pos);
-                lexer_read_char(lexer);
-            }
-            break;
-            
-        case '*':
-            if (lexer_peek_char(lexer) == '=') {
-                lexer_read_char(lexer);
-                lexer_read_char(lexer);
-                token = token_new(TOKEN_MUL_ASSIGN, "*=", 2, current_pos);
-            } else {
-                token = token_new(TOKEN_MULTIPLY, "*", 1, current_pos);
-                lexer_read_char(lexer);
-            }
-            break;
-            
-        case '/':
-            if (lexer_peek_char(lexer) == '=') {
-                lexer_read_char(lexer);
-                lexer_read_char(lexer);
-                token = token_new(TOKEN_DIV_ASSIGN, "/=", 2, current_pos);
-            } else if (lexer_peek_char(lexer) == '/') {
-                // Line comment - skip to end of line
-                while (lexer->ch != '\n' && lexer->ch != 0) {
-                    lexer_read_char(lexer);
-                }
-                // P0-5: iterate rather than tail-recurse over skipped comments,
-                // mirroring the newline path above (P0-3). A run of consecutive
-                // `//` comments previously recursed once per comment (`return
-                // lexer_next_token(lexer)`), overflowing the stack on large
-                // inputs (400,000 comment lines -> SIGSEGV). `continue` re-enters
-                // the enclosing `for (;;)` at the top, which re-runs
-                // lexer_skip_whitespace and re-derives current_pos exactly as the
-                // recursive call did — same behavior, no new stack frame.
-                // prev_token_type is untouched here (as it was in the recursive
-                // version, which only updates it via the `if (token) ...` line
-                // below on the eventual real token), so ASI across a skipped
-                // comment behaves identically to ASI across a skipped blank line.
-                continue;
-            } else if (lexer_peek_char(lexer) == '*') {
-                // Block comment - skip to */
-                lexer_read_char(lexer); // skip /
-                lexer_read_char(lexer); // skip *
-                while (lexer->ch != 0) {
-                    if (lexer->ch == '*' && lexer_peek_char(lexer) == '/') {
-                        lexer_read_char(lexer); // skip *
-                        lexer_read_char(lexer); // skip /
-                        break;
-                    }
-                    lexer_read_char(lexer);
-                }
-                // See the P0-5 note above the `//` case: same iterate-not-
-                // recurse fix, same prev_token_type preservation. A block
-                // comment may itself span newlines (e.g. `/* line1\nline2 */`);
-                // those interior newlines are consumed silently by the skip loop
-                // above and never reach the '\n' case's ASI logic — this matches
-                // the pre-existing recursive behavior exactly (the recursive
-                // call also started scanning fresh AFTER the closing `*/`, never
-                // seeing the interior newlines as lexer_next_token input), so a
-                // block comment spanning a newline does not trigger ASI even
-                // when it sits where a real newline would have.
-                continue;
-            } else {
-                token = token_new(TOKEN_DIVIDE, "/", 1, current_pos);
-                lexer_read_char(lexer);
-            }
-            break;
-            
-        case '%':
-            if (lexer_peek_char(lexer) == '=') {
-                lexer_read_char(lexer);
-                lexer_read_char(lexer);
-                token = token_new(TOKEN_MOD_ASSIGN, "%=", 2, current_pos);
-            } else {
-                token = token_new(TOKEN_MODULO, "%", 1, current_pos);
-                lexer_read_char(lexer);
-            }
-            break;
-            
-        case '=':
-            if (lexer_peek_char(lexer) == '=') {
-                lexer_read_char(lexer);
-                lexer_read_char(lexer);
-                token = token_new(TOKEN_EQ, "==", 2, current_pos);
-            } else if (lexer_peek_char(lexer) == '>') {
-                // `=>` (fat arrow): the value-yielding catch fallback form,
-                // `f() catch => -1` (P2.9). Lexed as one token so `catch =`
-                // followed by `>` can never split into ASSIGN then GT.
-                lexer_read_char(lexer);
-                lexer_read_char(lexer);
-                token = token_new(TOKEN_FAT_ARROW, "=>", 2, current_pos);
-            } else {
-                token = token_new(TOKEN_ASSIGN, "=", 1, current_pos);
-                lexer_read_char(lexer);
-            }
-            break;
-            
-        case '!':
-            if (lexer_peek_char(lexer) == '=') {
-                lexer_read_char(lexer);
-                lexer_read_char(lexer);
-                token = token_new(TOKEN_NE, "!=", 2, current_pos);
-            } else {
-                token = token_new(TOKEN_BANG, "!", 1, current_pos);
-                lexer_read_char(lexer);
-            }
-            break;
-            
-        case '<':
-            if (lexer_peek_char(lexer) == '=') {
-                lexer_read_char(lexer);
-                lexer_read_char(lexer);
-                token = token_new(TOKEN_LE, "<=", 2, current_pos);
-            } else if (lexer_peek_char(lexer) == '<') {
-                lexer_read_char(lexer);
-                if (lexer_peek_char(lexer) == '=') {
-                    lexer_read_char(lexer);
-                    lexer_read_char(lexer);
-                    token = token_new(TOKEN_LSHIFT_ASSIGN, "<<=", 3, current_pos);
-                } else {
-                    lexer_read_char(lexer);
-                    token = token_new(TOKEN_LSHIFT, "<<", 2, current_pos);
-                }
-            } else if (lexer_peek_char(lexer) == '-') {
-                lexer_read_char(lexer);
-                lexer_read_char(lexer);
-                token = token_new(TOKEN_ARROW, "<-", 2, current_pos);
-            } else {
-                token = token_new(TOKEN_LT, "<", 1, current_pos);
-                lexer_read_char(lexer);
-            }
-            break;
-            
-        case '>':
-            if (lexer_peek_char(lexer) == '=') {
-                lexer_read_char(lexer);
-                lexer_read_char(lexer);
-                token = token_new(TOKEN_GE, ">=", 2, current_pos);
-            } else if (lexer_peek_char(lexer) == '>') {
-                lexer_read_char(lexer);
-                if (lexer_peek_char(lexer) == '=') {
-                    lexer_read_char(lexer);
-                    lexer_read_char(lexer);
-                    token = token_new(TOKEN_RSHIFT_ASSIGN, ">>=", 3, current_pos);
-                } else {
-                    lexer_read_char(lexer);
-                    token = token_new(TOKEN_RSHIFT, ">>", 2, current_pos);
-                }
-            } else {
-                token = token_new(TOKEN_GT, ">", 1, current_pos);
-                lexer_read_char(lexer);
-            }
-            break;
-            
-        case '&':
-            if (lexer_peek_char(lexer) == '&') {
-                lexer_read_char(lexer);
-                lexer_read_char(lexer);
-                token = token_new(TOKEN_AND, "&&", 2, current_pos);
-            } else if (lexer_peek_char(lexer) == '^') {
-                // Go's bit-clear operator `&^` (AND NOT). Lexed as one token so
-                // it does not split into `&` then unary `^`.
-                lexer_read_char(lexer);
-                lexer_read_char(lexer);
-                token = token_new(TOKEN_AND_NOT, "&^", 2, current_pos);
-            } else if (lexer_peek_char(lexer) == '=') {
-                lexer_read_char(lexer);
-                lexer_read_char(lexer);
-                token = token_new(TOKEN_AND_ASSIGN, "&=", 2, current_pos);
-            } else {
-                token = token_new(TOKEN_BIT_AND, "&", 1, current_pos);
-                lexer_read_char(lexer);
-            }
-            break;
-            
-        case '|':
-            if (lexer_peek_char(lexer) == '|') {
-                lexer_read_char(lexer);
-                lexer_read_char(lexer);
-                token = token_new(TOKEN_OR, "||", 2, current_pos);
-            } else if (lexer_peek_char(lexer) == '=') {
-                lexer_read_char(lexer);
-                lexer_read_char(lexer);
-                token = token_new(TOKEN_OR_ASSIGN, "|=", 2, current_pos);
-            } else {
-                token = token_new(TOKEN_BIT_OR, "|", 1, current_pos);
-                lexer_read_char(lexer);
-            }
-            break;
-            
-        case '^':
-            if (lexer_peek_char(lexer) == '=') {
-                lexer_read_char(lexer);
-                lexer_read_char(lexer);
-                token = token_new(TOKEN_XOR_ASSIGN, "^=", 2, current_pos);
-            } else {
-                token = token_new(TOKEN_BIT_XOR, "^", 1, current_pos);
-                lexer_read_char(lexer);
-            }
-            break;
-            
-        case '.':
-            if (lexer_peek_char(lexer) == '.') {
-                lexer_read_char(lexer);
-                if (lexer_peek_char(lexer) == '.') {
-                    lexer_read_char(lexer);
-                    lexer_read_char(lexer);
-                    token = token_new(TOKEN_ELLIPSIS, "...", 3, current_pos);
-                } else {
-                    // This is an error - two dots without a third
-                    token = token_new(TOKEN_ERROR, "..", 2, current_pos);
-                    lexer_read_char(lexer);
-                }
-            } else {
-                token = token_new(TOKEN_DOT, ".", 1, current_pos);
-                lexer_read_char(lexer);
-            }
-            break;
-            
-        case '"':
-            {
-                size_t length;
-                char* string_literal = lexer_read_string(lexer, &length);
-                if (string_literal) {
-                    token = token_new(TOKEN_STRING, string_literal, length, current_pos);
-                    free(string_literal);
-                } else {
-                    const char* why = lexer->literal_error ? lexer->literal_error
-                                                           : "unterminated string";
-                    token = token_new(TOKEN_ERROR, why, strlen(why), current_pos);
-                }
-            }
-            break;
-            
-        case '`':
-            {
-                // Go spec raw string literal: content between backticks is
-                // taken literally — backslashes are ordinary data, never an
-                // escape introducer (`\n` here is backslash+n, two bytes,
-                // not a newline). May span multiple lines; those interior
-                // newlines are content and never reach the '\n' case above
-                // (the whole literal is consumed in this one call), so they
-                // cannot trigger ASI — this token still ends as TOKEN_STRING,
-                // matching a regular string, so prev_token_type is
-                // value-ending afterward exactly like `"..."` is.
-                size_t length;
-                char* raw_literal = lexer_read_raw_string(lexer, &length);
-                if (raw_literal) {
-                    token = token_new(TOKEN_STRING, raw_literal, length, current_pos);
-                    free(raw_literal);
-                } else {
-                    token = token_new(TOKEN_ERROR, "unterminated raw string", 24, current_pos);
-                }
-            }
-            break;
+// Struct/interface-body and var-group ASI (embedding; method specs; grouped var
+// specs): inside a struct body, interface body, or `var ( ... )` group, a
+// newline after a value-ending token ends the member — Go's semicolon rule
+// scoped to these bodies, so a 1-token embedded field (`Base`), a void method
+// spec (`Inc()`), or a result-less func-typed var spec (`f func(int)`) stops at
+// the line break instead of absorbing the next line's token (e.g. a following
+// method/spec name mistaken for a return type via func_result's
+// identifier-starting FIRST set).
+static int lexer_newline_ends_member(const Lexer* lexer) {
+    return lexer->asi_depth > 0 &&
+           lexer->asi_depth <= (int)sizeof(lexer->asi_ctx) &&
+           lexer->asi_ctx[lexer->asi_depth - 1] &&
+           token_ends_value(lexer->prev_token_type);
+}
 
-        case '\'':
-            {
-                size_t length;
-                char* char_literal = lexer_read_char_literal(lexer, &length);
-                long rune_val;
-                const char* rune_err = NULL;
-                if (char_literal && lexer_decode_char_value(char_literal, length, &rune_val, &rune_err)) {
-                    // A rune literal is an untyped integer constant (rune = int32
-                    // = `int` today): emit it as TOKEN_INT carrying the decimal
-                    // value, so it flows through the existing int path (parser
-                    // INT_LITERAL rule, TYPE_INT32, arithmetic, fmt.Println).
-                    // Emitting an int token rather than a distinct CHAR_LITERAL
-                    // grammar terminal means the parser conflict count is
-                    // unaffected. v1 supports single-byte ASCII runes + common
-                    // escapes; multi-byte UTF-8 runes are deferred.
-                    char int_str[16];
-                    int n = snprintf(int_str, sizeof(int_str), "%ld", rune_val);
-                    token = token_new(TOKEN_INT, int_str, (size_t)n, current_pos);
-                } else {
-                    const char* why = rune_err ? rune_err
-                                    : lexer->literal_error ? lexer->literal_error
-                                    : "invalid character literal";
-                    token = token_new(TOKEN_ERROR, why, strlen(why), current_pos);
-                }
-                if (char_literal) free(char_literal);
-            }
-            break;
-            
-        default:
-            if (lexer_is_letter(lexer->ch)) {
-                size_t length;
-                char* identifier = lexer_read_identifier(lexer, &length);
-                if (identifier) {
-                    TokenType type = token_is_keyword(identifier) ? 
-                                   token_keyword_type(identifier) : TOKEN_IDENT;
-                    token = token_new(type, identifier, length, current_pos);
-                    free(identifier);
-                } else {
-                    token = token_new(TOKEN_ERROR, "invalid identifier", 18, current_pos);
-                }
-            } else if (lexer_is_digit(lexer->ch)) {
-                size_t length;
-                int is_float;
-                char* number = lexer_read_number(lexer, &length, &is_float);
-                const char* bad = number ? lexer_number_error(number, is_float) : NULL;
-                if (number && bad) {
-                    token = token_new(TOKEN_ERROR, bad, strlen(bad), current_pos);
-                    free(number);
-                } else if (number) {
-                    TokenType type = is_float ? TOKEN_FLOAT : TOKEN_INT;
-                    token = token_new(type, number, length, current_pos);
-                    free(number);
-                } else {
-                    token = token_new(TOKEN_ERROR, "invalid number", 14, current_pos);
-                }
-            } else {
-                // Capture the offending byte as the token's literal (instead of
-                // NULL) so the P0.4 gate below can name it in the diagnostic —
-                // e.g. `#` — rather than printing an empty/placeholder string.
-                char unknown_ch[2] = { lexer->ch, '\0' };
-                token = token_new(TOKEN_UNKNOWN, unknown_ch, 1, current_pos);
-                lexer_read_char(lexer);
-            }
-            break;
+// Consumes the newline at the position of the lexer. Returns the semicolon that
+// ASI puts there, or NULL when the newline has no token. Newlines are skipped
+// unless one of these rules applies.
+static Token* lexer_newline(Lexer* lexer) {
+    Position pos = lexer->pos;
+    lexer_read_char(lexer); // consume '\n'
+    // The rules look at the first char of the next line. The loop tests the bytes
+    // itself: a call for each indented line costs time in a build without -O.
+    while (lexer->ch == ' ' || lexer->ch == '\t' || lexer->ch == '\r') {
+        lexer_read_char(lexer);
     }
+    if (lexer_is_terminator_keyword(lexer->prev_token_type) ||
+        lexer_newline_ends_statement(lexer) ||
+        lexer_newline_ends_member(lexer)) {
+        return lexer_semicolon(lexer, pos);
+    }
+    return NULL;
+}
 
-    // Surface lexical errors so the Bison bridge's silent skip of TOKEN_ERROR /
-    // TOKEN_UNKNOWN cannot drop a malformed or unrecognized token (e.g. '',
-    // '\z', an unterminated 'a, or a stray '#') and let the surrounding
-    // program compile to a running binary. We record the error (and print a
-    // positioned diagnostic); the type checker refuses to emit code while the
-    // count is non-zero, which is the actual "rejected cleanly" gate.
-    // TOKEN_UNKNOWN is only ever produced by the `default` case above, for a
-    // byte that is neither a letter, digit, nor any recognized punctuation —
-    // there is no legitimate Goo construct that lexes to it (a `#` inside a
-    // string literal, for instance, is consumed byte-for-byte by
-    // lexer_read_string and never reaches this switch).
-    if (token && token->type == TOKEN_ERROR) {
-        goo_lexer_error_count++;
+// Skips a `//` or a `/* */` comment that starts at the '/' under the lexer, and
+// says if it did. A comment has no token, so prev_token_type stays for the newline rules.
+// The newlines inside a block comment are consumed here and never reach
+// lexer_newline, so such a comment does not end a statement.
+static int lexer_skip_comment(Lexer* lexer) {
+    if (lexer_peek_char(lexer) == '/') {
+        while (lexer->ch != '\n' && lexer->ch != 0) {
+            lexer_read_char(lexer);
+        }
+        return 1;
+    }
+    if (lexer_peek_char(lexer) != '*') {
+        return 0;
+    }
+    lexer_read_char(lexer); // skip /
+    lexer_read_char(lexer); // skip *
+    while (lexer->ch != 0) {
+        if (lexer->ch == '*' && lexer_peek_char(lexer) == '/') {
+            lexer_read_char(lexer); // skip *
+            lexer_read_char(lexer); // skip /
+            break;
+        }
+        lexer_read_char(lexer);
+    }
+    return 1;
+}
+
+// Each '(' and '{' pushes an entry on the ASI stack (see include/lexer.h
+// asi_ctx). member_lines is true for a bracket whose lines are members: a '{'
+// after `struct` or `interface`, or a '(' after `var`, which opens a grouped var
+// block. All other brackets (call args, parenthesized expressions, const/import
+// groups, func param lists) push a no-emit (0) entry.
+static void lexer_open_bracket(Lexer* lexer, int member_lines) {
+    if (lexer->asi_depth >= 0 && lexer->asi_depth < (int)sizeof(lexer->asi_ctx)) {
+        lexer->asi_ctx[lexer->asi_depth] = member_lines ? 1 : 0;
+    }
+    lexer->asi_depth++;
+}
+
+static void lexer_close_bracket(Lexer* lexer) {
+    if (lexer->asi_depth > 0) {
+        lexer->asi_depth--;
+    }
+}
+
+// One operator or punctuation mark.
+typedef struct {
+    const char* text;
+    TokenType type;
+} LexerOperator;
+
+// The operators and marks, in the ASCII order of their first character, because
+// lexer_find_operator does a binary search on it. The lexer takes the longest
+// operator at its position, so among the texts with one first character a longer
+// text must come before each text that is its prefix.
+static const LexerOperator lexer_operators[] = {
+    {"!=", TOKEN_NE},
+    {"!", TOKEN_BANG},
+    {"%=", TOKEN_MOD_ASSIGN},
+    {"%", TOKEN_MODULO},
+    // `&^` is Go's bit-clear operator (AND NOT). It and `&^=` are one token
+    // each, so `&^` does not split into `&` then unary `^`.
+    {"&^=", TOKEN_AND_NOT_ASSIGN},
+    {"&&", TOKEN_AND},
+    {"&^", TOKEN_AND_NOT},
+    {"&=", TOKEN_AND_ASSIGN},
+    {"&", TOKEN_BIT_AND},
+    {"(", TOKEN_LPAREN},
+    {")", TOKEN_RPAREN},
+    {"*=", TOKEN_MUL_ASSIGN},
+    {"*", TOKEN_MULTIPLY},
+    {"++", TOKEN_INCREMENT},
+    {"+=", TOKEN_PLUS_ASSIGN},
+    {"+", TOKEN_PLUS},
+    {",", TOKEN_COMMA},
+    {"--", TOKEN_DECREMENT},
+    {"-=", TOKEN_MINUS_ASSIGN},
+    {"-", TOKEN_MINUS},
+    {"...", TOKEN_ELLIPSIS},
+    // Two dots without a third are an error. The text is the error message.
+    {"..", TOKEN_ERROR},
+    {".", TOKEN_DOT},
+    {"/=", TOKEN_DIV_ASSIGN},
+    {"/", TOKEN_DIVIDE},
+    {":=", TOKEN_SHORT_ASSIGN},
+    {":", TOKEN_COLON},
+    {";", TOKEN_SEMICOLON},
+    {"<<=", TOKEN_LSHIFT_ASSIGN},
+    {"<=", TOKEN_LE},
+    {"<<", TOKEN_LSHIFT},
+    {"<-", TOKEN_ARROW},
+    {"<", TOKEN_LT},
+    {"==", TOKEN_EQ},
+    // `=>` (fat arrow): the value-yielding catch fallback form, `f() catch => -1`
+    // (P2.9). One token, so `catch =` followed by `>` can never split into
+    // ASSIGN then GT.
+    {"=>", TOKEN_FAT_ARROW},
+    {"=", TOKEN_ASSIGN},
+    {">>=", TOKEN_RSHIFT_ASSIGN},
+    {">=", TOKEN_GE},
+    {">>", TOKEN_RSHIFT},
+    {">", TOKEN_GT},
+    {"?", TOKEN_QUESTION},
+    {"@", TOKEN_DEREF},
+    {"[", TOKEN_LBRACKET},
+    {"]", TOKEN_RBRACKET},
+    {"^=", TOKEN_XOR_ASSIGN},
+    {"^", TOKEN_BIT_XOR},
+    {"{", TOKEN_LBRACE},
+    {"||", TOKEN_OR},
+    {"|=", TOKEN_OR_ASSIGN},
+    {"|", TOKEN_BIT_OR},
+    {"}", TOKEN_RBRACE},
+    {"~", TOKEN_BIT_NOT},
+};
+
+// The index of the first entry whose first character is not less than `first`.
+static size_t lexer_operator_lower_bound(char first) {
+    size_t low = 0;
+    size_t high = sizeof(lexer_operators) / sizeof(lexer_operators[0]);
+    while (low < high) {
+        const size_t middle = low + ((high - low) / 2u);
+        if (lexer_operators[middle].text[0] < first) {
+            low = middle + 1u;
+        } else {
+            high = middle;
+        }
+    }
+    return low;
+}
+
+// The first entry of the table that the input at the lexer starts with, or NULL.
+// The zero byte that ends the input differs from each byte of a text, so the
+// comparison reads nothing after it.
+static const LexerOperator* lexer_find_operator(const Lexer* lexer) {
+    const size_t count = sizeof(lexer_operators) / sizeof(lexer_operators[0]);
+    const char* input = &lexer->input[lexer->position];
+    for (size_t i = lexer_operator_lower_bound(lexer->ch);
+         i < count && lexer_operators[i].text[0] == lexer->ch; i++) {
+        const char* text = lexer_operators[i].text;
+        size_t n = 1; // the first byte matched
+        while (text[n] && input[n] == text[n]) {
+            n++;
+        }
+        if (!text[n]) {
+            return &lexer_operators[i];
+        }
+    }
+    return NULL;
+}
+
+// Keeps the ASI stack. Call it before prev_token_type changes to the bracket.
+static void lexer_track_bracket(Lexer* lexer, TokenType type) {
+    if (type == TOKEN_LPAREN) {
+        lexer_open_bracket(lexer, lexer->prev_token_type == TOKEN_VAR);
+    } else if (type == TOKEN_LBRACE) {
+        lexer_open_bracket(lexer, lexer->prev_token_type == TOKEN_STRUCT ||
+                                  lexer->prev_token_type == TOKEN_INTERFACE);
+    } else if (type == TOKEN_RPAREN || type == TOKEN_RBRACE) {
+        lexer_close_bracket(lexer);
+    } else {
+        // The other marks do not change the stack.
+    }
+}
+
+static Token* lexer_operator_token(Lexer* lexer, const LexerOperator* op, Position pos) {
+    const size_t start = lexer->position;
+    lexer_track_bracket(lexer, op->type);
+    for (const char* c = op->text; *c; c++) {
+        lexer_read_char(lexer);
+    }
+    return token_new(op->type, op->text, lexer->position - start, pos);
+}
+
+static Token* lexer_string_token(Lexer* lexer, Position pos) {
+    size_t length;
+    char* text = lexer_read_string(lexer, &length);
+    if (!text) {
+        const char* why = lexer->literal_error ? lexer->literal_error
+                                               : "unterminated string";
+        return token_new(TOKEN_ERROR, why, strlen(why), pos);
+    }
+    Token* token = token_new(TOKEN_STRING, text, length, pos);
+    free(text);
+    return token;
+}
+
+// Go spec raw string literal: content between backticks is taken literally —
+// backslashes are ordinary data, never an escape introducer (`\n` here is
+// backslash+n, two bytes, not a newline). May span multiple lines; those
+// interior newlines are content and never reach lexer_newline (the whole literal
+// is consumed in this one call), so they cannot trigger ASI — this token still
+// ends as TOKEN_STRING, matching a regular string, so prev_token_type is
+// value-ending afterward exactly like `"..."` is.
+static Token* lexer_raw_string_token(Lexer* lexer, Position pos) {
+    size_t length;
+    char* text = lexer_read_raw_string(lexer, &length);
+    if (!text) {
+        return token_new(TOKEN_ERROR, "unterminated raw string", 24, pos);
+    }
+    Token* token = token_new(TOKEN_STRING, text, length, pos);
+    free(text);
+    return token;
+}
+
+// A rune literal is an untyped integer constant (rune = int32 = `int` today):
+// emit it as TOKEN_INT carrying the decimal value, so it flows through the
+// existing int path (parser INT_LITERAL rule, TYPE_INT32, arithmetic,
+// fmt.Println). Emitting an int token rather than a distinct CHAR_LITERAL
+// grammar terminal means the parser conflict count is unaffected. v1 supports
+// single-byte ASCII runes + common escapes; multi-byte UTF-8 runes are deferred.
+static Token* lexer_rune_token(Lexer* lexer, Position pos) {
+    size_t length;
+    char* body = lexer_read_char_literal(lexer, &length);
+    long rune_val;
+    const char* rune_err = NULL;
+    const bool decoded = body && lexer_decode_char_value(body, length, &rune_val, &rune_err);
+    free(body);
+    if (!decoded) {
+        const char* why = rune_err ? rune_err
+                        : lexer->literal_error ? lexer->literal_error
+                        : "invalid character literal";
+        return token_new(TOKEN_ERROR, why, strlen(why), pos);
+    }
+    char int_str[16];
+    int n = snprintf(int_str, sizeof(int_str), "%ld", rune_val);
+    return token_new(TOKEN_INT, int_str, (size_t)n, pos);
+}
+
+static Token* lexer_number_token(Lexer* lexer, Position pos) {
+    size_t length;
+    int is_float;
+    char* number = lexer_read_number(lexer, &length, &is_float);
+    if (!number) {
+        return token_new(TOKEN_ERROR, "invalid number", 14, pos);
+    }
+    const char* bad = lexer_number_error(number, is_float);
+    Token* token = bad
+        ? token_new(TOKEN_ERROR, bad, strlen(bad), pos)
+        : token_new(is_float ? TOKEN_FLOAT : TOKEN_INT, number, length, pos);
+    free(number);
+    return token;
+}
+
+static Token* lexer_identifier_token(Lexer* lexer, Position pos) {
+    size_t length;
+    char* identifier = lexer_read_identifier(lexer, &length);
+    if (!identifier) {
+        return token_new(TOKEN_ERROR, "invalid identifier", 18, pos);
+    }
+    Token* token = token_new(token_keyword_type(identifier), identifier, length, pos);
+    free(identifier);
+    return token;
+}
+
+// A byte that starts no token. It is the literal of the token (instead of NULL)
+// so the diagnostic can name it — e.g. `#` — rather than printing an
+// empty/placeholder string.
+static Token* lexer_unknown_token(Lexer* lexer, Position pos) {
+    const char unknown_ch[2] = { lexer->ch, '\0' };
+    Token* token = token_new(TOKEN_UNKNOWN, unknown_ch, 1, pos);
+    lexer_read_char(lexer);
+    return token;
+}
+
+// Surface lexical errors so the Bison bridge's silent skip of TOKEN_ERROR /
+// TOKEN_UNKNOWN cannot drop a malformed or unrecognized token (e.g. '', '\z', an
+// unterminated 'a, or a stray '#') and let the surrounding program compile to a
+// running binary. We record the error (and print a positioned diagnostic); the
+// type checker refuses to emit code while the count is non-zero, which is the
+// actual "rejected cleanly" gate. TOKEN_UNKNOWN only comes from
+// lexer_unknown_token, for a byte that is neither a letter, digit, nor any
+// recognized punctuation — there is no legitimate Goo construct that lexes to it
+// (a `#` inside a string literal, for instance, is consumed byte-for-byte by
+// lexer_read_string).
+static void lexer_report_error(const Token* token) {
+    if (!token || (token->type != TOKEN_ERROR && token->type != TOKEN_UNKNOWN)) {
+        return;
+    }
+    goo_lexer_error_count++;
+    const char* filename = token->pos.filename ? token->pos.filename : "<input>";
+    if (token->type == TOKEN_ERROR) {
         fprintf(stderr, "%s:%d:%d: error: %s\n",
-                token->pos.filename ? token->pos.filename : "<input>",
-                token->pos.line, token->pos.column,
+                filename, token->pos.line, token->pos.column,
                 token->literal ? token->literal : "lexical error");
-    } else if (token && token->type == TOKEN_UNKNOWN) {
-        goo_lexer_error_count++;
+    } else {
         fprintf(stderr, "%s:%d:%d: error: unknown token '%s'\n",
-                token->pos.filename ? token->pos.filename : "<input>",
-                token->pos.line, token->pos.column,
+                filename, token->pos.line, token->pos.column,
                 token->literal ? token->literal : "?");
     }
+}
 
-    if (token) lexer->prev_token_type = token->type; // for newline-driven ASI
-    return token;
-    } // for (;;) — only reached via `continue` on a skipped newline (P0-3)
+Token* lexer_next_token(Lexer* lexer) {
+    // A loop and not recursion: a long run of blank lines or of comments
+    // overflowed the stack.
+    for (;;) {
+        lexer_skip_whitespace(lexer);
+        if (lexer->ch == '/' && lexer_skip_comment(lexer)) {
+            continue;
+        }
+        Position current_pos = lexer->pos;
+
+        if (lexer->ch == '\n') {
+            Token* semicolon = lexer_newline(lexer);
+            if (semicolon) {
+                return semicolon;
+            }
+            continue;
+        }
+        // Go ends the last statement at the end of the input as at a newline, so
+        // a file needs no newline at its end.
+        if (lexer->ch == '\0' && token_ends_value(lexer->prev_token_type)) {
+            return lexer_semicolon(lexer, current_pos);
+        }
+
+        Token* token;
+        if (lexer_is_letter(lexer->ch)) {
+            token = lexer_identifier_token(lexer, current_pos);
+        } else if (lexer_is_digit(lexer->ch)) {
+            token = lexer_number_token(lexer, current_pos);
+        } else if (lexer->ch == '"') {
+            token = lexer_string_token(lexer, current_pos);
+        } else if (lexer->ch == '`') {
+            token = lexer_raw_string_token(lexer, current_pos);
+        } else if (lexer->ch == '\'') {
+            token = lexer_rune_token(lexer, current_pos);
+        } else if (lexer->ch == '\0') {
+            token = token_new(TOKEN_EOF, NULL, 0, current_pos);
+        } else {
+            const LexerOperator* op = lexer_find_operator(lexer);
+            token = op ? lexer_operator_token(lexer, op, current_pos)
+                       : lexer_unknown_token(lexer, current_pos);
+        }
+        lexer_report_error(token);
+        if (token) {
+            lexer->prev_token_type = token->type; // for newline-driven ASI
+        }
+        return token;
+    }
 }
 
 char* lexer_read_identifier(Lexer* lexer, size_t* length) {

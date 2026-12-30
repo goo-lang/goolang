@@ -1,0 +1,60 @@
+// A deferred call keeps the format text of the fmt functions, which read it when they
+// compile. The other arguments have their values from the time of the defer statement.
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+type Counter struct {
+	n int
+}
+
+func (c Counter) String() string {
+	return fmt.Sprintf("counter %d", c.n)
+}
+
+func say(s string, xs ...any) {
+	fmt.Println("say", s, len(xs))
+}
+
+func values() {
+	x := 1
+	c := Counter{5}
+	defer fmt.Printf("x %d %s 100%%\n", x, "text")
+	defer fmt.Printf("%v %s\n", c, "text")
+	defer fmt.Fprintf(os.Stdout, "to stdout %d\n", x+10)
+	defer fmt.Printf("only text\n")
+	defer say("zero\x00byte", "a", x, "b")
+	x = 2
+	c.n = 6
+	fmt.Println("body", x, c.n)
+}
+
+func loop() {
+	for i := 0; i < 3; i++ {
+		defer fmt.Printf("loop %d %s\n", i, "end")
+	}
+}
+
+func generic[T any](v T) {
+	defer fmt.Println("generic", v)
+	fmt.Println("generic body")
+}
+
+func nested() {
+	defer func() {
+		defer fmt.Printf("inner %d\n", 1)
+		fmt.Println("outer")
+	}()
+}
+
+func main() {
+	defer fmt.Printf("last\n")
+	values()
+	loop()
+	generic(7)
+	generic("seven")
+	nested()
+}

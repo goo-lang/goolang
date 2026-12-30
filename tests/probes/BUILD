@@ -86,6 +86,7 @@ goo_script_probe(
         "@llvm_toolchain_llvm//:bin/clang",
         "@llvm_toolchain_llvm//:bin/ld.lld",
         "@llvm_toolchain_llvm//:bin/lld",
+        "//goostd:files",
     ],
     env = {
         "HERMETIC_CLANG": "$(rootpath @llvm_toolchain_llvm//:bin/clang)",
@@ -321,6 +322,34 @@ test_suite(
     ],
 )
 
+# float32 and float64 cross extern "C" by value. CC_PROBE builds the C file: GCC, or the
+# pinned clang under a sanitizer.
+[goo_script_probe(
+    name = "extern_c_float_" + name,
+    size = "small",
+    script = "//:scripts/extern_c_float_probe.sh",
+    args = args,
+    data = [
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/extern_c_float:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+    needs_cc = True,
+) for name, args in [
+    ("run", ["run"]),
+    ("sim", ["sim"]),
+    ("selftest", ["--self-test"]),
+]]
+
+test_suite(
+    name = "extern_c_float_probe",
+    tests = [
+        ":extern_c_float_run",
+        ":extern_c_float_selftest",
+        ":extern_c_float_sim",
+    ],
+)
+
 # Every top-level examples/*.goo parses, except the deliberate rejects listed
 # with a reason in tests/examples_parse/reject-allowlist.txt. 22 sketches that
 # did not parse sat in examples/ unread by any gate until 2026-12-12.
@@ -481,6 +510,55 @@ goo_valgrind_probe(
     data = ["//:scripts/prebuilt_fixture.sh"],
     fixtures = {
         "mw": ("map_work.goo", "on", []),
+    },
+)
+
+# math.Float64bits and its companions allocate nothing. The copy of a package of
+# Go's library gets a target like this one, with its own program.
+goo_valgrind_probe(
+    name = "math_float_bits_heap_probe",
+    script = "//:scripts/heap_growth_probe.sh",
+    args = ["tests/probes/math_float_bits_heap.goo", "round64", "round32"],
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "heap": ("math_float_bits_heap.goo", "on", []),
+    },
+)
+
+# The functions of goostd/math, copied from Go's library, allocate nothing.
+goo_valgrind_probe(
+    name = "math_exact_heap_probe",
+    script = "//:scripts/heap_growth_probe.sh",
+    args = ["tests/probes/math_exact_heap.goo", "round", "parts", "two", "special"],
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "heap": ("math_exact_heap.goo", "on", []),
+    },
+)
+
+# container/list leaks, and this gate holds the number of blocks that stay for one call
+# of each operation. The program says where each block comes from. A number that becomes
+# smaller is a repair: write the new number here.
+goo_valgrind_probe(
+    name = "container_list_heap_probe",
+    script = "//:scripts/heap_growth_probe.sh",
+    args = [
+        "tests/probes/container_list_heap.goo",
+        "freed=0",
+        "new=1",
+        "push_back=2",
+        "push_front=2",
+        "push_pointer=1",
+        "insert=1",
+        "queue=1",
+        "next=0",
+        "prev=0",
+        "move_to_front=0",
+        "move_to_back=0",
+    ],
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "heap": ("container_list_heap.goo", "on", []),
     },
 )
 
@@ -670,8 +748,8 @@ goo_valgrind_probe(
 # arena-goto fix (2026-07-09): arena_goto_probe added to this list purely
 # for arena-valgrind-probe's UAF/double-free gate below — a regression
 # fence for "goto backward into an arena{} block double-frees" (a fixed
-# arena depth off-by-one in codegen_emit_arena_frees_to_depth,
-# statement_codegen.c, would show up here as an invalid free/UAF even
+# arena depth off-by-one in scope_exit_free_arenas_to_depth,
+# scope_exit.c, would show up here as an invalid free/UAF even
 # though the probe's own output would still happen to look right). NOT a
 # meaningful addition to arena-rss-probe's PROBES list (scripts/
 # arena_rss_probe.sh) — see the probe file's own header comment: any
@@ -712,6 +790,7 @@ _ARENA_FREE_PROBE_NAMES = [
     "arena_go_method_probe",
     "arena_go_args_probe",
     "arena_shadowed_probe",
+    "arena_hidden_address_probe",
 ]
 
 # They run on the -O0 builds of the golden corpus (//examples:golden_build__*):
@@ -795,6 +874,7 @@ goo_valgrind_probe(
         "arc_release",
         "arena_valgrind",
         "defer_panic_valgrind",
+        "heap_growth",
         "map_work",
     ]
 ]
@@ -923,6 +1003,20 @@ goo_script_probe(
     tags = ["nosan"],
 )
 
+# A function with 400 locals compiles in a short time (#694). The limit is CPU
+# time, so the probe needs no quiet computer.
+goo_script_probe(
+    name = "release_plan_scaling_probe",
+    script = "//:scripts/release_plan_scaling_probe.sh",
+)
+
+goo_script_probe(
+    name = "release_plan_scaling_selftest",
+    size = "small",
+    script = "//:scripts/release_plan_scaling_probe.sh",
+    args = ["--self-test"],
+)
+
 # The Make gate runs the script twice: the main path (the _run target) and
 # `--self-test` (the _selftest target). The suite is the gate's Bazel target.
 test_suite(
@@ -981,6 +1075,13 @@ SRC_PROBE_SOURCES = [
     "//src/runtime/sim:sources",
     "//:src_orphan_sources",
 ]
+
+# The same files for //tools:function_length_test.
+filegroup(
+    name = "src_probe_sources",
+    srcs = SRC_PROBE_SOURCES,
+    visibility = ["//tools:__pkg__"],
+)
 
 # ARC header-feasibility audit rider: only goo_alloc/goo_realloc/goo_free may
 # name a libc allocator, and no bare strdup may appear anywhere in src/. Pure
@@ -1233,6 +1334,7 @@ goo_script_probe(
     script = "//:scripts/release_package_probe.sh",
     data = [
         "//:probe_scripts",
+        "//:release_docs",
         "//tools/san:plain_runtime_sim_archive",
         "//goostd:files",
         "//tests/stdlib:tables",
@@ -2521,9 +2623,24 @@ goo_reject_probe(
     stderr_contains = "defer cannot run 'f'",
 )
 goo_reject_probe(
-    name = "extern_c_reject_probe__float_param",
-    src = "//tests/probes/fixtures:extern-c-reject-probe/float_param.goo",
-    stderr_contains = "parameter 'x' has type float64, which cannot cross a C call",
+    name = "extern_c_reject_probe__float_argument",
+    src = "//tests/probes/fixtures:extern-c-reject-probe/float_argument.goo",
+    stderr_contains = "argument 1 has type float32, and the parameter has type float64",
+)
+goo_reject_probe(
+    name = "extern_c_reject_probe__float_int_argument",
+    src = "//tests/probes/fixtures:extern-c-reject-probe/float_int_argument.goo",
+    stderr_contains = "argument 1 has type int64, and the parameter has type float64",
+)
+goo_reject_probe(
+    name = "extern_c_reject_probe__float_overflow",
+    src = "//tests/probes/fixtures:extern-c-reject-probe/float_overflow.goo",
+    stderr_contains = "constant 1e+300 overflows float32",
+)
+goo_reject_probe(
+    name = "extern_c_reject_probe__float_to_integer",
+    src = "//tests/probes/fixtures:extern-c-reject-probe/float_to_integer.goo",
+    stderr_contains = "argument 1 has type float64, and the parameter has type int32",
 )
 goo_reject_probe(
     name = "extern_c_reject_probe__func_param",
@@ -2646,11 +2763,6 @@ goo_reject_probe(
     stderr_contains = "a variadic C function needs a parameter before ...any",
 )
 goo_reject_probe(
-    name = "extern_c_reject_probe__variadic_float",
-    src = "//tests/probes/fixtures:extern-c-reject-probe/variadic_float.goo",
-    stderr_contains = "argument 2 has type float64, and a float cannot cross a C call",
-)
-goo_reject_probe(
     name = "extern_c_reject_probe__variadic_huge_part",
     src = "//tests/probes/fixtures:extern-c-reject-probe/variadic_huge_part.goo",
     stderr_contains = "a constant in the variable part has 32 bits",
@@ -2695,7 +2807,10 @@ test_suite(
         ":extern_c_reject_probe__builtin_name",
         ":extern_c_reject_probe__declared_twice",
         ":extern_c_reject_probe__defer_statement",
-        ":extern_c_reject_probe__float_param",
+        ":extern_c_reject_probe__float_argument",
+        ":extern_c_reject_probe__float_int_argument",
+        ":extern_c_reject_probe__float_overflow",
+        ":extern_c_reject_probe__float_to_integer",
         ":extern_c_reject_probe__func_param",
         ":extern_c_reject_probe__function_value",
         ":extern_c_reject_probe__go_statement",
@@ -2720,7 +2835,6 @@ test_suite(
         ":extern_c_reject_probe__two_results",
         ":extern_c_reject_probe__uint_param",
         ":extern_c_reject_probe__variadic_alone",
-        ":extern_c_reject_probe__variadic_float",
         ":extern_c_reject_probe__variadic_huge_part",
         ":extern_c_reject_probe__variadic_int",
         ":extern_c_reject_probe__variadic_large_constant",
@@ -3409,7 +3523,7 @@ goo_fixture(
 # truncation — that asymmetry is Go's, and conv_probe.goo's runtime-variable
 # SExt/Trunc lines lock the legal side. Go-conformant (go run rejects with
 # "constant 300 overflows int8"). See examples/constconv_reject.goo and
-# check_conversion_operand_range in expression_checker.c.
+# const_range_check_conversion in const_range.c.
 #
 # constconv-reject-probe: b := int8(300) constant conversion must reject (Go-conformant)
 goo_fixture(
@@ -3460,8 +3574,8 @@ goo_fixture(
 # float64 = 1e309` compiled and printed inf — the first task-3 commit's
 # errno-based float64 check was dead because the lexer/parser pipeline
 # hands the checker the TEXT "inf", which strtod parses without ERANGE; see
-# examples/constf64_reject.goo and float64_is_finite's doc comment in
-# expression_checker.c). Go-conformant (go run rejects with "... overflows
+# examples/constf64_reject.goo and const_range_is_finite's doc comment in
+# const_range.c). Go-conformant (go run rejects with "... overflows
 # float64" too).
 # Since audit item M7 the lexer refuses 1e309 itself ("floating-point constant
 # overflow"), before the checker can print "overflows float64". Go accepts
@@ -3482,7 +3596,7 @@ goo_fixture(
 # before this fix). Unlike constdiv/constmod/baremod above (deliberately
 # STRICTER than Go), this rejection is Go-CONFORMANT — go run rejects the
 # same program with "... overflows int8" too. See examples/constint8_reject.goo
-# and literal_fits_type's doc comment in expression_checker.c.
+# and literal_fits_type's doc comment in const_range.c.
 #
 # constint8-reject-probe: var b int8 = 300 must reject (Go-conformant)
 goo_fixture(
@@ -3523,11 +3637,11 @@ goo_fixture(
 # Rationale, moved from the deleted Make recipe:
 # var-init-cluster review-fix negative gate: a constant that overflows the
 # BASE type behind a NULLABLE declared type must be REJECTED (`var gz ?int8
-# = 300` compiled and printed 44 before this fix — adapt_var_decl_initializer
+# = 300` compiled and printed 44 before this fix — untyped_const_adapt_initializer
 # bailed on any TYPE_NULLABLE declared type since it isn't itself numeric, so
 # the range check never saw the literal). Go-conformant (go run rejects the
 # unwrapped equivalent with "constant 300 overflows int8" too). See
-# examples/constnul_reject.goo and adapt_var_decl_initializer's doc comment
+# examples/constnul_reject.goo and untyped_const_adapt_initializer's doc comment
 # in expression_checker.c. The accept side (boundary + negation through a
 # nullable declared type) lives in nullable_adapt_probe.goo.
 #
@@ -3548,10 +3662,10 @@ goo_fixture(
 # legal — that asymmetry is Go's, same shape as constconv-reject-probe's
 # overflow case above. Go-conformant: go run rejects (current toolchain
 # wording differs — "cannot convert 3.5 (untyped float constant) to type
-# int" — Goo's own diagnostic vocabulary continues check_literal_range's
+# int" — Goo's own diagnostic vocabulary continues const_range_check_literal's
 # "constant %s overflows %s" sibling wording instead; see task-2 report).
 # See examples/consttrunc_reject.goo and check_literal_integral /
-# check_conversion_operand_range in expression_checker.c.
+# const_range_check_conversion in const_range.c.
 #
 # consttrunc-reject-probe: a := int(3.5) constant conversion must reject (Go-conformant)
 goo_fixture(
@@ -3587,7 +3701,7 @@ goo_fixture(
 # TOKEN_MODULO arm is integer-only). Go-conformant: go run rejects the same
 # program too ("invalid operation: operator % not defined on g (variable of
 # type float64)"). See examples/floatmod_reject.goo and
-# type_check_arithmetic_op's `%` gate in expression_helpers.c.
+# type_check_arithmetic_op's `%` gate in operator_types.c.
 #
 # floatmod-reject-probe: g % 2.0 (g float64) must reject (Go-conformant)
 goo_fixture(
@@ -3683,7 +3797,7 @@ goo_fixture(
 # `var f func(int) int` is the {NULL,NULL} fat pointer, so `f == nil` reads
 # its fn-ptr word and is true; after `f = dbl` it is false and `f != nil` is
 # true, and the assigned value still calls. Exercises the typecheck exception
-# (expression_helpers.c) and the codegen fn-ptr compare (expression_codegen.c).
+# (operator_types.c) and the codegen fn-ptr compare (expression_codegen.c).
 # The probe panics on any wrong answer, so a clean rc=0 is the pass signal.
 #
 # funcval-nilcmp-probe: funcval == nil / != nil must be correct (exit 0)
@@ -3813,7 +3927,7 @@ goo_fixture(
 # Task 2 (variadic ...T params): the #102 narrow-integer range-check net must
 # fire for a variadic ELEMENT type at the call-site PACK, not just for an
 # ordinary fixed parameter. `small(300)` into `func small(bs ...int8)` routes
-# through the same is_untyped_int_rooted/adapt_untyped_int_operand path a
+# through the same untyped_const_is_int_rooted/untyped_const_adapt_int path a
 # non-variadic int8 param already uses (expression_checker.c's call-arg
 # loop, keyed off the variadic param's element type once the fixed prefix is
 # exhausted) — this is what proves that reuse actually happened instead of
@@ -3991,12 +4105,24 @@ goo_reject_probe(
     src = "//tests/probes/fixtures:const-index-reject-probe/cir_oob.goo",
     stderr_contains = "out of bounds",
 )
+goo_reject_probe(
+    name = "const_index_reject_probe__cir_open_index",
+    src = "//tests/probes/fixtures:const-index-reject-probe/cir_open_index.goo",
+    stderr_contains = "out of bounds",
+)
+goo_reject_probe(
+    name = "const_index_reject_probe__cir_open_type",
+    src = "//tests/probes/fixtures:const-index-reject-probe/cir_open_type.goo",
+    stderr_contains = "unexpected '...'",
+)
 test_suite(
     name = "const_index_reject_probe",
     tests = [
         ":const_index_reject_probe__cir_neg",
         ":const_index_reject_probe__cir_ok",
         ":const_index_reject_probe__cir_oob",
+        ":const_index_reject_probe__cir_open_index",
+        ":const_index_reject_probe__cir_open_type",
     ],
 )
 
@@ -4408,7 +4534,7 @@ test_suite(
 # key type (`any`) is always comparable, so `map[any]int{}` and `m[k] = v` must
 # COMPILE even when k's dynamic value is a slice. The first `m[k] = 1` inserts,
 # and the second `m[k] = 2` must panic at run time while it probes for an
-# existing entry (the shared goo.uncmpeq stub in codegen.c), as Go does.
+# existing entry (the shared goo.uncmpeq stub in equality.c), as Go does.
 # An uncomparable dynamic key must compile and then panic at run time. The
 # recipe asserts a run exit that is not 0 (any code) and the message
 # "comparing uncomparable" (grep -qi). exit_nonzero also refuses 124 and 128 or
@@ -4696,7 +4822,10 @@ goo_script_probe(
     name = "quantum_emit_probe",
     size = "small",
     script = "//:scripts/quantum_emit_probe.sh",
-    data = ["//tests/quantum_emit:fixtures"],
+    data = [
+        "//goostd:files",
+        "//tests/quantum_emit:fixtures",
+    ],
     env = {"GOO_BIN": "$(rootpath //tools/san:goo)"},
 )
 
@@ -4783,6 +4912,26 @@ goo_script_probe(
         "//third_party:go_pristine",
         "//tools:goo_reserved.py",
     ],
+    needs_compiler = False,
+)
+
+# `goo test` on each library package that has tests, in goostd/ and in
+# tests/stdlib/. The coverage gate below counts the symbols in those files.
+goo_script_probe(
+    name = "package_test_probe",
+    size = "small",
+    script = "//:scripts/package_test_probe.sh",
+    data = [
+        "//goostd:files",
+        "//tests/stdlib:package_tests",
+    ],
+)
+
+goo_script_probe(
+    name = "package_test_selftest",
+    size = "small",
+    script = "//:scripts/package_test_probe.sh",
+    args = ["--self-test"],
     needs_compiler = False,
 )
 
@@ -5704,9 +5853,11 @@ _SIM_QUANTUM_DATA = [
 
 _SIM_QUANTUM_ENV = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"}
 
+# 256 runs of a simulated program. Under ASan in CI they took 22 to 58 s in 42 runs
+# and more than 60 s in 2 (2026-12-28), so the limit of a small test is too short.
 goo_script_probe(
     name = "sim_quantum_replay_probe",
-    size = "small",
+    size = "medium",
     script = "//:scripts/sim_quantum_probe.sh",
     args = ["replay"],
     data = _SIM_QUANTUM_DATA,
@@ -5852,6 +6003,53 @@ test_suite(
     ],
 )
 
+# The short demo of --sim. Its script checks each claim of demos/replay/README.md:
+# a rare deadlock, its replay with an identical trace, and the repaired code.
+goo_script_probe(
+    name = "sim_replay_demo_probe",
+    size = "small",
+    script = "//demos/replay:run_demo.sh",
+    data = [
+        "//demos/replay:packages",
+        "//src/runtime:goo_runtime_sim_archive",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+# The grid demo. The first script checks each claim of demos/grid/README.md about
+# the simulator: a lost tile that needs a late message, its replay with an
+# identical trace, and the repair of one line.
+goo_script_probe(
+    name = "sim_grid_demo_probe",
+    # medium: three runs of 500 seeds, about 20 s with three CPUs.
+    size = "medium",
+    script = "//demos/grid:run_demo.sh",
+    # notsan: the normal test links the NNG objects, as sim_far_contract.
+    # noasan: 100 s with 32 CPUs, and the nightly job runs each sim_ target 20
+    # times. sim_far_world and sim_fault_probe run the same simulator under asan.
+    tags = ["cpu:3", "noasan", "notsan"],
+    data = [
+        "//demos/grid:packages",
+        "//goostd:files",
+        "//src/runtime:goo_runtime_sim_archive",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+# The second script runs the grid as processes over TCP on the loopback of the
+# sandbox. It kills a worker, pauses one, and compares the pictures.
+goo_script_probe(
+    name = "grid_live_probe",
+    size = "medium",
+    script = "//demos/grid:run_live.sh",
+    args = ["--check"],
+    tags = ["cpu:8"],
+    data = [
+        "//demos/grid:packages",
+        "//goostd:files",
+    ],
+)
+
 # Package far under --sim. The contract compares the model of the network with
 # NNG, so it also builds a program for the real transport.
 goo_script_probe(
@@ -5935,9 +6133,11 @@ goo_script_probe(
     env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
 )
 
+# Under ASan in CI it took 17 to 52 s in 44 runs (2026-12-28), and a small test may
+# take 60 s.
 goo_script_probe(
     name = "sim_fault_recover",
-    size = "small",
+    size = "medium",
     script = "//:scripts/sim_fault_probe.sh",
     args = ["recover"],
     data = [

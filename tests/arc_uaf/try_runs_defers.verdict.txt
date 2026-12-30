@@ -1,14 +1,11 @@
 [arc?] parse: s -> RELEASE_NO_NO_BINDING
 [arc] parse: released a nested concat operand
 [arc?] job: s -> RELEASE_NO_NO_BINDING
-[arc?] job.defer0_thunk: __goo_defer0_arg0 -> RELEASE_NO_NO_BINDING
 [arc?] job.defer0_thunk: __goo_defer0_arg1 -> RELEASE_NO_NO_BINDING
-[arc?] job.defer1_thunk: __goo_defer1_arg0 -> RELEASE_NO_NO_BINDING
 [arc?] job.defer1_thunk: __goo_defer1_arg1 -> RELEASE_NO_NO_BINDING
 [arc?] job: v -> RELEASE_NO_ESCAPES
 [arc?] held: s -> RELEASE_NO_NO_BINDING
 [arc?] held: parts -> RELEASE_NO_ESCAPES
-[arc?] held.defer0_thunk: __goo_defer0_arg0 -> RELEASE_NO_NO_BINDING
 [arc?] held.defer0_thunk: __goo_defer0_arg1 -> RELEASE_NO_NO_BINDING
 [arc?] held: v -> RELEASE_NO_ESCAPES
 [arc?] rel: s -> RELEASE_NO_NO_BINDING
@@ -18,7 +15,6 @@
 [arc?] loop: n -> RELEASE_NO_NO_BINDING
 [arc?] loop: total -> RELEASE_NO_ESCAPES
 [arc?] loop: i -> RELEASE_NO_ESCAPES
-[arc?] loop.defer0_thunk: __goo_defer0_arg0 -> RELEASE_NO_NO_BINDING
 [arc?] loop.defer0_thunk: __goo_defer0_arg1 -> RELEASE_NO_NO_BINDING
 [arc?] loop: s -> RELEASE_NO_ESCAPES
 [arc?] worker: wg -> RELEASE_NO_NO_BINDING

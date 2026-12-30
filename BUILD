@@ -58,6 +58,17 @@ exports_files(["docs/GO_SPEC_CONFORMANCE.md"])
 # The runbook that stencil-race-runbook-probe checks for its section headings.
 exports_files(["docs/lanes-race-runbook.md"])
 
+# The documents that scripts/package_toolchain.sh puts into a release package.
+filegroup(
+    name = "release_docs",
+    srcs = [
+        "LICENSE",
+        "//third_party/licenses:texts",
+        "//tools/release:README.md",
+    ],
+    visibility = ["//tests/probes:__pkg__"],
+)
+
 # Task 14 needs whole-directory reads as sh_test data.
 #
 # THERE IS NO //:c_sources, and there cannot be one from here. A glob does not
@@ -187,6 +198,7 @@ test_suite(
         "//tests/probes:arena_free_probe",
         "//tests/probes:arena_rss_probe",
         "//tests/probes:arena_valgrind_probe",
+        "//tests/probes:container_list_heap_probe",
         "//tests/probes:defer_panic_valgrind_probe",
         "//tests/probes:defer_panic_valgrind_selftest",
         "//tests/probes:arena_valgrind_selftest",
@@ -259,6 +271,7 @@ test_suite(
         "//tests/probes:embed_ambiguous_reject_probe",
         "//tests/probes:embed_badtype_reject_probe",
         "//tests/probes:embed_dup_reject_probe",
+        "//tests/probes:extern_c_float_probe",
         "//tests/probes:extern_c_reject_probe",
         "//tests/probes:embed_enum_reject_probe",
         "//tests/probes:embed_iface_probe",
@@ -316,7 +329,9 @@ test_suite(
         "//tests/probes:goostd_quantum_test_probe",
         "//tests/probes:gpu_kernel_reject_probe",
         "//tests/probes:gpu_kernel_reject_selftest",
+        "//tests/probes:grid_live_probe",
         "//tests/probes:guard_probe",
+        "//tests/probes:heap_growth_selftest",
         "//tests/probes:hermetic_link_probe",
         "//tests/probes:hermetic_link_selftest",
         "//tests/probes:hexesc_probe",
@@ -353,6 +368,8 @@ test_suite(
         "//tests/probes:map_work_selftest",
         "//tests/probes:mapkey_reject_probe",
         "//tests/probes:match_probe",
+        "//tests/probes:math_exact_heap_probe",
+        "//tests/probes:math_float_bits_heap_probe",
         "//tests/probes:methods_probe",
         "//tests/probes:misra_r3_2_probe",
         "//tests/probes:multivar_reject_probe",
@@ -371,6 +388,8 @@ test_suite(
         "//tests/probes:osargs_probe",
         "//tests/probes:outoftree_probe",
         "//tests/probes:outoftree_selftest",
+        "//tests/probes:package_test_probe",
+        "//tests/probes:package_test_selftest",
         "//tests/probes:panic_abort_probe",
         "//tests/probes:parallel_timing_selftest",
         "//tests/probes:park_handoff_probe",
@@ -395,6 +414,8 @@ test_suite(
         "//tests/probes:readline_probe",
         "//tests/probes:reldir_import_probe",
         "//tests/probes:release_package_probe",
+        "//tests/probes:release_plan_scaling_probe",
+        "//tests/probes:release_plan_scaling_selftest",
         "//tests/probes:return_mismatch_probe",
         "//tests/probes:return_type_erru_probe",
         "//tests/probes:rtti_assert_panic_probe",
@@ -410,6 +431,7 @@ test_suite(
         "//tests/probes:sim_far_probe",
         "//tests/probes:sim_fault_probe",
         "//tests/probes:sim_false_deadlock_selftest",
+        "//tests/probes:sim_grid_demo_probe",
         "//tests/probes:sim_quantum_hash_probe",
         "//tests/probes:sim_quantum_kernel_probe",
         "//tests/probes:sim_quantum_machine_probe",
@@ -419,6 +441,7 @@ test_suite(
         "//tests/probes:sim_quantum_seed_probe",
         "//tests/probes:sim_quantum_selftest",
         "//tests/probes:sim_regression_selftest",
+        "//tests/probes:sim_replay_demo_probe",
         "//tests/probes:sim_stack_guard_probe",
         "//tests/probes:slice_expr_bounds_probe",
         "//tests/probes:slice_write_bounds_probe",
@@ -470,6 +493,7 @@ test_suite(
         "//tests/unit/ast:json_writer_test",
         "//tests/unit/codegen:arena_routing_test",
         "//tests/unit/error:diagnostic_test",
+        "//tests/unit/lexer:token_names_test",
         "//tests/unit/runtime:defer_test",
         "//tests/unit/runtime:map_test",
         "//tests/unit/runtime:obj_header_test",
@@ -480,8 +504,12 @@ test_suite(
         "//tests/unit:qsim_test",
         "//tools:gen_probe_targets_test",
         "//tools:family_ci_test",
+        "//tools:function_length_selftest",
+        "//tools:function_length_test",
         "//tools:go_compare_test",
         "//tools:host_fingerprint_gate",
+        "//tools:module_borders_selftest",
+        "//tools:module_borders_test",
         "//tools:run_probe_selftest",
     ],
 )

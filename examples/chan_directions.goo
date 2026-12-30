@@ -1,0 +1,218 @@
+package main
+
+// Channel directions, as in Go: `chan<- T` permits only a send and a close, and
+// `<-chan T` permits only a receive. A channel with both directions can be assigned
+// to a channel with one. The expected output is from Go 1.27.5.
+
+import (
+	"fmt"
+	"time"
+)
+
+// `<-` belongs to the leftmost `chan`, so the element of a send-only channel can be a
+// channel without parentheses. A receive-only element needs them.
+type Request struct {
+	n     int
+	reply chan<- int
+}
+
+type Source interface {
+	Values() <-chan int
+}
+
+type counter struct{ limit int }
+
+func (c counter) Values() <-chan int { return count(c.limit) }
+
+type Inbox <-chan string
+
+// The result converts the channel.
+func count(n int) <-chan int {
+	c := make(chan int)
+	go func() {
+		defer close(c)
+		for i := 0; i < n; i++ {
+			c <- i
+		}
+	}()
+	return c
+}
+
+func square(in <-chan int, out chan<- int) {
+	for v := range in {
+		out <- v * v
+	}
+	close(out)
+}
+
+func sum(in <-chan int) int {
+	total := 0
+	for {
+		v, ok := <-in
+		if !ok {
+			return total
+		}
+		total += v
+	}
+}
+
+func holding(v int) chan int {
+	c := make(chan int, 1)
+	c <- v
+	return c
+}
+
+func pair() (<-chan int, chan<- int) {
+	c := make(chan int, 1)
+	return c, c
+}
+
+func serve(requests <-chan Request) {
+	for r := range requests {
+		r.reply <- r.n * 10
+	}
+}
+
+func offer(out chan<- int, v int) bool {
+	select {
+	case out <- v:
+		return true
+	default:
+		return false
+	}
+}
+
+func first(a, b <-chan int) int {
+	select {
+	case v := <-a:
+		return v
+	case v := <-b:
+		return v
+	}
+}
+
+func relay(ways chan<- chan int, back <-chan <-chan int) int {
+	c := make(chan int, 1)
+	ways <- c
+	return <-<-back
+}
+
+// An argument of a generic function converts too.
+func label[T any](in <-chan int, name T) {
+	fmt.Println(name, <-in)
+}
+
+func fill[T any](name T, out chan<- int) {
+	out <- 1
+	fmt.Println(name)
+}
+
+func main() {
+	// A pipeline: each function sees only its side.
+	squares := make(chan int, 2)
+	go square(count(5), squares)
+	fmt.Println(sum(squares))
+
+	r, s := pair()
+	s <- 9
+	fmt.Println(<-r)
+
+	var src Source = counter{limit: 4}
+	fmt.Println(sum(src.Values()))
+
+	requests := make(chan Request)
+	reply := make(chan int, 1)
+	go serve(requests)
+	requests <- Request{n: 7, reply: reply}
+	close(requests)
+	fmt.Println(<-reply)
+
+	// make gives a channel of the written type.
+	only := make(chan<- int, 1)
+	fmt.Println(offer(only, 1), offer(only, 2))
+
+	// Each element of a slice, a map and an array converts.
+	c := make(chan int, 4)
+	readers := []<-chan int{c, c}
+	writers := map[string]chan<- int{"a": c}
+	ends := [2]<-chan int{c}
+	writers["a"] <- 1
+	writers["a"] <- 2
+	readers = append(readers, c)
+	fmt.Println(<-readers[2], <-ends[0], ends[1] == nil)
+
+	// `{` after a slice or a map of channels opens a literal, also in a header.
+	c <- 6
+	for _, end := range []<-chan int{c} {
+		fmt.Println(<-end)
+	}
+	for name, end := range map[string]chan<- int{"abc": c} {
+		end <- len(name)
+	}
+	switch ends := []<-chan int{c}; <-ends[0] {
+	case 3:
+		fmt.Println("three")
+	}
+	if ends := []chan<- int{c, c}; len(ends) == 2 {
+		ends[1] <- 8
+	}
+	label(c, "label")
+	label[string](holding(4), "explicit")
+	fill("fill", c)
+	fmt.Println(<-c)
+
+	// An assignment, a comparison in both orders, and nil.
+	var in <-chan int
+	var out chan<- int
+	fmt.Println(in == nil, out == nil)
+	in = c
+	out = c
+	fmt.Println(in == c, c == out, in != c)
+	out <- 5
+	fmt.Println(first(in, nil))
+
+	// The dynamic type keeps the direction.
+	var x any = in
+	_, both := x.(chan int)
+	_, receive := x.(<-chan int)
+	_, send := x.(chan<- int)
+	fmt.Println(both, receive, send)
+	switch x.(type) {
+	case chan int:
+		fmt.Println("both")
+	case chan<- int:
+		fmt.Println("send")
+	case <-chan int:
+		fmt.Println("receive")
+	}
+
+	// A named type, a function value and a closure.
+	words := make(chan string, 1)
+	var inbox Inbox = words
+	words <- "hello"
+	read := func(box Inbox) string { return <-box }
+	fmt.Println(read(inbox))
+	var stage func(<-chan int, chan<- int) = square
+	last := make(chan int, 3)
+	stage(count(3), last)
+	fmt.Println(sum(last))
+
+	// Channels of channels.
+	ways := make(chan chan int, 1)
+	back := make(chan (<-chan int), 1)
+	go func() {
+		w := <-ways
+		w <- 42
+		back <- w
+	}()
+	fmt.Println(relay(ways, back))
+	var nested <-chan chan<- int
+	fmt.Println(nested == nil)
+
+	// The channel of a timer is receive-only.
+	var tick <-chan time.Time = time.After(time.Millisecond)
+	select {
+	case <-tick:
+		fmt.Println("tick")
+	}
+}

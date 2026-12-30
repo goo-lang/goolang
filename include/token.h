@@ -173,6 +173,7 @@ typedef enum {
     TOKEN_AND_NOT,      // &^  (Go bit-clear / and-not)
     TOKEN_ARENA,        // arena (bump-allocated scope block)
     TOKEN_FAT_ARROW,    // =>  (value-yielding catch fallback: `f() catch => -1`)
+    TOKEN_AND_NOT_ASSIGN, // &^=
 
     TOKEN_COUNT         // Total number of token types
 } TokenType;
@@ -191,6 +192,7 @@ static inline TokenType token_compound_base(TokenType op) {
         case TOKEN_XOR_ASSIGN:    return TOKEN_BIT_XOR;
         case TOKEN_LSHIFT_ASSIGN: return TOKEN_LSHIFT;
         case TOKEN_RSHIFT_ASSIGN: return TOKEN_RSHIFT;
+        case TOKEN_AND_NOT_ASSIGN: return TOKEN_AND_NOT;
         default:                  return TOKEN_UNKNOWN;
     }
 }
@@ -216,7 +218,6 @@ const char* token_type_string(TokenType type);
 Token* token_new(TokenType type, const char* literal, size_t length, Position pos);
 void token_free(Token* token);
 Token* token_copy(const Token* token);
-int token_is_keyword(const char* literal);
 TokenType token_keyword_type(const char* literal);
 
 #endif // TOKEN_H

@@ -6,7 +6,7 @@
 // concrete (struct, slice, map, ...) through to a bare-type-name fallback.
 // Fixed by routing a value-boxed STRUCT concrete through the exact SAME
 // struct/pointer-to-struct/slice/array %v machinery fmt.Sprintf's %v verb
-// already used (codegen_build_fmt_value_string, call_codegen.c) via a new
+// already used (codegen_build_fmt_value_string, value_format.c) via a new
 // public entry point (codegen_fmt_value_to_string) — no new formatting
 // logic, pure reuse.
 //

@@ -40,9 +40,4 @@ void freestanding_select(CodeGenerator* codegen, const FreestandingTarget* targe
 // start (codegen_generate_var_decl).
 bool freestanding_prepare(CodeGenerator* codegen, TypeChecker* checker, ASTNode* const* files, size_t file_count);
 
-// Does the object refer to the hooks only? Reports each other symbol. It reads the
-// object and not the IR, because the back end adds calls after the IR (__udivdi3,
-// __muldf3).
-bool freestanding_check_object(CodeGenerator* codegen, const char* object, size_t size);
-
 #endif

@@ -156,7 +156,16 @@ static const char* token_strings[] = {
     [TOKEN_NEWLINE] = "NEWLINE",
     [TOKEN_ERROR] = "ERROR",
     [TOKEN_UNKNOWN] = "UNKNOWN",
+
+    [TOKEN_AND_NOT] = "AND_NOT",
+    [TOKEN_FAT_ARROW] = "FAT_ARROW",
+    [TOKEN_AND_NOT_ASSIGN] = "AND_NOT_ASSIGN",
 };
+
+// This pins the length only. A type before the last one that has no name here
+// is a NULL entry, and tests/unit/lexer/token_names_test.c catches that.
+#define TOKEN_STRING_COUNT (sizeof(token_strings) / sizeof(token_strings[0]))
+static_assert(TOKEN_STRING_COUNT == TOKEN_COUNT, "token_strings must name every TokenType");
 
 // Keyword lookup table
 typedef struct {
@@ -250,7 +259,7 @@ static const KeywordEntry keywords[] = {
 };
 
 const char* token_type_string(TokenType type) {
-    if (type >= 0 && type < TOKEN_COUNT) {
+    if ((size_t)type < TOKEN_STRING_COUNT) {
         return token_strings[type];
     }
     return "INVALID";
@@ -293,18 +302,12 @@ Token* token_copy(const Token* token) {
     return token_new(token->type, token->literal, token->length, token->pos);
 }
 
-int token_is_keyword(const char* literal) {
-    for (const KeywordEntry* entry = keywords; entry->keyword; entry++) {
-        if (strcmp(literal, entry->keyword) == 0) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
+// The token type of a keyword, or TOKEN_IDENT. The lexer asks for each name in the
+// source, and most names are no keyword, so the first character is compared before
+// the call of strcmp.
 TokenType token_keyword_type(const char* literal) {
     for (const KeywordEntry* entry = keywords; entry->keyword; entry++) {
-        if (strcmp(literal, entry->keyword) == 0) {
+        if (entry->keyword[0] == literal[0] && strcmp(literal, entry->keyword) == 0) {
             return entry->type;
         }
     }

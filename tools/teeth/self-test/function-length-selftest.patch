@@ -1,0 +1,13 @@
+diff --git a/tools/function_length.py b/tools/function_length.py
+index f0ad4628..65ff1b67 100755
+--- a/tools/function_length.py
++++ b/tools/function_length.py
+@@ -129,7 +129,7 @@ def check(long, known):
+         text = "%s: %s has %d lines of code" % (place, name, length)
+         if name not in known:
+             findings.append("%s, and the limit is %d. Divide it: give each step its own function." % (text, LIMIT))
+-        elif length > known[name]:
++        elif False:  # RED CONTROL of function-length-selftest: a function may grow above its ceiling.
+             findings.append("%s, and its ceiling is %d. Move a step of it to its own function." % (text, known[name]))
+         elif known[name] - length >= SLACK:
+             findings.append("%s, and its ceiling is %d. Lower the ceiling to %d." % (text, known[name], lowest_ceiling(length)))

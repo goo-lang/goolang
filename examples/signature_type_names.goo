@@ -1,0 +1,77 @@
+// A parameter, a receiver or a named result can have the name of a type. The other
+// types of the same signature still name the type, because Go reads a signature in the
+// scope around the function (#767).
+package main
+
+import "fmt"
+
+type size int
+
+type job struct {
+	id int
+}
+
+type pair struct {
+	a, b int
+}
+
+type stack struct {
+	a []int
+}
+
+func (stack *stack) join(other stack) int {
+	return len(stack.a) + len(other.a)
+}
+
+func add(size int, n size, rest ...size) size {
+	return n + rest[0] + rest[1]
+}
+
+func split(n int) (size int, half size) {
+	size = n
+	half = 4
+	return
+}
+
+func total(job int, list []job, byName map[string]job, one *job, next func(job) job) int {
+	return job + list[0].id + byName["k"].id + one.id + next(list[0]).id
+}
+
+func second[T any](pair T, p pair) int {
+	return p.b
+}
+
+func run(job job, done chan job) {
+	job.id++
+	done <- job
+}
+
+func main() {
+	fmt.Println(add(1, 2, 3, 4))
+	fmt.Println(split(9))
+
+	j := job{2}
+	inc := func(job job) job {
+		job.id++
+		return job
+	}
+	fmt.Println(total(1, []job{j}, map[string]job{"k": j}, &j, inc))
+	fmt.Println(second("x", pair{3, 4}), second(2, pair{5, 6}))
+
+	s := stack{[]int{1}}
+	fmt.Println(s.join(stack{[]int{2, 3}}))
+
+	done := make(chan job, 1)
+	go run(j, done)
+	fmt.Println((<-done).id)
+
+	literal := func(size int, n size) size { return n + 1 }
+	fmt.Println(literal(1, 5))
+
+	// The name of a local variable hides the type only from its declaration on.
+	{
+		job := job{7}
+		fmt.Println(job.id)
+	}
+	fmt.Println(job{8}.id)
+}

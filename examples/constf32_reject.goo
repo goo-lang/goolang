@@ -3,7 +3,7 @@
 // rounded to +/-inf. Go itself rejects this ("constant 1e+40 overflows
 // float32") — this is a Go-CONFORMANT rejection. Before task 3,
 // `var f float32 = 1e40` compiled clean and printed +Inf — see
-// literal_fits_type's doc comment in expression_checker.c. Guarded by the
+// literal_fits_type's doc comment in const_range.c. Guarded by the
 // constf32-reject-probe Makefile target.
 package main
 

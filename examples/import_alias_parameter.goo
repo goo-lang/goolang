@@ -1,0 +1,18 @@
+// A parameter is not the package that the program imports under the same name.
+//
+// The code generator took `h.Get()` in lib.Use for the function lib.Get, because the
+// program imports lib as `h`, and printed 2. It refused `h.Len()` on the interface in
+// lib.Measure as a method value.
+//
+// Expected output: `go run` of the same program (Go 1.27).
+package main
+
+import (
+	"fmt"
+	h "./aliasparam/lib"
+)
+
+func main() {
+	fmt.Println(h.Use(h.T{}))
+	fmt.Println(h.Measure(h.S{}))
+}

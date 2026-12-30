@@ -59,7 +59,7 @@ void package_source_free(PackageSource* p);
 //   2. <dir-of-the-running-executable>/../lib/goostd (via /proc/self/exe
 //      on Linux), if that directory exists — mirrors
 //      goo_runtime_archive_path()'s exe-relative resolution in
-//      src/codegen/codegen.c.
+//      src/codegen/backend_link.c.
 //   3. "./goostd" (cwd-relative fallback).
 // Returns a pointer to an internal static buffer — not thread-safe,
 // callers must copy the result before a subsequent call overwrites it.

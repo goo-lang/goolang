@@ -1,5 +1,10 @@
 # CompCert Compatibility Audit
 
+> **History.** The project removed the CompCert build on 2026-12-29: `make ccomp-build`,
+> `ccomp-link`, `ccomp-survey`, `ccomp-audit` and `v2-bootstrap-pilot`. At that time
+> CompCert refused 45 of the 99 source files, and no CI job ran it. This file stays as
+> the record of what a verified build needs. The commands below do not exist now.
+
 **Date**: 2026-05-15
 **CompCert version available**: `coq-compcert 2.0.0` (opam, not yet installed locally)
 **Goo CFLAGS**: `-Wall -Wextra -std=c23 -g -Iinclude -I/opt/homebrew/include`

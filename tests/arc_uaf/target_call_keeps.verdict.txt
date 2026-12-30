@@ -1,0 +1,23 @@
+[arc?] hold: i -> RELEASE_NO_NO_BINDING
+[arc?] in__num: i -> RELEASE_NO_NO_BINDING
+[arc?] table: i -> RELEASE_NO_NO_BINDING
+[arc?] fill: a -> RELEASE_NO_NOT_OWNED
+[arc?] fill: s -> RELEASE_NO_NOT_OWNED
+[arc?] fill: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] fill: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] fill: p -> RELEASE_OK
+[arc] fill: will release p at scope exit (field=-1, dtor=none)
+[arc?] fill: q -> RELEASE_OK
+[arc] fill: will release q at scope exit (field=-1, dtor=none)
+[arc?] fill: r -> RELEASE_OK
+[arc] fill: will release r at scope exit (field=0, dtor=none)
+[arc?] deref: p -> RELEASE_NO_ESCAPES
+[arc?] compound: p -> RELEASE_NO_ESCAPES
+[arc?] method: p -> RELEASE_NO_ESCAPES
+[arc?] pair: p -> RELEASE_NO_ESCAPES
+[arc?] pair: x -> RELEASE_OK
+[arc?] element: p -> RELEASE_NO_ESCAPES
+[arc?] stack: v -> RELEASE_NO_ESCAPES
+[arc?] store: i -> RELEASE_NO_NO_BINDING
+[arc?] summary: p -> RELEASE_NO_ESCAPES
+[arc?] check: run -> RELEASE_NO_NO_BINDING

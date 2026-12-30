@@ -506,12 +506,18 @@ static bool block_callee_retention(EscapeCtx* ctx, const char* name,
     return true;
 }
 
+static bool block_method_drops_receiver(const EscapeCtx* ctx, const ASTNode* decl) {
+    const BlockOwner* own = (const BlockOwner*)ctx->owner;
+    return !param_escape_method_keeps_receiver(own->summaries, decl);
+}
+
 static const EscapeHooks BLOCK_HOOKS = {
     .bind = block_bind,
     .expr_source_slot = block_expr_source_slot,
     // No interprocedural return signal: that is param_escape's business.
     .on_return = NULL,
     .callee_retention = block_callee_retention,
+    .method_drops_receiver = block_method_drops_receiver,
     // TRUE, and this is the one place the boundary genuinely forces a
     // different answer from param_escape. A defer'd call runs at the enclosing
     // FUNCTION's exit, which is always AFTER this arena block closed and freed

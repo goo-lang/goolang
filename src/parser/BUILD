@@ -47,6 +47,7 @@ goo_cc_library(
     name = "parser_errors",
     srcs = ["parser_errors.c"],
     deps = [
+        ":parser_actions",
         ":parser_state",
         "//include:lexer_h",
         "//include:parser_h",

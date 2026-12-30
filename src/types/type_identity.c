@@ -108,7 +108,7 @@ static void put_interface(IdentityText* out, const Type* t) {
     put(out, "interface{");
     for (const InterfaceMethod* m = t->data.interface.methods; m; m = m->next) {
         if (m->package) {
-            put(out, m->package->name);
+            put(out, m->package->import_path);
             put(out, ".");
         }
         put(out, m->name);
@@ -159,6 +159,9 @@ static void put_literal(IdentityText* out, const Type* t) {
         case TYPE_CHANNEL:
             put(out, "chan");
             put_number(out, (size_t)t->data.channel.pattern);
+            if (t->data.channel.direction != CHANNEL_BOTH) {
+                put(out, (t->data.channel.direction == CHANNEL_SEND_ONLY) ? "send" : "receive");
+            }
             put(out, " ");
             put_type(out, t->data.channel.element_type);
             break;
@@ -213,8 +216,8 @@ static void put_type(IdentityText* out, const Type* t) {
     if (!name) {
         put_literal(out, type);
     } else {
-        if (type->owner_package && type->owner_package->name) {
-            put(out, type->owner_package->name);
+        if (type->owner_package) {
+            put(out, type->owner_package->import_path);
             put(out, ".");
         }
         put(out, name);

@@ -1,0 +1,87 @@
+// Floats by value across extern "C", with the functions of floats.c.
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+type Metres float64
+type Ratio float32
+
+extern "C" func ten(a float64, b float64, c float64, d float64, e float64, f float64, g float64, h float64, i float64, j float32) float64
+extern "C" func many(a int32, b float64, c int32, d float64, e int32, f float64, g int32, h float64, i int64, j float64, k int32, l float64, m int32, n float64, o uint8, p float32, q int32, r float64, s int8, t float32) float64
+extern "C" func mixed(a int32, b float32, c int64, d float64, e *float64, f float32) float32
+extern "C" func half(x Ratio) Ratio
+extern "C" func bits64(x float64) uint64
+extern "C" func bits32(x float32) uint32
+extern "C" func value64(bits uint64) float64
+extern "C" func value32(bits uint32) float32
+extern "C" func fill(x *float64, n int32, value Metres)
+extern "C" func weighted(n int32, values ...any) float64
+extern "C" func cblas_ddot(n int32, x *float64, stepX int32, y *float64, stepY int32) float64
+extern "C" func cblas_sdot(n int32, x *float32, stepX int32, y *float32, stepY int32) float32
+
+const third = 1.0 / 3
+const two = 2
+
+// The same bits come back through C, as a double and as a float.
+func same64(bits uint64) bool { return bits64(value64(bits)) == bits }
+func same32(bits uint32) bool { return bits32(value32(bits)) == bits }
+
+func dot(x []float64, y []float64) float64 {
+	return cblas_ddot(int32(len(x)), &x[0], 1, &y[0], 1)
+}
+
+func parallel(workers int) float64 {
+	totals := make([]float64, workers)
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		id := w
+		go func() {
+			x := make([]float64, 64)
+			for round := 0; round < 50; round++ {
+				fill(&x[0], 64, Metres(float64(id)+0.5))
+				totals[id] += dot(x, x)
+			}
+			wg.Done()
+		}()
+	}
+	wg.Wait()
+	sum := 0.0
+	for _, total := range totals {
+		sum += total
+	}
+	return sum
+}
+
+func main() {
+	fmt.Println(ten(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), ten(0.5, 0, 0, 0, 0, 0, 0, 0, 0.25, 0.125))
+	fmt.Println(many(1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 200, 8.5, 9, 9.5, -10, 10.5))
+	offset := 0.75
+	fmt.Println(mixed(1, 2.5, 3, 4.5, &offset, -0.5), half(3), half(Ratio(offset)))
+
+	x := 0.1
+	var narrow float32 = 0.1
+	fmt.Println(weighted(3, narrow, x, Ratio(0.5)), weighted(11, 1.5, x, narrow, third, 5.5, Metres(6), x, narrow, 9.5, narrow, x))
+	fmt.Println(bits64(x), bits64(third), bits64(two), bits64(-0.5), bits64(x*3))
+	fmt.Println(bits32(narrow), bits32(third), bits32(two), bits32(float32(x)*3), bits32(16777217))
+
+	// Zero, the smallest value, infinity, and a NaN with a payload, each with both signs.
+	for _, bits := range []uint64{0, 1, 0x7ff0000000000000, 0x7ff8000000000123} {
+		fmt.Println(same64(bits), same64(bits|0x8000000000000000))
+	}
+	for _, bits := range []uint32{0, 1, 0x7f800000, 0x7fc00123} {
+		fmt.Println(same32(bits), same32(bits|0x80000000))
+	}
+
+	a := []float64{1, 2, 3, 4, 5, 6}
+	b := []float64{0.5, 0.25, 0.125, 2, 4, 8}
+	fmt.Println(dot(a, b), cblas_ddot(3, &a[0], 2, &b[1], 2), cblas_ddot(0, &a[0], 1, &b[0], 1))
+	c := []float32{1.5, 2.5, 3.5}
+	fmt.Println(cblas_sdot(3, &c[0], 1, &c[0], 1))
+	fill(&a[1], 2, -1.25)
+	fmt.Println(a)
+	fmt.Println(parallel(8))
+}

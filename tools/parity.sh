@@ -58,7 +58,8 @@ list_bazel_tests() {
         return 0
     fi
     local out
-    out="$("${BAZEL:-bazel}" query 'tests(//...)' --output label 2>/dev/null)"
+    # stderr stays visible: it holds the cause when the query fails.
+    out="$("${BAZEL:-bazel}" query 'tests(//...)' --output label --noshow_progress)"
     if [ $? -ne 0 ]; then
         echo "parity: bazel query failed" >&2
         return 2

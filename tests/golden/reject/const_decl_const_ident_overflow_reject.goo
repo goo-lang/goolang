@@ -2,7 +2,7 @@
 // checker-aware folder, so a typed const initialized FROM an untyped const
 // identifier is judged by the referenced constant's value — the same
 // admission rule arc 4's chan-send gate established (shared core:
-// check_const_int_expr_fits). Before the fix this printed 300.
+// untyped_const_check_int_fits). Before the fix this printed 300.
 package main
 
 func main() {

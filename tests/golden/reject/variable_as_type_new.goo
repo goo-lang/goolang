@@ -1,0 +1,11 @@
+package main
+
+import "fmt"
+
+// Go 1.26 makes a pointer to a copy of n. Goo read n as its type, and the
+// pointer pointed to 0 (#767).
+func main() {
+	n := 41
+	p := new(n)
+	fmt.Println(*p)
+}
