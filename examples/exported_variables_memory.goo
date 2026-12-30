@@ -1,0 +1,137 @@
+// A value that the program stores in an exported variable of another package must stay
+// alive. churn uses the heap again after each store, so an early free changes the output.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"./exportvars/keep"
+)
+
+func mk(k int) []byte {
+	b := make([]byte, 64)
+	for i := range b {
+		b[i] = byte(k)
+	}
+	return b
+}
+
+func churn() {
+	for i := 0; i < 80; i++ {
+		c := make([]byte, 64)
+		c[7] = 99
+		t := "zzz-" + strconv.Itoa(87654321)
+		_ = t
+	}
+}
+
+func slice() {
+	b := mk(1)
+	keep.B = b
+}
+
+func setView(p []byte) {
+	q := p[2:]
+	keep.B = q
+}
+
+func view() {
+	b := mk(2)
+	setView(b)
+}
+
+func text() {
+	s := "k" + strconv.Itoa(1234567)
+	keep.S = s
+	keep.S += s
+	keep.L = append(keep.L, s)
+}
+
+func containers() {
+	b := mk(3)
+	keep.BB = append(keep.BB, b)
+	c := mk(4)
+	keep.M["a"] = c
+	d := mk(5)
+	keep.Arr[1] = d
+}
+
+func pointers() {
+	b := keep.Box{Buf: mk(6)}
+	keep.P = &b
+	n := 41
+	keep.I = &n
+	n++
+	c := mk(7)
+	keep.One.Set(c)
+	keep.P.Next = &keep.Box{Buf: c}
+}
+
+func others() {
+	b := mk(8)
+	keep.A = b
+	c := mk(9)
+	keep.F = func() int { return int(c[3]) }
+	s := "e" + strconv.Itoa(1234567)
+	keep.E = errors.New(s)
+	d := &keep.Box{Buf: mk(10)}
+	keep.Sh = d
+	e := mk(11)
+	keep.C <- e
+}
+
+func put(p *[]byte, v []byte) { *p = v }
+
+func address() {
+	b := mk(12)
+	put(&keep.B, b)
+}
+
+// The elements that Split made belong to x, and the string in keep.S does not.
+func borrowed() {
+	keep.S = "k" + strconv.Itoa(7654321)
+	x := strings.Split("a,b", ",")
+	x[0] = keep.S
+	fmt.Println(x[0], x[1])
+}
+
+func rebound() {
+	b := mk(13)
+	keep.B = b
+	b = mk(14)
+	b[0] = 15
+}
+
+func main() {
+	slice()
+	churn()
+	fmt.Println(keep.B[0], keep.First())
+	view()
+	churn()
+	fmt.Println(keep.B[0], len(keep.B))
+	text()
+	churn()
+	fmt.Println(keep.S, keep.Text(), keep.L[0])
+	containers()
+	churn()
+	fmt.Println(keep.BB[0][0], keep.M["a"][0], keep.Arr[1][0])
+	pointers()
+	churn()
+	fmt.Println(keep.P.Buf[0], *keep.I, keep.One.Buf[0], keep.P.Next.Buf[0])
+	others()
+	churn()
+	fmt.Println(keep.A.([]byte)[0], keep.F(), keep.E, keep.Sh.Size())
+	fmt.Println((<-keep.C)[0])
+	address()
+	churn()
+	fmt.Println(keep.B[0])
+	borrowed()
+	churn()
+	fmt.Println(keep.S)
+	rebound()
+	churn()
+	fmt.Println(keep.B[0])
+}

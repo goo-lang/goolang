@@ -169,7 +169,6 @@ These open defects surprise a Go programmer most. Each one occurs on `main` on 2
 
 - [#544](https://github.com/goo-lang/goolang/issues/544): `==` on two `interface{}` values.
 - [#553](https://github.com/goo-lang/goolang/issues/553): `n, _ = strconv.Atoi(s)` (multiple assignment from an `!T` result).
-- [#593](https://github.com/goo-lang/goolang/issues/593): an exported variable of an imported package.
 - [#587](https://github.com/goo-lang/goolang/issues/587): more forms of legal Go. The issue has the list.
 
 **Runtime and scheduler**

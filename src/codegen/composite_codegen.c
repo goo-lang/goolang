@@ -668,6 +668,24 @@ static ValueInfo* fixed_error_value(CodeGenerator* codegen, const char* symbol, 
 }
 #endif
 
+#if LLVM_AVAILABLE
+// Reads the storage of `pkg.Name`, as codegen_generate_identifier reads a variable of the
+// package in hand.
+static ValueInfo* load_package_variable(CodeGenerator* codegen, const SelectorExprNode* selector,
+                                        ValueInfo* storage) {
+    if (codegen->in_package_constant) {
+        codegen_error(codegen, selector->base.pos,
+                      "Cannot read variable '%s' in a constant expression", selector->selector);
+        value_info_free(storage);
+        return NULL;
+    }
+    LLVMTypeRef type = codegen_type_to_llvm(codegen, storage->goo_type);
+    storage->llvm_value = LLVMBuildLoad2(codegen->builder, type, storage->llvm_value, selector->selector);
+    storage->is_lvalue = 0;
+    return storage;
+}
+#endif
+
 ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, expr->pos, "LLVM support not available");
@@ -682,12 +700,16 @@ ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* c
     // before the general base-expression path.
     if (selector->package_path) {
         const char* dispatch_pkg = selector->package_path;
-        // Arc 12 (p) rider: the GENERAL exports-backed const leg runs
-        // FIRST. No code is generated for a genuine shim package, so its
-        // exports have no emitted constant, and the intercepts behave as before.
+        // Arc 12 (p) rider: the GENERAL exports-backed leg runs FIRST. No code
+        // is generated for a genuine shim package, so its exports have no emitted
+        // value, and the intercepts behave as before.
+        ValueInfo* variable = codegen_package_variable(checker, expr);
+        if (variable) {
+            return load_package_variable(codegen, selector, variable);
+        }
         const Variable* exported = goo_lookup_pkg_const(checker, expr);
-        if (exported && exported->emitted_constant) {
-            return value_info_new(NULL, exported->emitted_constant, exported->type);
+        if (exported && exported->emitted_value) {
+            return value_info_new(NULL, exported->emitted_value, exported->type);
         }
         double math_value = 0.0;
         if (strcmp(dispatch_pkg, "math") == 0 &&
@@ -744,8 +766,8 @@ ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* c
         }
         // P4.6 (packages-C, C1): time.{Nanosecond,Microsecond,Millisecond,
         // Second} — Duration-typed constants, same math.Pi-style intercept
-        // (there is no general codegen path for an arbitrary package-level
-        // exported VALUE member; see that comment above). Unlike math.Pi,
+        // (a shim package has no Goo source, so its exports have no emitted
+        // value). Unlike math.Pi,
         // reuse expr->node_type instead of re-deriving a builtin type: the
         // checker's generic package-export lookup (expression_checker.c)
         // already stamped the real Duration Type here (goo.c's

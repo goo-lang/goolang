@@ -2398,6 +2398,14 @@ static int declare_var_name(CodeGenerator* codegen, TypeChecker* checker,
     return 1;
 }
 
+// See Variable.emitted_value.
+static void publish_variable(const Package* package, const char* name, LLVMValueRef global) {
+    Variable* exported = scope_lookup_variable(package->exports, name);
+    if (exported) {   // NULL for a name that is not exported
+        exported->emitted_value = global;
+    }
+}
+
 // Emits one name of a normal declaration: its storage, its initial value and
 // its entries in the scopes. Returns 0 after a message.
 static int generate_named_var(CodeGenerator* codegen, TypeChecker* checker,
@@ -2415,6 +2423,9 @@ static int generate_named_var(CodeGenerator* codegen, TypeChecker* checker,
         codegen_error(codegen, site->decl->pos,
                       "Failed to create storage for variable '%s'", var_name);
         return 0;
+    }
+    if (!codegen->current_function && checker->current_package) {
+        publish_variable(checker->current_package, var_name, storage.slot);
     }
     if (site->node->values && !generate_var_initializer(codegen, checker, site, &storage)) {
         return 0;
@@ -2965,14 +2976,14 @@ static int generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AST
     return emit_value_const(codegen, checker, const_decl) ? 1 : 0;
 }
 
-// See Variable.emitted_constant.
+// See Variable.emitted_value.
 static void publish_constants(CodeGenerator* codegen, const Package* package, const ConstDeclNode* decl) {
     for (size_t i = 0; i < decl->name_count; i++) {
         Variable* exported = scope_lookup_variable(package->exports, decl->names[i]);
         if (!exported) { continue; }  // the name is not exported
         const ValueInfo* constant = codegen_lookup_value(codegen, decl->names[i]);
         GOO_ASSERT(constant != NULL && LLVMIsAGlobalVariable(constant->llvm_value));
-        exported->emitted_constant = LLVMGetInitializer(constant->llvm_value);
+        exported->emitted_value = LLVMGetInitializer(constant->llvm_value);
     }
 }
 #endif

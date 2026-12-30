@@ -645,6 +645,9 @@ int codegen_apply_local_init_pipeline(CodeGenerator* codegen, TypeChecker* check
 #endif
 int codegen_finish_program_start(CodeGenerator* codegen, TypeChecker* checker);
 int codegen_generate_multi_assign(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
+// The storage of `pkg.Name`, unloaded. NULL if the selector does not name a variable of
+// a package that is compiled from source.
+ValueInfo* codegen_package_variable(TypeChecker* checker, ASTNode* expr);
 // Address of an assignable lvalue (identifier/field/index), unloaded.
 ValueInfo* codegen_emit_lvalue_address(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 #if LLVM_AVAILABLE

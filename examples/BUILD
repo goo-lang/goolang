@@ -90,6 +90,8 @@ _GOLDEN_PKG_DIRS = {
     "c_names_package_probe": ["cnamespkg"],
     "extern_c_pkg_probe": ["externpkg"],
     "const_string_probe": ["conststr"],
+    "exported_variables": ["exportvars"],
+    "exported_variables_memory": ["exportvars"],
     "goopkg_probe": ["goopkg"],
     "iface_target_pkg": ["ifacepkg"],
     "iface_target_wide": ["ifacewide"],

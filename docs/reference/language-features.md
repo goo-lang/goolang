@@ -111,6 +111,12 @@ The name of a package is not unique in a program. Its import path is.
   name before a dot, or `Package.name`, takes one package for another (#654, #657, #659).
 - A symbol is `goo_pkg__<import path>__<name>` (`codegen_pkg_mangled_symbol`). A `_` in the
   path that could look like the separator is `%5f`, and `%` is `%25`.
+- `pkg.Name` is the storage of the package itself, as in Go: a program can read it, write
+  it and take its address (#593). When a package is generated, each exported name gets
+  its global or its constant (`Variable.emitted_value`), and `codegen_package_variable`
+  gives that global to the importer. A constant, a function and a name with a small
+  letter are refused. A shim package has no Goo source and no such storage, so
+  `os.Args = x` is refused, and Go accepts it.
 
 ## Order of evaluation
 
