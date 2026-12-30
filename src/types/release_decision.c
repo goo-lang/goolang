@@ -723,18 +723,13 @@ static bool call_reads_slices_only(Collected* c, const CallExprNode* call) {
         || call_is_named(c, call, "strings", "Join");
 }
 
-// A slice argument hands the callee its array. A bare local or a slice of one
-// is that local's own array, a direct site with a value nobody can name. Any
-// other path is a holders-only site, see Collected.elem_sites.
-//
 // THE ONE PLACE THIS MODULE READS A TYPE, and only to skip. A bool, number or
 // string argument reaches no array, so passing one (`strings.ToUpper(w)` with
 // w ranging over xs) must not read as handing the callee xs's array, which is
 // what local_escape's "w may hold xs" would otherwise say. A missing type, or
 // any other kind, keeps the site: the check can only lose a refusal for a value
 // whose type proves it holds no array.
-static bool arg_holds_no_array(const ASTNode* arg) {
-    const Type* t = arg->node_type;
+static bool type_holds_no_array(const Type* t) {
     if (!t) {
         return false;
     }
@@ -758,15 +753,27 @@ static bool arg_holds_no_array(const ASTNode* arg) {
     }
 }
 
+// A callee can write each array that it can reach through an argument. For a bare
+// local or a slice of one, that is the local's own array, a direct site with a
+// value nobody can name. It is also each array that the local HOLDS: with
+// `w := W{parts: x}`, `lend(w)` can store into x. Only a slice whose elements hold
+// no array excludes that. Any other path is a holders-only site, see
+// Collected.elem_sites.
 static void note_call_arg(Collected* c, ASTNode* arg) {
-    if (arg_holds_no_array(arg)) {
+    const Type* t = arg->node_type;
+    if (type_holds_no_array(t)) {
         return;
     }
     const char* owner = array_owner_name(arg);
-    if (owner) {
-        push_elem_site(c, owner, NULL, NULL, false);
-    } else {
+    if (!owner) {
         push_elem_site(c, NULL, NULL, arg, true);
+        return;
+    }
+    push_elem_site(c, owner, NULL, NULL, false);
+    const bool holds_none = t && t->kind == TYPE_SLICE && type_holds_no_array(t->data.slice.element_type);
+    LocalRecord* record = find_record(c, owner);
+    if (record && !holds_none) {
+        record->written_through_path = true;
     }
 }
 

@@ -387,6 +387,12 @@ length while the block count holds. The figures in this section are for a progra
   *q = v`; an append that is not a self-append, `append(xs[:1], v)`, which
   writes slot 1 in place; a nested or field store `q[0][0] = v`,
   `b.f[0] = v`; and a callee that writes its argument, `fill(xs, v)`.
+  A callee also writes each array that its argument HOLDS. Until 2026-12-30,
+  `w := W{parts: xs}; lend(w)` counted as a store into a slot of w only, so the
+  exit walk freed the string that lend put in xs. A slice of slices, a pointer, a
+  map and a slice of structs had the same defect. A `[]string` holds no other
+  array, so it reaches its own slots only (element row 47). Fixture:
+  tests/arc_uaf/element_write_in_callee.goo.
   release_decision now records every such write, finding calls and appends
   through returns_fresh_calls, the same complete scan condition 8 uses.
   `mark_shared_elems` visits each local that can write such an array one time.

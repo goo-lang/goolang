@@ -1,0 +1,78 @@
+[arc?] inStruct: h -> RELEASE_NO_NO_BINDING
+[arc?] inStruct: w -> RELEASE_NO_NO_BINDING
+[arc?] inSlice: h -> RELEASE_NO_NO_BINDING
+[arc?] inSlice: q -> RELEASE_NO_NO_BINDING
+[arc?] inPointer: h -> RELEASE_NO_NO_BINDING
+[arc?] inPointer: w -> RELEASE_NO_NO_BINDING
+[arc?] inMap: h -> RELEASE_NO_NO_BINDING
+[arc?] inMap: m -> RELEASE_NO_NO_BINDING
+[arc?] inStructs: h -> RELEASE_NO_NO_BINDING
+[arc?] inStructs: q -> RELEASE_NO_NO_BINDING
+[arc?] inDeep: h -> RELEASE_NO_NO_BINDING
+[arc?] inDeep: r -> RELEASE_NO_NO_BINDING
+[arc?] H__inStruct: h -> RELEASE_NO_NO_BINDING
+[arc?] H__inStruct: w -> RELEASE_NO_NO_BINDING
+[arc?] H__inSlice: h -> RELEASE_NO_NO_BINDING
+[arc?] H__inSlice: q -> RELEASE_NO_NO_BINDING
+[arc?] H__inPointer: h -> RELEASE_NO_NO_BINDING
+[arc?] H__inPointer: w -> RELEASE_NO_NO_BINDING
+[arc?] H__inMap: h -> RELEASE_NO_NO_BINDING
+[arc?] H__inMap: m -> RELEASE_NO_NO_BINDING
+[arc?] H__inStructs: h -> RELEASE_NO_NO_BINDING
+[arc?] H__inStructs: q -> RELEASE_NO_NO_BINDING
+[arc?] H__inDeep: h -> RELEASE_NO_NO_BINDING
+[arc?] H__inDeep: r -> RELEASE_NO_NO_BINDING
+[arc?] functions: h -> RELEASE_NO_NO_BINDING
+[arc?] functions: a -> RELEASE_OK
+[arc] functions: will release a at function exit (field=0, dtor=none)
+[arc?] functions: wa -> RELEASE_OK
+[arc?] functions: b -> RELEASE_OK
+[arc] functions: will release b at function exit (field=0, dtor=none)
+[arc?] functions: wb -> RELEASE_OK
+[arc] functions: will release wb at function exit (field=0, dtor=none)
+[arc?] functions: c -> RELEASE_OK
+[arc] functions: will release c at function exit (field=0, dtor=none)
+[arc?] functions: wc -> RELEASE_OK
+[arc] functions: will release wc at function exit (field=-1, dtor=none)
+[arc?] functions: d -> RELEASE_OK
+[arc] functions: will release d at function exit (field=0, dtor=none)
+[arc?] functions: wd -> RELEASE_OK
+[arc] functions: will release wd at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] functions: e -> RELEASE_OK
+[arc] functions: will release e at function exit (field=0, dtor=none)
+[arc?] functions: we -> RELEASE_OK
+[arc] functions: will release we at function exit (field=0, dtor=none)
+[arc?] functions: f -> RELEASE_OK
+[arc] functions: will release f at function exit (field=0, dtor=none)
+[arc?] functions: wf -> RELEASE_OK
+[arc?] methods: h -> RELEASE_NO_NO_BINDING
+[arc?] methods: a -> RELEASE_OK
+[arc] methods: will release a at function exit (field=0, dtor=none)
+[arc?] methods: wa -> RELEASE_OK
+[arc?] methods: b -> RELEASE_OK
+[arc] methods: will release b at function exit (field=0, dtor=none)
+[arc?] methods: wb -> RELEASE_OK
+[arc] methods: will release wb at function exit (field=0, dtor=none)
+[arc?] methods: c -> RELEASE_OK
+[arc] methods: will release c at function exit (field=0, dtor=none)
+[arc?] methods: wc -> RELEASE_OK
+[arc] methods: will release wc at function exit (field=-1, dtor=none)
+[arc?] methods: d -> RELEASE_OK
+[arc] methods: will release d at function exit (field=0, dtor=none)
+[arc?] methods: wd -> RELEASE_OK
+[arc] methods: will release wd at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] methods: e -> RELEASE_OK
+[arc] methods: will release e at function exit (field=0, dtor=none)
+[arc?] methods: we -> RELEASE_OK
+[arc] methods: will release we at function exit (field=0, dtor=none)
+[arc?] methods: f -> RELEASE_OK
+[arc] methods: will release f at function exit (field=0, dtor=none)
+[arc?] methods: wf -> RELEASE_OK
+[arc?] fill: i -> RELEASE_NO_LOOP_SCOPE
+[arc] fill: released a nested concat operand
+[arc?] fill: t -> RELEASE_OK
+[arc] fill: will release t at scope exit (field=0, dtor=none)
+[arc] main: released a nested concat operand
+[arc?] main: h -> RELEASE_NO_ESCAPES
+[arc] main: released a nested concat operand
+[arc?] main: k -> RELEASE_NO_ESCAPES

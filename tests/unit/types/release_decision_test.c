@@ -3077,6 +3077,49 @@ static ElemRow elem_rows[] = {
         "f", "p", false
     },
     {
+        // A CALLEE GETS EVERYTHING THAT ITS ARGUMENT HOLDS. b is a fresh value, so a store
+        // into a slot of b cannot reach p, but the callee writes one level down.
+        45, "b := B{f: p}; put(b, PARAMETER) writes b.f[0] -> p does NOT own its elements",
+        "package main\n"
+        "type B struct { f []string }\n"
+        "func put(b B, v string) { b.f[0] = v }\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    b := B{f: p}\n"
+        "    put(b, s)\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // The same with a slice of slices.
+        46, "q := [][]string{p}; put(q, PARAMETER) writes q[0][0] -> p does NOT own its elements",
+        "package main\n"
+        "func put(q [][]string, v string) { q[0][0] = v }\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    q := [][]string{p}\n"
+        "    put(q, s)\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // The control: a []string holds no other array, so the callee reaches q only.
+        47, "q holds fresh strings of the elements of p, readOnly(q) -> p still owns its elements",
+        "package main\n"
+        "func readOnly(a []string) int { return len(a) }\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    q := []string{}\n"
+        "    for _, e := range p {\n"
+        "        q = append(q, e + \"!\")\n"
+        "    }\n"
+        "    return readOnly(q)\n"
+        "}\n",
+        "f", "p", true
+    },
+    {
         // THE COST OF THE CONSERVATIVE RULE, pinned so it is a choice and not
         // an accident. No summary says what a Goo callee does to a slice's
         // elements, so a callee that only reads them refuses ownership too.
