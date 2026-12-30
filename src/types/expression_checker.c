@@ -241,7 +241,7 @@ static Type* type_check_func_lit(TypeChecker* checker, ASTNode* expr) {
         for (ASTNode* p = lit->params; p; p = p->next) {
             if (p->type != AST_VAR_DECL) continue;
             VarDeclNode* pd = (VarDeclNode*)p;
-            Type* pt = pd->type ? type_from_ast(checker, pd->type)
+            Type* pt = pd->type ? type_from_signature(checker, pd->type)
                                 : type_checker_get_builtin(checker, TYPE_INT32);
             if (pd->is_variadic_param && pt) pt = type_slice(pt);
             if (pt) {
@@ -1028,6 +1028,10 @@ Type* type_check_struct_literal(TypeChecker* checker, ASTNode* expr) {
         if (!named || !named->type) {
             type_error(checker, expr->pos, "Unknown type '%s' in struct literal",
                        lit->type_name);
+            return NULL;
+        }
+        if (!named->is_builtin) {
+            type_error(checker, expr->pos, "'%s' is not a type", lit->type_name);
             return NULL;
         }
         named_type = named->type;

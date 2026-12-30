@@ -62,7 +62,20 @@ Automated gates in `make verify-core` check every capability below:
 
 ## Quick Start
 
-### Prerequisites
+### Download Goo 0.1.0
+
+You need Linux on x86-64, glibc 2.38 or later (Ubuntu 24.04, Debian 13) and `gcc`.
+
+```bash
+curl -LO https://github.com/goo-lang/goolang/releases/download/v0.1.0/goo-0.1.0-x86_64-unknown-linux-gnu.tar.gz
+tar xzf goo-0.1.0-x86_64-unknown-linux-gnu.tar.gz
+export PATH="$PWD/goo-0.1.0-x86_64-unknown-linux-gnu/bin:$PATH"
+goo help
+```
+
+The [release page](https://github.com/goo-lang/goolang/releases/tag/v0.1.0) has the hash of the archive. With this package, write `goo` in place of `./bin/goo` in the commands below.
+
+### Prerequisites to Build From Source
 
 Goo builds on **Linux x86-64**. The pinned LLVM toolchain and sysroot name only `linux-x86_64` (`MODULE.bazel`), and CI runs on Ubuntu 24.04 only. The build is not tested on macOS or on another CPU.
 
@@ -157,7 +170,6 @@ These open defects surprise a Go programmer most. Each one occurs on `main` on 2
 - [#544](https://github.com/goo-lang/goolang/issues/544): `==` on two `interface{}` values.
 - [#553](https://github.com/goo-lang/goolang/issues/553): `n, _ = strconv.Atoi(s)` (multiple assignment from an `!T` result).
 - [#593](https://github.com/goo-lang/goolang/issues/593): an exported variable of an imported package.
-- [#603](https://github.com/goo-lang/goolang/issues/603): a function of the program with the name of a private constant of an imported package.
 - [#587](https://github.com/goo-lang/goolang/issues/587): more forms of legal Go. The issue has the list.
 
 **Runtime and scheduler**

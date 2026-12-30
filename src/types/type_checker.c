@@ -947,9 +947,12 @@ static bool check_pending_type(TypeChecker* checker, const char* name) {
 }
 
 // The type that `name` is bound to, or NULL when the name is not bound to a type.
+// Types and values have one table. type_check_type_decl marks a type with is_builtin, and
+// no declaration of a variable, a constant or a parameter sets it. Without that test,
+// `new(n)` with a variable n is a pointer to the zero value of the type of n (#767).
 static Type* bound_type(TypeChecker* checker, const char* name) {
     const Variable* named = type_checker_lookup_variable(checker, name);
-    if (!named || !named->type || (named->type->kind == TYPE_PACKAGE) ||
+    if (!named || !named->type || !named->is_builtin || (named->type->kind == TYPE_PACKAGE) ||
         (named->type->kind == TYPE_FUNCTION)) {
         return NULL;
     }
@@ -973,7 +976,14 @@ static Type* type_of_name(TypeChecker* checker, const char* name, Position pos) 
     bool failed = false;
     Type* declared = find_declared_type(checker, name, &failed);
     if (!declared && !failed) {
-        type_error(checker, pos, "Unknown type '%s'", name);
+        // A name with is_builtin can be a declared function type (#769), so do not say
+        // that it is not a type.
+        const Variable* value = type_checker_lookup_variable(checker, name);
+        if (value && !value->is_builtin) {
+            type_error(checker, pos, "'%s' is not a type", name);
+        } else {
+            type_error(checker, pos, "Unknown type '%s'", name);
+        }
     }
     return declared;
 }
@@ -2043,7 +2053,7 @@ int type_check_function_decl(TypeChecker* checker, ASTNode* decl) {
                 // Get parameter type
                 Type* param_type = NULL;
                 if (param_decl->type) {
-                    param_type = type_from_ast(checker, param_decl->type);
+                    param_type = type_from_signature(checker, param_decl->type);
                 } else {
                     param_type = type_checker_get_builtin(checker, TYPE_INT32); // Default type
                 }
@@ -2110,7 +2120,7 @@ int type_check_function_decl(TypeChecker* checker, ASTNode* decl) {
         VarDeclNode* fd = (VarDeclNode*)f;
         if (fd->name_count == 0 || !fd->names) continue;
         if (is_synthetic_result_name(fd->names[0])) continue;
-        Type* ft = fd->type ? type_from_ast(checker, fd->type) : NULL;
+        Type* ft = fd->type ? type_from_signature(checker, fd->type) : NULL;
         if (!ft) continue;
         Variable* rv = variable_new(fd->names[0], ft, fd->base.pos);
         if (rv) {
@@ -5910,14 +5920,17 @@ static bool lay_out_variant_fields(TypeChecker* checker, Type* payload, ASTNode*
         if (!ft) {
             return false;
         }
-        payload->data.struct_type.fields[fidx].name = xstrdup(fd->names[0]);
-        payload->data.struct_type.fields[fidx].type = ft;
-        payload->data.struct_type.fields[fidx].offset = off;
-        off += ft->size ? ft->size : 8;
+        // Grouped fields `a, b int` are one node with two names, as in a struct (#766).
+        for (size_t k = 0; k < fd->name_count; k++) {
+            payload->data.struct_type.fields[fidx].name = xstrdup(fd->names[k]);
+            payload->data.struct_type.fields[fidx].type = ft;
+            payload->data.struct_type.fields[fidx].offset = off;
+            off += ft->size ? ft->size : 8;
+            fidx++;
+        }
         if (ft->align > palign) {
             palign = ft->align;
         }
-        fidx++;
     }
     payload->size = off;
     payload->align = palign;
@@ -5928,12 +5941,7 @@ static bool lay_out_variant_fields(TypeChecker* checker, Type* payload, ASTNode*
 // as struct_type_from_ast). NULL on failure, with nothing left allocated
 // for the payload itself.
 static Type* variant_payload_type(TypeChecker* checker, EnumVariantNode* vn) {
-    size_t fcount = 0;
-    for (const ASTNode* f = vn->fields; f; f = f->next) {
-        if (f->type == AST_VAR_DECL) {
-            fcount++;
-        }
-    }
+    size_t fcount = count_struct_field_names(vn->fields);
     Type* payload = type_new(TYPE_STRUCT);
     if (!payload) {
         return NULL;
@@ -6558,4 +6566,12 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
             type_error(checker, type_node->pos, "Invalid type node");
             return NULL;
     }
+}
+
+Type* type_from_signature(TypeChecker* checker, ASTNode* type_node) {
+    Scope* function_scope = checker->current_scope;
+    checker->current_scope = function_scope->parent;
+    Type* type = type_from_ast(checker, type_node);
+    checker->current_scope = function_scope;
+    return type;
 }

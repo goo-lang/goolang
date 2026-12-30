@@ -12,6 +12,7 @@ f8906dfa	expression_checker.c	%s is marked generic but has no function signature
 682af24d	expression_checker.c	%s: cannot mix string and numeric arguments
 5297d318	expression_checker.c	%s: mismatched types %s and %s
 252ad75a	expression_checker.c	'%s' is not a struct type, cannot use composite literal
+19ab8582	expression_checker.c	'%s' is not a type
 04326273	expression_checker.c	'%s' is not a variant of enum '%s'
 cd910274	expression_checker.c	Array index must be integer, got %s
 dd33eb60	expression_checker.c	Bitwise not requires integer type, got %s
@@ -256,6 +257,7 @@ dccabd09	qir_ownership.c	result of 'qir.%s' is a linear qubit and cannot be disc
 7fac0317	type_checker.c	%s does not implement %s (%s method %s)
 9dd20a5f	type_checker.c	%s return values: have %zu, want %zu
 1caeb24b	type_checker.c	'%s' is declared here, and it is also the name of the import \"%s\"
+c9aff5e4	type_checker.c	'%s' is not a type
 cbcceb88	type_checker.c	'%s' names two imported packages in this file: \"%s\" and \"%s\"
 85d707f6	type_checker.c	Cannot assign %s to %s
 5db1c7b1	type_checker.c	Cannot assign %s to %s in multiple assignment

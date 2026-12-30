@@ -2145,7 +2145,7 @@ static void bind_comptime_value(Variable* pv, int64_t v) {
 // `comptime_idx` is the number of comptime parameters before this one.
 static void mirror_parameter(const CodeGenerator* codegen, TypeChecker* checker, VarDeclNode* pd,
                              size_t comptime_idx) {
-    Type* pt = pd->type ? type_from_ast(checker, pd->type)
+    Type* pt = pd->type ? type_from_signature(checker, pd->type)
                         : type_checker_get_builtin(checker, TYPE_INT32);
     // Task 2: mirror declare_function_signature's []T wrap for a
     // variadic param so re-invoked type-check calls during codegen
@@ -2313,7 +2313,7 @@ static bool bind_named_result(CodeGenerator* codegen, TypeChecker* checker, VarD
     if (fd->name_count == 0 || !fd->names) { return false; }
     if (is_synthetic_result_name(fd->names[0])) { return false; }
     const char* rname = fd->names[0];
-    Type* ft = fd->type ? type_from_ast(checker, fd->type) : NULL;
+    Type* ft = fd->type ? type_from_signature(checker, fd->type) : NULL;
     if (!ft) { return false; }
     LLVMTypeRef llvm_ft = codegen_type_to_llvm(codegen, ft);
     if (!llvm_ft) { return false; }
