@@ -2718,164 +2718,269 @@ static void short_decl_split_reuse(const TypeChecker* checker, VarDeclNode* decl
     }
 }
 
+// The type of the value in `v, ok :=` of a map read, a type assertion or a
+// channel receive. The check of the initializer already stamped the types on
+// the nodes, so this reads them back and does not check a second time. False
+// when the declaration has none of the three forms.
+static bool comma_ok_value_type(VarDeclNode* var_decl, Type** value_type) {
+    if (var_decl->name_count != 2 || !var_decl->is_short_decl || !var_decl->values) {
+        return false;
+    }
+    ASTNode* value = var_decl->values;
+    if (value->type == AST_INDEX_EXPR) {
+        const Type* base_type = ((IndexExprNode*)value)->expr->node_type;
+        if (!base_type || base_type->kind != TYPE_MAP) {
+            return false;
+        }
+        *value_type = base_type->data.map.value_type;
+        return true;
+    }
+    // A type assertion can have a concrete or an interface target: the pair has
+    // the same shape for both. For `<-ch` the node has the element type of the
+    // channel. Without the pair, both names get that type, `ok` is not a bool,
+    // and codegen receives from the channel two times.
+    if (value->type == AST_TYPE_ASSERT ||
+        (value->type == AST_UNARY_EXPR && ((UnaryExprNode*)value)->operator == TOKEN_ARROW)) {
+        *value_type = value->node_type;
+        return *value_type != NULL;
+    }
+    return false;
+}
+
+// The struct {v value_type, ok bool}, or NULL if there is no memory.
+static Type* comma_ok_pair_type(TypeChecker* checker, Type* value_type) {
+    Type* pair = type_new(TYPE_STRUCT);
+    if (!pair) {
+        return NULL;
+    }
+    pair->data.struct_type.fields = calloc(2, sizeof(StructField));
+    if (!pair->data.struct_type.fields) {
+        type_free(pair);
+        return NULL;
+    }
+    pair->data.struct_type.field_count = 2;
+    pair->data.struct_type.name = NULL;
+    pair->data.struct_type.fields[0].name = xstrdup("v");
+    pair->data.struct_type.fields[0].type = value_type;
+    pair->data.struct_type.fields[0].offset = 0;
+    pair->data.struct_type.fields[0].ownership = OWNERSHIP_NONE;
+    pair->data.struct_type.fields[0].mutability = MUTABILITY_MUTABLE;
+    pair->data.struct_type.fields[1].name = xstrdup("ok");
+    pair->data.struct_type.fields[1].type = type_checker_get_builtin(checker, TYPE_BOOL);
+    pair->data.struct_type.fields[1].offset = 0;
+    pair->data.struct_type.fields[1].ownership = OWNERSHIP_NONE;
+    pair->data.struct_type.fields[1].mutability = MUTABILITY_MUTABLE;
+    return pair;
+}
+
+// The type that the declaration names, or NULL in `*declared_type` if it names
+// none. False after a message.
+static bool check_declared_type(TypeChecker* checker, VarDeclNode* var_decl, Type** declared_type) {
+    if (!var_decl->type) {
+        return true;
+    }
+    *declared_type = type_from_ast(checker, var_decl->type);
+    if (!*declared_type) {
+        type_error(checker, var_decl->base.pos, "Invalid type in variable declaration");
+        return false;
+    }
+    return true;
+}
+
+// Checks the initializer. `*inferred_type` gets its type, which is the type
+// after adaption when the declaration names a type. False after a message.
+static bool check_initializer(TypeChecker* checker, VarDeclNode* var_decl,
+                              Type* declared_type, Type** inferred_type) {
+    // Count the errors first: the general message is only for a check that
+    // fails with no message of its own. A second line for one failure is noise.
+    int errors_before = checker->error_count;
+    *inferred_type = type_check_expression(checker, var_decl->values);
+    if (!*inferred_type) {
+        if (checker->error_count == errors_before) {
+            type_error(checker, var_decl->base.pos, "Invalid initializer expression");
+        }
+        return false;
+    }
+    if ((*inferred_type)->kind == TYPE_VOID) {
+        type_error(checker, var_decl->values->pos, "used as value");
+        return false;
+    }
+    // A comptime-parameterized function is not a first-class value: a variable
+    // loses the func_decl_node that type_check_call_expr uses to require a
+    // constant argument, so a later call would accept a runtime argument. The
+    // adaption below is numeric only and does nothing for a function type.
+    if (!reject_comptime_function_value(checker, var_decl->values, *inferred_type,
+                                        var_decl->base.pos, "used as a value")) {
+        return false;
+    }
+    // A `:=` declaration has no size to check a constant against.
+    if (!declared_type) {
+        return true;
+    }
+    // Reject a constant that does not fit (`var b int8 = 300`) before the
+    // compatibility check, which permits int<->int and int->float width
+    // mismatches: codegen would then truncate the value.
+    if (!untyped_const_adapt_initializer(checker, var_decl->values, declared_type)) {
+        return false;
+    }
+    // Adaption can change the node_type from the default INT64 or FLOAT64
+    // (`var b int8 = -128` gives INT8). Read it back for the compatibility check.
+    if (var_decl->values->node_type) {
+        *inferred_type = var_decl->values->node_type;
+    }
+    return true;
+}
+
+// `var b [4]int = a` with a comptime length on one side: the length at template
+// time is a placeholder, so only the element types compare here, as for an
+// assignment and a call argument. Codegen checks the length of each instance.
+static bool is_comptime_length_deferred(const Type* from, const Type* to) {
+    return from->kind == TYPE_ARRAY && to->kind == TYPE_ARRAY &&
+           (from->data.array.comptime_length || to->data.array.comptime_length) &&
+           type_equals(from->data.array.element_type, to->data.array.element_type);
+}
+
+// Checks that the type of the initializer goes into the declared type. False
+// after a message.
+static bool check_initializer_type(TypeChecker* checker, const VarDeclNode* var_decl,
+                                   Type* inferred_type, Type* declared_type) {
+    // An initializer bound to a declaration that failed (`y := f(); var x int
+    // = y`) gives no second message: there is no sound type to compare.
+    if (type_is_poison(inferred_type)) {
+        return true;
+    }
+    // An interface target accepts each concrete implementer.
+    // check_interface_assign gives its own message.
+    if (declared_type->kind == TYPE_INTERFACE) {
+        return check_interface_assign(checker, inferred_type, declared_type,
+                                      var_decl->base.pos) != 0;
+    }
+    if (type_compatible(inferred_type, declared_type) ||
+        is_comptime_length_deferred(inferred_type, declared_type)) {
+        return true;
+    }
+    // A !T in a concrete declared type (`var n int = f()`) does not reach the
+    // check for an unhandled error union, so it needs its own remedy here.
+    if (inferred_type->kind == TYPE_ERROR_UNION) {
+        type_error(checker, var_decl->base.pos,
+                  "Cannot assign %s to %s — error union must be "
+                  "handled: use try, catch, or v, err := destructuring",
+                  type_to_string(inferred_type),
+                  type_to_string(declared_type));
+    } else {
+        type_error(checker, var_decl->base.pos,
+                  "Cannot assign %s to %s",
+                  type_to_string(inferred_type),
+                  type_to_string(declared_type));
+    }
+    return false;
+}
+
+// One name with an initializer whose type is still an error union has no `try`,
+// no `catch` and no second name, so nothing requires an unwrap at a later use.
+// `var x !int` has no initializer: it is a zero value, and it passes. `v, err :=`
+// keeps the union type here, so the name count must be part of the test. False
+// after a message; the caller then binds poison and not the union.
+static bool check_error_union_handled(TypeChecker* checker, VarDeclNode* var_decl,
+                                      const Type* final_type) {
+    if (var_decl->name_count != 1 || !var_decl->values ||
+        final_type->kind != TYPE_ERROR_UNION) {
+        return true;
+    }
+    // The help binds the user's own name and call text. It stays NULL when the
+    // call text cannot be copied, or at package level: no help beats a
+    // placeholder or code that does not compile. `:=` is illegal at package
+    // level, and the parser rejects `var x, err = f()` there.
+    const char* shown = NULL;
+    char call_text[160];
+    char help[256];
+    // `err` as the user's name gives `err, err := ...`, and an `err` already in
+    // this scope can have another type: no help.
+    if (decl_is_in_function(checker) &&
+        strcmp(var_decl->names[0], "err") != 0 &&
+        !type_name_in_current_scope(checker, "err") &&
+        type_call_help_text(var_decl->values, call_text, sizeof call_text) &&
+        type_help_format(help, sizeof help, "%s, err := %s",
+                         var_decl->names[0], call_text)) {
+        shown = help;
+    }
+    type_error_help(checker, var_decl->base.pos, shown,
+              "error union must be handled: use try, catch, or v, err := destructuring");
+    return false;
+}
+
+// The type of each name, or NULL when each name gets `final_type`.
+static Type** destructured_name_types(TypeChecker* checker, const VarDeclNode* var_decl,
+                                      const Type* final_type) {
+    // A struct of at least name_count fields gives each name the type of its
+    // field. The test of `values` keeps `var p, q P` out: it has nothing to
+    // destructure, and p and q have the type P.
+    if (var_decl->name_count > 1 && final_type && final_type->kind == TYPE_STRUCT &&
+        var_decl->values) {
+        if (final_type->data.struct_type.field_count < var_decl->name_count) {
+            return NULL;
+        }
+        Type** types = malloc(sizeof(Type*) * var_decl->name_count);
+        if (types) {
+            for (size_t i = 0; i < var_decl->name_count; i++) {
+                types[i] = final_type->data.struct_type.fields[i].type;
+            }
+        }
+        return types;
+    }
+    // `n, err := <!T>`: n binds the value and err binds `error`. With the whole
+    // union on both names, `err != nil` would not type-check.
+    if (var_decl->name_count == 2 && var_decl->is_short_decl &&
+        final_type && final_type->kind == TYPE_ERROR_UNION) {
+        Type** types = malloc(sizeof(Type*) * 2);
+        if (types) {
+            types[0] = final_type->data.error_union.value_type;
+            types[1] = type_checker_error_type(checker);
+        }
+        return types;
+    }
+    return NULL;
+}
+
+// Adds each name of the declaration to the scope. 0 after a message.
+static int bind_declared_names(TypeChecker* checker, VarDeclNode* var_decl,
+                               Type* final_type, int is_initialized) {
+    Type** per_name_types = destructured_name_types(checker, var_decl, final_type);
+    for (size_t i = 0; i < var_decl->name_count; i++) {
+        Type* t = per_name_types ? per_name_types[i] : final_type;
+        if (!bind_var_decl_name(checker, var_decl, var_decl->names[i], t,
+                                 is_initialized, /*emit_errors=*/1)) {
+            free(per_name_types);
+            return 0;
+        }
+    }
+    return 1;
+}
+
 int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
     if (!checker || !decl || decl->type != AST_VAR_DECL) return 0;
 
     VarDeclNode* var_decl = (VarDeclNode*)decl;
     if (var_decl->is_short_decl && var_decl->name_count > 1U) { short_decl_split_reuse(checker, var_decl); }
 
-    // Get declared type
     Type* declared_type = NULL;
-    if (var_decl->type) {
-        declared_type = type_from_ast(checker, var_decl->type);
-        if (!declared_type) {
-            type_error(checker, var_decl->base.pos, "Invalid type in variable declaration");
-            return 0;
-        }
+    if (!check_declared_type(checker, var_decl, &declared_type)) {
+        return 0;
     }
 
-    // Check initial values
+    // A declaration with a type binds its names with that type after a bad
+    // initializer. With `:=` there is no type, so the names get poison.
     Type* inferred_type = NULL;
-    if (var_decl->values) {
-        // P2.8 T4.2 (cascade suppression): capture the error count BEFORE
-        // checking the initializer so the generic "Invalid initializer
-        // expression" wrapper below only fires when type_check_expression
-        // returned NULL WITHOUT itself reporting anything specific (a
-        // defensive fallback, so a silent failure is never left completely
-        // undiagnosed). The common case — type_check_expression already
-        // printed a precise cause ("Undefined variable 'f'", "Cannot call
-        // non-function type", etc.) — must not ALSO get this generic
-        // wrapper stacked on top of it: that redundant second line for the
-        // SAME failure is exactly the kind of noise the recon's cascade
-        // probe (`x := undefinedFn(); y := x + 1; println(y)`) counts
-        // against "exactly one diagnostic" once y/println no longer cascade
-        // on their own account (see the poison-registration branch below).
-        int errors_before = checker->error_count;
-        inferred_type = type_check_expression(checker, var_decl->values);
-        if (!inferred_type) {
-            if (checker->error_count == errors_before) {
-                type_error(checker, var_decl->base.pos, "Invalid initializer expression");
-            }
-            // Task 3: an explicit-type decl (`var b T = <bad-rhs>`) still
-            // binds `b:T` so downstream uses don't cascade into "Undefined
-            // variable". A `:=` decl (declared_type == NULL here) has
-            // nothing to fall back on: type_check_expression returned no
-            // type at all, so there is no sound type to register — this
-            // is the `:=` residual recorded in the task-3 report.
-            register_declared_names_after_failure(checker, var_decl, declared_type);
-            return 0;
-        }
-        if (inferred_type->kind == TYPE_VOID) {
-            type_error(checker, var_decl->values->pos, "used as value");
-            register_declared_names_after_failure(checker, var_decl, declared_type);
-            return 0;
-        }
-        // Fix 2 (comptime-param functions are not first-class values): a
-        // comptime-parameterized function captured into a variable — typed
-        // (`var f func(int,int) int = fill`) OR inferred (`f := fill`) —
-        // strips away the func_decl_node back-reference that
-        // type_check_call_expr's per-argument comptime-constant check relies
-        // on (a var-decl'd Variable is never built from a FuncDeclNode), so a
-        // later call through `f` would silently accept a runtime argument
-        // into the comptime slot. Reject the capture itself, before that
-        // Variable is ever bound. Checked before untyped_const_adapt_initializer
-        // below since that path is numeric-only and would no-op on a
-        // function type anyway.
-        if (!reject_comptime_function_value(checker, var_decl->values, inferred_type,
-                                            var_decl->base.pos, "used as a value")) {
-            register_declared_names_after_failure(checker, var_decl, declared_type);
-            return 0;
-        }
-        // Task 3: reject an unrepresentable literal constant (`var b int8 =
-        // 300`) BEFORE the compatibility check below, which permits int<->int
-        // and int->float width mismatches unconditionally — only codegen's
-        // later width-coerce step would otherwise narrow the value, and it
-        // truncates/wraps rather than rejecting. declared_type may still be
-        // NULL here (a `:=` short decl with no annotation) — nothing sized to
-        // check against in that case.
-        if (declared_type) {
-            if (!untyped_const_adapt_initializer(checker, var_decl->values, declared_type)) {
-                // Task 3: this is the cascade probe's exact failure path
-                // (`var b int8 = 300`; examples/cascade_reject.goo) —
-                // register `b:int8` before failing so `fmt.Println(int(b))`
-                // and `c := b` on later lines don't cascade.
-                register_declared_names_after_failure(checker, var_decl, declared_type);
-                return 0; // range violation; untyped_const_adapt_initializer already emitted the error
-            }
-            // Adaptation may have re-stamped the initializer's node_type to a
-            // narrower/wider type than the checker-default INT64/FLOAT64
-            // (e.g. `var b int8 = -128` narrows to INT8) — read it back so
-            // the compatibility check below sees the adapted type. A non-
-            // adapted initializer (a typed variable/call RHS) is untouched,
-            // so this is a no-op in that case.
-            if (var_decl->values->node_type) inferred_type = var_decl->values->node_type;
-        }
+    if (var_decl->values && !check_initializer(checker, var_decl, declared_type, &inferred_type)) {
+        register_declared_names_after_failure(checker, var_decl, declared_type);
+        return 0;
     }
 
-    // Determine final type
-    Type* final_type = declared_type;
-    if (!final_type) {
-        final_type = inferred_type;
-    } else if (inferred_type) {
-        // P2.8 FIX F1 (cascade-suppression completeness): an initializer
-        // bound to a previously failed declaration (see
-        // register_declared_names_after_failure — e.g. `y := f(); var x int
-        // = y`) must not spawn a SECOND diagnostic here. There's no sound
-        // value to compare against declared_type anyway, so accept it
-        // silently: final_type stays declared_type (set above), skipping
-        // both compatibility branches below.
-        if (type_is_poison(inferred_type)) {
-            // fall through: bind as declared_type, no diagnostic.
-        } else if (declared_type->kind == TYPE_INTERFACE) {
-            // Check compatibility. An interface-typed target accepts any
-            // concrete implementer (P4-3); check_interface_assign emits its
-            // own diagnostic.
-            if (!check_interface_assign(checker, inferred_type, declared_type,
-                                        var_decl->base.pos)) {
-                register_declared_names_after_failure(checker, var_decl, declared_type);
-                return 0;
-            }
-        } else if (!type_compatible(inferred_type, declared_type)) {
-            // Fix round 6 (M-r5b): `var b [4]int = a` with a comptime-length
-            // initializer — same length deferral as assignment
-            // (type_check_assignment_op) and call arguments
-            // (type_check_call_expr): the template-time length is the
-            // placeholder, so compare only element types now; codegen's
-            // var-decl init path enforces the real per-instance lengths
-            // (instance-named rejection on a genuine mismatch). Ordinary
-            // array initializers reject here exactly as before.
-            int comptime_len_deferred =
-                inferred_type->kind == TYPE_ARRAY &&
-                declared_type->kind == TYPE_ARRAY &&
-                (inferred_type->data.array.comptime_length ||
-                 declared_type->data.array.comptime_length) &&
-                type_equals(inferred_type->data.array.element_type,
-                            declared_type->data.array.element_type);
-            if (!comptime_len_deferred) {
-                // P2.8 T4.3: the same remedy hint as the unhandled-!T check
-                // below, appended here too — a raw !T assigned to a
-                // mismatched CONCRETE declared type (`var n int = f()`, f()
-                // returning !int) hits this generic incompatibility branch
-                // rather than that one (final_type never becomes the error
-                // union here — declared_type wins), so it needs its own
-                // copy of the hint to point the user at try/catch/destructure
-                // instead of leaving them to puzzle out a bare type mismatch.
-                if (inferred_type->kind == TYPE_ERROR_UNION) {
-                    type_error(checker, var_decl->base.pos,
-                              "Cannot assign %s to %s — error union must be "
-                              "handled: use try, catch, or v, err := destructuring",
-                              type_to_string(inferred_type),
-                              type_to_string(declared_type));
-                } else {
-                    type_error(checker, var_decl->base.pos,
-                              "Cannot assign %s to %s",
-                              type_to_string(inferred_type),
-                              type_to_string(declared_type));
-                }
-                register_declared_names_after_failure(checker, var_decl, declared_type);
-                return 0;
-            }
-        }
+    Type* final_type = declared_type ? declared_type : inferred_type;
+    if (declared_type && inferred_type &&
+        !check_initializer_type(checker, var_decl, inferred_type, declared_type)) {
+        register_declared_names_after_failure(checker, var_decl, declared_type);
+        return 0;
     }
 
     if (!final_type) {
@@ -2884,171 +2989,24 @@ int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
         return 0;
     }
 
-    // P2.8 T4.3 (unhandled error union at the binding): a single-name
-    // binding WITH AN INITIALIZER whose FINAL type is still the raw error
-    // union means the RHS was neither `try` nor `catch` (both unwrap to the
-    // value type before final_type is computed above) nor a 2-name
-    // destructure (that path is name_count==2, handled separately below, and
-    // never reassigns final_type away from TYPE_ERROR_UNION even on its OWN
-    // success — so this check must stay gated on name_count==1 or it would
-    // misfire on a perfectly legitimate `v, err := f()`). Gated on
-    // var_decl->values so a declare-only `var x !int` (no RHS at all — a
-    // zero-initialized union, the Go-style zero-value idiom, and not what
-    // the design doc's "RHS is not try/catch/destructure" phrasing targets)
-    // is left alone. Verified pre-fix: the WITH-initializer form bound
-    // SILENTLY, with no diagnostic at all — every later use of the name
-    // would need its own unwrap that never got enforced.
-    if (var_decl->name_count == 1 && var_decl->values &&
-        final_type->kind == TYPE_ERROR_UNION) {
-        // The help binds the user's own name and call text. It stays NULL when
-        // the call text cannot be copied, or at package level: no help beats
-        // a placeholder or code that does not compile. `:=` is illegal at
-        // package level, and the parser rejects `var x, err = f()` there.
-        const char* shown = NULL;
-        char call_text[160];
-        char help[256];
-        // `err` as the user's name gives `err, err := ...`, and an `err`
-        // already in this scope can have another type: no help.
-        if (decl_is_in_function(checker) &&
-            strcmp(var_decl->names[0], "err") != 0 &&
-            !type_name_in_current_scope(checker, "err") &&
-            type_call_help_text(var_decl->values, call_text, sizeof call_text) &&
-            type_help_format(help, sizeof help, "%s, err := %s",
-                             var_decl->names[0], call_text)) {
-            shown = help;
-        }
-        type_error_help(checker, var_decl->base.pos, shown,
-                  "error union must be handled: use try, catch, or v, err := destructuring");
-        // Poison rather than bind the raw union: a value the checker never
-        // required anyone to unwrap must not silently flow into later
-        // arithmetic/selector checks either (see TYPE_POISON's doc comment).
+    if (!check_error_union_handled(checker, var_decl, final_type)) {
         register_declared_names_after_failure(checker, var_decl, NULL);
         return 0;
     }
 
-    // comma-ok map read: `v, ok := m[k]` — synthesize {V, bool} so the
-    // multi-LHS loop below binds name0→V and name1→bool. The single-LHS
-    // path `v := m[k]` (name_count==1) is untouched and still yields bare V.
-    if (var_decl->name_count == 2 && var_decl->is_short_decl &&
-        var_decl->values && var_decl->values->type == AST_INDEX_EXPR) {
-        // The base expression was already type-checked above; read back the
-        // resolved type from the AST node instead of re-checking.
-        ASTNode* base_expr = ((IndexExprNode*)var_decl->values)->expr;
-        Type* base_type = base_expr->node_type;
-        if (base_type && base_type->kind == TYPE_MAP) {
-            Type* commaok_struct = type_new(TYPE_STRUCT);
-            if (commaok_struct) {
-                commaok_struct->data.struct_type.fields = calloc(2, sizeof(StructField));
-                if (commaok_struct->data.struct_type.fields) {
-                    commaok_struct->data.struct_type.field_count = 2;
-                    commaok_struct->data.struct_type.name = NULL;
-                    commaok_struct->data.struct_type.fields[0].name = xstrdup("v");
-                    commaok_struct->data.struct_type.fields[0].type = base_type->data.map.value_type;
-                    commaok_struct->data.struct_type.fields[0].offset = 0;
-                    commaok_struct->data.struct_type.fields[0].ownership = OWNERSHIP_NONE;
-                    commaok_struct->data.struct_type.fields[0].mutability = MUTABILITY_MUTABLE;
-                    commaok_struct->data.struct_type.fields[1].name = xstrdup("ok");
-                    commaok_struct->data.struct_type.fields[1].type = type_checker_get_builtin(checker, TYPE_BOOL);
-                    commaok_struct->data.struct_type.fields[1].offset = 0;
-                    commaok_struct->data.struct_type.fields[1].ownership = OWNERSHIP_NONE;
-                    commaok_struct->data.struct_type.fields[1].mutability = MUTABILITY_MUTABLE;
-                    final_type = commaok_struct;
-                } else {
-                    type_free(commaok_struct);
-                }
-            }
-        }
-    }
-
-    // Task 2 of type assertions: comma-ok `v, ok := x.(T)` — sibling of the
-    // comma-ok map read above, same {V, bool} synthesis. The single-value
-    // result type was already computed and stamped by type_check_expression's
-    // AST_TYPE_ASSERT case (called above via the initial
-    // `type_check_expression(checker, var_decl->values)`); read it back
-    // instead of re-checking, exactly as the map arm reads back base_type.
-    if (var_decl->name_count == 2 && var_decl->is_short_decl &&
-        var_decl->values && var_decl->values->type == AST_TYPE_ASSERT) {
-        Type* v_type = var_decl->values->node_type;
-        // Interface-target RTTI, Task 2: `v, ok := x.(I)` where I is an
-        // interface now type-checks like any other comma-ok assertion — the
-        // {v, bool} synthesis below is target-shape-agnostic (v's type is
-        // whatever node_type resolved to, concrete or interface). Task 1
-        // rejected this case here because its codegen counterpart
-        // (function_codegen.c's comma-ok arm) only knew how to call
-        // codegen_interface_assert_match (concrete targets only); Task 2's
-        // codegen arm now branches on target->kind and calls
-        // codegen_interface_target_match for an interface target instead,
-        // so the reject-here guard that used to live in this spot is no
-        // longer needed.
-        if (v_type) {
-            Type* commaok_struct = type_new(TYPE_STRUCT);
-            if (commaok_struct) {
-                commaok_struct->data.struct_type.fields = calloc(2, sizeof(StructField));
-                if (commaok_struct->data.struct_type.fields) {
-                    commaok_struct->data.struct_type.field_count = 2;
-                    commaok_struct->data.struct_type.name = NULL;
-                    commaok_struct->data.struct_type.fields[0].name = xstrdup("v");
-                    commaok_struct->data.struct_type.fields[0].type = v_type;
-                    commaok_struct->data.struct_type.fields[0].offset = 0;
-                    commaok_struct->data.struct_type.fields[0].ownership = OWNERSHIP_NONE;
-                    commaok_struct->data.struct_type.fields[0].mutability = MUTABILITY_MUTABLE;
-                    commaok_struct->data.struct_type.fields[1].name = xstrdup("ok");
-                    commaok_struct->data.struct_type.fields[1].type = type_checker_get_builtin(checker, TYPE_BOOL);
-                    commaok_struct->data.struct_type.fields[1].offset = 0;
-                    commaok_struct->data.struct_type.fields[1].ownership = OWNERSHIP_NONE;
-                    commaok_struct->data.struct_type.fields[1].mutability = MUTABILITY_MUTABLE;
-                    final_type = commaok_struct;
-                } else {
-                    type_free(commaok_struct);
-                }
-            }
-        }
-    }
-
-    // comma-ok channel receive: `v, ok := <-ch` — sibling of the map/type-
-    // assert arms above, same {V, bool} synthesis. `<-ch` is AST_UNARY_EXPR
-    // with operator TOKEN_ARROW (parser.y: `ARROW unary_expr`); its already-
-    // type-checked node_type (set by type_check_channel_receive_op via the
-    // initial `type_check_expression(checker, var_decl->values)` above) is
-    // just the channel's element type — read it back instead of re-checking,
-    // exactly as the map/type-assert arms do. Without this synthesis,
-    // final_type stays the bare element type and BOTH names bind to it below
-    // (per_name_types stays NULL), so `ok` silently gets the element type
-    // instead of bool (Task 5: this is the type-level half of the
-    // double-goo_chan_recv miscompile — the codegen half is the comma-ok arm
-    // in function_codegen.c).
-    if (var_decl->name_count == 2 && var_decl->is_short_decl &&
-        var_decl->values && var_decl->values->type == AST_UNARY_EXPR &&
-        ((UnaryExprNode*)var_decl->values)->operator == TOKEN_ARROW) {
-        Type* elem_type = var_decl->values->node_type;
-        if (elem_type) {
-            Type* commaok_struct = type_new(TYPE_STRUCT);
-            if (commaok_struct) {
-                commaok_struct->data.struct_type.fields = calloc(2, sizeof(StructField));
-                if (commaok_struct->data.struct_type.fields) {
-                    commaok_struct->data.struct_type.field_count = 2;
-                    commaok_struct->data.struct_type.name = NULL;
-                    commaok_struct->data.struct_type.fields[0].name = xstrdup("v");
-                    commaok_struct->data.struct_type.fields[0].type = elem_type;
-                    commaok_struct->data.struct_type.fields[0].offset = 0;
-                    commaok_struct->data.struct_type.fields[0].ownership = OWNERSHIP_NONE;
-                    commaok_struct->data.struct_type.fields[0].mutability = MUTABILITY_MUTABLE;
-                    commaok_struct->data.struct_type.fields[1].name = xstrdup("ok");
-                    commaok_struct->data.struct_type.fields[1].type = type_checker_get_builtin(checker, TYPE_BOOL);
-                    commaok_struct->data.struct_type.fields[1].offset = 0;
-                    commaok_struct->data.struct_type.fields[1].ownership = OWNERSHIP_NONE;
-                    commaok_struct->data.struct_type.fields[1].mutability = MUTABILITY_MUTABLE;
-                    final_type = commaok_struct;
-                } else {
-                    type_free(commaok_struct);
-                }
-            }
+    // A comma-ok form gives a {v, ok} pair, so that the two names bind to the
+    // value and to a bool. A single name (`v := m[k]`) keeps the bare value.
+    Type* value_type = NULL;
+    if (comma_ok_value_type(var_decl, &value_type)) {
+        Type* pair = comma_ok_pair_type(checker, value_type);
+        if (pair) {
+            final_type = pair;
         }
     }
 
     // Go's count rule for `a, b, c := f()`: the call must have exactly as
-    // many results as there are names. The comma-ok arms above already
-    // turned their one value into a two-field pair.
+    // many results as there are names. A comma-ok form already turned its one
+    // value into a two-field pair.
     if (var_decl->name_count > 1 && var_decl->is_short_decl && var_decl->values &&
         var_decl->values->next == NULL && final_type &&
         !check_single_value_count(checker, var_decl->values, final_type,
@@ -3060,60 +3018,10 @@ int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
     // Store the type on the AST node for code generation
     var_decl->base.node_type = final_type;
 
-    // Multi-LHS short var decl `a, b := f()` — RHS must produce a
-    // TYPE_STRUCT with at least name_count fields, and each name
-    // binds to the corresponding field's type. Codegen does the
-    // ExtractValue destructuring; the type checker just records
-    // each binding with the right per-field type.
-    //
-    // Guarded on var_decl->values (mirrors codegen_generate_var_decl's
-    // identical guard in function_codegen.c): without it, a plain
-    // no-initializer multi-name decl of a struct TYPE (`var p, q P` — no
-    // RHS to destructure at all) was misread as a destructure, binding p/q
-    // to P's FIELD types instead of P itself. Caught by multivar_probe.goo's
-    // `var p, q P` case (decl-surface breadth task 1).
-    Type** per_name_types = NULL;
-    if (var_decl->name_count > 1 && final_type && final_type->kind == TYPE_STRUCT &&
-        var_decl->values) {
-        if (final_type->data.struct_type.field_count >= var_decl->name_count) {
-            per_name_types = malloc(sizeof(Type*) * var_decl->name_count);
-            if (per_name_types) {
-                for (size_t i = 0; i < var_decl->name_count; i++) {
-                    per_name_types[i] = final_type->data.struct_type.fields[i].type;
-                }
-            }
-        }
-    } else if (var_decl->name_count == 2 && var_decl->is_short_decl &&
-               final_type && final_type->kind == TYPE_ERROR_UNION) {
-        // Go-style error-union destructure: `n, err := <!T>`. name0 binds the
-        // unwrapped value arm; name1 binds `error` — the same nullable pointer
-        // (`?*int8`) that `error` resolves to in type_from_ast (see :1538), so
-        // `err != nil` type-checks. Without this both names would bind to the
-        // whole !T and the nil-compare would reject as `!int vs nil`.
-        per_name_types = malloc(sizeof(Type*) * 2);
-        if (per_name_types) {
-            per_name_types[0] = final_type->data.error_union.value_type;
-            per_name_types[1] = type_checker_error_type(checker);
-        }
-    }
-
-    // Add variables to scope
-    // Variables with an explicit type are zero-initialized at declaration
-    // (Go-style default-value semantics) — even when no explicit
-    // initializer expression is supplied. Without this, `var p Point`
-    // would read as uninitialized when its fields are later accessed,
-    // even though the struct's bytes are zeroed by the alloca.
+    // A variable with a declared type gets its zero value without an
+    // initializer, so `var p Point` is initialized.
     int is_initialized = (var_decl->values != NULL) || (declared_type != NULL);
-    for (size_t i = 0; i < var_decl->name_count; i++) {
-        Type* t = per_name_types ? per_name_types[i] : final_type;
-        if (!bind_var_decl_name(checker, var_decl, var_decl->names[i], t,
-                                 is_initialized, /*emit_errors=*/1)) {
-            free(per_name_types);
-            return 0;
-        }
-    }
-    
-    return 1;
+    return bind_declared_names(checker, var_decl, final_type, is_initialized);
 }
 
 // The node of the first VARIABLE that a const value reads, or NULL. Go

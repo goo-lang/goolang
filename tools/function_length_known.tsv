@@ -42,7 +42,6 @@ type_check_binary_expr	180
 type_check_collect_goto_labels	110
 type_check_comparison_op	130
 type_check_const_decl	140
-type_check_expression_inner	280
 type_check_for_stmt	130
 type_check_generic_call_core	190
 type_check_minmax_call	130
@@ -54,6 +53,5 @@ type_check_statement	140
 type_check_struct_literal	150
 type_check_switch_stmt	120
 type_check_unary_expr	120
-type_check_var_decl	230
 type_checker_add_builtin_functions	120
 walk_stmts	180

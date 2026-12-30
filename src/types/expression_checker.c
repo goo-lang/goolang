@@ -24,6 +24,16 @@
 // earlier in this file than the definition.
 static Type* adapt_field_init_value(TypeChecker* checker, ASTNode* v, Type* field_type, Type* vt);
 
+// An elided composite value `{...}` in a slice, array or map literal has no type
+// of its own. The declared element type goes on the node, so that
+// type_check_struct_literal can resolve it.
+static void stamp_elided_literal(ASTNode* value, Type* declared) {
+    if (value->type == AST_STRUCT_LITERAL &&
+        ((StructLiteralNode*)value)->type_name == NULL) {
+        value->node_type = declared;
+    }
+}
+
 // Validate each element of a slice composite literal against the declared
 // element type. Returns 1 on success; emits a type_error and returns 0 on the
 // first incompatible element. Shared by the anonymous []T{} path and the named
@@ -43,12 +53,7 @@ static int check_slice_elements(TypeChecker* checker, ASTNode* elements,
                        "(use an array literal `[N]T{...}`)");
             return 0;
         }
-        // Elided composite element `{...}`: thread the declared element type
-        // into the literal so type_check_struct_literal can resolve it.
-        if (e->type == AST_STRUCT_LITERAL &&
-            ((StructLiteralNode*)e)->type_name == NULL) {
-            e->node_type = want_elem;
-        }
+        stamp_elided_literal(e, want_elem);
         Type* et = type_check_expression(checker, e);
         if (!et) return 0;
         // Task 3b: adapt an untyped numeric-rooted element to the declared
@@ -365,8 +370,402 @@ static Type* type_check_call(TypeChecker* checker, ASTNode* expr) {
     return type;
 }
 
+// `j++` / `j--`: the type is the operand's type, and it must be numeric.
+// Codegen adds or subtracts one of that type, and it reports an operand that is
+// not an lvalue.
+static Type* type_check_postfix_expr(TypeChecker* checker, ASTNode* expr) {
+    PostfixExprNode* p = (PostfixExprNode*)expr;
+    Type* t = type_check_expression(checker, p->operand);
+    if (!t) {
+        return NULL;
+    }
+    if (!type_is_poison(t) && !type_is_numeric(t)) {
+        type_error(checker, expr->pos, "%s requires a numeric operand, got %s",
+                   p->operator == TOKEN_INCREMENT ? "++" : "--", type_to_string(t));
+        return NULL;
+    }
+    expr->node_type = t;
+    return t;
+}
+
+// `[]byte(s)`. v1 accepts exactly []byte(string): each other `[]T(x)` is
+// refused here, because codegen has no lowering for it.
+static Type* type_check_slice_conversion(TypeChecker* checker, ASTNode* expr) {
+    SliceConvNode* conv = (SliceConvNode*)expr;
+    // conv->slice_type is a type node, not a value expression, so it goes
+    // through type_from_ast: type_check_expression has no AST_SLICE_TYPE case.
+    Type* target = type_from_ast(checker, conv->slice_type);
+    Type* src = type_check_expression(checker, conv->operand);
+    if (!target || !src) {
+        return NULL;
+    }
+    if (target->kind != TYPE_SLICE ||
+        target->data.slice.element_type->kind != TYPE_UINT8) {
+        type_error(checker, expr->pos,
+            "[]T(x) conversion is only supported for []byte(string) in v1");
+        return NULL;
+    }
+    if (src->kind != TYPE_STRING) {
+        type_error(checker, expr->pos,
+            "[]byte(x) requires a string operand, got %s", type_to_string(src));
+        return NULL;
+    }
+    expr->node_type = target;
+    return target;
+}
+
+// A concrete target must implement the interface of the operand, or the
+// assertion can never succeed. False after a message.
+static bool check_assert_possible(TypeChecker* checker, const ASTNode* expr,
+                                  Type* operand_type, Type* target_type) {
+    const char* method = NULL;
+    const char* reason = NULL;
+    if (type_interface_satisfied(checker, operand_type, target_type, &method, &reason)) {
+        return true;
+    }
+    // The "comptime" reason has its own message in one place, which each caller
+    // of type_interface_satisfied uses.
+    if (reason && strcmp(reason, "comptime") == 0) {
+        report_comptime_method_not_satisfied(checker, expr->pos, method);
+        return false;
+    }
+    const char* iname = operand_type->data.interface.name
+                             ? operand_type->data.interface.name : "interface";
+    const char* cname = type_receiver_name(target_type);
+    type_error(checker, expr->pos,
+        "impossible type assertion: %s does not implement %s (%s method %s)",
+        cname ? cname : type_to_string(target_type), iname,
+        reason ? reason : "missing", method ? method : "?");
+    return false;
+}
+
+// `x.(T)`. This gives T, the single-value result type, for the comma-ok form
+// too: type_check_var_decl makes {T, bool} for a short decl with two names.
+static Type* type_check_type_assert(TypeChecker* checker, ASTNode* expr) {
+    TypeAssertNode* ta = (TypeAssertNode*)expr;
+    Type* operand_type = type_check_expression(checker, ta->expr);
+    if (!operand_type) {
+        return NULL;
+    }
+    if (operand_type->kind != TYPE_INTERFACE) {
+        type_error(checker, expr->pos,
+            "invalid type assertion: operand is not an interface type");
+        return NULL;
+    }
+    // ta->asserted_type is a type node, not a value expression.
+    Type* target_type = type_from_ast(checker, ta->asserted_type);
+    if (!target_type) {
+        type_error(checker, expr->pos,
+            "invalid type assertion: cannot resolve target type");
+        return NULL;
+    }
+    // An assertion to an interface is always well-formed on an interface
+    // operand: codegen decides at run time which implementers succeed
+    // (codegen_interface_target_match). The static method set of the operand
+    // says nothing about its dynamic value, so there is no static test.
+    if (target_type->kind != TYPE_INTERFACE &&
+        !check_assert_possible(checker, expr, operand_type, target_type)) {
+        return NULL;
+    }
+    expr->node_type = target_type;
+    return target_type;
+}
+
+// Checks key number `index` of a map literal against the declared key type.
+// False after a message.
+static bool check_map_key(TypeChecker* checker, ASTNode* key, Type* want_key, size_t index) {
+    Type* kt = type_check_expression(checker, key);
+    if (!kt) {
+        return false;
+    }
+    // An interface key type accepts each concrete implementer.
+    // check_interface_assign gives its own message.
+    if (want_key->kind == TYPE_INTERFACE) {
+        return check_interface_assign(checker, kt, want_key, key->pos) != 0;
+    }
+    // Keys take the same adaption and range check as values: an untyped `300`
+    // is type_compatible with int8, so without it `map[int8]int{300: 1}` passes
+    // and the raw i64 key reaches the runtime, outside the declared key type. A
+    // key in range is safe: codegen widens a narrow key to the i64 of the
+    // runtime by its signedness, which equals the folded value.
+    kt = adapt_field_init_value(checker, key, want_key, kt);
+    if (!kt) {
+        return false;
+    }
+    if (!type_compatible(kt, want_key)) {
+        type_error(checker, key->pos,
+                   "Map literal key %zu type '%s' is not compatible "
+                   "with declared key type '%s'",
+                   index, type_to_string(kt), type_to_string(want_key));
+        return false;
+    }
+    return true;
+}
+
+// Checks value number `index` of a map literal against the declared value type.
+// False after a message.
+static bool check_map_value(TypeChecker* checker, ASTNode* value, Type* want_val, size_t index) {
+    stamp_elided_literal(value, want_val); // map[string]P{"p": {X: 1}}
+    Type* vt = type_check_expression(checker, value);
+    if (!vt) {
+        return false;
+    }
+    // The element adaption and range check of slices and arrays:
+    // `map[string]int8{"a": 300}` is refused and not truncated.
+    vt = adapt_field_init_value(checker, value, want_val, vt);
+    if (!vt) {
+        return false;
+    }
+    // An interface value type accepts each concrete implementer, which codegen
+    // boxes. type_compatible refuses a concrete type here.
+    // check_interface_assign gives its own message.
+    if (want_val->kind == TYPE_INTERFACE) {
+        return check_interface_assign(checker, vt, want_val, value->pos) != 0;
+    }
+    const int width = int_width_mismatch(checker, value, vt, want_val);
+    if (width < 0) {
+        return false;
+    }
+    if (width > 0 || !type_compatible(vt, want_val)) {
+        type_error(checker, value->pos,
+                   "Map literal value %zu type '%s' is not compatible "
+                   "with declared value type '%s'",
+                   index, type_to_string(vt), type_to_string(want_val));
+        return false;
+    }
+    return true;
+}
+
+// `map[K]V{ ... }`. The type is TYPE_MAP(K, V). Each key and each value is
+// checked against the declared types, so that a wrong entry is a type error and
+// not an LLVM failure.
+static Type* type_check_map_lit(TypeChecker* checker, ASTNode* expr) {
+    MapLitNode* lit = (MapLitNode*)expr;
+    Type* mt = type_from_ast(checker, lit->map_type);
+    if (!mt) {
+        return NULL;
+    }
+    if (mt->kind != TYPE_MAP) {
+        // Only a literal of a NAMED type gets here: the parser made a map
+        // literal of `T{"k": v}` because a key is not a field name
+        // (composite_lit_new), and T is not a map type.
+        type_error(checker, expr->pos,
+                   "a composite literal of type '%s' cannot have a key that "
+                   "is not a field name: the type is not a map",
+                   type_to_string(mt));
+        return NULL;
+    }
+    size_t ki = 0;
+    for (ASTNode* k = lit->keys; k; k = k->next, ki++) {
+        if (!check_map_key(checker, k, mt->data.map.key_type, ki)) {
+            return NULL;
+        }
+    }
+    size_t vi = 0;
+    for (ASTNode* v = lit->values; v; v = v->next, vi++) {
+        if (!check_map_value(checker, v, mt->data.map.value_type, vi)) {
+            return NULL;
+        }
+    }
+    expr->node_type = mt;
+    return mt;
+}
+
+// The Go form `[]T{...}`: the node holds the declared slice type. Each element
+// is checked against T, and the literal gets the declared type, also when it is
+// empty.
+static Type* type_check_typed_slice_lit(TypeChecker* checker, ASTNode* expr) {
+    SliceLitNode* lit = (SliceLitNode*)expr;
+    Type* declared = type_from_ast(checker, lit->elem_type);
+    if (!declared || declared->kind != TYPE_SLICE) {
+        return NULL;
+    }
+    Type* want = declared->data.slice.element_type;
+    if (!want) {
+        return NULL;
+    }
+    // codegen_generate_slice_lit coerces each element to the declared width
+    // (slice_coerce_elem). The compatibility of each element, with the refusal
+    // of float to int, is checked here.
+    if (!check_slice_elements(checker, lit->elements, want, expr->pos)) {
+        return NULL;
+    }
+    expr->node_type = declared;
+    return declared;
+}
+
+// A slice literal: `[]T{...}`, or the Goo form `[1, 2, 3]`, which takes the
+// element type from the first element.
+static Type* type_check_slice_lit(TypeChecker* checker, ASTNode* expr) {
+    SliceLitNode* lit = (SliceLitNode*)expr;
+    if (lit->elem_type) {
+        return type_check_typed_slice_lit(checker, expr);
+    }
+    if (!lit->elements) {
+        // No element to infer from: the element type is int (int64), Go's
+        // default integer type.
+        Type* def = type_checker_get_builtin(checker, TYPE_INT64);
+        Type* st = type_slice(def);
+        expr->node_type = st;
+        return st;
+    }
+    Type* elem_type = NULL;
+    size_t i = 0;
+    for (ASTNode* e = lit->elements; e; e = e->next, i++) {
+        Type* et = type_check_expression(checker, e);
+        if (!et) {
+            return NULL;
+        }
+        if (!elem_type) {
+            elem_type = et;
+        } else if (!type_compatible(et, elem_type)) {
+            type_error(checker, e->pos,
+                       "Slice literal element %zu type '%s' is not "
+                       "compatible with element type '%s'",
+                       i, type_to_string(et), type_to_string(elem_type));
+            return NULL;
+        }
+    }
+    Type* st = type_slice(elem_type);
+    expr->node_type = st;
+    return st;
+}
+
+// What the walk of the elements of an array literal knows: the element type,
+// the declared length, and the indexes that it saw.
+typedef struct {
+    Type* want;
+    uint64_t length;        // a placeholder if comptime_len is set
+    bool comptime_len;
+    int64_t cur;            // last assigned index
+    uint64_t max_idx_plus1; // highest index + 1 seen
+} ArrayElements;
+
+// The declared length of `[N]T`, or UINT32_MAX for `[...]T`: there the elements
+// give the length, and codegen gives LLVM a length of 32 bits, so a larger
+// index is out of bounds. False after a message.
+static bool check_array_length(TypeChecker* checker, const ASTNode* expr,
+                               ArrayTypeNode* at, uint64_t* length) {
+    *length = UINT32_MAX;
+    if (at->length != NULL && !goo_fold_const_int_ctx(checker, at->length, length)) {
+        type_error(checker, expr->pos,
+                   "array literal: length must be a constant expression");
+        return false;
+    }
+    // The same rejection as in type_from_ast: a negative length that wraps to a
+    // size_t hangs the compiler later.
+    if ((int64_t)*length < 0) {
+        type_error(checker, expr->pos,
+                   "array length must be non-negative");
+        return false;
+    }
+    return true;
+}
+
+// Checks one element, keyed (`index: value`, a sparse Go table) or bare. A keyed
+// element puts its value at the constant index, and a bare one at the previous
+// index + 1. Codegen fills the gaps with zero. False after a message.
+static bool check_array_element(TypeChecker* checker, ASTNode* e, ArrayElements* elements) {
+    ASTNode* value = e;
+    if (e->type == AST_KEYED_ELEMENT) {
+        KeyedElementNode* ke = (KeyedElementNode*)e;
+        uint64_t k = 0;
+        if (!goo_fold_const_int(ke->key, &k)) {
+            type_error(checker, e->pos,
+                       "array literal: element index must be a "
+                       "constant integer expression");
+            return false;
+        }
+        elements->cur = (int64_t)k;
+        value = ke->value;
+    } else {
+        elements->cur += 1;
+    }
+    const int64_t cur = elements->cur;
+    // A comptime length is a placeholder here, so it gives no bound.
+    if (cur < 0 || (!elements->comptime_len && (uint64_t)cur >= elements->length)) {
+        type_error(checker, e->pos,
+                   "array literal: index %lld out of bounds for "
+                   "length %llu",
+                   (long long)cur, (unsigned long long)elements->length);
+        return false;
+    }
+    if ((uint64_t)cur + 1 > elements->max_idx_plus1) {
+        elements->max_idx_plus1 = (uint64_t)cur + 1;
+    }
+
+    stamp_elided_literal(value, elements->want);
+    Type* et = type_check_expression(checker, value);
+    if (!et) {
+        return false;
+    }
+    // The element adaption and range check of check_slice_elements:
+    // `[2]int8{300, 5}` is refused as `[]int8{300}` is.
+    et = adapt_field_init_value(checker, value, elements->want, et);
+    if (!et) {
+        return false;
+    }
+    if (!type_compatible(et, elements->want)) {
+        type_error(checker, e->pos,
+                   "array literal element at index %lld: cannot use "
+                   "%s as %s",
+                   (long long)cur, type_to_string(et), type_to_string(elements->want));
+        return false;
+    }
+    return true;
+}
+
+// `[N]T{e...}`: the element type comes from the declared array type, and N is
+// folded. Each element must be compatible with T (codegen coerces widths).
+static Type* type_check_array_lit(TypeChecker* checker, ASTNode* expr) {
+    ArrayLitNode* lit = (ArrayLitNode*)expr;
+    ArrayTypeNode* at = (ArrayTypeNode*)lit->array_type;
+    if (!at || at->base.type != AST_ARRAY_TYPE) {
+        return NULL;
+    }
+    ArrayElements elements = { .cur = -1 };
+    elements.want = type_from_ast(checker, at->element_type);
+    if (!elements.want) {
+        type_error(checker, expr->pos, "array literal: unknown element type");
+        return NULL;
+    }
+    const bool open = at->length == NULL;
+    if (!check_array_length(checker, expr, at, &elements.length)) {
+        return NULL;
+    }
+    // In the template body of a comptime function the length of `[n]int{1, 2}`
+    // is a placeholder. A bound check against it refuses a length that the user
+    // did not write. codegen_generate_array_lit sizes the array of each instance
+    // from the real value. The element types are still checked here.
+    elements.comptime_len = goo_expr_references_comptime_param(checker, at->length);
+    for (ASTNode* e = lit->elements; e; e = e->next) {
+        if (!check_array_element(checker, e, &elements)) {
+            return NULL;
+        }
+    }
+    uint64_t n = elements.length;
+    if (open) {
+        // Each later reader resolves the type node again, so the node gets the
+        // length that the elements give.
+        char length[24];
+        snprintf(length, sizeof(length), "%llu", (unsigned long long)elements.max_idx_plus1);
+        at->length = (ASTNode*)ast_literal_new(TOKEN_INT, length, at->base.pos);
+        if (!at->length) {
+            return NULL;
+        }
+        n = elements.max_idx_plus1;
+    }
+    Type* arr = type_array(elements.want, (size_t)n);
+    // The mark goes with the Type, so that the check of a constant index also
+    // waits for the instance, and no message shows the placeholder length.
+    if (arr && elements.comptime_len) {
+        type_array_mark_comptime(arr, at->length);
+    }
+    expr->node_type = arr;
+    return arr;
+}
+
 static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
-    
     switch (expr->type) {
         case AST_IDENTIFIER:
             return type_check_identifier(checker, expr);
@@ -388,395 +787,25 @@ static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
             return type_check_try_expr(checker, expr);
         case AST_CATCH_EXPR:
             return type_check_catch_expr(checker, expr);
-        case AST_POSTFIX_EXPR: {
-            // `j++` / `j--`: the type is the operand's type, and it must be
-            // numeric. Codegen adds or subtracts one of that type, and it
-            // reports an operand that is not an lvalue.
-            PostfixExprNode* p = (PostfixExprNode*)expr;
-            Type* t = type_check_expression(checker, p->operand);
-            if (!t) return NULL;
-            if (!type_is_poison(t) && !type_is_numeric(t)) {
-                type_error(checker, expr->pos, "%s requires a numeric operand, got %s",
-                           p->operator == TOKEN_INCREMENT ? "++" : "--", type_to_string(t));
-                return NULL;
-            }
-            expr->node_type = t;
-            return t;
-        }
-        case AST_PAREN_EXPR: {
-            // MapLitNode — `map[K]V{ … }`. Type is just TYPE_MAP(K,V).
-            MapLitNode* lit = (MapLitNode*)expr;
-            Type* mt = type_from_ast(checker, lit->map_type);
-            if (!mt) return NULL;
-            if (mt->kind != TYPE_MAP) {
-                // Only a literal of a NAMED type gets here: the parser made a
-                // map literal of `T{"k": v}` because a key is not a field
-                // name (composite_lit_new), and T is not a map type.
-                type_error(checker, expr->pos,
-                           "a composite literal of type '%s' cannot have a key that "
-                           "is not a field name: the type is not a map",
-                           type_to_string(mt));
-                return NULL;
-            }
-            // Check every key against the declared key type K and every value
-            // against the declared value type V, so a wrong-typed entry (e.g.
-            // map[string]int{"a": "notint"}) is rejected here with a clean
-            // type error instead of leaking to an opaque LLVM failure. (P3-1)
-            Type* want_key = mt->data.map.key_type;
-            Type* want_val = mt->data.map.value_type;
-            size_t ki = 0;
-            for (ASTNode* k = lit->keys; k; k = k->next, ki++) {
-                Type* kt = type_check_expression(checker, k);
-                if (!kt) return NULL;
-                // An interface-typed map key (Task 2) accepts any concrete
-                // implementer — route through check_interface_assign,
-                // mirroring the value check below. It emits its own "does
-                // not implement" diagnostic on failure.
-                if (want_key->kind == TYPE_INTERFACE) {
-                    if (!check_interface_assign(checker, kt, want_key, k->pos)) {
-                        return NULL;
-                    }
-                } else {
-                    // Arc 9 (i): keys take the SAME adaptation + range gate
-                    // as values (adapt_field_init_value below) — an untyped
-                    // `300` IS type_compatible with int8, so without this
-                    // pass `map[int8]int{300: 1}` was accepted and the raw
-                    // folded key (i64 300) reached the runtime: the map
-                    // silently behaved as map[int64] (m[44] missed, m[300]
-                    // hit), violating the declared key domain. Const-ident
-                    // keys are judged by the shared core inside the adapter
-                    // (arc 7). In-range keys are unaffected: codegen widens
-                    // a narrow key to the runtime's i64 by its signedness,
-                    // which equals the raw folded value for every
-                    // representable key.
-                    kt = adapt_field_init_value(checker, k, want_key, kt);
-                    if (!kt) return NULL;
-                    if (!type_compatible(kt, want_key)) {
-                        type_error(checker, k->pos,
-                                   "Map literal key %zu type '%s' is not compatible "
-                                   "with declared key type '%s'",
-                                   ki, type_to_string(kt), type_to_string(want_key));
-                        return NULL;
-                    }
-                }
-            }
-            size_t vi = 0;
-            for (ASTNode* v = lit->values; v; v = v->next, vi++) {
-                // Elided composite VALUE `{...}` (Task 4, e.g. map[string]P{"p":
-                // {X: 1}} or map[string][]int{"a": {1, 2}}): thread the map's
-                // declared value type V into the literal so
-                // type_check_struct_literal can resolve it — same pre-stamp
-                // check_slice_elements does for slice/array elements. V may be
-                // a struct type (struct field elision) or a slice type
-                // (positional element elision); type_check_struct_literal
-                // accepts both for an elided (type_name==NULL) literal.
-                if (v->type == AST_STRUCT_LITERAL &&
-                    ((StructLiteralNode*)v)->type_name == NULL) {
-                    v->node_type = want_val;
-                }
-                Type* vt = type_check_expression(checker, v);
-                if (!vt) return NULL;
-                // Task 3b: same element adaptation + range check as the
-                // slice/array sinks — `map[string]int8{"a": 300}` rejects
-                // instead of silently truncating. Keys take the same pass
-                // above (arc 9) — the old "a wrong-width key literal is a
-                // compatibility mismatch" rationale was false for untyped
-                // literals, which are compatible with every integer width.
-                vt = adapt_field_init_value(checker, v, want_val, vt);
-                if (!vt) return NULL;
-                // An interface-typed map value accepts any concrete
-                // implementer (boxed at codegen via codegen_interface_box —
-                // see the AST_PAREN_EXPR map-literal codegen site). Plain
-                // type_compatible rejects a concrete implementer outright
-                // (it isn't the interface type itself), which used to fall
-                // through to the generic mismatch error below with a NULL-ish
-                // rendering of the interface type; route interface-typed
-                // slots through check_interface_assign instead, mirroring the
-                // slice-literal element check above. It emits its own "does
-                // not implement" diagnostic on failure.
-                if (want_val->kind == TYPE_INTERFACE) {
-                    if (!check_interface_assign(checker, vt, want_val, v->pos)) {
-                        return NULL;
-                    }
-                } else {
-                    const int width = int_width_mismatch(checker, v, vt, want_val);
-                    if (width < 0) { return NULL; }
-                    if (width > 0 || !type_compatible(vt, want_val)) {
-                        type_error(checker, v->pos,
-                                   "Map literal value %zu type '%s' is not compatible "
-                                   "with declared value type '%s'",
-                                   vi, type_to_string(vt), type_to_string(want_val));
-                        return NULL;
-                    }
-                }
-            }
-            expr->node_type = mt;
-            return mt;
-        }
-        case AST_SLICE_EXPR: {
-            SliceLitNode* lit = (SliceLitNode*)expr;
-
-            // Go-standard typed literal `[]T{...}`: the declared slice type is
-            // stored on the node. Check every element against the declared
-            // element type T and stamp the literal with the declared type —
-            // this is the type-check the form is named for, and it makes the
-            // inferred type correct even for an empty `[]T{}` (which would
-            // otherwise default to []int32). (P3-1)
-            if (lit->elem_type) {
-                Type* declared = type_from_ast(checker, lit->elem_type);
-                if (!declared || declared->kind != TYPE_SLICE) return NULL;
-                Type* want = declared->data.slice.element_type;
-                if (!want) return NULL;
-
-                // The lowering (codegen_generate_slice_lit) now coerces each
-                // element to the declared element width (SExt/Trunc/SIToFP via
-                // slice_coerce_elem), so the general []T{} case lowers —
-                // int64/uint/float64/bool, not just the natural-width
-                // i32/string forms. Element compatibility is still enforced
-                // per-element (incl. the lossy float->int rejection).
-                if (!check_slice_elements(checker, lit->elements, want, expr->pos))
-                    return NULL;
-                expr->node_type = declared;
-                return declared;
-            }
-
-            // Goo-native untyped form `[1, 2, 3]`: element type inferred from
-            // the first element; subsequent elements must be compatible.
-            if (!lit->elements) {
-                // Empty untyped slice — element type defaults to int (int64,
-                // Go's default integer type) with no elements to infer from.
-                Type* def = type_checker_get_builtin(checker, TYPE_INT64);
-                Type* st = type_slice(def);
-                expr->node_type = st;
-                return st;
-            }
-            Type* elem_type = NULL;
-            size_t i = 0;
-            for (ASTNode* e = lit->elements; e; e = e->next, i++) {
-                Type* et = type_check_expression(checker, e);
-                if (!et) return NULL;
-                if (!elem_type) {
-                    elem_type = et;
-                } else if (!type_compatible(et, elem_type)) {
-                    type_error(checker, e->pos,
-                               "Slice literal element %zu type '%s' is not "
-                               "compatible with element type '%s'",
-                               i, type_to_string(et), type_to_string(elem_type));
-                    return NULL;
-                }
-            }
-            Type* st = type_slice(elem_type);
-            expr->node_type = st;
-            return st;
-        }
+        case AST_POSTFIX_EXPR:
+            return type_check_postfix_expr(checker, expr);
+        // The parser gives a map literal the node type AST_PAREN_EXPR.
+        case AST_PAREN_EXPR:
+            return type_check_map_lit(checker, expr);
+        case AST_SLICE_EXPR:
+            return type_check_slice_lit(checker, expr);
         case AST_STRUCT_LITERAL:
             return type_check_struct_literal(checker, expr);
-        case AST_ARRAY_LITERAL: {
-            // `[N]T{e...}`: element type T from the declared array type, length
-            // N const-folded; each element must be compatible with T (codegen
-            // coerces widths), and at most N elements (Go zero-fills the rest).
-            ArrayLitNode* lit = (ArrayLitNode*)expr;
-            ArrayTypeNode* at = (ArrayTypeNode*)lit->array_type;
-            if (!at || at->base.type != AST_ARRAY_TYPE) return NULL;
-            Type* want = type_from_ast(checker, at->element_type);
-            if (!want) {
-                type_error(checker, expr->pos, "array literal: unknown element type");
-                return NULL;
-            }
-            // `[...]T{e...}`: the elements give the length. Codegen gives LLVM a
-            // length of 32 bits, so a larger index is out of bounds.
-            const bool open = at->length == NULL;
-            uint64_t n = UINT32_MAX;
-            if (!open && !goo_fold_const_int_ctx(checker, at->length, &n)) {
-                type_error(checker, expr->pos,
-                           "array literal: length must be a constant expression");
-                return NULL;
-            }
-            // Fix round 3 (minor 3): negative length — same clean rejection
-            // as type_from_ast's AST_ARRAY_TYPE case (a wrapped size_t hung
-            // the compiler downstream).
-            if ((int64_t)n < 0) {
-                type_error(checker, expr->pos,
-                           "array length must be non-negative");
-                return NULL;
-            }
-            // Fix round 3 (minor 1): when the length derives from a comptime
-            // parameter (`[n]int{1, 2}` inside a comptime function's
-            // TEMPLATE body), `n` here is Step 3's PLACEHOLDER — validating
-            // the element count against it produced a placeholder-derived
-            // rejection ("index 1 out of bounds for length 1") for a length
-            // the user never wrote. Defer count-vs-length validation to
-            // instance time: codegen's re-derivation
-            // (codegen_generate_array_lit, composite_codegen.c) sizes the
-            // instance's array from the REAL value, and its const fast path
-            // zero-fills/places elements against that real length. Element
-            // TYPE checking below is unaffected — only the index bound is
-            // skipped for comptime-length literals.
-            int comptime_len = goo_expr_references_comptime_param(checker, at->length);
-            // Elements may be keyed (`index: value`, a sparse Go table like
-            // utf8 acceptRanges) or bare. A keyed element places its value at
-            // the const index; an unkeyed element continues at previous + 1
-            // (Go semantics). Gaps are zero-filled by codegen.
-            int64_t cur = -1;               // last assigned index
-            uint64_t max_idx_plus1 = 0;     // highest index + 1 seen
-            for (ASTNode* e = lit->elements; e; e = e->next) {
-                ASTNode* value = e;
-                if (e->type == AST_KEYED_ELEMENT) {
-                    KeyedElementNode* ke = (KeyedElementNode*)e;
-                    uint64_t k = 0;
-                    if (!goo_fold_const_int(ke->key, &k)) {
-                        type_error(checker, e->pos,
-                                   "array literal: element index must be a "
-                                   "constant integer expression");
-                        return NULL;
-                    }
-                    cur = (int64_t)k;
-                    value = ke->value;
-                } else {
-                    cur += 1;
-                }
-                if (cur < 0 || (!comptime_len && (uint64_t)cur >= n)) {
-                    type_error(checker, e->pos,
-                               "array literal: index %lld out of bounds for "
-                               "length %llu",
-                               (long long)cur, (unsigned long long)n);
-                    return NULL;
-                }
-                if ((uint64_t)cur + 1 > max_idx_plus1) max_idx_plus1 = (uint64_t)cur + 1;
-
-                // Elided composite value `{...}`: thread the declared array
-                // element type in so the struct-literal checker can resolve it.
-                if (value->type == AST_STRUCT_LITERAL &&
-                    ((StructLiteralNode*)value)->type_name == NULL) {
-                    value->node_type = want;
-                }
-                Type* et = type_check_expression(checker, value);
-                if (!et) return NULL;
-                // Task 3b: same element adaptation + range check as
-                // check_slice_elements — this loop is a separate path (keyed/
-                // sparse array support) but the identical one-hook shape, so
-                // `[2]int8{300, 5}` rejects like `[]int8{300}` does.
-                et = adapt_field_init_value(checker, value, want, et);
-                if (!et) return NULL;
-                if (!type_compatible(et, want)) {
-                    type_error(checker, e->pos,
-                               "array literal element at index %lld: cannot use "
-                               "%s as %s",
-                               (long long)cur, type_to_string(et), type_to_string(want));
-                    return NULL;
-                }
-            }
-            if (open) {
-                // Each later reader resolves the type node again, so the node gets
-                // the length that the elements give.
-                char length[24];
-                snprintf(length, sizeof(length), "%llu", (unsigned long long)max_idx_plus1);
-                at->length = (ASTNode*)ast_literal_new(TOKEN_INT, length, at->base.pos);
-                if (!at->length) { return NULL; }
-                n = max_idx_plus1;
-            }
-            Type* arr = type_array(want, (size_t)n);
-            // Fix round 4: mark a comptime-length literal's type so
-            // const-INDEX validation (type_check_index_expr) defers to
-            // instance time too, exactly like the count-vs-length deferral
-            // above — the flag rides the Type to every consumer. Round 6
-            // (M-r5c): the shared marker also rewrites the display name so
-            // diagnostics never show the placeholder length.
-            if (arr && comptime_len) type_array_mark_comptime(arr, at->length);
-            expr->node_type = arr;
-            return arr;
-        }
+        case AST_ARRAY_LITERAL:
+            return type_check_array_lit(checker, expr);
         case AST_MATCH_EXPR:
             return type_check_match_expr(checker, expr);
         case AST_FUNC_LIT:
             return type_check_func_lit(checker, expr);
-        // Task 2 (stdlib unblocker): `[]byte(s)` conversion. v1 scope is
-        // exactly []byte(string) — any other []T(expr) shape (e.g.
-        // []int("x")) is rejected here with a v1-scoped diagnostic rather
-        // than reaching codegen with no lowering.
-        case AST_SLICE_CONVERSION: {
-            SliceConvNode* conv = (SliceConvNode*)expr;
-            // conv->slice_type is an AST_SLICE_TYPE node (a TYPE, not a
-            // value expression) — resolved via type_from_ast, the
-            // established convention for type-node resolution elsewhere in
-            // this file (e.g. make(T)/new(T), slice-literal elem_type).
-            // type_check_expression's switch has no AST_SLICE_TYPE case and
-            // would always fail here.
-            Type* target = type_from_ast(checker, conv->slice_type);
-            Type* src = type_check_expression(checker, conv->operand);
-            if (!target || !src) return NULL;
-            if (target->kind != TYPE_SLICE ||
-                target->data.slice.element_type->kind != TYPE_UINT8) {
-                type_error(checker, expr->pos,
-                    "[]T(x) conversion is only supported for []byte(string) in v1");
-                return NULL;
-            }
-            if (src->kind != TYPE_STRING) {
-                type_error(checker, expr->pos,
-                    "[]byte(x) requires a string operand, got %s", type_to_string(src));
-                return NULL;
-            }
-            expr->node_type = target;
-            return target;
-        }
-        // Task 2 of type assertions: `x.(T)`. The comma-ok vs single-return
-        // form is NOT decided here (mirrors the comma-ok map read) — this
-        // always yields T, the single-value result type; the assignment
-        // site (type_check_var_decl) synthesizes {T, bool} for a 2-name
-        // short decl, exactly like the map-read comma-ok path.
-        case AST_TYPE_ASSERT: {
-            TypeAssertNode* ta = (TypeAssertNode*)expr;
-            Type* operand_type = type_check_expression(checker, ta->expr);
-            if (!operand_type) return NULL;
-            if (operand_type->kind != TYPE_INTERFACE) {
-                type_error(checker, expr->pos,
-                    "invalid type assertion: operand is not an interface type");
-                return NULL;
-            }
-            // ta->asserted_type is a TYPE node (like conv->slice_type above),
-            // resolved via type_from_ast — not a value expression, so
-            // type_check_expression has no case for it.
-            Type* target_type = type_from_ast(checker, ta->asserted_type);
-            if (!target_type) {
-                type_error(checker, expr->pos,
-                    "invalid type assertion: cannot resolve target type");
-                return NULL;
-            }
-            if (target_type->kind == TYPE_INTERFACE) {
-                // Interface target: a runtime-checked assertion (Go semantics).
-                // Always well-formed on an interface operand; success is
-                // decided at runtime by enumerating implementers in codegen
-                // (codegen_interface_target_match). Do NOT require static
-                // satisfaction — unlike a concrete target, there is no single
-                // "the operand's static type must already satisfy I" check
-                // that would make sense here (the OPERAND is itself some
-                // interface type, e.g. `interface{}`, whose static method set
-                // is unrelated to whether its dynamic value implements I).
-                expr->node_type = target_type;
-                return target_type;
-            }
-            const char* method = NULL;
-            const char* reason = NULL;
-            if (!type_interface_satisfied(checker, operand_type, target_type, &method, &reason)) {
-                // Fix 2: the "comptime" sentinel gets the dedicated one-place
-                // diagnostic — see report_comptime_method_not_satisfied's doc
-                // comment (every type_interface_satisfied caller does this).
-                if (reason && strcmp(reason, "comptime") == 0) {
-                    report_comptime_method_not_satisfied(checker, expr->pos, method);
-                    return NULL;
-                }
-                const char* iname = operand_type->data.interface.name
-                                         ? operand_type->data.interface.name : "interface";
-                const char* cname = type_receiver_name(target_type);
-                type_error(checker, expr->pos,
-                    "impossible type assertion: %s does not implement %s (%s method %s)",
-                    cname ? cname : type_to_string(target_type), iname,
-                    reason ? reason : "missing", method ? method : "?");
-                return NULL;
-            }
-            expr->node_type = target_type;
-            return target_type;
-        }
+        case AST_SLICE_CONVERSION:
+            return type_check_slice_conversion(checker, expr);
+        case AST_TYPE_ASSERT:
+            return type_check_type_assert(checker, expr);
         default:
             type_error(checker, expr->pos, "Unknown expression type");
             return NULL;
