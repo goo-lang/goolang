@@ -5,6 +5,7 @@
 #include "local_escape.h"
 #include "param_escape.h"
 #include "embedding.h"
+#include "goo_assert.h"
 #include "src/codegen/alloc.h"
 #include "src/codegen/coerce.h"
 #include "src/codegen/interfaces.h"
@@ -2359,6 +2360,7 @@ static void bind_named_results(CodeGenerator* codegen, TypeChecker* checker, con
         if (f->type != AST_VAR_DECL) { continue; }
         NamedResult bound;
         if (bind_named_result(codegen, checker, (VarDeclNode*)f, &bound)) {
+            GOO_ASSERT(nnamed < cap); // each field that binds here was counted above
             results[nnamed++] = bound;
         }
     }
