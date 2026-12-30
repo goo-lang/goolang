@@ -505,26 +505,6 @@ struct ValueInfo {
 CodeGenerator* codegen_new(const char* module_name);
 void codegen_free(CodeGenerator* codegen);
 
-// Task 7: monomorphization name mangling (src/codegen/monomorphize.c). Used
-// by Tasks 9-10 to name each concrete instantiation of a generic function.
-// codegen_mangle_instance: `base` + type_identity of each type argument, e.g.
-// `Map` + {int, string} -> `Map__int64__string`. Malloc'd; caller frees.
-char* codegen_mangle_instance(const char* base, Type* const* args, size_t n);
-
-// Comptime+generic composition (sub-project 2), decision 3: `base` + type
-// args + comptime int values -> `base__tok0__tok1..__n<v0>__n<v1>...` — types
-// first, then `__n<value>` segments, e.g. `kernel` + {int64} + {4} ->
-// `kernel__int64__n4`. Pure composition of the two existing schemes (each
-// reused verbatim as a segment, in the order the spec fixes: types before
-// values), not a third mangling scheme — collision-safe because a single
-// function's type-arity and value-arity are both fixed by its declaration,
-// so segment counts are unambiguous, and distinct base names already share
-// one symbol namespace unambiguously (codegen_monomorphize below). Returns a
-// malloc'd string; caller frees. `nv == 0` degenerates to
-// codegen_mangle_instance's own output byte-for-byte (no `__n` suffix).
-char* codegen_mangle_combined_instance(const char* base, Type* const* targs, size_t nt,
-                                        const int64_t* values, size_t nv);
-
 // Function-generics Task 9: stamp ONE concrete instantiation of a generic
 // function template `tmpl` under mangled symbol `sym`, with `args[i]` bound
 // to `tmpl`'s type-param index i (n == the template's type-param count).
@@ -568,15 +548,6 @@ int codegen_generate_function_instance(CodeGenerator* codegen, TypeChecker* chec
 // codegen_generate_program: a caller's body emitted in that loop may
 // (Task 10) call a mangled instance symbol, which must already exist.
 int codegen_monomorphize(CodeGenerator* codegen, TypeChecker* checker);
-
-// Comptime value params Task 3: `base` + comptime int values -> mangled
-// instance symbol, e.g. `fill` + {4} -> `fill__n4`. Mirrors
-// codegen_mangle_instance (the type-arg axis) but for int64_t values. `__n`
-// is a fixed axis marker, NOT the source parameter's own name: the mangled
-// symbol must be determined by the function's identity plus these
-// instantiation values alone, independent of what the comptime parameter
-// happened to be called. Returns a malloc'd string; caller frees.
-char* codegen_mangle_comptime_instance(const char* base, const int64_t* values, size_t n);
 
 // Comptime value params Task 3: stamp ONE concrete instantiation of a
 // comptime-parameterized function template `tmpl` under mangled symbol
@@ -821,12 +792,6 @@ LLVMTypeRef codegen_get_enum_type(CodeGenerator* codegen, const Type* type);
 LLVMTypeRef codegen_get_error_union_type(CodeGenerator* codegen, const Type* type);
 LLVMTypeRef codegen_get_nullable_type(CodeGenerator* codegen, const Type* type);
 LLVMTypeRef codegen_get_channel_type(CodeGenerator* codegen, const Type* type);
-
-// Function management
-FunctionInfo* function_info_new(const char* name, LLVMValueRef function, Type* goo_type);
-void function_info_free(FunctionInfo* info);
-int codegen_enter_function(CodeGenerator* codegen, FunctionInfo* func_info);
-void codegen_exit_function(CodeGenerator* codegen);
 
 // Helper functions
 LLVMValueRef codegen_create_alloca(CodeGenerator* codegen, LLVMTypeRef type, const char* name);

@@ -9,7 +9,8 @@ load("//tools:defs.bzl", "goo_cc_library")
 # to a function that codegen.h declares: nm on the archives shows those.
 #
 #   :codegen_context, :extern_symbols, :coerce, :wasm, :runtime_functions,
-#   :alloc, :symbols, :values, :nil_check              the leaves
+#   :alloc, :symbols, :values, :nil_check,
+#   :instance_names                                    the leaves
 #   :type_mapping, :cfctx                              on :codegen_context
 #   :equality                                          on :type_mapping
 #   :map_key                                           on :equality
@@ -21,6 +22,7 @@ load("//tools:defs.bzl", "goo_cc_library")
 #   :arc_locals                                        the release of the objects of locals
 #   :value_scope                                       the scope of a local, on :arc_locals
 #   :scope_exit                                        the cleanup before a jump, on :arc_locals
+#   :function_frame                                    the state of one function, on :value_scope
 #   :backend                                           module -> IR, object, executable
 #   :freestanding                                      --target
 #   :qasm3                                             --emit-qasm3, --emit-mlir, --emit-sv
@@ -211,11 +213,25 @@ goo_cc_library(
     ],
 )
 
+# A leaf without LLVM: the function that a call names, and the symbol of a generic or comptime
+# instance.
+goo_cc_library(
+    name = "instance_names",
+    srcs = ["instance_names.c"],
+    hdrs = ["instance_names.h"],
+    visibility = ["//tests/unit/codegen:__pkg__"],
+    deps = [
+        "//include:ast_h",
+        "//include:types_h",
+        "//src/types:frontend",
+    ],
+)
+
 goo_cc_library(
     name = "values",
     srcs = ["values.c"],
     hdrs = ["values.h"],
-    visibility = ["//visibility:private"],
+    visibility = ["//tests/unit/codegen:__pkg__"],
     deps = [
         "//include:codegen_h",
         "//third_party/llvm:llvm_c",
@@ -390,6 +406,22 @@ goo_cc_library(
     ],
 )
 
+# What starts and ends with one function: its FunctionInfo, its values, goto labels and release
+# slots.
+goo_cc_library(
+    name = "function_frame",
+    srcs = ["function_frame.c"],
+    hdrs = ["function_frame.h"],
+    visibility = ["//tests/unit/codegen:__pkg__"],
+    deps = [
+        ":cfctx",
+        ":value_scope",
+        ":values",
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
 goo_cc_library(
     name = "codegen",
     srcs = [
@@ -418,6 +450,8 @@ goo_cc_library(
         ":coerce",
         ":equality",
         ":extern_symbols",
+        ":function_frame",
+        ":instance_names",
         ":interfaces",
         ":map_key",
         ":map_slots",

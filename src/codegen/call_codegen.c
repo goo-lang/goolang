@@ -5,6 +5,7 @@
 #include "runtime.h"
 #include "src/codegen/alloc.h"
 #include "src/codegen/coerce.h"
+#include "src/codegen/instance_names.h"
 #include "src/codegen/interfaces.h"
 #include "src/codegen/map_key.h"
 #include "src/codegen/map_slots.h"
@@ -743,31 +744,6 @@ static ValueInfo* codegen_generate_time_method_call(CodeGenerator* codegen, Type
 }
 #endif
 
-// Task C (explicit generic instantiation, f[T](...)): every generic/comptime
-// call-rewiring branch below extracts an IdentifierNode from call->function
-// to mangle the monomorphized instance symbol — historically always a bare
-// AST_IDENTIFIER (`f(...)`). An explicitly instantiated call's function is
-// instead an AST_INDEX_EXPR wrapping that same identifier (`f[int](...)`
-// parses as CallExpr(IndexExpr(f, int), args) — Go's own grammar shape, see
-// the checker-side dispatch in expression_checker.c for the full design).
-// This helper recognizes BOTH shapes so every mangling site below stays a
-// single mirrored guard change rather than a duplicated branch per shape.
-// Returns NULL for anything else (a genuine index expression, e.g. `arr[i]
-// ()` calling a function-slice element) — safe to call unconditionally:
-// `arr` there is never `is_generic`/never routed through call->type_arg_
-// count > 0 by the checker, so these call sites never even reach this
-// helper for that shape (each guard below is additionally conditioned on
-// call->type_arg_count > 0 or call->comptime_value_arg_count > 0).
-static IdentifierNode* codegen_call_ident_callee(ASTNode* func_node) {
-    if (!func_node) return NULL;
-    if (func_node->type == AST_IDENTIFIER) return (IdentifierNode*)func_node;
-    if (func_node->type == AST_INDEX_EXPR) {
-        ASTNode* base = ((IndexExprNode*)func_node)->expr;
-        if (base && base->type == AST_IDENTIFIER) return (IdentifierNode*)base;
-    }
-    return NULL;
-}
-
 // Coerce an ALREADY-EVALUATED argument to its declared parameter type:
 // nullable auto-wrap (`?T`) followed by interface boxing. Both arms need the
 // parameter's GOO `Type*`, not just its LLVM lowering — `{i1, T}` and
@@ -1120,7 +1096,7 @@ static ValueInfo* generate_float_bits_call(CodeGenerator* codegen, TypeChecker* 
 // `kernel` is declared `func kernel[T](comptime n int, arr [n]T)`. That
 // combined instance was stamped by the monomorphizer under
 // codegen_mangle_combined_instance's name (types first, then `__n<v>`
-// segments — monomorphize.c), NOT under either single-axis mangling, so
+// segments — instance_names.c), NOT under either single-axis mangling, so
 // it must be looked up FIRST, before either single-axis branch below gets
 // a chance to mangle-and-miss (a per-type-only or per-value-only lookup
 // against a combined symbol always fails, which is exactly the
