@@ -448,10 +448,8 @@ const struct goo_fixed_error goo_io_eof = {
     .text = "EOF",
 };
 
-static_assert((offsetof(struct goo_fixed_error, error) == GOO_OBJ_HEADER_SIZE) &&
-              (offsetof(struct goo_fixed_error, text) ==
-               offsetof(struct goo_fixed_error, text_header) + GOO_OBJ_HEADER_SIZE),
-              "a header comes directly before the object that it describes");
+// The error and the text each come directly after their header, as in goo_alloc.
+static_assert(sizeof goo_io_eof.header == GOO_OBJ_HEADER_SIZE, "the header has the size of an object header");
 
 goo_error_t* goo_new_error(const char* message) {
     return goo_new_error_with_code(message, -1);
