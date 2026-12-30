@@ -1,5 +1,8 @@
 load("//tools:defs.bzl", "goo_cc_library")
 
+# tools:no_heap_list_test reads the list in this file.
+exports_files(["no_heap.c"])
+
 # Makefile CODEGEN_SRCS. This package is the whole LLVM surface of the compiler apart from
 # src/compiler/goo.c.
 #
@@ -13,6 +16,7 @@ load("//tools:defs.bzl", "goo_cc_library")
 #   :instance_names, :constant_strings,
 #   :element_access                                    the leaves
 #   :type_mapping, :cfctx                              on :codegen_context
+#   :no_heap                                           the proof of //goo:noheap, on :extern_symbols
 #   :equality                                          on :type_mapping
 #   :map_key                                           on :equality
 #   :package_values                                    the value table of each package, on :values
@@ -98,6 +102,22 @@ goo_cc_library(
     hdrs = ["extern_symbols.h"],
     visibility = ["//visibility:private"],
     deps = [
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# The proof behind //goo:noheap: from a marked function, no call reaches the heap. The notes are
+# written by the lowering, and the driver asks for the verdict.
+goo_cc_library(
+    name = "no_heap",
+    srcs = ["no_heap.c"],
+    hdrs = ["no_heap.h"],
+    visibility = ["//src/compiler:__pkg__"],
+    deps = [
+        ":codegen_context",
+        ":extern_symbols",
+        "//include:ast_h",
         "//include:codegen_h",
         "//third_party/llvm:llvm_c",
     ],
@@ -459,6 +479,7 @@ goo_cc_library(
         ":alloc",
         ":codegen_context",
         ":escape_prepass",
+        ":no_heap",
         "//include:codegen_h",
         "//third_party/llvm:llvm_c",
     ],
@@ -598,6 +619,7 @@ goo_cc_library(
         ":escape_prepass",
         ":extern_symbols",
         ":interfaces",
+        ":no_heap",
         ":package_values",
         ":runtime_functions",
         ":values",
@@ -654,6 +676,7 @@ goo_cc_library(
         ":map_key",
         ":map_slots",
         ":nil_check",
+        ":no_heap",
         ":nullable",
         ":package_values",
         ":scope_exit",
