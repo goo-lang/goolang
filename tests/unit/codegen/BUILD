@@ -64,6 +64,94 @@ goo_cc_test(
     ],
 )
 
+# Which locals of a function get a slot on the heap. No LLVM and no generator.
+goo_cc_test(
+    name = "escape_prepass_test",
+    size = "small",
+    srcs = ["escape_prepass_test.c"],
+    deps = [
+        "//include:ast_h",
+        "//include:codegen_h",
+        "//include:local_escape_h",
+        "//include:param_escape_h",
+        "//include:parser_h",
+        "//include:types_h",
+        "//src/codegen:escape_prepass",
+        "//src/parser",
+        "//src/types:frontend",
+        "//src/types:local_escape",
+        "//src/types:param_escape",
+        "//tests/unit:goo_check",
+    ],
+)
+
+# A stack slot is in the entry block, and a heap slot is at the declaration.
+goo_cc_test(
+    name = "local_slots_test",
+    size = "small",
+    srcs = ["local_slots_test.c"],
+    deps = [
+        "//include:ast_h",
+        "//include:codegen_h",
+        "//include:parser_h",
+        "//src/codegen:escape_prepass",
+        "//src/codegen:function_frame",
+        "//src/codegen:generator",
+        "//src/codegen:local_slots",
+        "//src/parser",
+        "//tests/unit:goo_check",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# A `defer` that can run twice gets no inline env.
+goo_cc_test(
+    name = "defer_frame_test",
+    size = "small",
+    srcs = ["defer_frame_test.c"],
+    deps = [
+        "//include:ast_h",
+        "//include:codegen_h",
+        "//include:parser_h",
+        "//src/codegen:defer_frame",
+        "//src/codegen:function_frame",
+        "//src/codegen:generator",
+        "//src/parser",
+        "//tests/unit:goo_check",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# Two functions must give two thunks.
+goo_cc_test(
+    name = "function_values_test",
+    size = "small",
+    srcs = ["function_values_test.c"],
+    deps = [
+        "//include:codegen_h",
+        "//include:types_h",
+        "//src/codegen:function_values",
+        "//src/codegen:generator",
+        "//src/types:frontend",
+        "//tests/unit:goo_check",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# A new generator is empty, and two do not share a module.
+goo_cc_test(
+    name = "generator_test",
+    size = "small",
+    srcs = ["generator_test.c"],
+    deps = [
+        "//include:codegen_h",
+        "//src/codegen:escape_prepass",
+        "//src/codegen:generator",
+        "//tests/unit:goo_check",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
 # function_info_new() must define every field even when the allocator returns
 # a dirty block: the ARC release fields were set only by
 # codegen_enter_function() (the 2026-12-11 xmalloc audit). linkstatic puts

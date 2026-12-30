@@ -23,6 +23,11 @@ load("//tools:defs.bzl", "goo_cc_library")
 #   :value_scope                                       the scope of a local, on :arc_locals
 #   :scope_exit                                        the cleanup before a jump, on :arc_locals
 #   :function_frame                                    the state of one function, on :value_scope
+#   :escape_prepass                                    which locals go to the heap, on :type_mapping
+#   :local_slots                                       the slot of a local, on :escape_prepass
+#   :defer_frame                                       the deferred calls of a function: a leaf
+#   :function_values                                   a function as a value, on :type_mapping
+#   :generator                                         a CodeGenerator, on :escape_prepass
 #   :backend                                           module -> IR, object, executable
 #   :freestanding                                      --target
 #   :qasm3                                             --emit-qasm3, --emit-mlir, --emit-sv
@@ -343,8 +348,8 @@ goo_cc_library(
     ],
 )
 
-# The release of the heap objects that the locals of a function own (ARC). It asks the escape
-# pre-pass of :codegen one question, through a pointer in CodeGenerator.
+# The release of the heap objects that the locals of a function own (ARC). It asks
+# :escape_prepass one question, through a pointer in CodeGenerator.
 goo_cc_library(
     name = "arc_locals",
     srcs = ["arc_locals.c"],
@@ -422,6 +427,88 @@ goo_cc_library(
     ],
 )
 
+# Which locals of a function need a slot on the heap. It emits no code.
+goo_cc_library(
+    name = "escape_prepass",
+    srcs = ["escape_prepass.c"],
+    hdrs = ["escape_prepass.h"],
+    visibility = ["//tests/unit/codegen:__pkg__"],
+    deps = [
+        ":type_mapping",
+        "//include:codegen_h",
+        "//include:embedding_h",
+        "//include:local_escape_h",
+        "//include:param_escape_h",
+        "//src/types:frontend",
+    ],
+)
+
+# The slot of a named local, on the stack or on the heap.
+goo_cc_library(
+    name = "local_slots",
+    srcs = ["local_slots.c"],
+    hdrs = ["local_slots.h"],
+    visibility = ["//tests/unit/codegen:__pkg__"],
+    deps = [
+        ":alloc",
+        ":codegen_context",
+        ":escape_prepass",
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# The frame that holds the deferred calls of a function.
+goo_cc_library(
+    name = "defer_frame",
+    srcs = ["defer_frame.c"],
+    hdrs = ["defer_frame.h"],
+    visibility = ["//tests/unit/codegen:__pkg__"],
+    deps = [
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# A named function or a bound method as a value.
+goo_cc_library(
+    name = "function_values",
+    srcs = ["function_values.c"],
+    hdrs = ["function_values.h"],
+    visibility = ["//tests/unit/codegen:__pkg__"],
+    deps = [
+        ":type_mapping",
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# The life of a CodeGenerator: its LLVM module, its tables and the results that it owns.
+goo_cc_library(
+    name = "generator",
+    srcs = ["generator.c"],
+    hdrs = ["generator.h"],
+    visibility = [
+        "//src/compiler:__pkg__",
+        "//tests/unit/codegen:__pkg__",
+    ],
+    deps = [
+        ":escape_prepass",
+        ":extern_symbols",
+        ":interfaces",
+        ":package_values",
+        ":runtime_functions",
+        ":values",
+        "//include:block_escape_h",
+        "//include:codegen_h",
+        "//include:local_escape_h",
+        "//include:param_escape_h",
+        "//include:release_decision_h",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
 goo_cc_library(
     name = "codegen",
     srcs = [
@@ -448,17 +535,20 @@ goo_cc_library(
         ":cfctx",
         ":codegen_context",
         ":coerce",
+        ":defer_frame",
         ":equality",
+        ":escape_prepass",
         ":extern_symbols",
         ":function_frame",
+        ":function_values",
         ":instance_names",
         ":interfaces",
+        ":local_slots",
         ":map_key",
         ":map_slots",
         ":nil_check",
         ":nullable",
         ":package_values",
-        ":runtime_functions",
         ":scope_exit",
         ":symbols",
         ":type_mapping",

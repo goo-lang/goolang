@@ -6,7 +6,7 @@
 #include "runtime.h"
 #include "goo_os.h"
 
-// The layout codegen builds in function_codegen.c (codegen_get_defer_frame_type):
+// The layout codegen builds in defer_frame.c (codegen_get_defer_frame_type):
 // 5 header words, then 4 entries of 24 bytes. Codegen allocates the frame, so a
 // drift would corrupt the stack of every function that has a defer.
 _Static_assert(GOO_DEFER_INLINE_ENTRIES == 4, "codegen assumes 4 inline entries");

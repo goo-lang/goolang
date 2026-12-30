@@ -131,7 +131,7 @@ struct CodeGenerator {
     // (ast.h's M10 comment) — the Makefile lacks header dependencies, so a
     // mid-struct insertion would shift every field after it and silently
     // miscompile any translation unit rebuilt without `make clean`.
-    // codegen_new (codegen.c) allocates the generator with xcalloc, so this
+    // codegen_new (generator.c) allocates the generator with xcalloc, so this
     // starts at 0 and the names are the same on every run. Until 2026-11-28
     // it started with whatever the heap held: the gcc non-PIE build happened
     // to give one stable value, and the clang 23.1.5 PIE build gave a
@@ -234,7 +234,7 @@ struct CodeGenerator {
     // May an address in the object behind the pointer or slice `name` be in use
     // after the variable? codegen_new sets it to codegen_object_address_lives_on.
     // It is a pointer because the answer comes from the escape pre-pass of
-    // function_codegen.c, which is above the ARC code that asks.
+    // escape_prepass.c, which is above the ARC code that asks.
     bool (*object_address_lives_on)(const CodeGenerator* codegen, const char* name);
 
     // Arena-regions early-exit free: arena_loop_depth[i] is
@@ -453,7 +453,7 @@ struct FunctionInfo {
     size_t deferred_count;
 
     // Runtime defer chain (#528). has_defer is non-zero when the function body
-    // holds a `defer` (the pre-pass in function_codegen.c). Such a function owns
+    // holds a `defer` (the pre-pass in defer_frame.c). Such a function owns
     // defer_frame, a goo_defer_frame_t alloca that goo_defer_enter links into the
     // goroutine's chain at entry. Every defer statement pushes {thunk, env}
     // onto it, and every exit path calls goo_defer_run once. A function with
@@ -500,10 +500,6 @@ struct ValueInfo {
     char* name;
 };
 #endif
-
-// Code generator creation and destruction
-CodeGenerator* codegen_new(const char* module_name);
-void codegen_free(CodeGenerator* codegen);
 
 // Function-generics Task 9: stamp ONE concrete instantiation of a generic
 // function template `tmpl` under mangled symbol `sym`, with `args[i]` bound
@@ -638,13 +634,6 @@ int codegen_generate_for_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTN
 int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 int codegen_generate_defer_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
-// Decide a function's static/stack defer fork and set up the frame. Every
-// function generator calls it once, with the entry block as the insert point
-// and before any body statement (function_codegen.c).
-LLVMTypeRef codegen_get_defer_frame_type(CodeGenerator* codegen);
-void codegen_setup_defer_frame(CodeGenerator* codegen, FunctionInfo* func_info,
-                                    ASTNode* body);
-
 int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 int codegen_generate_switch_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 // Type assertions branch, Task 3: `switch [v :=] x.(type) { case … }`.
@@ -716,8 +705,8 @@ ValueInfo* codegen_generate_struct_lit(CodeGenerator* codegen, TypeChecker* chec
 ValueInfo* codegen_generate_array_lit(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 ValueInfo* codegen_generate_slice_lit(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 ValueInfo* codegen_generate_match(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
-// Closures Branch B, Task 1: emit a func literal (function_codegen.c, beside
-// codegen_get_func_thunk) as its own `__goo_lit_<n>` LLVM function and
+// Closures Branch B, Task 1: emit a func literal (function_codegen.c)
+// as its own `__goo_lit_<n>` LLVM function and
 // return the universal fat-pointer VALUE `{__goo_lit_n, NULL}`. See its
 // definition for the full ambient-state save/restore discipline this
 // mid-expression emission requires.
@@ -759,12 +748,6 @@ ValueInfo* codegen_generate_addr_of(CodeGenerator* codegen, TypeChecker* checker
 ValueInfo* codegen_generate_port_io(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 ValueInfo* codegen_generate_mmio_access(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 
-// Whether a loop variable with a heap slot needs a new one in each iteration.
-bool codegen_loop_var_needs_new_slot(const CodeGenerator* codegen, const char* name);
-// Whether an address in the object behind the pointer or slice `name` may be in use
-// after the variable. codegen_arc_note_local refuses such a variable.
-bool codegen_object_address_lives_on(const CodeGenerator* codegen, const char* name);
-
 #if LLVM_AVAILABLE
 // Type mapping functions
 LLVMTypeRef codegen_type_to_llvm(CodeGenerator* codegen, const Type* type);
@@ -796,23 +779,6 @@ LLVMTypeRef codegen_get_channel_type(CodeGenerator* codegen, const Type* type);
 // Helper functions
 LLVMValueRef codegen_create_alloca(CodeGenerator* codegen, LLVMTypeRef type, const char* name);
 LLVMValueRef codegen_create_entry_alloca(CodeGenerator* codegen, LLVMTypeRef type, const char* name);
-LLVMValueRef codegen_alloc_local(CodeGenerator* codegen, LLVMTypeRef type, const char* name);
-// Get-or-create the value-thunk for named function `name` (Goo type
-// `fn_type`, LLVM global `named_fn`): `<name>.__thunk(env, params...) =
-// named_fn(params...)`. See its definition (function_codegen.c) for the
-// env-FIRST ABI contract and the #30/interface_codegen.c precedents mirrored.
-LLVMValueRef codegen_get_func_thunk(CodeGenerator* codegen, TypeChecker* checker,
-                                    Type* fn_type, LLVMValueRef named_fn,
-                                    const char* name);
-// P3.6 (method values): get-or-create the BOUND thunk for method `mangled_name`
-// (`<mangled_name>.__bound_thunk(env, args...) = <mangled_name>(<recv from
-// env>, args...)`) — `stripped_type` is the method value's own (receiver-
-// less) func type, `method_type` is the method's full signature (receiver
-// spliced as params[0]). See its definition (function_codegen.c) for the
-// env-cell contract the bind site (composite_codegen.c) must uphold.
-LLVMValueRef codegen_get_method_bound_thunk(CodeGenerator* codegen, Type* stripped_type,
-                                            Type* method_type, LLVMValueRef named_method_fn,
-                                            const char* mangled_name);
 
 // Runs the calls in `expr` and holds their results until codegen_drop_held. Only a
 // statement with more than one expression needs this: Go runs the calls of all of them

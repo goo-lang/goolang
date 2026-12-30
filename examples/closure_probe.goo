@@ -61,7 +61,7 @@ func main() {
 	// (examples/loopcapture_reject.goo): the `i := i` body-local COPY is an
 	// ordinary local — capturable — and its captured slot is minted per
 	// EXECUTION of the declaration (decl-site goo_alloc, NOT entry-hoisted:
-	// see codegen_alloc_local_promoted, function_codegen.c), so each
+	// see codegen_alloc_local_promoted, local_slots.c), so each
 	// iteration's closure captures that iteration's own copy. Sum is
 	// 0+1+2 = 3, matching modern Go's per-iteration loopvar answer — an
 	// entry-hoisted shared slot would print 6 (three closures all reading

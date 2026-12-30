@@ -78,7 +78,10 @@ goo_cc_library(
 goo_cc_library(
     name = "param_escape",
     srcs = ["param_escape.c"],
-    visibility = ["//tests/unit/types:__pkg__"],
+    visibility = [
+        "//tests/unit/codegen:__pkg__",
+        "//tests/unit/types:__pkg__",
+    ],
     deps = [
         ":escape_core",
         "//include:escape_core_h",
@@ -106,7 +109,10 @@ goo_cc_library(
 goo_cc_library(
     name = "local_escape",
     srcs = ["local_escape.c"],
-    visibility = ["//tests/unit/types:__pkg__"],
+    visibility = [
+        "//tests/unit/codegen:__pkg__",
+        "//tests/unit/types:__pkg__",
+    ],
     deps = [
         ":escape_core",
         ":param_escape",

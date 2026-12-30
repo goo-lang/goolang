@@ -6,6 +6,7 @@
 #include "src/codegen/binary_ops.h"
 #include "src/codegen/coerce.h"
 #include "src/codegen/equality.h"
+#include "src/codegen/function_values.h"
 #include "src/codegen/interfaces.h"
 #include "src/codegen/map_key.h"
 #include "src/codegen/map_slots.h"

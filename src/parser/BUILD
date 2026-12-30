@@ -88,6 +88,7 @@ cc_library(
     name = "parser",
     visibility = [
         "//src/codegen:__pkg__",
+        "//tests/unit/codegen:__pkg__",
         "//tests/unit/types:__pkg__",
     ],
     deps = [

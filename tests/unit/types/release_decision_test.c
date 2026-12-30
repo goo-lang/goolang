@@ -701,7 +701,7 @@ static TestRow rows[] = {
     //   ... and again at runtime.c:215, which is the __atomic_fetch_sub -- a
     //   WRITE through the garbage pointer, to an arbitrary address.
     //
-    // WHY. codegen_alloc_local_promoted (src/codegen/function_codegen.c) sends an
+    // WHY. codegen_alloc_local_promoted (src/codegen/local_slots.c) sends an
     // ordinary local to codegen_create_entry_alloca, so the SLOT is hoisted to the
     // entry block. The initialising store stays at the declaration site. A local
     // declared inside a branch therefore has a slot on every path and a VALUE only
