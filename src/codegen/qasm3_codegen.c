@@ -778,6 +778,264 @@ static void qasm3_walk_body(Qasm3Ctx* ctx, ASTNode* body) {
     }
 }
 
+static void qasm3_walk_var_decl(Qasm3Ctx* ctx, ASTNode* stmt) {
+    VarDeclNode* vd = (VarDeclNode*)stmt;
+    const char* name = (vd->name_count > 0 && vd->names) ? vd->names[0] : NULL;
+    size_t before = ctx->var_count;
+    if (vd->values && vd->values->type == AST_CALL_EXPR) {
+        qasm3_handle_call(ctx, (CallExprNode*)vd->values, name);
+    } else {
+        int64_t ival = 0;
+        if (name && qasm3_eval_int(ctx, vd->values, &ival)) {
+            qasm3_set_var(ctx, name, QASM3_VAR_INT, ival);
+        }
+    }
+    // Every name of the declaration shadows an outer const, tracked or not.
+    qasm3_shadow_names(ctx, vd->names, vd->name_count, before);
+}
+
+// A local const shadows a package const of the same name, as a var does.
+static void qasm3_walk_const_decl(Qasm3Ctx* ctx, ASTNode* stmt) {
+    ConstDeclNode* cd = (ConstDeclNode*)stmt;
+    GOO_ASSERT(cd->name_count == 0U || cd->names != NULL);
+    size_t before = ctx->var_count;
+    int64_t ival = 0;
+    if (cd->name_count > 0U && cd->names != NULL && cd->names[0] != NULL &&
+        qasm3_eval_int(ctx, cd->values, &ival)) {
+        qasm3_set_var(ctx, cd->names[0], QASM3_VAR_INT, ival);
+    }
+    qasm3_shadow_names(ctx, cd->names, cd->name_count, before);
+}
+
+// A plain assignment to a name or to an element with a constant index.
+// Returns false when `bin` is not one.
+static bool qasm3_check_assignment(Qasm3Ctx* ctx, BinaryExprNode* bin) {
+    char lhs_ref[64];
+    if (bin->operator != TOKEN_ASSIGN ||
+        !qasm3_resolve_ref(ctx, bin->left, lhs_ref, sizeof(lhs_ref))) {
+        return false;
+    }
+    if (bin->right && bin->right->type == AST_CALL_EXPR) {
+        qasm3_handle_call(ctx, (CallExprNode*)bin->right, lhs_ref);
+        return true;
+    }
+    int64_t ival = 0;
+    Qasm3Var* v = qasm3_find_var(ctx, lhs_ref);
+    if (qasm3_eval_int(ctx, bin->right, &ival)) {
+        if (v) {
+            v->index_or_val = ival;
+        }
+    } else if (v && v->kind == QASM3_VAR_INT) {
+        // The new value is unknown. Keeping the old one would fold later conditions wrongly.
+        v->kind = QASM3_VAR_OPAQUE;
+    } else {
+        // A qubit or result variable keeps its record.
+    }
+    return true;
+}
+
+static void qasm3_walk_expr_stmt(Qasm3Ctx* ctx, ASTNode* stmt) {
+    ExprStmtNode* es = (ExprStmtNode*)stmt;
+    if (!es->expr) {
+        return;
+    }
+    if (es->expr->type == AST_CALL_EXPR) {
+        qasm3_handle_call(ctx, (CallExprNode*)es->expr, NULL);
+        return;
+    }
+    if (es->expr->type == AST_BINARY_EXPR &&
+        qasm3_check_assignment(ctx, (BinaryExprNode*)es->expr)) {
+        return;
+    }
+    if (es->expr->type == AST_POSTFIX_EXPR) {
+        qasm3_refuse(ctx, es->expr->pos, "--emit-qasm3 cannot emit an increment or decrement statement");
+    } else {
+        qasm3_refuse(ctx, es->expr->pos,
+                     "--emit-qasm3 cannot emit this expression statement (only qir calls, helper calls and plain assignments)");
+    }
+}
+
+// Dynamic circuit branch: `if qir.ReadResult(r)`. Returns true when the
+// condition is that call, and false when the next form must try.
+static bool qasm3_check_if_read_result(Qasm3Ctx* ctx, IfStmtNode* ifs) {
+    if (!ifs->condition || ifs->condition->type != AST_CALL_EXPR) {
+        return false;
+    }
+    CallExprNode* c = (CallExprNode*)ifs->condition;
+    if (!c->function || c->function->type != AST_SELECTOR_EXPR) {
+        return false;
+    }
+    const SelectorExprNode* sel = (const SelectorExprNode*)c->function;
+    if (!is_package_member(sel, "qir") || strcmp(sel->selector, "ReadResult") != 0) {
+        return false;
+    }
+    int64_t bit = 0;
+    if (!qasm3_operand(ctx, c->args, c->base.pos, QASM3_VAR_RESULT, &bit)) {
+        return true;
+    }
+    size_t saved_len = ctx->len;
+    qasm3_emit(ctx, "if (c[%lld] == true) {\n", (long long)bit);
+    size_t header_len = ctx->len;
+    ctx->indent++;
+    qasm3_walk_stmt(ctx, ifs->then_stmt);
+    ctx->indent--;
+    if (ctx->len == header_len) {
+        ctx->len = saved_len;
+        if (ctx->buf) {
+            ctx->buf[ctx->len] = '\0';
+        }
+    } else {
+        qasm3_emit(ctx, "}\n");
+    }
+    if (ifs->else_stmt) {
+        size_t saved_else = ctx->len;
+        qasm3_emit(ctx, "if (c[%lld] == false) {\n", (long long)bit);
+        size_t else_hdr = ctx->len;
+        ctx->indent++;
+        qasm3_walk_stmt(ctx, ifs->else_stmt);
+        ctx->indent--;
+        if (ctx->len == else_hdr) {
+            ctx->len = saved_else;
+            if (ctx->buf) {
+                ctx->buf[ctx->len] = '\0';
+            }
+        } else {
+            qasm3_emit(ctx, "}\n");
+        }
+    }
+    return true;
+}
+
+// Dynamic syndrome comparison: `if syn == SYNDROME_Q0`
+// Emits flat, non-nested `if (syn == mask) { ... }` over `bit[2] syn;`
+// so IBM Heron r2 hardware controllers execute without Error 1524
+// ("Circuits with nested control-flow operations are not supported").
+// Returns true when the condition compares a syndrome with a constant.
+static bool qasm3_check_if_syndrome(Qasm3Ctx* ctx, IfStmtNode* ifs) {
+    if (!ifs->condition || ifs->condition->type != AST_BINARY_EXPR) {
+        return false;
+    }
+    BinaryExprNode* b = (BinaryExprNode*)ifs->condition;
+    if (b->operator != TOKEN_EQ || !b->left || b->left->type != AST_IDENTIFIER) {
+        return false;
+    }
+    Qasm3Var* sv = qasm3_find_var(ctx, ((IdentifierNode*)b->left)->name);
+    int64_t mask = 0;
+    if (!sv || !sv->is_syndrome || !qasm3_eval_int(ctx, b->right, &mask)) {
+        return false;
+    }
+    qasm3_emit(ctx, "if (syn == %lld) {\n", (long long)mask);
+    ctx->indent++;
+    qasm3_walk_stmt(ctx, ifs->then_stmt);
+    ctx->indent--;
+    qasm3_emit(ctx, "}\n");
+    if (ifs->else_stmt) {
+        qasm3_walk_stmt(ctx, ifs->else_stmt);
+    }
+    return true;
+}
+
+// `if qir.MeasureReset(x)` measures and resets x whatever its branches do.
+// Skipping the whole statement once left x in its old state for the next
+// gate. Emit the measurement, then skip a branch that holds no gate.
+// Returns true when the condition is that call.
+static bool qasm3_check_if_measure_reset(Qasm3Ctx* ctx, IfStmtNode* ifs) {
+    if (!ifs->condition || ifs->condition->type != AST_CALL_EXPR) {
+        return false;
+    }
+    CallExprNode* mc = (CallExprNode*)ifs->condition;
+    if (!mc->function || mc->function->type != AST_SELECTOR_EXPR ||
+        !is_package_member((SelectorExprNode*)mc->function, "qir") ||
+        strcmp(((SelectorExprNode*)mc->function)->selector, "MeasureReset") != 0) {
+        return false;
+    }
+    if (qasm3_scan_classical(ctx, ifs->then_stmt) &&
+        qasm3_scan_classical(ctx, ifs->else_stmt)) {
+        qasm3_handle_call(ctx, mc, NULL);
+    } else {
+        qasm3_refuse(ctx, mc->base.pos,
+                     "--emit-qasm3 cannot emit an if statement whose condition is qir.MeasureReset and whose branches hold a gate");
+    }
+    return true;
+}
+
+static void qasm3_walk_if(Qasm3Ctx* ctx, ASTNode* stmt) {
+    IfStmtNode* ifs = (IfStmtNode*)stmt;
+    int64_t static_cond = 0;
+    if (qasm3_eval_int(ctx, ifs->condition, &static_cond)) {
+        if (static_cond) {
+            qasm3_walk_stmt(ctx, ifs->then_stmt);
+        } else if (ifs->else_stmt) {
+            qasm3_walk_stmt(ctx, ifs->else_stmt);
+        }
+        return;
+    }
+    if (qasm3_check_if_read_result(ctx, ifs)) {
+        return;
+    }
+    if (qasm3_check_if_syndrome(ctx, ifs)) {
+        return;
+    }
+    if (qasm3_check_if_measure_reset(ctx, ifs)) {
+        return;
+    }
+    // A branch that holds no gate cannot change the circuit, so it may stay
+    // unwalked.
+    if (qasm3_scan_classical(ctx, stmt)) {
+        return;
+    }
+    qasm3_refuse(ctx, ifs->condition ? ifs->condition->pos : stmt->pos,
+                 "--emit-qasm3 cannot emit an if statement whose condition is not a compile-time constant, a qir.ReadResult call or a syndrome comparison, and whose branches hold a gate or an unknown form");
+}
+
+static void qasm3_walk_for(Qasm3Ctx* ctx, ASTNode* stmt) {
+    ForStmtNode* f = (ForStmtNode*)stmt;
+    if (f->range_expr) {
+        qasm3_refuse(ctx, stmt->pos, "--emit-qasm3 cannot emit a for range loop");
+        return;
+    }
+    qasm3_walk_stmt(ctx, f->init);
+    int guard = 0;
+    int finished = 0;
+    while (guard < 64) {
+        int64_t cval = 0;
+        if (!qasm3_eval_int(ctx, f->condition, &cval)) {
+            // A loop that holds no gate cannot change the circuit.
+            if (qasm3_scan_classical(ctx, stmt)) {
+                return;
+            }
+            qasm3_refuse(ctx, f->condition ? f->condition->pos : stmt->pos,
+                         "--emit-qasm3 cannot emit a for loop whose condition is not a compile-time constant");
+            return;
+        }
+        if (!cval) {
+            finished = 1;
+            break;
+        }
+        // Check if loop body calls `fmt.Println(..., runTrial(f))`
+        qasm3_walk_stmt(ctx, f->body);
+        qasm3_walk_stmt(ctx, f->post);
+        guard++;
+        // For pure shot-repetition loops (`shot < 16`), unroll 1 representative
+        // shot in QASM3 since QPU execution repeats shots via `shots=N`.
+        if (f->condition && f->condition->type == AST_BINARY_EXPR) {
+            BinaryExprNode* cb = (BinaryExprNode*)f->condition;
+            if (cb->left && cb->left->type == AST_IDENTIFIER &&
+                strcmp(((IdentifierNode*)cb->left)->name, "shot") == 0) {
+                finished = 1;
+                break;
+            }
+        }
+        if (ctx->failed) {
+            return;
+        }
+    }
+    if (!finished) {
+        qasm3_refuse(ctx, stmt->pos,
+                     "--emit-qasm3 cannot emit a for loop that runs more than 64 iterations");
+    }
+}
+
 static void qasm3_walk_stmt(Qasm3Ctx* ctx, ASTNode* stmt) {
     if (!stmt) return;
 
@@ -792,215 +1050,21 @@ static void qasm3_walk_stmt(Qasm3Ctx* ctx, ASTNode* stmt) {
         case AST_ARENA_BLOCK:
             qasm3_walk_stmt(ctx, ((ArenaBlockNode*)stmt)->body);
             return;
-        case AST_VAR_DECL: {
-            VarDeclNode* vd = (VarDeclNode*)stmt;
-            const char* name = (vd->name_count > 0 && vd->names) ? vd->names[0] : NULL;
-            size_t before = ctx->var_count;
-            if (vd->values && vd->values->type == AST_CALL_EXPR) {
-                qasm3_handle_call(ctx, (CallExprNode*)vd->values, name);
-            } else {
-                int64_t ival = 0;
-                if (name && qasm3_eval_int(ctx, vd->values, &ival)) {
-                    qasm3_set_var(ctx, name, QASM3_VAR_INT, ival);
-                }
-            }
-            // Every name of the declaration shadows an outer const, tracked or not.
-            qasm3_shadow_names(ctx, vd->names, vd->name_count, before);
+        case AST_VAR_DECL:
+            qasm3_walk_var_decl(ctx, stmt);
             return;
-        }
-        case AST_CONST_DECL: {
-            // A local const shadows a package const of the same name, as a var does.
-            ConstDeclNode* cd = (ConstDeclNode*)stmt;
-            GOO_ASSERT(cd->name_count == 0U || cd->names != NULL);
-            size_t before = ctx->var_count;
-            int64_t ival = 0;
-            if (cd->name_count > 0U && cd->names != NULL && cd->names[0] != NULL &&
-                qasm3_eval_int(ctx, cd->values, &ival)) {
-                qasm3_set_var(ctx, cd->names[0], QASM3_VAR_INT, ival);
-            }
-            qasm3_shadow_names(ctx, cd->names, cd->name_count, before);
+        case AST_CONST_DECL:
+            qasm3_walk_const_decl(ctx, stmt);
             return;
-        }
-        case AST_EXPR_STMT: {
-            ExprStmtNode* es = (ExprStmtNode*)stmt;
-            if (!es->expr) return;
-            if (es->expr->type == AST_CALL_EXPR) {
-                qasm3_handle_call(ctx, (CallExprNode*)es->expr, NULL);
-                return;
-            }
-            if (es->expr->type == AST_BINARY_EXPR) {
-                BinaryExprNode* bin = (BinaryExprNode*)es->expr;
-                char lhs_ref[64];
-                if (bin->operator == TOKEN_ASSIGN &&
-                    qasm3_resolve_ref(ctx, bin->left, lhs_ref, sizeof(lhs_ref))) {
-                    if (bin->right && bin->right->type == AST_CALL_EXPR) {
-                        qasm3_handle_call(ctx, (CallExprNode*)bin->right, lhs_ref);
-                        return;
-                    }
-                    int64_t ival = 0;
-                    Qasm3Var* v = qasm3_find_var(ctx, lhs_ref);
-                    if (qasm3_eval_int(ctx, bin->right, &ival)) {
-                        if (v) v->index_or_val = ival;
-                    } else if (v && v->kind == QASM3_VAR_INT) {
-                        // The new value is unknown. Keeping the old one would fold later conditions wrongly.
-                        v->kind = QASM3_VAR_OPAQUE;
-                    } else {
-                        // A qubit or result variable keeps its record.
-                    }
-                    return;
-                }
-            }
-            if (es->expr->type == AST_POSTFIX_EXPR) {
-                qasm3_refuse(ctx, es->expr->pos, "--emit-qasm3 cannot emit an increment or decrement statement");
-            } else {
-                qasm3_refuse(ctx, es->expr->pos,
-                             "--emit-qasm3 cannot emit this expression statement (only qir calls, helper calls and plain assignments)");
-            }
+        case AST_EXPR_STMT:
+            qasm3_walk_expr_stmt(ctx, stmt);
             return;
-        }
-        case AST_IF_STMT: {
-            IfStmtNode* ifs = (IfStmtNode*)stmt;
-            int64_t static_cond = 0;
-            if (qasm3_eval_int(ctx, ifs->condition, &static_cond)) {
-                if (static_cond) {
-                    qasm3_walk_stmt(ctx, ifs->then_stmt);
-                } else if (ifs->else_stmt) {
-                    qasm3_walk_stmt(ctx, ifs->else_stmt);
-                }
-                return;
-            }
-            // Dynamic circuit branch: `if qir.ReadResult(r)`
-            if (ifs->condition && ifs->condition->type == AST_CALL_EXPR) {
-                CallExprNode* c = (CallExprNode*)ifs->condition;
-                if (c->function && c->function->type == AST_SELECTOR_EXPR) {
-                    const SelectorExprNode* sel = (const SelectorExprNode*)c->function;
-                    if (is_package_member(sel, "qir") && strcmp(sel->selector, "ReadResult") == 0) {
-                        int64_t bit = 0;
-                        if (!qasm3_operand(ctx, c->args, c->base.pos, QASM3_VAR_RESULT, &bit)) return;
-                        size_t saved_len = ctx->len;
-                        qasm3_emit(ctx, "if (c[%lld] == true) {\n", (long long)bit);
-                        size_t header_len = ctx->len;
-                        ctx->indent++;
-                        qasm3_walk_stmt(ctx, ifs->then_stmt);
-                        ctx->indent--;
-                        if (ctx->len == header_len) {
-                            ctx->len = saved_len;
-                            if (ctx->buf) ctx->buf[ctx->len] = '\0';
-                        } else {
-                            qasm3_emit(ctx, "}\n");
-                        }
-                        if (ifs->else_stmt) {
-                            size_t saved_else = ctx->len;
-                            qasm3_emit(ctx, "if (c[%lld] == false) {\n", (long long)bit);
-                            size_t else_hdr = ctx->len;
-                            ctx->indent++;
-                            qasm3_walk_stmt(ctx, ifs->else_stmt);
-                            ctx->indent--;
-                            if (ctx->len == else_hdr) {
-                                ctx->len = saved_else;
-                                if (ctx->buf) ctx->buf[ctx->len] = '\0';
-                            } else {
-                                qasm3_emit(ctx, "}\n");
-                            }
-                        }
-                        return;
-                    }
-                }
-            }
-            // Dynamic syndrome comparison: `if syn == SYNDROME_Q0`
-            // Emits flat, non-nested `if (syn == mask) { ... }` over `bit[2] syn;`
-            // so IBM Heron r2 hardware controllers execute without Error 1524
-            // ("Circuits with nested control-flow operations are not supported").
-            if (ifs->condition && ifs->condition->type == AST_BINARY_EXPR) {
-                BinaryExprNode* b = (BinaryExprNode*)ifs->condition;
-                if (b->operator == TOKEN_EQ && b->left && b->left->type == AST_IDENTIFIER) {
-                    Qasm3Var* sv = qasm3_find_var(ctx, ((IdentifierNode*)b->left)->name);
-                    int64_t mask = 0;
-                    if (sv && sv->is_syndrome && qasm3_eval_int(ctx, b->right, &mask)) {
-                        qasm3_emit(ctx, "if (syn == %lld) {\n", (long long)mask);
-                        ctx->indent++;
-                        qasm3_walk_stmt(ctx, ifs->then_stmt);
-                        ctx->indent--;
-                        qasm3_emit(ctx, "}\n");
-                        if (ifs->else_stmt) {
-                            qasm3_walk_stmt(ctx, ifs->else_stmt);
-                        }
-                        return;
-                    }
-                }
-            }
-            // `if qir.MeasureReset(x)` measures and resets x whatever its branches do.
-            // Skipping the whole statement once left x in its old state for the next
-            // gate. Emit the measurement, then skip a branch that holds no gate.
-            if (ifs->condition && ifs->condition->type == AST_CALL_EXPR) {
-                CallExprNode* mc = (CallExprNode*)ifs->condition;
-                if (mc->function && mc->function->type == AST_SELECTOR_EXPR &&
-                    is_package_member((SelectorExprNode*)mc->function, "qir") &&
-                    strcmp(((SelectorExprNode*)mc->function)->selector, "MeasureReset") == 0) {
-                    if (qasm3_scan_classical(ctx, ifs->then_stmt) &&
-                        qasm3_scan_classical(ctx, ifs->else_stmt)) {
-                        qasm3_handle_call(ctx, mc, NULL);
-                    } else {
-                        qasm3_refuse(ctx, mc->base.pos,
-                                     "--emit-qasm3 cannot emit an if statement whose condition is qir.MeasureReset and whose branches hold a gate");
-                    }
-                    return;
-                }
-            }
-            // A branch that holds no gate cannot change the circuit, so it may stay
-            // unwalked.
-            if (qasm3_scan_classical(ctx, stmt)) {
-                return;
-            }
-            qasm3_refuse(ctx, ifs->condition ? ifs->condition->pos : stmt->pos,
-                         "--emit-qasm3 cannot emit an if statement whose condition is not a compile-time constant, a qir.ReadResult call or a syndrome comparison, and whose branches hold a gate or an unknown form");
+        case AST_IF_STMT:
+            qasm3_walk_if(ctx, stmt);
             return;
-        }
-        case AST_FOR_STMT: {
-            ForStmtNode* f = (ForStmtNode*)stmt;
-            if (f->range_expr) {
-                qasm3_refuse(ctx, stmt->pos, "--emit-qasm3 cannot emit a for range loop");
-                return;
-            }
-            qasm3_walk_stmt(ctx, f->init);
-            int guard = 0;
-            int finished = 0;
-            while (guard < 64) {
-                int64_t cval = 0;
-                if (!qasm3_eval_int(ctx, f->condition, &cval)) {
-                    // A loop that holds no gate cannot change the circuit.
-                    if (qasm3_scan_classical(ctx, stmt)) {
-                        return;
-                    }
-                    qasm3_refuse(ctx, f->condition ? f->condition->pos : stmt->pos,
-                                 "--emit-qasm3 cannot emit a for loop whose condition is not a compile-time constant");
-                    return;
-                }
-                if (!cval) { finished = 1; break; }
-                // Check if loop body calls `fmt.Println(..., runTrial(f))`
-                qasm3_walk_stmt(ctx, f->body);
-                qasm3_walk_stmt(ctx, f->post);
-                guard++;
-                // For pure shot-repetition loops (`shot < 16`), unroll 1 representative
-                // shot in QASM3 since QPU execution repeats shots via `shots=N`.
-                if (f->condition && f->condition->type == AST_BINARY_EXPR) {
-                    BinaryExprNode* cb = (BinaryExprNode*)f->condition;
-                    if (cb->left && cb->left->type == AST_IDENTIFIER &&
-                        strcmp(((IdentifierNode*)cb->left)->name, "shot") == 0) {
-                        finished = 1;
-                        break;
-                    }
-                }
-                if (ctx->failed) {
-                    return;
-                }
-            }
-            if (!finished) {
-                qasm3_refuse(ctx, stmt->pos,
-                             "--emit-qasm3 cannot emit a for loop that runs more than 64 iterations");
-            }
+        case AST_FOR_STMT:
+            qasm3_walk_for(ctx, stmt);
             return;
-        }
         default:
             qasm3_refuse(ctx, stmt->pos, "--emit-qasm3 cannot emit %s", qasm3_stmt_name(stmt->type));
             return;

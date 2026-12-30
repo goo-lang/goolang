@@ -1,17 +1,17 @@
 diff --git a/src/codegen/backend_link.c b/src/codegen/backend_link.c
-index 9f3a33b6..207ceae0 100644
+index 0aef1740..2c63ba44 100644
 --- a/src/codegen/backend_link.c
 +++ b/src/codegen/backend_link.c
-@@ -250,7 +250,11 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
-         argv[argn++] = codegen->link_flags[i];
+@@ -291,7 +291,11 @@ static bool link_command_build(LinkCommand* command, CodeGenerator* codegen,
+         command->argv[command->argn++] = codegen->link_flags[i];
      }
-     argv[argn++] = "-o";
--    argv[argn++] = (char*)filename;
+     command->argv[command->argn++] = "-o";
+-    command->argv[command->argn++] = (char*)filename;
 +    // CONTROL (link-spaces-probe): cut the output path at its first space.
 +    static char cut_name[4096];
 +    snprintf(cut_name, sizeof cut_name, "%s", filename);
 +    { char* sp = strchr(cut_name, ' '); if (sp) *sp = 0; }
-+    argv[argn++] = cut_name;
-     argv[argn++] = object_filename;
-     argv[argn++] = (char*)goo_link_archive_path(codegen);
++    command->argv[command->argn++] = cut_name;
+     command->argv[command->argn++] = object_filename;
+     command->argv[command->argn++] = (char*)goo_link_archive_path(codegen);
  
