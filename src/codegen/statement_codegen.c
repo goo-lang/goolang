@@ -6,8 +6,10 @@
 #include "goo_assert.h"
 #include "src/codegen/alloc.h"
 #include "src/codegen/arc_locals.h"
+#include "src/codegen/call_arguments.h"
 #include "src/codegen/coerce.h"
 #include "src/codegen/defer_frame.h"
+#include "src/codegen/error_unions.h"
 #include "src/codegen/escape_prepass.h"
 #include "src/codegen/function_frame.h"
 #include "src/codegen/instance_names.h"
@@ -2533,12 +2535,6 @@ static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* c
     return codegen_generate_three_clause_loop(codegen, checker, stmt);
 #endif
 }
-
-#if LLVM_AVAILABLE
-// Forward declaration for error return generation
-LLVMValueRef codegen_generate_error_return(CodeGenerator* codegen, LLVMValueRef return_value, 
-                                         Type* return_type, Type* function_return_type);
-#endif
 
 static bool is_result_tuple(const Type* type) {
     return type && (type->kind == TYPE_STRUCT) && !type->name && !type->data.struct_type.name;

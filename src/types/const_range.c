@@ -286,7 +286,7 @@ static int check_literal_integral(TypeChecker* checker, const LiteralNode* lit,
 // stamp-and-compute reach.
 //
 // CHECK-ONLY, no stamping: unlike the adapters, this never writes
-// node_type. Conversion codegen (call_codegen.c's codegen_numeric_convert)
+// node_type. Conversion codegen (call_arguments.c's codegen_numeric_convert)
 // evaluates the operand at its own stamped type and casts — re-stamping
 // the literal to the conversion target here would silently change which
 // codegen path emits the constant, for zero benefit (the conversion's

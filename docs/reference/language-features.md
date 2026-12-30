@@ -98,7 +98,8 @@ The name of a package is not unique in a program. Its import path is.
 ## Order of evaluation
 
 The Go specification does not set the order of a variable read and a call in one expression.
-Goo follows the Go compiler (`src/codegen/held_calls.c`):
+Goo follows the Go compiler (`src/codegen/evaluation_order.c` has the rules, and
+`src/codegen/held_calls.c` applies them):
 
 - The calls run first, in the order of the source. Then the variables, fields and elements
   are read. `x + f()` adds the `x` that `f` leaves.
@@ -183,7 +184,7 @@ not look like a proof. The forms `// goo:noheap`, `//go:noheap` and `/*goo:nohea
 
 `extern "C" func toupper(c int32) int32` declares a C function. `extern` stays an
 ordinary identifier, and `gofmt` rejects such a file. The rules are in
-`src/types/extern_check.c`, and the code is in `src/codegen/extern_codegen.c`.
+`src/types/extern_check.c`, and the code is in `src/codegen/extern_decl.c` and `src/codegen/extern_codegen.c`.
 
 - The types that cross are the integers with a fixed width, `float32`, `float64`, `bool`,
   `*T`, and named types over these. `size_t` is a type of an extern declaration only:

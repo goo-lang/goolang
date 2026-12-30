@@ -2,6 +2,7 @@
 #include "embedding.h"
 #include "xalloc.h"
 #include "src/codegen/alloc.h"
+#include "src/codegen/constant_strings.h"
 #include "src/codegen/equality.h"
 #include "src/codegen/interfaces.h"
 #include "src/codegen/interfaces_internal.h"
@@ -937,7 +938,7 @@ static LLVMValueRef codegen_get_or_emit_type_desc(CodeGenerator* codegen, TypeCh
     // NOTE: LLVMBuildGlobalStringPtr needs an insertion point. The descriptor
     // is always emitted while boxing (inside a function), so builder has one.
     // If a builder-free path ever calls this, switch to a module-level constant
-    // string global (see codegen_const_string_value in composite_codegen.c).
+    // string global (see codegen_const_string_value in constant_strings.c).
 
     // Only the runtime calls the formatter, and the formatter allocates strings. A
     // freestanding object has neither.

@@ -4,7 +4,7 @@
 
 // ADR 0001: emit an INLINE `ptr == null` compare + conditional branch to a
 // cold fail block calling the noreturn goo_nil_deref_fail(file, line) —
-// the shape of codegen_emit_bounds_check (composite_codegen.c), applied to
+// the shape of codegen_emit_bounds_check (element_access.c), applied to
 // nil. Sites: unary *p read/write, struct-field access through a pointer (read + lvalue paths —
 // which also covers a nil RECEIVER whose method touches fields, since that
 // panic happens at the field selector inside the method body, Go-parity),

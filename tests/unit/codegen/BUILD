@@ -1,4 +1,5 @@
 load("//tools:defs.bzl", "goo_cc_test")
+load("@rules_cc//cc:defs.bzl", "cc_library")
 
 # Makefile arena-routing-test. The Make rule links $(SRC_OBJS), the whole
 # compiler. Here the test links the module of the predicate under test
@@ -30,9 +31,12 @@ goo_cc_test(
     srcs = ["package_symbol_test.c"],
     deps = [
         "//include:codegen_h",
-        "//src/codegen",
+        "//include:types_h",
+        "//src/codegen:generator",
         "//src/codegen:symbols",
+        "//src/types:frontend",
         "//tests/unit:goo_check",
+        "//third_party/llvm:llvm_c",
     ],
 )
 
@@ -147,6 +151,123 @@ goo_cc_test(
         "//include:codegen_h",
         "//src/codegen:escape_prepass",
         "//src/codegen:generator",
+        "//tests/unit:goo_check",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# A program that the type checker accepts, for a test that asks about one part of it.
+cc_library(
+    name = "checked_program",
+    testonly = True,
+    hdrs = ["checked_program.h"],
+    includes = ["."],
+    deps = [
+        "//include:ast_h",
+        "//include:parser_h",
+        "//include:types_h",
+        "//src/parser",
+        "//src/types:frontend",
+    ],
+)
+
+# Which calls are a conversion, the value of T(x), and the value that a parameter gets.
+goo_cc_test(
+    name = "call_arguments_test",
+    size = "small",
+    srcs = ["call_arguments_test.c"],
+    deps = [
+        ":checked_program",
+        "//include:ast_h",
+        "//include:codegen_h",
+        "//include:types_h",
+        "//src/codegen:call_arguments",
+        "//src/codegen:generator",
+        "//src/codegen:values",
+        "//src/types:frontend",
+        "//tests/unit:goo_check",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# What Go evaluates before it reads the variables (#686).
+goo_cc_test(
+    name = "evaluation_order_test",
+    size = "small",
+    srcs = ["evaluation_order_test.c"],
+    deps = [
+        ":checked_program",
+        "//include:ast_h",
+        "//include:codegen_h",
+        "//include:types_h",
+        "//src/codegen:evaluation_order",
+        "//src/codegen:generator",
+        "//tests/unit:goo_check",
+    ],
+)
+
+# The types that C gets, and the symbol of a C function.
+goo_cc_test(
+    name = "extern_decl_test",
+    size = "small",
+    srcs = ["extern_decl_test.c"],
+    deps = [
+        ":checked_program",
+        "//include:ast_h",
+        "//include:codegen_h",
+        "//include:freestanding_h",
+        "//include:types_h",
+        "//src/codegen:extern_decl",
+        "//src/codegen:generator",
+        "//src/types:frontend",
+        "//tests/unit:goo_check",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# The header before the bytes of a string.
+goo_cc_test(
+    name = "constant_strings_test",
+    size = "small",
+    srcs = ["constant_strings_test.c"],
+    deps = [
+        "//include:codegen_h",
+        "//include:runtime_h",
+        "//src/codegen:constant_strings",
+        "//src/codegen:generator",
+        "//tests/unit:goo_check",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# The flag, the value and the error of a !T.
+goo_cc_test(
+    name = "error_unions_test",
+    size = "small",
+    srcs = ["error_unions_test.c"],
+    deps = [
+        "//include:codegen_h",
+        "//include:types_h",
+        "//src/codegen:error_unions",
+        "//src/codegen:generator",
+        "//src/types:frontend",
+        "//tests/unit:goo_check",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# No bad index passes the check.
+goo_cc_test(
+    name = "element_access_test",
+    size = "small",
+    srcs = ["element_access_test.c"],
+    deps = [
+        "//include:ast_h",
+        "//include:codegen_h",
+        "//include:types_h",
+        "//src/codegen:element_access",
+        "//src/codegen:generator",
+        "//src/types:frontend",
         "//tests/unit:goo_check",
         "//third_party/llvm:llvm_c",
     ],
