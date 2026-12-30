@@ -1,0 +1,25 @@
+// A read of freed memory in the code that the compiler emits. ARC does not manage
+// the memory of malloc, so this program has the defect with a correct compiler.
+// The result does not depend on the value that the read gives.
+package main
+
+import "fmt"
+
+type cell struct {
+	next  *cell
+	key   int
+	value int
+}
+
+extern "C" func malloc(size uint64) *cell
+extern "C" func free(p *cell)
+
+func main() {
+	p := malloc(24)
+	p.value = 7
+	free(p)
+	if p.value == 99 {
+		fmt.Println("99")
+	}
+	fmt.Println("clean")
+}

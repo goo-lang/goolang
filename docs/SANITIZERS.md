@@ -45,8 +45,13 @@ too, and is not evidence.
 | `--config=asan`  | `goo_utf8_decode`, a read past a heap block | yes | yes |
 | `--config=ubsan` | `src/runtime/runtime.c`, a misaligned access | yes | yes |
 
-With `BAZEL_EXTRA=--//tools/san:runtime=none` the same two rows say NO TEETH and
-the script exits 1, so they depend on the instrumented runtime.
+Since 2026-12-30 a third row checks the code that the compiler emits
+(`//testing/teeth:emitted_code_defect`): a Goo program that reads a freed cell. It
+is red under `--config=asan` and green under the default config. Until then it was
+green under both.
+
+With `BAZEL_EXTRA=--//tools/san:runtime=none` the three rows say NO TEETH and the
+script exits 1, so they depend on that flag.
 
 Whole-suite results on the same day, with `src/runtime` instrumented under asan
 and ubsan:
@@ -140,9 +145,19 @@ objects in the archive keep their sanitizer code.
 
 What a green run does not show:
 
-- Only C code is instrumented. The code that the compiler emits for a Goo
-  program is not, so a wrong access in emitted code gives no report, unless it
-  goes through the runtime or through `memcpy` and `free`, which ASan replaces.
+- The code that the compiler emits is instrumented only under asan, and only in
+  the programs that `goo_fixture_build` makes (all golden programs). There
+  `tools/build_fixture.sh` adds `sanitize_address` to each function of the IR text
+  and makes the binary again with the pinned clang. In a program that a script or
+  the `goo_probe` macros compile, asan sees a wrong access in emitted code only if
+  it goes through the runtime or through `memcpy` and `free`, which ASan replaces.
+  Under ubsan and tsan, emitted code has no checks.
+- The `golden_o2` programs get the checks after the optimizer of the compiler. An
+  access that the optimizer removes gives no report. The machine code comes from
+  clang, so under asan these programs do not test the code generator of
+  `goo -O2`. The other configs do.
+- A report in emitted code names the function and not the line, because the IR
+  has no debug information.
 - The runtime is built with `-fsanitize-address-use-after-return=never`. ASan's
   fake stack belongs to an OS thread, and a goroutine moves between threads.
   With the fake stack, `far_world_probe.goo` failed in 19 of 240 runs on a false
