@@ -15,6 +15,8 @@
 // implementation; the file example_pq_test.go has the complete source.
 package heap
 
+import "sort"
+
 // The Interface type describes the requirements
 // for a type using the routines in this package.
 // Any type that implements it may be used as a
@@ -27,9 +29,7 @@ package heap
 // implementation to call. To add and remove things from the heap,
 // use [heap.Push] and [heap.Pop].
 type Interface interface {
-	Len() int
-	Less(i, j int) bool
-	Swap(i, j int)
+	sort.Interface
 	Push(x any) // add x as element Len()
 	Pop() any   // remove and return element Len() - 1.
 }

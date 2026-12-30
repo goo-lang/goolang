@@ -2,14 +2,9 @@
 
 Vendored from Go go1.27.5 (`src/container/heap`), with the Go license header kept in the file.
 
-One part is different. Goo does not parse the embedded `sort.Interface` in `type Interface interface`. The three methods `Len() int`, `Less(i, j int) bool` and `Swap(i, j int)` replace it, and the import of `sort` is gone. The `override` row in `goostd/VENDOR.tsv` names this change. A type that has these methods still works with `sort`.
+The file is unchanged (sha256 `5a04882f60417c2535138f37daeaeb254a77487d0abd0bc1958290d50b8043ec`).
 
-| File | sha256 |
-|---|---|
-| heap.go of Go (also `third_party/go1.27.4-src/container/heap/heap.go`) | 5a04882f60417c2535138f37daeaeb254a77487d0abd0bc1958290d50b8043ec |
-| heap.go of Goo | 85724ac58c94f0965eb89800d293993dbed52bea22dbc9f502485473718f0c1e |
-
-Check: `diff $GOROOT/src/container/heap/heap.go goostd/container/heap/heap.go` shows only this change.
+Check: `cmp $GOROOT/src/container/heap/heap.go goostd/container/heap/heap.go`.
 
 ## Go version
 
