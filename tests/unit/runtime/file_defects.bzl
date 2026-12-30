@@ -185,11 +185,11 @@ OS_FILE_DEFECTS = {
     ),
     "each_part_goes_to_the_first_offset": defect(
         "the bytes before the offset stay",
-        ("goo_file_pwrite(file, &bytes[*moved], left, offset + *moved)", "goo_file_pwrite(file, &bytes[*moved], left, offset)"),
+        ("goo_file_pwrite(file, &bytes[*moved], (size_t)left, offset + *moved)", "goo_file_pwrite(file, &bytes[*moved], (size_t)left, offset)"),
     ),
     "each_part_comes_from_the_first_offset": defect(
         "each byte has its place",
-        ("goo_file_pread(file, &bytes[*moved], left, offset + *moved)", "goo_file_pread(file, &bytes[*moved], left, offset)"),
+        ("goo_file_pread(file, &bytes[*moved], (size_t)left, offset + *moved)", "goo_file_pread(file, &bytes[*moved], (size_t)left, offset)"),
     ),
     "the_end_of_the_file_is_an_error": defect(
         "fewer bytes with no error are the end of the file",

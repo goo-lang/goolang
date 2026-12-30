@@ -149,9 +149,9 @@ static int64_t move_all(bool is_write, int64_t file, const goo_slice_t* data, in
     int64_t n = 1;
     *moved = 0;
     while ((*moved < size) && (n > 0)) {
-        const size_t left = (size_t)(size - *moved);
-        n = is_write ? goo_file_pwrite(file, &bytes[*moved], left, offset + *moved)
-                     : goo_file_pread(file, &bytes[*moved], left, offset + *moved);
+        const int64_t left = size - *moved;
+        n = is_write ? goo_file_pwrite(file, &bytes[*moved], (size_t)left, offset + *moved)
+                     : goo_file_pread(file, &bytes[*moved], (size_t)left, offset + *moved);
         *moved += (n > 0) ? n : 0;
     }
     return n;
@@ -222,11 +222,12 @@ goo_error_t* goo_os_file_close(int64_t handle, const char* name, int64_t name_le
 }
 
 goo_error_t* goo_os_rename(const char* from, int64_t from_len, const char* to, int64_t to_len) {
-    const struct file_name names[2] = { name_of(from, from_len), name_of(to, to_len) };
-    char* const old = goo_os_name_copy(names[0].text, from_len);
-    char* const new = goo_os_name_copy(names[1].text, to_len);
+    const struct file_name old_name = name_of(from, from_len);
+    const struct file_name new_name = name_of(to, to_len);
+    char* const old = goo_os_name_copy(old_name.text, from_len);
+    char* const new = goo_os_name_copy(new_name.text, to_len);
     const int64_t code = ((old != NULL) && (new != NULL)) ? goo_file_rename(old, new) : -EINVAL;
     goo_free(old);
     goo_free(new);
-    return (code < 0) ? goo_os_rename_error(names[0], names[1], (int)-code) : NULL;
+    return (code < 0) ? goo_os_rename_error(old_name, new_name, (int)-code) : NULL;
 }
