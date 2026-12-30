@@ -390,6 +390,12 @@ static bool check_variadic_argument(TypeChecker* checker, ASTNode* arg, size_t n
 Type* type_check_extern_call(TypeChecker* checker, ASTNode* expr, const Variable* function) {
     CallExprNode* call = (CallExprNode*)expr;
     Type* type = function->type;
+    if (checker->refuse_extern_calls) {
+        type_error(checker, expr->pos,
+                   "extern \"C\": --sim cannot control the C function '%s'. --sim-allow-extern accepts the call.",
+                   function->name);
+        return NULL;
+    }
     const size_t fixed = type->data.function.param_count;
     const bool variadic = type->data.function.is_variadic != 0;
     size_t count = 0;
