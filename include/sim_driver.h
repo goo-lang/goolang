@@ -22,6 +22,7 @@ typedef struct {
     const char* const* tests;  // the names of the tests, in the order in which they run
     size_t test_count;
     uint64_t stop_at;          // the value of --power-cut-at, or 0
+    bool allow_extern;         // the binary needed --sim-allow-extern: for the replay line
 } SimDriverOptions;
 
 // The exit code of the `deadlock` verdict (SIM_DEADLOCK in src/runtime/sim/sim.h).

@@ -131,6 +131,7 @@ typedef struct CompilerOptions {
     uint64_t sim_stop_at;       // --power-cut-at: an operation of the disk, or 0
     TestList tests;             // `goo test`: the names of the tests
     bool sim_expect_deadlock;   // --expect=deadlock: the only value there is
+    bool sim_allow_extern;      // --sim-allow-extern: accept calls of C functions
     bool delete_output_after_run;  // P5.3: `goo run` temp binary cleanup
 } CompilerOptions;
 
@@ -273,6 +274,8 @@ static void print_usage(FILE* out, const char* program_name) {
           "                           (kill and power-cut: goo test only)\n", out);
     fputs("  --power-cut-at <n>       With --fault=power-cut or kill: stop before disk operation n\n", out);
     fputs("  --expect deadlock        With --sim: a run succeeds when it ends in a deadlock\n", out);
+    fputs("  --sim-allow-extern       With --sim: accept calls of C functions, which one seed\n"
+          "                           does not control\n", out);
     fputs("  --emit-llvm              Emit LLVM IR instead of executable\n", out);
     fputs("  --emit-qir               Emit QIR 1.0 Adaptive Profile LLVM IR\n", out);
     fputs("  --emit-qasm3             Emit OpenQASM 3.0 circuit\n", out);
@@ -380,7 +383,8 @@ static bool check_sim_flags(const CompilerOptions* options, GooMode mode) {
                        : options->sim_workers_set ? "--sim-workers"
                        : options->sim_faults ? "--fault"
                        : (options->sim_stop_at != 0U) ? "--power-cut-at"
-                       : options->sim_expect_deadlock ? "--expect" : NULL;
+                       : options->sim_expect_deadlock ? "--expect"
+                       : options->sim_allow_extern ? "--sim-allow-extern" : NULL;
     if (!options->sim && (orphan != NULL)) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "%s needs --sim", orphan);
         return false;
@@ -471,6 +475,7 @@ static const struct option kLongOptions[] = {
     {"fault", required_argument, 0, 0},
     {"power-cut-at", required_argument, 0, 0},
     {"expect", required_argument, 0, 0},
+    {"sim-allow-extern", no_argument, 0, 0},
     {"emit-llvm", no_argument, 0, 0},
     {"emit-qir", no_argument, 0, 0},
     {"emit-qasm3", no_argument, 0, 0},
@@ -610,6 +615,8 @@ static bool take_sim_number_option(CompilerOptions* options, const char* name, c
 static bool take_sim_option(CompilerOptions* options, const char* name, const char* arg, bool* ok) {
     if (strcmp(name, "sim") == 0) {
         options->sim = true;
+    } else if (strcmp(name, "sim-allow-extern") == 0) {
+        options->sim_allow_extern = true;
     } else if (strcmp(name, "fault") == 0) {
         uint32_t set = 0;
         if (!sim_faults_parse(arg, &set)) {
@@ -1954,6 +1961,7 @@ static bool make_checker(Compilation* c) {
     if (!c->checker) {
         return false;
     }
+    c->checker->refuse_extern_calls = c->options->sim && !c->options->sim_allow_extern;
 
 #if LLVM_AVAILABLE
     // stdlib Phase 0 (Task 5): create the output module and compile the packages
@@ -2274,6 +2282,9 @@ static void print_sim_replay_line(const CompilerOptions* options, const char* ve
     if (options->sim_expect_deadlock) {
         fputs(" --expect=deadlock", stderr);
     }
+    if (options->sim_allow_extern) {
+        fputs(" --sim-allow-extern", stderr);
+    }
     if (options->sim_trace_dir != NULL) {
         fputs(" --trace-dir=", stderr);
         sim_shell_quote(stderr, options->sim_trace_dir);
@@ -2376,6 +2387,7 @@ static int run_sim_tests(const CompilerOptions* options) {
         .tests = (const char* const*)options->tests.names,
         .test_count = options->tests.count,
         .stop_at = options->sim_stop_at,
+        .allow_extern = options->sim_allow_extern,
     };
     return sim_driver_run_seeds(options->output_file, &driver);
 }

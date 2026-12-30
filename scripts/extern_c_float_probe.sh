@@ -66,7 +66,7 @@ mode_sim() {
 	unset GOO_SIM_PREEMPT_PPM GOO_SIM_WORKERS GOO_SIM_FAULTS GOO_SIM_STEP_LIMIT GOO_SIM_TIME_LIMIT_NS
 	mkdir "$W/tr" || die "cannot make the trace directory"
 	export GOO_SIM_TRACE_DIR="$W/tr" GOO_SIM_SEED
-	build "$W/program" --sim -O 2
+	build "$W/program" --sim --sim-allow-extern -O 2
 	for seed in 1 2 3; do
 		GOO_SIM_SEED=$seed
 		compare "--sim, seed $seed" "$W/program"
