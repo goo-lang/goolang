@@ -3615,7 +3615,7 @@ static ValueInfo* generate_initial_value(CodeGenerator* codegen, TypeChecker* ch
 // Fix round 6 (M-r5b): instance-time enforcement of the
 // array-length compatibility the checker DEFERRED for a
 // comptime-length array initializer (`var b [4]int = a` —
-// type_check_var_decl's comptime_len_deferred). Both types
+// is_comptime_length_deferred). Both types
 // here are instance-real; a genuine mismatch is a clean,
 // instance-named compile failure instead of an invalid-IR
 // store. Mirrors the assignment arm (expression_codegen.c)
