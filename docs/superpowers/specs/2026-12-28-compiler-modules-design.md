@@ -51,7 +51,7 @@ stay in `include/` until their module moves.
 ## 4. The cycles
 
 Before this work, 17 files of `src/codegen` were in one cycle. After the leaves there were 16, and
-after `:interfaces` 13. After `:nullable` there were 12, and after `:arc_locals` 11. But a cycle of files is a coarse fact. At
+after `:interfaces` 13. After `:nullable` there were 12, and after `:arc_locals` 11. After `:function_frame` and `:instance_names` there are 9. But a cycle of files is a coarse fact. At
 the level of functions, the recursive core is only 115 of 554 functions, in 9 files. 427 functions
 cannot reach it. (The count comes from the text of the code, with a name as a call, so a function
 pointer counts too.)
@@ -59,10 +59,10 @@ pointer counts too.)
 `value_scope.c` has no function of the core. The notes for ARC in `statement_codegen.c` kept it in
 the cycle. They are in `:arc_locals` now, and `value_scope.c` is its own target.
 
-`:arc_locals` asks the escape pre-pass of `function_codegen.c` one question: can an address in the
+`:arc_locals` asks the escape pre-pass one question: can an address in the
 object live longer than the variable? It asks through a pointer in `CodeGenerator`
-(`object_address_lives_on`), and it releases nothing without an answer. When the pre-pass is a
-module, a call can replace the pointer.
+(`object_address_lives_on`), and it releases nothing without an answer. The pre-pass is the module
+`:escape_prepass` now, below `:arc_locals`, so a call can replace the pointer.
 
 `nullable_codegen.c` was in the cycle because of one function that nothing called. Look for a
 caller before you move a function.
@@ -108,6 +108,11 @@ This is the last step of a package, because each earlier step makes it smaller.
 | `:runtime_functions` | the declarations of the C runtime, from one table that the C compiler checks | 310 | done |
 | `:function_frame` | the state that starts and ends with one function, from `codegen.c` | 110 | done |
 | `:instance_names` | the symbol of a generic or comptime instance, and the function that a call names, from `monomorphize.c` and `call_codegen.c` | 50 | done |
+| `:escape_prepass` | which locals of a function need a slot on the heap, from `function_codegen.c`. It emits no code | 775 | done |
+| `:local_slots` | the slot of a named local, on the stack or on the heap, from `function_codegen.c` | 45 | done |
+| `:defer_frame` | the frame that holds the deferred calls of a function, from `function_codegen.c` | 280 | done |
+| `:function_values` | the thunks behind a function value, from `function_codegen.c` | 180 | done |
+| `:generator` | `codegen_new` and `codegen_free`, from `codegen.c` | 240 | done |
 | `:codegen` | the program driver, then the lowering | 700 | stays |
 
 The three largest functions (`codegen_generate_call_expr`, `type_check_call_expr`,

@@ -94,6 +94,7 @@ cc_binary(
         "//src/codegen",
         "//src/codegen:backend",
         "//src/codegen:freestanding",
+        "//src/codegen:generator",
         "//src/codegen:interfaces",
         "//src/codegen:no_heap",
         "//src/codegen:package_values",

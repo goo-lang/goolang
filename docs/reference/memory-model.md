@@ -148,7 +148,7 @@ length while the block count holds. The figures in this section are for a progra
   `GOO_ARC_DEBUG=1 ./bin/goo -o /dev/null prog.goo`, which prints a verdict
   AND its reason set for each local.
 - **An address-taken local whose address may escape is heap-promoted.** Both
-  must hold (the comment above `EscapePrepass`, function_codegen.c): the address is
+  must hold (the comment above `EscapePrepass`, escape_prepass.c): the address is
   taken (an explicit
   `&x`, or an implicit `&t` through a pointer-receiver call), AND it may
   escape. "May escape" means `local_escape` marks the local, or the receiver's

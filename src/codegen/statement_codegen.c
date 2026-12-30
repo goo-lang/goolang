@@ -7,9 +7,12 @@
 #include "src/codegen/alloc.h"
 #include "src/codegen/arc_locals.h"
 #include "src/codegen/coerce.h"
+#include "src/codegen/defer_frame.h"
+#include "src/codegen/escape_prepass.h"
 #include "src/codegen/function_frame.h"
 #include "src/codegen/instance_names.h"
 #include "src/codegen/interfaces.h"
+#include "src/codegen/local_slots.h"
 #include "src/codegen/map_slots.h"
 #include "src/codegen/nil_check.h"
 #include "src/codegen/no_heap.h"
@@ -1672,8 +1675,8 @@ static int codegen_generate_map_range_loop(CodeGenerator* codegen, TypeChecker* 
     LLVMTypeRef i64 = LLVMInt64TypeInContext(ctx);
 
     // Declare the runtime externs this loop calls, if not already present
-    // in the module — same fallback-declare pattern codegen_alloc_local
-    // uses for goo_alloc (function_codegen.c): avoids adding these to
+    // in the module — same fallback-declare pattern codegen_emit_alloc
+    // uses for goo_alloc (alloc.c): avoids adding these to
     // runtime_functions.def's central table, which is out of scope for
     // this change.
     LLVMValueRef init_fn = LLVMGetNamedFunction(codegen->module, "goo_map_iter_init_sv");
@@ -4138,7 +4141,7 @@ int codegen_generate_defer_stmt(CodeGenerator* codegen, TypeChecker* checker, AS
 
     // Every defer goes through the runtime frame (#528): a defer in a loop
     // registers one call per iteration, and a panic must find every deferred
-    // call of every active function. The pre-pass (function_codegen.c,
+    // call of every active function. The pre-pass (defer_frame.c,
     // codegen_setup_defer_frame) ran before the body and made the frame.
     if (fi->has_defer) {
         return codegen_generate_defer_stmt_stack(codegen, checker, stmt, fi, call);
