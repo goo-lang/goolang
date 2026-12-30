@@ -12,6 +12,23 @@ FILE_CALL_DEFECTS = {
         ("    goo_sched_enter_blocking();\n", ""),
         ("    goo_sched_exit_blocking();\n", ""),
     ),
+    "a_first_try_ends_the_file": defect(
+        "each byte after a first try with no data",
+        ("((n < 0) || ((n == 0) && !zero_is_the_end()))", "((n == 0) && !zero_is_the_end())"),
+        ("    goo_sched_kept_token();\n    return n;", "    goo_sched_kept_token();\n    return (n < 0) ? 0 : n;"),
+    ),
+    "each_kernel_is_old": defect(
+        "only an old kernel needs a normal read for the end",
+        ("(major == 5) && (minor >= 11)", "(major == 5) && (minor >= 12)"),
+    ),
+    "a_large_read_keeps_the_token": defect(
+        "no first try",
+        (" || (size > (size_t)k_first_try_max)", ""),
+    ),
+    "a_negative_offset_is_the_current_position": defect(
+        "the offset -1 is an error",
+        ("(offset >= 0) ? read_from_memory(file, data, size, (off_t)offset) : -1", "read_from_memory(file, data, size, (off_t)offset)"),
+    ),
     "a_fifo_keeps_its_place": defect(
         "each reader waits in open",
         ("!is_disk_kind(&st)", "S_ISDIR(st.st_mode)"),
@@ -50,6 +67,14 @@ FILE_CALL_DEFECTS = {
     ),
 }
 
+# src/runtime/file_posix.c against file_test.c on Linux 5.10.
+OLD_KERNEL_DEFECTS = {
+    "the_file_is_cut_short": defect(
+        "a first try with 0 bytes is the end, but not on an old kernel",
+        ("(minor >= 11)", "(minor >= 10)"),
+    ),
+}
+
 # src/runtime/file_posix.c against io_test.c.
 FILE_ERROR_DEFECTS = {
     "an_error_loses_its_number": defect(
@@ -67,7 +92,15 @@ SHORT_WRITE_DEFECTS = {
 }
 
 # src/runtime/concurrency.c against file_test.c.
-THREAD_LIMIT_DEFECTS = {
+SCHEDULER_DEFECTS = {
+    "a_loop_of_reads_never_gives_way": defect(
+        "the other goroutine runs after read 64",
+        ("(self->kept_token_calls >= KEPT_TOKEN_CALLS_MAX)", "(self->kept_token_calls == UINT32_MAX)"),
+    ),
+    "each_read_after_64_gives_way": defect(
+        "it runs 3 times in 200 reads",
+        ("        self->kept_token_calls = 0;\n", ""),
+    ),
     "the_calls_have_no_threads": defect(
         "Row 3",
         ("(GOO_MAX_OS_THREADS + 128 + GOO_FILE_CALLS_MAX)", "144"),

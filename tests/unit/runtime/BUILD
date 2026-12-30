@@ -1,4 +1,4 @@
-load("//tests/unit/runtime:file_defects.bzl", "FILE_CALL_DEFECTS", "FILE_ERROR_DEFECTS", "FILE_TABLE_DEFECTS", "LAST_GENERATION_DEFECTS", "SHORT_WRITE_DEFECTS", "THREAD_LIMIT_DEFECTS")
+load("//tests/unit/runtime:file_defects.bzl", "FILE_CALL_DEFECTS", "FILE_ERROR_DEFECTS", "FILE_TABLE_DEFECTS", "LAST_GENERATION_DEFECTS", "OLD_KERNEL_DEFECTS", "SCHEDULER_DEFECTS", "SHORT_WRITE_DEFECTS")
 load("//tools:defs.bzl", "goo_cc_test")
 load("//tools:goo_defect.bzl", "goo_defect_tests")
 load("//tools/san:goo_san.bzl", "PARKING_TEST_COPTS")
@@ -67,21 +67,50 @@ goo_cc_test(
     ],
 )
 
+_FILE_TEST_LINKOPTS = [
+    "-Wl,--wrap=open",
+    "-Wl,--wrap=preadv2",
+    "-Wl,--wrap=read",
+    "-Wl,--wrap=uname",
+    "-Wl,--wrap=write",
+]
+
 # The wraps rewrite the calls of io.c and file_posix.c, so the link is static. The
 # rows make about 400 threads that wait.
+_OLD_KERNEL_DEFINES = [
+    "KERNEL_IS_OLD=true",
+    "KERNEL_RELEASE=\\\"5.10.0\\\"",
+]
+
 goo_cc_test(
     name = "file_test",
     size = "small",
     srcs = ["file_test.c"],
     # Its goroutines park, as in //tests/concurrency.
     copts = ["-fno-sanitize=thread"] + PARKING_TEST_COPTS,
-    linkopts = [
-        "-Wl,--wrap=open",
-        "-Wl,--wrap=read",
-        "-Wl,--wrap=write",
-    ],
+    linkopts = _FILE_TEST_LINKOPTS,
     linkstatic = True,
     deps = [
+        "//include:goo_file_h",
+        "//include:goo_os_h",
+        "//include:runtime_h",
+        "//src/runtime:core",
+        "//src/runtime:io",
+        "//tests/unit:goo_check",
+    ],
+)
+
+goo_cc_test(
+    name = "file_old_kernel_test",
+    size = "small",
+    srcs = ["file_test.c"],
+    # Its goroutines park, as in //tests/concurrency.
+    copts = ["-fno-sanitize=thread"] + PARKING_TEST_COPTS,
+    linkopts = _FILE_TEST_LINKOPTS,
+    linkstatic = True,
+    local_defines = _OLD_KERNEL_DEFINES,
+    deps = [
+        "//include:goo_file_h",
         "//include:goo_os_h",
         "//include:runtime_h",
         "//src/runtime:core",
@@ -113,12 +142,6 @@ goo_cc_test(
 )
 
 # Defects of the file calls, planted one at a time (tools/goo_defect.bzl).
-_FILE_TEST_LINKOPTS = [
-    "-Wl,--wrap=open",
-    "-Wl,--wrap=read",
-    "-Wl,--wrap=write",
-]
-
 _FILE_TEST_DEPS = [
     "//include:goo_file_h",
     "//include:goo_os_h",
@@ -150,9 +173,19 @@ _FILE_TABLE_DEPS = [
     for name, src, defects in [
         ("file_call_defect", "file_posix.c", FILE_CALL_DEFECTS),
         ("short_write_defect", "io.c", SHORT_WRITE_DEFECTS),
-        ("thread_limit_defect", "concurrency.c", THREAD_LIMIT_DEFECTS),
+        ("scheduler_defect", "concurrency.c", SCHEDULER_DEFECTS),
     ]
 ]
+
+goo_defect_tests(
+    name = "old_kernel_defect",
+    src = "//src/runtime:file_posix.c",
+    defects = OLD_KERNEL_DEFECTS,
+    linkopts = _FILE_TEST_LINKOPTS,
+    local_defines = _OLD_KERNEL_DEFINES,
+    program = "file_test.c",
+    deps = _FILE_TEST_DEPS,
+)
 
 goo_defect_tests(
     name = "file_error_defect",
