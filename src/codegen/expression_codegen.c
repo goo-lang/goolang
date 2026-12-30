@@ -355,7 +355,7 @@ static bool codegen_type_assert_operand(CodeGenerator* codegen, TypeChecker* che
 // primitive's OWN built (T,I) interface value IS the result —
 // there is no separate unbox step (I's thunks read the data
 // word exactly as the concrete boxing site produced it).
-static ValueInfo* codegen_assert_to_interface(CodeGenerator* codegen, ASTNode* expr,
+static ValueInfo* codegen_assert_to_interface(CodeGenerator* codegen, const ASTNode* expr,
                                               LLVMValueRef iface_val, Type* target) {
     LLVMValueRef built = NULL;
     LLVMValueRef itm_match = codegen_interface_target_match(codegen, iface_val, target, &built);
@@ -544,6 +544,7 @@ typedef struct {
 static bool codegen_store_map_literal_entry(CodeGenerator* codegen, TypeChecker* checker,
                                             const MapLiteral* map, ASTNode* k, ASTNode* v) {
     const ASTNode* expr = map->expr;
+    Type* key_type = map->key_type;
     // Go stores each entry before it runs the calls of the next one.
     const struct HeldValue* outer = codegen->held;
     if (!codegen_hold_key(codegen, checker, k, expr->node_type) ||
@@ -560,12 +561,12 @@ static bool codegen_store_map_literal_entry(CodeGenerator* codegen, TypeChecker*
     // BEFORE slot-packing (Task 2) — mirrors the value-boxing
     // step just below for the value half. No-op for every
     // non-interface-keyed map (codegen_box_map_key_if_needed).
-    if (!codegen_box_map_key_if_needed(codegen, checker, kv, map->key_type, expr->pos)) {
+    if (!codegen_box_map_key_if_needed(codegen, checker, kv, key_type, expr->pos)) {
         value_info_free(kv);
         value_info_free(vv);
         return false;
     }
-    LLVMValueRef kp = codegen_map_key_to_slot(codegen, checker, kv, map->key_type);
+    LLVMValueRef kp = codegen_map_key_to_slot(codegen, checker, kv, key_type);
     // A field or an element comes as its address.
     if (vv->is_lvalue && vv->goo_type) {
         vv->llvm_value = LLVMBuildLoad2(codegen->builder,
