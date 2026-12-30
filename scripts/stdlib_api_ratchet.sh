@@ -113,7 +113,7 @@ fresh_copy() {
 		"$ROOT"/scripts/goostd_pkg_dirs.sh "$d/scripts/"
 	# All of src/types, not the files check_stdlib_coverage.sh reads today: a
 	# second list here went stale when that script began to read
-	# expression_helpers.c (0f1e9e61), and every fault then failed with
+	# expression_helpers.c (0f1e9e61; now const_fold.c), and every fault then failed with
 	# "source file moved" instead of its own tag. The directory is 1.4 MB.
 	cp "$ROOT"/src/types/*.c "$ROOT"/src/types/*.h "$d/src/types/"
 	# -L: under Bazel the data arrives as symlinks into the source tree, and a

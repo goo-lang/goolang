@@ -1,0 +1,7 @@
+package scale
+
+const K2 = K * 2
+
+func other(x int) int { return x - K2 }
+
+func OtherFile(comptime n int) int { return other(n) + K2 + offset }

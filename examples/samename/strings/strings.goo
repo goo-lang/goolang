@@ -1,0 +1,17 @@
+// A user package with the name of a standard package that has Goo source. Its Join
+// keeps the slice, and the Join of the standard package does not.
+package strings
+
+var kept []string
+
+func Join(words []string, sep string) string {
+	kept = words
+	return "user" + sep
+}
+
+func First() string {
+	if len(kept) == 0 {
+		return "none"
+	}
+	return kept[0]
+}

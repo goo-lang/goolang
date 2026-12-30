@@ -1,0 +1,37 @@
+// Package grid draws a picture with one coordinator and some workers. It knows
+// the network only as the interface Net, so the same code runs over TCP and in
+// the simulator of `goo test --sim`.
+package grid
+
+import "time"
+
+// What Next saw.
+const (
+	Quiet   = 0 // nothing within ms
+	Arrived = 1 // msg came from peer
+	Gone    = 2 // the connection of peer ended
+)
+
+// Net sends whole numbers of at most 53 bits. A worker has one peer, the
+// coordinator, with the number 0.
+type Net interface {
+	Send(peer int, msg int)
+	Next(ms int) (int, int, int) // kind, peer, msg
+}
+
+// The kinds of message. A complete result fits in one number, so no message
+// has parts.
+const (
+	KindReady = 1 // worker to coordinator, the tile field holds the region
+	KindWork  = 2 // coordinator to worker: draw this tile
+	KindDone  = 3 // worker to coordinator: the pixels of this tile
+	KindStop  = 4 // coordinator to worker: the picture is complete
+)
+
+func Pack(kind int, tile int, pixels int) int { return kind<<44 | tile<<36 | pixels }
+
+func Unpack(msg int) (int, int, int) {
+	return msg >> 44, (msg >> 36) & 255, msg & 68719476735
+}
+
+func nowMs() int { return int(time.Now().UnixNano() / 1000000) }

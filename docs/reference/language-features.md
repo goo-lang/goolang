@@ -22,6 +22,12 @@ Moved verbatim from `CLAUDE.md` on 2026-12-22. Update this file, not `CLAUDE.md`
   or a deferred call that takes the lock hangs. Gated by
   `//tests/probes:defer_panic_valgrind_probe` (15 programs under valgrind),
   the `defer_panic_*` golden fixtures and `//tests/unit/runtime:defer_test`.
+- **`defer` and `go` with a package function** (#777): both store the values of
+  the arguments when the statement runs, and a thunk emits the original call
+  later. A text literal stays in the call, because `Printf` reads its format at
+  compile time. `go` still refuses a function value with arguments, a method
+  with a pointer receiver or of an interface, and a builtin function. Gated by
+  the golden fixtures `defer_printf_probe` and `go_package_function_probe`.
 - **Named results and defer** (#565): `return v` stores `v` in the named
   results, runs the deferred calls, and returns what the results then hold
   (`codegen_emit_return`). A bare return where a local hides a result is an
@@ -73,6 +79,21 @@ The Task #22-era type-system frameworks (constraint inference, concept
 generics, HKT, type-level programming, protocol-oriented programming) are
 NOT in `bin/goo` (unlinked in P5.6, kept only behind standalone test
 targets) — do not describe them as shipped features.
+
+## Imports and package names
+
+The name of a package is not unique in a program. Its import path is.
+
+- An import binds a name in its own file only. Two files can give one name to two
+  packages. A second package with the same name in one file, and a declaration with the
+  name of an import, are errors, as in Go.
+- `p`, `./p` and `.//p/` are one package, and so are `unicode/utf8` and `utf8`. A user
+  directory with the path of a standard package keeps its `./`: `./strings`.
+- The checker writes the import path into each node that names a package, and code
+  generation reads only that path (`type_checker_named_package`). A pass that compares the
+  name before a dot, or `Package.name`, takes one package for another (#654, #657, #659).
+- A symbol is `goo_pkg__<import path>__<name>` (`codegen_pkg_mangled_symbol`). A `_` in the
+  path that could look like the separator is `%5f`, and `%` is `%25`.
 
 ## Order of evaluation
 

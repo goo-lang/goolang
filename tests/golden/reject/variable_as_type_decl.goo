@@ -1,0 +1,10 @@
+package main
+
+import "fmt"
+
+var v int = 7
+
+// Go: v is not a type
+var x v
+
+func main() { fmt.Println(x, v) }

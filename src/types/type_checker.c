@@ -6,7 +6,11 @@
 #include "embedding.h"
 #include "lane_ownership.h"
 #include "qir_ownership.h"
+#include "src/types/const_fold.h"
+#include "src/types/const_range.h"
+#include "src/types/operator_types.h"
 #include "src/types/package_exports.h"
+#include "src/types/untyped_const.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -52,6 +56,7 @@ TypeChecker* type_checker_new(void) {
     TypeChecker* checker = xcalloc(1, sizeof(TypeChecker));
     if (!checker) return NULL;
 
+    checker->resolve_pending_decl = type_checker_resolve_pending_decl;
     checker->current_scope = scope_new(NULL);
     checker->next_scope_id = 1;
     checker->builtin_types = NULL;
@@ -111,6 +116,7 @@ void type_checker_free(TypeChecker* checker) {
     if (!checker) return;
 
     scope_free(checker->current_scope);
+    scope_free(checker->import_builtins);
     free(checker->value_decl_order);   // the array only: the nodes are borrowed
     init_order_discard(checker);       // a failed check leaves its unit open
 
@@ -152,7 +158,8 @@ void type_checker_free(TypeChecker* checker) {
         free(pkg->import_path);
         free(pkg->name);
         scope_free(pkg->exports);
-        scope_free(pkg->methods);
+        scope_free(pkg->scope);
+        comptime_func_table_free(pkg->comptime_functions);
         // P6 M1: the package's per-file ASTs, whose ownership
         // compile_resolved_packages transferred here (empty if the graph still
         // owns them). Freed last, after the exports scope whose Variables'
@@ -213,19 +220,6 @@ void type_checker_free(TypeChecker* checker) {
     free(checker);
 }
 
-// See types.h doc comment. Single choke point: every shim-dispatch strcmp
-// site (checker AND codegen) resolves its package identity through here
-// instead of comparing the use-site identifier text directly, so `import f
-// "fmt"` dispatches identically to a bare `import "fmt"`.
-const char* type_checker_pkg_dispatch_name(TypeChecker* checker, const char* ident_name) {
-    if (!checker || !ident_name) return ident_name;
-    Variable* marker = type_checker_lookup_variable(checker, ident_name);
-    if (marker && marker->package && marker->package->import_path) {
-        return marker->package->import_path;
-    }
-    return ident_name;
-}
-
 // Create a package namespace and push it onto the registry, or return the
 // EXISTING namespace when this import path is already registered. Strings are
 // copied (str_dup); the exports scope starts empty and is filled by the caller
@@ -234,8 +228,7 @@ const char* type_checker_pkg_dispatch_name(TypeChecker* checker, const char* ide
 // Interning by import path is Go semantics — one package instance per path —
 // and it is load-bearing for the shim packages that export TYPES. Minting a
 // second Package for "sync"/"time" (which happened whenever both main and a
-// vendored/local package imported one: seed_imported_stdlib_markers in goo.c
-// and seed_package_own_shim_imports below each called this) ran the bespoke
+// vendored/local package imported one) ran the bespoke
 // seeders twice, minting a SECOND Type* for Mutex/Time. codegen's struct
 // cache is keyed on Type* POINTER identity (codegen_get_struct_type,
 // type_mapping.c), so the second Type* missed the cache and called
@@ -250,11 +243,8 @@ const char* type_checker_pkg_dispatch_name(TypeChecker* checker, const char* ide
 // guards (`if (scope_lookup_variable(pkg->exports, "Mutex")) return;`) fire,
 // so the second seeding call is a clean no-op with no second Type*.
 //
-// The returned Package keeps its FIRST-registered `name`; that is correct for
-// aliases, because per-scope binding is done separately by each caller via
-// type_checker_seed_package_marker(checker, short_name, p). A package has one
-// canonical name; `import t "time"` is a per-file binding of `t` to this same
-// instance, exactly as in Go.
+// `name` is the name in the package clause. An alias is not a name of the package:
+// bind_file_imports puts it into the scope of the file that has the import.
 Package* type_checker_add_package(TypeChecker* checker, const char* import_path, const char* name) {
     if (!checker || !import_path || !name) return NULL;
 
@@ -267,7 +257,8 @@ Package* type_checker_add_package(TypeChecker* checker, const char* import_path,
     pkg->import_path = str_dup(import_path);
     pkg->name = str_dup(name);
     pkg->exports = scope_new(NULL);
-    pkg->methods = NULL;
+    pkg->scope = NULL;
+    pkg->comptime_functions = NULL;
     pkg->state = 0;  // unvisited
     // P6 M1: all set by compile_resolved_packages on success (one AST and one
     // source path per file).
@@ -291,12 +282,8 @@ Package* type_checker_add_package(TypeChecker* checker, const char* import_path,
 // `owner_pkg` (== `owner`). The FuncDeclNode back-reference is what lets a
 // `pkg.Fill(4, ...)` selector call — which resolves to THIS export copy as its
 // callee (expression_checker.c) — capture its comptime argument and record a
-// monomorphization seed that survives to main-pass codegen: the package's own
-// inner-scope Fill Variable is freed by scope_pop (goo.c) right after the
-// package is codegen'd, but this export copy lives on the Package's `exports`
-// scope (TypeChecker-owned) and the FuncDeclNode it points at lives on the
-// PkgGraph AST, so both outlast the package scope teardown. `owner_pkg` then
-// package-qualifies the instance symbol at monomorphization time. For a
+// seed for the monomorphizer. `owner_pkg` then package-qualifies the symbol of the
+// instance, and names the package in whose scope its body is generated. For a
 // non-function export `func_decl_node` is NULL (a no-op copy); `owner_pkg` is
 // set on every export uniformly (only ever read for function seeds).
 void package_export_filter(Scope* pkg_scope, Scope* exports, struct Package* owner) {
@@ -337,27 +324,6 @@ void package_export_filter(Scope* pkg_scope, Scope* exports, struct Package* own
     }
 }
 
-// The scope of a package is freed after the codegen of the package. See
-// Package.methods for who needs these copies later.
-static Scope* package_methods(const Scope* pkg_scope) {
-    Scope* methods = scope_new(NULL);
-    if (!methods) {
-        return NULL;
-    }
-    for (Variable* v = pkg_scope->variables; v; v = v->next) {
-        const bool is_method = v->name && v->type && (v->type->kind == TYPE_FUNCTION) &&
-                               (strstr(v->name, "__") != NULL);
-        if (!is_method) {
-            continue;
-        }
-        Variable* copy = variable_new(v->name, v->type, v->declared_pos);
-        if (copy && !scope_add_variable(methods, copy)) {
-            variable_free(copy);
-        }
-    }
-    return methods;
-}
-
 void type_checker_init_builtins(TypeChecker* checker) {
     if (!checker) return;
     
@@ -385,6 +351,12 @@ void type_checker_init_builtins(TypeChecker* checker) {
 
     // Add built-in functions to the global scope
     type_checker_add_builtin_functions(checker);
+
+    Scope* const entry = checker->current_scope;
+    checker->import_builtins = scope_new(NULL);
+    checker->current_scope = checker->import_builtins;
+    type_checker_add_builtin_functions(checker);
+    checker->current_scope = entry;
 }
 
 // type_checker_get_builtin and type_checker_error_type moved to tc_context.c.
@@ -395,7 +367,7 @@ void type_checker_init_builtins(TypeChecker* checker) {
 // the Type the AST_INTERFACE_TYPE case below builds for a bodyless
 // `interface {}` (0 methods, unnamed). No special satisfaction/dispatch
 // handling is needed beyond that: every concrete type trivially implements
-// zero methods. Interface-typed map keys (Task 2, AST_MAP_TYPE gate below)
+// zero methods. Interface-typed map keys (Task 2, map_key_type_is_valid below)
 // admit `any` the same as any other TYPE_INTERFACE key. A fresh Type is
 // built on every call, mirroring AST_INTERFACE_TYPE (which does the same for
 // every `interface{}` occurrence) — codegen never keys anything off this
@@ -831,7 +803,13 @@ struct DeclUnit {
     UnitDecl* decls;        // every top-level declaration, files in order
     size_t count;
     Scope* scope;           // the package-level scope of the unit
-    Scope** file_scopes;    // per-file import scopes of a package; NULL for main
+};
+
+// The files of the unit, and for each file a scope with the packages that it imports.
+struct FileScopes {
+    ASTNode** programs;
+    Scope** scopes;
+    size_t count;
 };
 
 // Does `decl` bind `name` at package level in a way a bare identifier can
@@ -927,9 +905,7 @@ static int unit_check_decl(TypeChecker* checker, struct DeclUnit* unit, size_t i
         checker->selector_call_position = 0;
     }
     checker->current_scope = unit->scope;
-    if (unit->file_scopes) {
-        unit->scope->parent = unit->file_scopes[entry->file];
-    }
+    unit->scope->parent = checker->files->scopes[entry->file];
 
     const ASTNode* saved_user = init_order_enter(checker, entry->decl);
     int ok = (entry->decl->type == AST_FUNC_DECL)
@@ -971,9 +947,12 @@ static bool check_pending_type(TypeChecker* checker, const char* name) {
 }
 
 // The type that `name` is bound to, or NULL when the name is not bound to a type.
+// Types and values have one table. type_check_type_decl marks a type with is_builtin, and
+// no declaration of a variable, a constant or a parameter sets it. Without that test,
+// `new(n)` with a variable n is a pointer to the zero value of the type of n (#767).
 static Type* bound_type(TypeChecker* checker, const char* name) {
     const Variable* named = type_checker_lookup_variable(checker, name);
-    if (!named || !named->type || (named->type->kind == TYPE_PACKAGE) ||
+    if (!named || !named->type || !named->is_builtin || (named->type->kind == TYPE_PACKAGE) ||
         (named->type->kind == TYPE_FUNCTION)) {
         return NULL;
     }
@@ -997,9 +976,34 @@ static Type* type_of_name(TypeChecker* checker, const char* name, Position pos) 
     bool failed = false;
     Type* declared = find_declared_type(checker, name, &failed);
     if (!declared && !failed) {
-        type_error(checker, pos, "Unknown type '%s'", name);
+        // A name with is_builtin can be a declared function type (#769), so do not say
+        // that it is not a type.
+        const Variable* value = type_checker_lookup_variable(checker, name);
+        if (value && !value->is_builtin) {
+            type_error(checker, pos, "'%s' is not a type", name);
+        } else {
+            type_error(checker, pos, "Unknown type '%s'", name);
+        }
     }
     return declared;
+}
+
+static const Variable* scope_own_variable(const Scope* scope, const char* name);
+
+// The package of the type name `type`, which can be in a file that the checker does not
+// check now: a constant of one file can call a comptime function of another.
+static const Package* imported_in_file_of(TypeChecker* checker, const BasicTypeNode* type) {
+    if (type->package_path || !checker->files) {
+        return type_checker_find_package(checker, type->package_path);
+    }
+    for (size_t i = 0; i < checker->files->count; i++) {
+        const char* filename = checker->files->programs[i]->pos.filename;
+        if (filename && type->base.pos.filename && (strcmp(filename, type->base.pos.filename) == 0)) {
+            const Variable* import = scope_own_variable(checker->files->scopes[i], type->package);
+            return import ? import->package : NULL;
+        }
+    }
+    return NULL;
 }
 
 // The ComptimeTypeResolver of a type checker. The answer is the type that the name
@@ -1014,8 +1018,8 @@ static TypeKind comptime_declared_kind(void* env, ASTNode* type_node) {
 
     Scope* scope = checker->comptime_scope;
     if (package) {
-        const Variable* marker = scope_lookup_variable(scope, package);
-        scope = (marker && marker->package) ? marker->package->exports : NULL;
+        const Package* imported = imported_in_file_of(checker, (const BasicTypeNode*)type_node);
+        scope = imported ? imported->exports : NULL;
     } else {
         const Type* predeclared = predeclared_type(checker, name);
         if (predeclared) return predeclared->kind;
@@ -1058,13 +1062,11 @@ int type_checker_resolve_pending_decl(TypeChecker* checker, const char* name,
 // The signature pass of one unit: every type, const and var declaration in
 // full and every function signature, over ALL files. The types come first. The
 // types, and then the others, are in source order except where a use pulls a
-// later declaration forward. `file_scopes` is the per-file import scope array of
-// a package, or NULL for main.
+// later declaration forward.
 static int check_unit_signatures(TypeChecker* checker, ASTNode** programs,
-                                 size_t program_count, Scope** file_scopes) {
+                                 size_t program_count) {
     struct DeclUnit unit = {0};
     unit.scope = checker->current_scope;
-    unit.file_scopes = file_scopes;
     for (size_t i = 0; i < program_count; i++) {
         for (const ASTNode* d = ((ProgramNode*)programs[i])->decls; d; d = d->next) {
             unit.count++;
@@ -1136,6 +1138,10 @@ int type_check_program(TypeChecker* checker, ASTNode* program) {
     return type_check_program_files(checker, &program, 1);
 }
 
+static int check_entry_files(TypeChecker* checker, ASTNode** programs, size_t program_count);
+static int file_scopes_open(TypeChecker* checker, ASTNode** programs, size_t count);
+static void file_scopes_close(TypeChecker* checker, Scope* unit_scope, Scope* parent);
+
 int type_check_program_files(TypeChecker* checker, ASTNode** programs,
                              size_t program_count) {
     if (!checker || !programs || program_count == 0) return 0;
@@ -1159,6 +1165,23 @@ int type_check_program_files(TypeChecker* checker, ASTNode** programs,
         }
     }
 
+    // The entry package has its declarations in the scope of the builtins, so the
+    // imports of the current file go above that scope.
+    Scope* scope = checker->current_scope;
+    Scope* parent = scope->parent;
+    checker->in_codegen = false;
+    int ok = file_scopes_open(checker, programs, program_count);
+    if (ok) {
+        ok = check_entry_files(checker, programs, program_count);
+    }
+    file_scopes_close(checker, scope, parent);
+    checker->in_codegen = true;
+    return ok;
+}
+
+static int check_entry_files(TypeChecker* checker, ASTNode** programs, size_t program_count) {
+    Scope* scope = checker->current_scope;
+
     // Same rule as type_check_package: EVERY pass runs over ALL files before the
     // next pass starts, so a declaration in one file of the entry package is
     // visible to every other file regardless of filename order.
@@ -1181,6 +1204,7 @@ int type_check_program_files(TypeChecker* checker, ASTNode** programs,
     // ordering this pre-pass exists to break.
     for (size_t i = 0; i < program_count; i++) {
         ProgramNode* prog = (ProgramNode*)programs[i];
+        scope->parent = checker->files->scopes[i];
         if (!declare_type_shells(checker, prog->decls)) return 0;
     }
 
@@ -1195,9 +1219,10 @@ int type_check_program_files(TypeChecker* checker, ASTNode** programs,
     if (!init_order_begin(checker, programs, program_count)) {
         return 0;
     }
-    if (!check_unit_signatures(checker, programs, program_count, NULL)) return 0;
+    if (!check_unit_signatures(checker, programs, program_count)) return 0;
     for (size_t i = 0; i < program_count; i++) {
         ProgramNode* prog = (ProgramNode*)programs[i];
+        scope->parent = checker->files->scopes[i];
         for (ASTNode* decl = prog->decls; decl; decl = decl->next) {
             if (decl->type == AST_FUNC_DECL) {
                 if (!type_check_function_decl(checker, decl)) return 0;
@@ -1216,6 +1241,7 @@ int type_check_program_files(TypeChecker* checker, ASTNode** programs,
     // type-checked (see docs/superpowers/specs/2026-07-11-p6-lanes-m1-spike-
     // findings.md Section 2.0). Per file: the walk is over one AST at a time.
     for (size_t i = 0; i < program_count; i++) {
+        scope->parent = checker->files->scopes[i];
         if (!lane_ownership_check_program(checker, programs[i])) return 0;
         if (!qir_ownership_check_program(checker, programs[i])) {
             return 0;
@@ -1228,135 +1254,142 @@ int type_check_program_files(TypeChecker* checker, ASTNode** programs,
     return checker->error_count == 0;
 }
 
-// P6 M2-B1 (Task 4): plain stdlib-shim import paths a VENDORED SOURCE
-// package's own body may `import` directly (goostd/lanes needs `import
-// "far"`). sync/time are handled separately, NOT via this list: they need
-// bespoke struct/method exports (seed_sync_package_exports/
-// seed_time_package_exports, in package_exports.c) rather than a bare
-// marker, so seed_package_own_shim_imports below special-cases them before
-// ever consulting this table. Keep in sync with is_stdlib_shim_import
-// (src/compiler/goo.c) for the entries this list DOES cover. `math` is here and not
-// there: goostd/math has source, so the driver compiles it first, and the marker of an
-// importer then finds the registered package. Without the entry, `import m "math"` in
-// the main program would take the name `math` away from each package.
-static bool type_checker_is_plain_shim_import(const char* path) {
-    static const char* const shim[] = {"fmt", "os", "math", "errors", "far", "qsim"};
+// `strings` and `math` are not in the list: goostd has source for them, and the shim
+// keeps only a part of their functions.
+bool type_checker_is_shim_import(const char* path) {
+    static const char* const shim[] = {"fmt", "os", "errors", "sync", "time", "far", "testing", "qir", "qsim"};
     for (size_t i = 0; i < sizeof(shim) / sizeof(shim[0]); i++) {
         if (strcmp(path, shim[i]) == 0) return true;
     }
     return false;
 }
 
-// P6 M2-B1 (Task 4): seed a TYPE_PACKAGE marker for each plain stdlib-shim
-// package THIS package's own import list names, into the scope
-// type_check_package just pushed for it. Without this, a vendored source
-// package's `import "far"` (or fmt/os/math/errors) never registers `far` as
-// an identifier in ITS OWN scope — goo.c's seed_imported_stdlib_markers only
-// ever seeds markers from the ENTRY (main) file's imports, so a shim used
-// exclusively by a vendored package (never referenced by main directly)
-// previously type-errored as "Undefined variable" regardless of its own
-// `import` line. Scoped to just-this-package's pushed scope (not the shared
-// global scope goo.c seeds main's markers into), so importing "far" in one
-// vendored package does NOT leak visibility of `far` into main or any
-// sibling package that never imported it itself — the same per-file import
-// hygiene Go requires.
-static bool seed_package_own_shim_imports(TypeChecker* checker, ASTNode* imports) {
-    for (ASTNode* imp = imports; imp; imp = imp->next) {
-        if (imp->type != AST_IMPORT_SPEC) continue;
-        ImportSpecNode* spec = (ImportSpecNode*)imp;
-        // sync/time need the bespoke struct/method export builders of package_exports.c,
-        // not a bare marker — handled here, ahead of the plain-shim filter
-        // below, so a vendored/local package's own `import "sync"` (or
-        // "time") resolves inside its own scope exactly like main's does
-        // (P6 M2-B1 Task 10; see type_checker_is_plain_shim_import's doc
-        // comment for why these two are excluded from that table).
-        if (spec->path && strcmp(spec->path, "testing") == 0) {
-            const char* short_name = spec->alias ? spec->alias : spec->path;
-            Package* p = type_checker_add_package(checker, spec->path, short_name);
-            if (!p) return false;
-            seed_testing_package_exports(checker, p);
-            type_checker_seed_package_marker(checker, short_name, p);
-            continue;
-        }
-        // os joined this list when os.File gained a method set (the io arc).
-        // A vendored package that writes through os.Stdout needs File seeded
-        // into ITS OWN scope, exactly like sync — main happening to import os
-        // as well must not be what makes it work (the masked-false-positive
-        // shape recorded in the M2-B1 Task-0 spike note).
-        if (spec->path && strcmp(spec->path, "os") == 0) {
-            const char* short_name = spec->alias ? spec->alias : spec->path;
-            Package* p = type_checker_add_package(checker, spec->path, short_name);
-            if (!p) return false;
-            seed_os_package_exports(checker, p);
-            type_checker_seed_package_marker(checker, short_name, p);
-            continue;
-        }
-        if (spec->path && strcmp(spec->path, "qir") == 0) {
-            const char* short_name = spec->alias ? spec->alias : spec->path;
-            Package* p = type_checker_add_package(checker, spec->path, short_name);
-            if (!p) return false;
-            seed_qir_package_exports(checker, p);
-            type_checker_seed_package_marker(checker, short_name, p);
-            continue;
-        }
-        if (spec->path && (strcmp(spec->path, "sync") == 0 ||
-                           strcmp(spec->path, "time") == 0)) {
-            const char* short_name = spec->alias ? spec->alias : spec->path;
-            Package* p = type_checker_add_package(checker, spec->path, short_name);
-            if (!p) return false;
-            if (strcmp(spec->path, "sync") == 0)
-                seed_sync_package_exports(checker, p);
-            else
-                seed_time_package_exports(checker, p);
-            type_checker_seed_package_marker(checker, short_name, p);
-            continue;
-        }
-        if (!spec->path || !type_checker_is_plain_shim_import(spec->path)) continue;
-        const char* short_name = spec->alias ? spec->alias : spec->path;
-        Package* p = type_checker_add_package(checker, spec->path, short_name);
-        if (!p) {
-            return false;
-        }
-        // Mirrors goo.c's seed_imported_stdlib_markers: a NULL return here
-        // means only "duplicate import of this name" (harmless — the first
-        // marker already covers it) or OOM (already unrecoverable via other
-        // allocations in this same loop), never a reason to abort the
-        // package on its own.
-        type_checker_seed_package_marker(checker, short_name, p);
+// The package that an import names, or NULL when the driver did not compile it (a
+// caller without the driver, such as a unit test, resolves no source package).
+//
+// A shim package has an empty exports scope, because the table of shim_signatures.c
+// knows its functions. That table cannot spell a type with methods, so the packages
+// that have one also get exports. The seeders do nothing the second time.
+static Package* imported_package(TypeChecker* checker, const ImportSpecNode* spec) {
+    if (spec->package_path) {
+        return type_checker_find_package(checker, spec->package_path);
     }
-    return true;
+    if (!spec->path || !type_checker_is_shim_import(spec->path)) {
+        return NULL;
+    }
+    Package* package = type_checker_add_package(checker, spec->path, spec->path);
+    if (strcmp(spec->path, "sync") == 0) {
+        seed_sync_package_exports(checker, package);
+    } else if (strcmp(spec->path, "time") == 0) {
+        seed_time_package_exports(checker, package);
+    } else if (strcmp(spec->path, "os") == 0) {
+        seed_os_package_exports(checker, package);
+    } else if (strcmp(spec->path, "testing") == 0) {
+        seed_testing_package_exports(checker, package);
+    } else if (strcmp(spec->path, "qir") == 0) {
+        seed_qir_package_exports(checker, package);
+    } else {
+        // The signature table has every name of the other packages.
+    }
+    return package;
 }
 
-static void seed_unaliased_shim_markers(TypeChecker* checker, const ASTNode* imports) {
-    for (const ASTNode* node = imports; node; node = node->next) {
-        const ImportSpecNode* spec = (const ImportSpecNode*)node;
-        if (node->type != AST_IMPORT_SPEC || !spec->path || spec->alias ||
-            !type_checker_is_plain_shim_import(spec->path)) {
+static const Variable* scope_own_variable(const Scope* scope, const char* name);
+
+// Puts the packages that one file imports into the scope of that file, under the
+// names that the file gives them.
+static int bind_file_imports(TypeChecker* checker, Scope* file_scope, const ASTNode* imports) {
+    Scope* saved_scope = checker->current_scope;
+    checker->current_scope = file_scope;
+    int ok = 1;
+    for (const ASTNode* imp = imports; ok && imp; imp = imp->next) {
+        const ImportSpecNode* spec = (const ImportSpecNode*)imp;
+        Package* package = (imp->type == AST_IMPORT_SPEC) ? imported_package(checker, spec) : NULL;
+        const char* name = spec->alias ? spec->alias : (package ? package->name : NULL);
+        if (!package || (strcmp(name, "_") == 0)) {
             continue;
         }
-        type_checker_seed_package_marker(checker, spec->path, type_checker_find_package(checker, spec->path));
+        const Variable* bound = scope_own_variable(file_scope, name);
+        if (!bound) {
+            type_checker_seed_package_marker(checker, name, package);
+        } else if (bound->package != package) {
+            type_error(checker, imp->pos, "'%s' names two imported packages in this file: \"%s\" and \"%s\"",
+                       name, bound->package->import_path, package->import_path);
+            ok = 0;
+        } else {
+            // The file imports one package two times.
+        }
     }
+    checker->current_scope = saved_scope;
+    return ok;
+}
+
+// Go does not let a package declare a name that one of its files gives to an import.
+// Without this check the declaration hides the import, in every file.
+static int check_import_names(TypeChecker* checker, const Scope* file_scope, ASTNode** programs, size_t count) {
+    for (const Variable* import = file_scope->variables; import; import = import->next) {
+        for (size_t i = 0; i < count; i++) {
+            for (const ASTNode* decl = ((ProgramNode*)programs[i])->decls; decl; decl = decl->next) {
+                const bool is_type = (decl->type == AST_TYPE_DECL) && ((const TypeDeclNode*)decl)->name &&
+                                     (strcmp(((const TypeDeclNode*)decl)->name, import->name) == 0);
+                if (is_type || decl_binds_name(decl, import->name)) {
+                    type_error(checker, decl->pos, "'%s' is declared here, and it is also the name of the import \"%s\"",
+                               import->name, import->package->import_path);
+                    return 0;
+                }
+            }
+        }
+    }
+    return 1;
+}
+
+// Makes one scope for each file of a unit, with the imports of that file. Imports are
+// per file, as Go requires: file A must not reach a package that only file B imports,
+// and two files can give one name to two packages.
+//
+// The scope of a file is the PARENT of the current scope, which is the scope of the
+// unit. The check of each file puts its own scope there. As a child it would receive
+// the declarations of the file, and it would be found after those of the unit.
+static int file_scopes_open(TypeChecker* checker, ASTNode** programs, size_t count) {
+    struct FileScopes* files = xcalloc(1, sizeof(*files));
+    files->programs = programs;
+    files->scopes = xcalloc(count, sizeof(Scope*));
+    files->count = count;
+    checker->files = files;
+    for (size_t i = 0; i < count; i++) {
+        files->scopes[i] = scope_new(checker->current_scope->parent);
+        if (!files->scopes[i] ||
+            !bind_file_imports(checker, files->scopes[i], ((ProgramNode*)programs[i])->imports) ||
+            !check_import_names(checker, files->scopes[i], programs, count)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// Puts `parent` back above the scope of the unit, and frees the scopes of the files.
+static void file_scopes_close(TypeChecker* checker, Scope* unit_scope, Scope* parent) {
+    unit_scope->parent = parent;
+    struct FileScopes* files = checker->files;
+    checker->files = NULL;
+    for (size_t i = 0; i < files->count; i++) {
+        scope_free(files->scopes[i]);
+    }
+    free(files->scopes);
+    free(files);
 }
 
 // stdlib Phase 0 (Task 4): type-check one imported package in its own scope,
 // then publish its exported (A-Z) top-level symbols into pkg->exports.
 //
-// See the LIFETIME CONTRACT note on the declaration in types.h: on success this
-// leaves the package scope pushed and current_package set so the caller can
-// codegen the package (with cross-package name mangling) before tearing the
-// scope down. This deliberately mirrors type_check_program's decl loop rather
-// than calling it, because we must NOT re-run the lexer-error guard (already
-// checked for the whole build) and must run inside the pushed package scope.
+// This mirrors the declaration loop of type_check_program and does not call it: the
+// lexer-error guard must not run again (it already ran for the whole build).
 int type_check_package(TypeChecker* checker, Package* pkg,
                        ASTNode** programs, size_t program_count) {
     if (!checker || !pkg || !programs || program_count == 0) return 0;
 
-    // Push the package scope and set current_package FIRST, before any failable
-    // work, so that EVERY return past this point leaves exactly one scope pushed
-    // and current_package set — the caller unconditionally scope_pop()s and
-    // clears current_package, so the push/pop must always balance.
-    checker->current_package = pkg;
-    scope_push(checker);
+    GOO_ASSERT(checker->current_package == pkg);
+    checker->in_codegen = false;
     // For qualify_own_shim_call (expression_checker.c). The code generator checks some
     // expressions again, and only this scope is still there then.
     if (shim_signature_has_package(pkg->import_path)) {
@@ -1378,62 +1411,15 @@ int type_check_package(TypeChecker* checker, Package* pkg,
     // resolve_package_dir sorted first. Running the passes per-file instead
     // would make cross-file resolution depend on filename order.
 
-    // P6 M2-B1 Task 4 + multi-file arc: imports are scoped PER FILE, as Go
-    // requires — file A must not reach a package only file B imported.
-    //
-    // The chain is INVERTED from the obvious nesting. A file scope is made the
-    // PARENT of the package scope, not a child:
-    //
-    //     global -> file-import scope (swapped per file) -> package scope
-    //
-    // A child file scope would have been wrong twice over: every top-level
-    // declaration targets checker->current_scope (34 sites in this file alone),
-    // so declarations would land in whichever file scope happened to be current;
-    // and a marker in the package scope would be found BEFORE the file scope on
-    // every lookup, which defeats the hygiene rule completely. As a parent, the
-    // package scope keeps receiving all declarations, and a lookup falls through
-    // to exactly one file's imports. Switching files is a single pointer write.
-    //
-    // pkg_parent is restored before this function returns. That is load-bearing,
-    // not tidiness: scope_pop sets current_scope = old_scope->parent, so leaving
-    // a file scope attached would strand the CALLER one scope away from global
-    // after its single scope_pop (the LIFETIME CONTRACT in types.h).
+    // Each pass puts the scope of the current file above the package scope (see
+    // file_scopes_open). pkg_parent must be back before this function returns: codegen
+    // has no file scopes.
     Scope* pkg_scope = checker->current_scope;
     Scope* pkg_parent = pkg_scope->parent;
-
-    Scope** file_scopes = calloc(program_count, sizeof(Scope*));
-    if (!file_scopes) return 0;
-    for (size_t i = 0; i < program_count; i++) {
-        file_scopes[i] = scope_new(pkg_parent);
-        if (!file_scopes[i]) {
-            for (size_t j = 0; j < i; j++) scope_free(file_scopes[j]);
-            free(file_scopes);
-            return 0;
-        }
-        // seed_package_own_shim_imports seeds into checker->current_scope
-        // (via type_checker_seed_package_marker), so point that at the file
-        // scope for the duration of the seeding and put it straight back.
-        ProgramNode* prog = (ProgramNode*)programs[i];
-        checker->current_scope = file_scopes[i];
-        bool seeded = seed_package_own_shim_imports(checker, prog->imports);
-        checker->current_scope = pkg_scope;
-        if (!seeded) {
-            for (size_t j = 0; j <= i; j++) scope_free(file_scopes[j]);
-            free(file_scopes);
-            return 0;  // scope/current_package left set; caller aborts the build
-        }
+    if (!file_scopes_open(checker, programs, program_count)) {
+        file_scopes_close(checker, pkg_scope, pkg_parent);
+        return 0;
     }
-
-// Every pass below runs under the CURRENT file's imports. Restores the
-// package scope's real parent and releases the file scopes on the way out,
-// so no early return can strand either.
-#define PKG_FILE_SCOPE_CLEANUP()                                   \
-    do {                                                            \
-        pkg_scope->parent = pkg_parent;                             \
-        for (size_t fs = 0; fs < program_count; fs++)               \
-            scope_free(file_scopes[fs]);                            \
-        free(file_scopes);                                          \
-    } while (0)
 
     // Mirror type_check_program's comptime pre-pass so an intra-package
     // `is_comptime` const RHS can resolve forward-declared calls.
@@ -1447,10 +1433,10 @@ int type_check_package(TypeChecker* checker, Package* pkg,
     // files first, so a signature in a.go can name a type declared in b.go.
     for (size_t i = 0; i < program_count; i++) {
         ProgramNode* prog = (ProgramNode*)programs[i];
-        pkg_scope->parent = file_scopes[i];
+        pkg_scope->parent = checker->files->scopes[i];
         if (!declare_type_shells(checker, prog->decls)) {
-            PKG_FILE_SCOPE_CLEANUP();
-            return 0;  // scope/current_package left set; caller aborts the build
+            file_scopes_close(checker, pkg_scope, pkg_parent);
+            return 0;
         }
     }
 
@@ -1462,26 +1448,26 @@ int type_check_package(TypeChecker* checker, Package* pkg,
     // argument applies across file boundaries, which is why each of these two
     // loops completes over every file before the next one starts.
     if (!init_order_begin(checker, programs, program_count) ||
-        !check_unit_signatures(checker, programs, program_count, file_scopes)) {
-        PKG_FILE_SCOPE_CLEANUP();
-        return 0;  // scope/current_package left set; caller aborts
+        !check_unit_signatures(checker, programs, program_count)) {
+        file_scopes_close(checker, pkg_scope, pkg_parent);
+        return 0;
     }
     for (size_t i = 0; i < program_count; i++) {
         ProgramNode* prog = (ProgramNode*)programs[i];
-        pkg_scope->parent = file_scopes[i];
+        pkg_scope->parent = checker->files->scopes[i];
         for (ASTNode* decl = prog->decls; decl; decl = decl->next) {
             if (decl->type == AST_FUNC_DECL) {
                 if (!type_check_function_decl(checker, decl)) {
-                    PKG_FILE_SCOPE_CLEANUP();
-                    return 0;  // scope/current_package left set; caller aborts
+                    file_scopes_close(checker, pkg_scope, pkg_parent);
+                    return 0;
                 }
             }
         }
     }
 
     if (!init_order_finish(checker)) {
-        PKG_FILE_SCOPE_CLEANUP();
-        return 0;  // scope/current_package left set; caller aborts
+        file_scopes_close(checker, pkg_scope, pkg_parent);
+        return 0;
     }
 
     // Publish the package's exported (capitalised) top-level symbols so
@@ -1491,18 +1477,11 @@ int type_check_package(TypeChecker* checker, Package* pkg,
     // Ahead of the cleanup below, while no file scope is attached to confuse it.
     pkg_scope->parent = pkg_parent;
     package_export_filter(checker->current_scope, pkg->exports, pkg);
-    pkg->methods = package_methods(checker->current_scope);
 
-    // The file scopes are released here, before codegen runs. Codegen checks some
-    // expressions again, and a selector of a shim function resolves by name then. An
-    // export of a package that also has source (math.Max) needs the marker, and the main
-    // program can have given the global marker another name (`import m "math"`). So the
-    // package scope gets the marker of each import with no alias.
-    PKG_FILE_SCOPE_CLEANUP();
-#undef PKG_FILE_SCOPE_CLEANUP
-    for (size_t i = 0; i < program_count; i++) {
-        seed_unaliased_shim_markers(checker, ((const ProgramNode*)programs[i])->imports);
-    }
+    // Codegen has no file scopes. A node that names a package keeps the import path
+    // that this check found (type_checker_named_package).
+    file_scopes_close(checker, pkg_scope, pkg_parent);
+    checker->in_codegen = true;
     return checker->error_count == 0;
 }
 
@@ -1726,18 +1705,13 @@ static int declare_function_signature(TypeChecker* checker, FuncDeclNode* func) 
 
     // P6 M1 (comptime-wall lift): comptime parameters on a package function
     // ARE now supported (the DECLARATION wall that used to reject them here is
-    // gone). The three lifetime fronts the original wall guarded against are
-    // each resolved: (a)/(c) a `pkg.Fill(4, ...)` selector call from importing
+    // gone): (a) a `pkg.Fill(4, ...)` selector call from importing
     // code resolves to the function's EXPORT COPY, which package_export_filter
-    // now stamps with `func_decl_node` (the template, living on the surviving
-    // PkgGraph AST) and `owner_pkg` (for package-qualified instance mangling,
-    // `goo_pkg__<pkg>__<base>__n<v>` — comptime_instantiate, monomorphize.c),
-    // so the main-pass monomorphizer resolves and emits the instance without
-    // touching the torn-down package scope; (b) a SAME-package INTERNAL comptime
-    // call — whose bare-name callee is the inner-scope Variable that scope_pop
-    // frees before the main-pass worklist runs — is still rejected, but now
-    // precisely at the recording site (expression_checker.c, gated on the
-    // callee's NULL owner_pkg) rather than by banning the declaration outright.
+    // stamps with `func_decl_node` (the template) and `owner_pkg`, so
+    // comptime_instantiate (monomorphize.c) gives the instance the symbol
+    // `goo_pkg__<path>__<base>__n<v>` and the scope of its own package; (b) a
+    // SAME-package INTERNAL comptime call is still rejected, at the recording
+    // site (expression_checker.c, gated on the callee's NULL owner_pkg).
     // The runtime-arg-across-packages wall (`must be a compile-time constant`)
     // is unchanged: it fires at the call site (type_check_capture_comptime_arg),
     // not here.
@@ -2079,7 +2053,7 @@ int type_check_function_decl(TypeChecker* checker, ASTNode* decl) {
                 // Get parameter type
                 Type* param_type = NULL;
                 if (param_decl->type) {
-                    param_type = type_from_ast(checker, param_decl->type);
+                    param_type = type_from_signature(checker, param_decl->type);
                 } else {
                     param_type = type_checker_get_builtin(checker, TYPE_INT32); // Default type
                 }
@@ -2146,7 +2120,7 @@ int type_check_function_decl(TypeChecker* checker, ASTNode* decl) {
         VarDeclNode* fd = (VarDeclNode*)f;
         if (fd->name_count == 0 || !fd->names) continue;
         if (is_synthetic_result_name(fd->names[0])) continue;
-        Type* ft = fd->type ? type_from_ast(checker, fd->type) : NULL;
+        Type* ft = fd->type ? type_from_signature(checker, fd->type) : NULL;
         if (!ft) continue;
         Variable* rv = variable_new(fd->names[0], ft, fd->base.pos);
         if (rv) {
@@ -2327,8 +2301,8 @@ int type_interface_satisfied(TypeChecker* checker, Type* iface,
         // Fix 2 (comptime-param functions are not first-class values): a
         // method with any `comptime` parameter cannot satisfy an interface
         // method — interface dispatch calls (`d.Do(x)`) never resolve a
-        // concrete checked_callee, so type_check_call_expr's per-argument
-        // comptime-constant check (which walks checked_callee->
+        // concrete callee Variable, so the per-argument comptime-constant
+        // check of a call (capture_comptime_argument, which walks the callee's
         // func_decl_node) is never reached for them. Without this gate a
         // comptime-param method structurally satisfied a plain interface
         // method (matched by Type equality alone — is_comptime_param lives
@@ -2432,7 +2406,7 @@ void report_comptime_method_not_satisfied(TypeChecker* checker, Position pos,
 // call->function — every caller of this helper is a VALUE-consuming site
 // (var-decl init, assignment RHS, return expression, a non-callee call
 // argument); the callee position of a direct call is checked separately
-// (type_check_call_expr's existing checked_callee->func_decl_node walk) and
+// (capture_comptime_argument's walk of the callee's func_decl_node) and
 // must keep accepting a flagged type there.
 int reject_comptime_function_value(TypeChecker* checker, ASTNode* src_expr,
                                    Type* t, Position pos, const char* context) {
@@ -2505,25 +2479,6 @@ int check_interface_assign(TypeChecker* checker, Type* src, Type* target,
                reason ? reason : "missing", method ? method : "?");
     return 0;
 }
-
-// Task 3 (constant representability): bridge into expression_checker.c's
-// untyped-constant-literal adapters — see that file's adapt_var_decl_
-// initializer doc comment for why a var-decl initializer needs its own
-// entry point (it doesn't already route through the adapters the way a
-// binary-expr operand, struct-literal field, or call argument does).
-// Forward-declared here with its own `extern` prototype instead of via a
-// shared header — this task's constraint set excludes header/parser
-// changes, and this is the only external caller.
-extern int adapt_var_decl_initializer(TypeChecker* checker, ASTNode* value, Type* declared);
-
-// Arc 14 (f/g) bridges into expression_checker.c's untyped-float-constant
-// adapters — see that file's adapt_switch_case_float_into_int and
-// adapt_constant_to_float doc comments. Same forward-declared-`extern`
-// convention as adapt_var_decl_initializer just above (one external caller
-// each, no header change).
-extern int adapt_switch_case_float_into_int(TypeChecker* checker, ASTNode* case_expr,
-                                             Type* tag_type);
-extern Type* type_check_constant_to_float(TypeChecker* checker, ASTNode* value, Type* type, Type* target);
 
 // Registers a single var-decl name in scope, mirroring the bindings the
 // success path has always set (ownership, is_initialized). Both the
@@ -2773,164 +2728,269 @@ static void short_decl_split_reuse(const TypeChecker* checker, VarDeclNode* decl
     }
 }
 
+// The type of the value in `v, ok :=` of a map read, a type assertion or a
+// channel receive. The check of the initializer already stamped the types on
+// the nodes, so this reads them back and does not check a second time. False
+// when the declaration has none of the three forms.
+static bool comma_ok_value_type(VarDeclNode* var_decl, Type** value_type) {
+    if (var_decl->name_count != 2 || !var_decl->is_short_decl || !var_decl->values) {
+        return false;
+    }
+    ASTNode* value = var_decl->values;
+    if (value->type == AST_INDEX_EXPR) {
+        const Type* base_type = ((IndexExprNode*)value)->expr->node_type;
+        if (!base_type || base_type->kind != TYPE_MAP) {
+            return false;
+        }
+        *value_type = base_type->data.map.value_type;
+        return true;
+    }
+    // A type assertion can have a concrete or an interface target: the pair has
+    // the same shape for both. For `<-ch` the node has the element type of the
+    // channel. Without the pair, both names get that type, `ok` is not a bool,
+    // and codegen receives from the channel two times.
+    if (value->type == AST_TYPE_ASSERT ||
+        (value->type == AST_UNARY_EXPR && ((UnaryExprNode*)value)->operator == TOKEN_ARROW)) {
+        *value_type = value->node_type;
+        return *value_type != NULL;
+    }
+    return false;
+}
+
+// The struct {v value_type, ok bool}, or NULL if there is no memory.
+static Type* comma_ok_pair_type(TypeChecker* checker, Type* value_type) {
+    Type* pair = type_new(TYPE_STRUCT);
+    if (!pair) {
+        return NULL;
+    }
+    pair->data.struct_type.fields = calloc(2, sizeof(StructField));
+    if (!pair->data.struct_type.fields) {
+        type_free(pair);
+        return NULL;
+    }
+    pair->data.struct_type.field_count = 2;
+    pair->data.struct_type.name = NULL;
+    pair->data.struct_type.fields[0].name = xstrdup("v");
+    pair->data.struct_type.fields[0].type = value_type;
+    pair->data.struct_type.fields[0].offset = 0;
+    pair->data.struct_type.fields[0].ownership = OWNERSHIP_NONE;
+    pair->data.struct_type.fields[0].mutability = MUTABILITY_MUTABLE;
+    pair->data.struct_type.fields[1].name = xstrdup("ok");
+    pair->data.struct_type.fields[1].type = type_checker_get_builtin(checker, TYPE_BOOL);
+    pair->data.struct_type.fields[1].offset = 0;
+    pair->data.struct_type.fields[1].ownership = OWNERSHIP_NONE;
+    pair->data.struct_type.fields[1].mutability = MUTABILITY_MUTABLE;
+    return pair;
+}
+
+// The type that the declaration names, or NULL in `*declared_type` if it names
+// none. False after a message.
+static bool check_declared_type(TypeChecker* checker, VarDeclNode* var_decl, Type** declared_type) {
+    if (!var_decl->type) {
+        return true;
+    }
+    *declared_type = type_from_ast(checker, var_decl->type);
+    if (!*declared_type) {
+        type_error(checker, var_decl->base.pos, "Invalid type in variable declaration");
+        return false;
+    }
+    return true;
+}
+
+// Checks the initializer. `*inferred_type` gets its type, which is the type
+// after adaption when the declaration names a type. False after a message.
+static bool check_initializer(TypeChecker* checker, VarDeclNode* var_decl,
+                              Type* declared_type, Type** inferred_type) {
+    // Count the errors first: the general message is only for a check that
+    // fails with no message of its own. A second line for one failure is noise.
+    int errors_before = checker->error_count;
+    *inferred_type = type_check_expression(checker, var_decl->values);
+    if (!*inferred_type) {
+        if (checker->error_count == errors_before) {
+            type_error(checker, var_decl->base.pos, "Invalid initializer expression");
+        }
+        return false;
+    }
+    if ((*inferred_type)->kind == TYPE_VOID) {
+        type_error(checker, var_decl->values->pos, "used as value");
+        return false;
+    }
+    // A comptime-parameterized function is not a first-class value: a variable
+    // loses the func_decl_node that type_check_call_expr uses to require a
+    // constant argument, so a later call would accept a runtime argument. The
+    // adaption below is numeric only and does nothing for a function type.
+    if (!reject_comptime_function_value(checker, var_decl->values, *inferred_type,
+                                        var_decl->base.pos, "used as a value")) {
+        return false;
+    }
+    // A `:=` declaration has no size to check a constant against.
+    if (!declared_type) {
+        return true;
+    }
+    // Reject a constant that does not fit (`var b int8 = 300`) before the
+    // compatibility check, which permits int<->int and int->float width
+    // mismatches: codegen would then truncate the value.
+    if (!untyped_const_adapt_initializer(checker, var_decl->values, declared_type)) {
+        return false;
+    }
+    // Adaption can change the node_type from the default INT64 or FLOAT64
+    // (`var b int8 = -128` gives INT8). Read it back for the compatibility check.
+    if (var_decl->values->node_type) {
+        *inferred_type = var_decl->values->node_type;
+    }
+    return true;
+}
+
+// `var b [4]int = a` with a comptime length on one side: the length at template
+// time is a placeholder, so only the element types compare here, as for an
+// assignment and a call argument. Codegen checks the length of each instance.
+static bool is_comptime_length_deferred(const Type* from, const Type* to) {
+    return from->kind == TYPE_ARRAY && to->kind == TYPE_ARRAY &&
+           (from->data.array.comptime_length || to->data.array.comptime_length) &&
+           type_equals(from->data.array.element_type, to->data.array.element_type);
+}
+
+// Checks that the type of the initializer goes into the declared type. False
+// after a message.
+static bool check_initializer_type(TypeChecker* checker, const VarDeclNode* var_decl,
+                                   Type* inferred_type, Type* declared_type) {
+    // An initializer bound to a declaration that failed (`y := f(); var x int
+    // = y`) gives no second message: there is no sound type to compare.
+    if (type_is_poison(inferred_type)) {
+        return true;
+    }
+    // An interface target accepts each concrete implementer.
+    // check_interface_assign gives its own message.
+    if (declared_type->kind == TYPE_INTERFACE) {
+        return check_interface_assign(checker, inferred_type, declared_type,
+                                      var_decl->base.pos) != 0;
+    }
+    if (type_compatible(inferred_type, declared_type) ||
+        is_comptime_length_deferred(inferred_type, declared_type)) {
+        return true;
+    }
+    // A !T in a concrete declared type (`var n int = f()`) does not reach the
+    // check for an unhandled error union, so it needs its own remedy here.
+    if (inferred_type->kind == TYPE_ERROR_UNION) {
+        type_error(checker, var_decl->base.pos,
+                  "Cannot assign %s to %s — error union must be "
+                  "handled: use try, catch, or v, err := destructuring",
+                  type_to_string(inferred_type),
+                  type_to_string(declared_type));
+    } else {
+        type_error(checker, var_decl->base.pos,
+                  "Cannot assign %s to %s",
+                  type_to_string(inferred_type),
+                  type_to_string(declared_type));
+    }
+    return false;
+}
+
+// One name with an initializer whose type is still an error union has no `try`,
+// no `catch` and no second name, so nothing requires an unwrap at a later use.
+// `var x !int` has no initializer: it is a zero value, and it passes. `v, err :=`
+// keeps the union type here, so the name count must be part of the test. False
+// after a message; the caller then binds poison and not the union.
+static bool check_error_union_handled(TypeChecker* checker, VarDeclNode* var_decl,
+                                      const Type* final_type) {
+    if (var_decl->name_count != 1 || !var_decl->values ||
+        final_type->kind != TYPE_ERROR_UNION) {
+        return true;
+    }
+    // The help binds the user's own name and call text. It stays NULL when the
+    // call text cannot be copied, or at package level: no help beats a
+    // placeholder or code that does not compile. `:=` is illegal at package
+    // level, and the parser rejects `var x, err = f()` there.
+    const char* shown = NULL;
+    char call_text[160];
+    char help[256];
+    // `err` as the user's name gives `err, err := ...`, and an `err` already in
+    // this scope can have another type: no help.
+    if (decl_is_in_function(checker) &&
+        strcmp(var_decl->names[0], "err") != 0 &&
+        !type_name_in_current_scope(checker, "err") &&
+        type_call_help_text(var_decl->values, call_text, sizeof call_text) &&
+        type_help_format(help, sizeof help, "%s, err := %s",
+                         var_decl->names[0], call_text)) {
+        shown = help;
+    }
+    type_error_help(checker, var_decl->base.pos, shown,
+              "error union must be handled: use try, catch, or v, err := destructuring");
+    return false;
+}
+
+// The type of each name, or NULL when each name gets `final_type`.
+static Type** destructured_name_types(TypeChecker* checker, const VarDeclNode* var_decl,
+                                      const Type* final_type) {
+    // A struct of at least name_count fields gives each name the type of its
+    // field. The test of `values` keeps `var p, q P` out: it has nothing to
+    // destructure, and p and q have the type P.
+    if (var_decl->name_count > 1 && final_type && final_type->kind == TYPE_STRUCT &&
+        var_decl->values) {
+        if (final_type->data.struct_type.field_count < var_decl->name_count) {
+            return NULL;
+        }
+        Type** types = malloc(sizeof(Type*) * var_decl->name_count);
+        if (types) {
+            for (size_t i = 0; i < var_decl->name_count; i++) {
+                types[i] = final_type->data.struct_type.fields[i].type;
+            }
+        }
+        return types;
+    }
+    // `n, err := <!T>`: n binds the value and err binds `error`. With the whole
+    // union on both names, `err != nil` would not type-check.
+    if (var_decl->name_count == 2 && var_decl->is_short_decl &&
+        final_type && final_type->kind == TYPE_ERROR_UNION) {
+        Type** types = malloc(sizeof(Type*) * 2);
+        if (types) {
+            types[0] = final_type->data.error_union.value_type;
+            types[1] = type_checker_error_type(checker);
+        }
+        return types;
+    }
+    return NULL;
+}
+
+// Adds each name of the declaration to the scope. 0 after a message.
+static int bind_declared_names(TypeChecker* checker, VarDeclNode* var_decl,
+                               Type* final_type, int is_initialized) {
+    Type** per_name_types = destructured_name_types(checker, var_decl, final_type);
+    for (size_t i = 0; i < var_decl->name_count; i++) {
+        Type* t = per_name_types ? per_name_types[i] : final_type;
+        if (!bind_var_decl_name(checker, var_decl, var_decl->names[i], t,
+                                 is_initialized, /*emit_errors=*/1)) {
+            free(per_name_types);
+            return 0;
+        }
+    }
+    return 1;
+}
+
 int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
     if (!checker || !decl || decl->type != AST_VAR_DECL) return 0;
 
     VarDeclNode* var_decl = (VarDeclNode*)decl;
     if (var_decl->is_short_decl && var_decl->name_count > 1U) { short_decl_split_reuse(checker, var_decl); }
 
-    // Get declared type
     Type* declared_type = NULL;
-    if (var_decl->type) {
-        declared_type = type_from_ast(checker, var_decl->type);
-        if (!declared_type) {
-            type_error(checker, var_decl->base.pos, "Invalid type in variable declaration");
-            return 0;
-        }
+    if (!check_declared_type(checker, var_decl, &declared_type)) {
+        return 0;
     }
 
-    // Check initial values
+    // A declaration with a type binds its names with that type after a bad
+    // initializer. With `:=` there is no type, so the names get poison.
     Type* inferred_type = NULL;
-    if (var_decl->values) {
-        // P2.8 T4.2 (cascade suppression): capture the error count BEFORE
-        // checking the initializer so the generic "Invalid initializer
-        // expression" wrapper below only fires when type_check_expression
-        // returned NULL WITHOUT itself reporting anything specific (a
-        // defensive fallback, so a silent failure is never left completely
-        // undiagnosed). The common case — type_check_expression already
-        // printed a precise cause ("Undefined variable 'f'", "Cannot call
-        // non-function type", etc.) — must not ALSO get this generic
-        // wrapper stacked on top of it: that redundant second line for the
-        // SAME failure is exactly the kind of noise the recon's cascade
-        // probe (`x := undefinedFn(); y := x + 1; println(y)`) counts
-        // against "exactly one diagnostic" once y/println no longer cascade
-        // on their own account (see the poison-registration branch below).
-        int errors_before = checker->error_count;
-        inferred_type = type_check_expression(checker, var_decl->values);
-        if (!inferred_type) {
-            if (checker->error_count == errors_before) {
-                type_error(checker, var_decl->base.pos, "Invalid initializer expression");
-            }
-            // Task 3: an explicit-type decl (`var b T = <bad-rhs>`) still
-            // binds `b:T` so downstream uses don't cascade into "Undefined
-            // variable". A `:=` decl (declared_type == NULL here) has
-            // nothing to fall back on: type_check_expression returned no
-            // type at all, so there is no sound type to register — this
-            // is the `:=` residual recorded in the task-3 report.
-            register_declared_names_after_failure(checker, var_decl, declared_type);
-            return 0;
-        }
-        if (inferred_type->kind == TYPE_VOID) {
-            type_error(checker, var_decl->values->pos, "used as value");
-            register_declared_names_after_failure(checker, var_decl, declared_type);
-            return 0;
-        }
-        // Fix 2 (comptime-param functions are not first-class values): a
-        // comptime-parameterized function captured into a variable — typed
-        // (`var f func(int,int) int = fill`) OR inferred (`f := fill`) —
-        // strips away the func_decl_node back-reference that
-        // type_check_call_expr's per-argument comptime-constant check relies
-        // on (a var-decl'd Variable is never built from a FuncDeclNode), so a
-        // later call through `f` would silently accept a runtime argument
-        // into the comptime slot. Reject the capture itself, before that
-        // Variable is ever bound. Checked before adapt_var_decl_initializer
-        // below since that path is numeric-only and would no-op on a
-        // function type anyway.
-        if (!reject_comptime_function_value(checker, var_decl->values, inferred_type,
-                                            var_decl->base.pos, "used as a value")) {
-            register_declared_names_after_failure(checker, var_decl, declared_type);
-            return 0;
-        }
-        // Task 3: reject an unrepresentable literal constant (`var b int8 =
-        // 300`) BEFORE the compatibility check below, which permits int<->int
-        // and int->float width mismatches unconditionally — only codegen's
-        // later width-coerce step would otherwise narrow the value, and it
-        // truncates/wraps rather than rejecting. declared_type may still be
-        // NULL here (a `:=` short decl with no annotation) — nothing sized to
-        // check against in that case.
-        if (declared_type) {
-            if (!adapt_var_decl_initializer(checker, var_decl->values, declared_type)) {
-                // Task 3: this is the cascade probe's exact failure path
-                // (`var b int8 = 300`; examples/cascade_reject.goo) —
-                // register `b:int8` before failing so `fmt.Println(int(b))`
-                // and `c := b` on later lines don't cascade.
-                register_declared_names_after_failure(checker, var_decl, declared_type);
-                return 0; // range violation; adapt_var_decl_initializer already emitted the error
-            }
-            // Adaptation may have re-stamped the initializer's node_type to a
-            // narrower/wider type than the checker-default INT64/FLOAT64
-            // (e.g. `var b int8 = -128` narrows to INT8) — read it back so
-            // the compatibility check below sees the adapted type. A non-
-            // adapted initializer (a typed variable/call RHS) is untouched,
-            // so this is a no-op in that case.
-            if (var_decl->values->node_type) inferred_type = var_decl->values->node_type;
-        }
+    if (var_decl->values && !check_initializer(checker, var_decl, declared_type, &inferred_type)) {
+        register_declared_names_after_failure(checker, var_decl, declared_type);
+        return 0;
     }
 
-    // Determine final type
-    Type* final_type = declared_type;
-    if (!final_type) {
-        final_type = inferred_type;
-    } else if (inferred_type) {
-        // P2.8 FIX F1 (cascade-suppression completeness): an initializer
-        // bound to a previously failed declaration (see
-        // register_declared_names_after_failure — e.g. `y := f(); var x int
-        // = y`) must not spawn a SECOND diagnostic here. There's no sound
-        // value to compare against declared_type anyway, so accept it
-        // silently: final_type stays declared_type (set above), skipping
-        // both compatibility branches below.
-        if (type_is_poison(inferred_type)) {
-            // fall through: bind as declared_type, no diagnostic.
-        } else if (declared_type->kind == TYPE_INTERFACE) {
-            // Check compatibility. An interface-typed target accepts any
-            // concrete implementer (P4-3); check_interface_assign emits its
-            // own diagnostic.
-            if (!check_interface_assign(checker, inferred_type, declared_type,
-                                        var_decl->base.pos)) {
-                register_declared_names_after_failure(checker, var_decl, declared_type);
-                return 0;
-            }
-        } else if (!type_compatible(inferred_type, declared_type)) {
-            // Fix round 6 (M-r5b): `var b [4]int = a` with a comptime-length
-            // initializer — same length deferral as assignment
-            // (type_check_assignment_op) and call arguments
-            // (type_check_call_expr): the template-time length is the
-            // placeholder, so compare only element types now; codegen's
-            // var-decl init path enforces the real per-instance lengths
-            // (instance-named rejection on a genuine mismatch). Ordinary
-            // array initializers reject here exactly as before.
-            int comptime_len_deferred =
-                inferred_type->kind == TYPE_ARRAY &&
-                declared_type->kind == TYPE_ARRAY &&
-                (inferred_type->data.array.comptime_length ||
-                 declared_type->data.array.comptime_length) &&
-                type_equals(inferred_type->data.array.element_type,
-                            declared_type->data.array.element_type);
-            if (!comptime_len_deferred) {
-                // P2.8 T4.3: the same remedy hint as the unhandled-!T check
-                // below, appended here too — a raw !T assigned to a
-                // mismatched CONCRETE declared type (`var n int = f()`, f()
-                // returning !int) hits this generic incompatibility branch
-                // rather than that one (final_type never becomes the error
-                // union here — declared_type wins), so it needs its own
-                // copy of the hint to point the user at try/catch/destructure
-                // instead of leaving them to puzzle out a bare type mismatch.
-                if (inferred_type->kind == TYPE_ERROR_UNION) {
-                    type_error(checker, var_decl->base.pos,
-                              "Cannot assign %s to %s — error union must be "
-                              "handled: use try, catch, or v, err := destructuring",
-                              type_to_string(inferred_type),
-                              type_to_string(declared_type));
-                } else {
-                    type_error(checker, var_decl->base.pos,
-                              "Cannot assign %s to %s",
-                              type_to_string(inferred_type),
-                              type_to_string(declared_type));
-                }
-                register_declared_names_after_failure(checker, var_decl, declared_type);
-                return 0;
-            }
-        }
+    Type* final_type = declared_type ? declared_type : inferred_type;
+    if (declared_type && inferred_type &&
+        !check_initializer_type(checker, var_decl, inferred_type, declared_type)) {
+        register_declared_names_after_failure(checker, var_decl, declared_type);
+        return 0;
     }
 
     if (!final_type) {
@@ -2939,171 +2999,24 @@ int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
         return 0;
     }
 
-    // P2.8 T4.3 (unhandled error union at the binding): a single-name
-    // binding WITH AN INITIALIZER whose FINAL type is still the raw error
-    // union means the RHS was neither `try` nor `catch` (both unwrap to the
-    // value type before final_type is computed above) nor a 2-name
-    // destructure (that path is name_count==2, handled separately below, and
-    // never reassigns final_type away from TYPE_ERROR_UNION even on its OWN
-    // success — so this check must stay gated on name_count==1 or it would
-    // misfire on a perfectly legitimate `v, err := f()`). Gated on
-    // var_decl->values so a declare-only `var x !int` (no RHS at all — a
-    // zero-initialized union, the Go-style zero-value idiom, and not what
-    // the design doc's "RHS is not try/catch/destructure" phrasing targets)
-    // is left alone. Verified pre-fix: the WITH-initializer form bound
-    // SILENTLY, with no diagnostic at all — every later use of the name
-    // would need its own unwrap that never got enforced.
-    if (var_decl->name_count == 1 && var_decl->values &&
-        final_type->kind == TYPE_ERROR_UNION) {
-        // The help binds the user's own name and call text. It stays NULL when
-        // the call text cannot be copied, or at package level: no help beats
-        // a placeholder or code that does not compile. `:=` is illegal at
-        // package level, and the parser rejects `var x, err = f()` there.
-        const char* shown = NULL;
-        char call_text[160];
-        char help[256];
-        // `err` as the user's name gives `err, err := ...`, and an `err`
-        // already in this scope can have another type: no help.
-        if (decl_is_in_function(checker) &&
-            strcmp(var_decl->names[0], "err") != 0 &&
-            !type_name_in_current_scope(checker, "err") &&
-            type_call_help_text(var_decl->values, call_text, sizeof call_text) &&
-            type_help_format(help, sizeof help, "%s, err := %s",
-                             var_decl->names[0], call_text)) {
-            shown = help;
-        }
-        type_error_help(checker, var_decl->base.pos, shown,
-                  "error union must be handled: use try, catch, or v, err := destructuring");
-        // Poison rather than bind the raw union: a value the checker never
-        // required anyone to unwrap must not silently flow into later
-        // arithmetic/selector checks either (see TYPE_POISON's doc comment).
+    if (!check_error_union_handled(checker, var_decl, final_type)) {
         register_declared_names_after_failure(checker, var_decl, NULL);
         return 0;
     }
 
-    // comma-ok map read: `v, ok := m[k]` — synthesize {V, bool} so the
-    // multi-LHS loop below binds name0→V and name1→bool. The single-LHS
-    // path `v := m[k]` (name_count==1) is untouched and still yields bare V.
-    if (var_decl->name_count == 2 && var_decl->is_short_decl &&
-        var_decl->values && var_decl->values->type == AST_INDEX_EXPR) {
-        // The base expression was already type-checked above; read back the
-        // resolved type from the AST node instead of re-checking.
-        ASTNode* base_expr = ((IndexExprNode*)var_decl->values)->expr;
-        Type* base_type = base_expr->node_type;
-        if (base_type && base_type->kind == TYPE_MAP) {
-            Type* commaok_struct = type_new(TYPE_STRUCT);
-            if (commaok_struct) {
-                commaok_struct->data.struct_type.fields = calloc(2, sizeof(StructField));
-                if (commaok_struct->data.struct_type.fields) {
-                    commaok_struct->data.struct_type.field_count = 2;
-                    commaok_struct->data.struct_type.name = NULL;
-                    commaok_struct->data.struct_type.fields[0].name = xstrdup("v");
-                    commaok_struct->data.struct_type.fields[0].type = base_type->data.map.value_type;
-                    commaok_struct->data.struct_type.fields[0].offset = 0;
-                    commaok_struct->data.struct_type.fields[0].ownership = OWNERSHIP_NONE;
-                    commaok_struct->data.struct_type.fields[0].mutability = MUTABILITY_MUTABLE;
-                    commaok_struct->data.struct_type.fields[1].name = xstrdup("ok");
-                    commaok_struct->data.struct_type.fields[1].type = type_checker_get_builtin(checker, TYPE_BOOL);
-                    commaok_struct->data.struct_type.fields[1].offset = 0;
-                    commaok_struct->data.struct_type.fields[1].ownership = OWNERSHIP_NONE;
-                    commaok_struct->data.struct_type.fields[1].mutability = MUTABILITY_MUTABLE;
-                    final_type = commaok_struct;
-                } else {
-                    type_free(commaok_struct);
-                }
-            }
-        }
-    }
-
-    // Task 2 of type assertions: comma-ok `v, ok := x.(T)` — sibling of the
-    // comma-ok map read above, same {V, bool} synthesis. The single-value
-    // result type was already computed and stamped by type_check_expression's
-    // AST_TYPE_ASSERT case (called above via the initial
-    // `type_check_expression(checker, var_decl->values)`); read it back
-    // instead of re-checking, exactly as the map arm reads back base_type.
-    if (var_decl->name_count == 2 && var_decl->is_short_decl &&
-        var_decl->values && var_decl->values->type == AST_TYPE_ASSERT) {
-        Type* v_type = var_decl->values->node_type;
-        // Interface-target RTTI, Task 2: `v, ok := x.(I)` where I is an
-        // interface now type-checks like any other comma-ok assertion — the
-        // {v, bool} synthesis below is target-shape-agnostic (v's type is
-        // whatever node_type resolved to, concrete or interface). Task 1
-        // rejected this case here because its codegen counterpart
-        // (function_codegen.c's comma-ok arm) only knew how to call
-        // codegen_interface_assert_match (concrete targets only); Task 2's
-        // codegen arm now branches on target->kind and calls
-        // codegen_interface_target_match for an interface target instead,
-        // so the reject-here guard that used to live in this spot is no
-        // longer needed.
-        if (v_type) {
-            Type* commaok_struct = type_new(TYPE_STRUCT);
-            if (commaok_struct) {
-                commaok_struct->data.struct_type.fields = calloc(2, sizeof(StructField));
-                if (commaok_struct->data.struct_type.fields) {
-                    commaok_struct->data.struct_type.field_count = 2;
-                    commaok_struct->data.struct_type.name = NULL;
-                    commaok_struct->data.struct_type.fields[0].name = xstrdup("v");
-                    commaok_struct->data.struct_type.fields[0].type = v_type;
-                    commaok_struct->data.struct_type.fields[0].offset = 0;
-                    commaok_struct->data.struct_type.fields[0].ownership = OWNERSHIP_NONE;
-                    commaok_struct->data.struct_type.fields[0].mutability = MUTABILITY_MUTABLE;
-                    commaok_struct->data.struct_type.fields[1].name = xstrdup("ok");
-                    commaok_struct->data.struct_type.fields[1].type = type_checker_get_builtin(checker, TYPE_BOOL);
-                    commaok_struct->data.struct_type.fields[1].offset = 0;
-                    commaok_struct->data.struct_type.fields[1].ownership = OWNERSHIP_NONE;
-                    commaok_struct->data.struct_type.fields[1].mutability = MUTABILITY_MUTABLE;
-                    final_type = commaok_struct;
-                } else {
-                    type_free(commaok_struct);
-                }
-            }
-        }
-    }
-
-    // comma-ok channel receive: `v, ok := <-ch` — sibling of the map/type-
-    // assert arms above, same {V, bool} synthesis. `<-ch` is AST_UNARY_EXPR
-    // with operator TOKEN_ARROW (parser.y: `ARROW unary_expr`); its already-
-    // type-checked node_type (set by type_check_channel_receive_op via the
-    // initial `type_check_expression(checker, var_decl->values)` above) is
-    // just the channel's element type — read it back instead of re-checking,
-    // exactly as the map/type-assert arms do. Without this synthesis,
-    // final_type stays the bare element type and BOTH names bind to it below
-    // (per_name_types stays NULL), so `ok` silently gets the element type
-    // instead of bool (Task 5: this is the type-level half of the
-    // double-goo_chan_recv miscompile — the codegen half is the comma-ok arm
-    // in function_codegen.c).
-    if (var_decl->name_count == 2 && var_decl->is_short_decl &&
-        var_decl->values && var_decl->values->type == AST_UNARY_EXPR &&
-        ((UnaryExprNode*)var_decl->values)->operator == TOKEN_ARROW) {
-        Type* elem_type = var_decl->values->node_type;
-        if (elem_type) {
-            Type* commaok_struct = type_new(TYPE_STRUCT);
-            if (commaok_struct) {
-                commaok_struct->data.struct_type.fields = calloc(2, sizeof(StructField));
-                if (commaok_struct->data.struct_type.fields) {
-                    commaok_struct->data.struct_type.field_count = 2;
-                    commaok_struct->data.struct_type.name = NULL;
-                    commaok_struct->data.struct_type.fields[0].name = xstrdup("v");
-                    commaok_struct->data.struct_type.fields[0].type = elem_type;
-                    commaok_struct->data.struct_type.fields[0].offset = 0;
-                    commaok_struct->data.struct_type.fields[0].ownership = OWNERSHIP_NONE;
-                    commaok_struct->data.struct_type.fields[0].mutability = MUTABILITY_MUTABLE;
-                    commaok_struct->data.struct_type.fields[1].name = xstrdup("ok");
-                    commaok_struct->data.struct_type.fields[1].type = type_checker_get_builtin(checker, TYPE_BOOL);
-                    commaok_struct->data.struct_type.fields[1].offset = 0;
-                    commaok_struct->data.struct_type.fields[1].ownership = OWNERSHIP_NONE;
-                    commaok_struct->data.struct_type.fields[1].mutability = MUTABILITY_MUTABLE;
-                    final_type = commaok_struct;
-                } else {
-                    type_free(commaok_struct);
-                }
-            }
+    // A comma-ok form gives a {v, ok} pair, so that the two names bind to the
+    // value and to a bool. A single name (`v := m[k]`) keeps the bare value.
+    Type* value_type = NULL;
+    if (comma_ok_value_type(var_decl, &value_type)) {
+        Type* pair = comma_ok_pair_type(checker, value_type);
+        if (pair) {
+            final_type = pair;
         }
     }
 
     // Go's count rule for `a, b, c := f()`: the call must have exactly as
-    // many results as there are names. The comma-ok arms above already
-    // turned their one value into a two-field pair.
+    // many results as there are names. A comma-ok form already turned its one
+    // value into a two-field pair.
     if (var_decl->name_count > 1 && var_decl->is_short_decl && var_decl->values &&
         var_decl->values->next == NULL && final_type &&
         !check_single_value_count(checker, var_decl->values, final_type,
@@ -3115,60 +3028,10 @@ int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
     // Store the type on the AST node for code generation
     var_decl->base.node_type = final_type;
 
-    // Multi-LHS short var decl `a, b := f()` — RHS must produce a
-    // TYPE_STRUCT with at least name_count fields, and each name
-    // binds to the corresponding field's type. Codegen does the
-    // ExtractValue destructuring; the type checker just records
-    // each binding with the right per-field type.
-    //
-    // Guarded on var_decl->values (mirrors codegen_generate_var_decl's
-    // identical guard in function_codegen.c): without it, a plain
-    // no-initializer multi-name decl of a struct TYPE (`var p, q P` — no
-    // RHS to destructure at all) was misread as a destructure, binding p/q
-    // to P's FIELD types instead of P itself. Caught by multivar_probe.goo's
-    // `var p, q P` case (decl-surface breadth task 1).
-    Type** per_name_types = NULL;
-    if (var_decl->name_count > 1 && final_type && final_type->kind == TYPE_STRUCT &&
-        var_decl->values) {
-        if (final_type->data.struct_type.field_count >= var_decl->name_count) {
-            per_name_types = malloc(sizeof(Type*) * var_decl->name_count);
-            if (per_name_types) {
-                for (size_t i = 0; i < var_decl->name_count; i++) {
-                    per_name_types[i] = final_type->data.struct_type.fields[i].type;
-                }
-            }
-        }
-    } else if (var_decl->name_count == 2 && var_decl->is_short_decl &&
-               final_type && final_type->kind == TYPE_ERROR_UNION) {
-        // Go-style error-union destructure: `n, err := <!T>`. name0 binds the
-        // unwrapped value arm; name1 binds `error` — the same nullable pointer
-        // (`?*int8`) that `error` resolves to in type_from_ast (see :1538), so
-        // `err != nil` type-checks. Without this both names would bind to the
-        // whole !T and the nil-compare would reject as `!int vs nil`.
-        per_name_types = malloc(sizeof(Type*) * 2);
-        if (per_name_types) {
-            per_name_types[0] = final_type->data.error_union.value_type;
-            per_name_types[1] = type_checker_error_type(checker);
-        }
-    }
-
-    // Add variables to scope
-    // Variables with an explicit type are zero-initialized at declaration
-    // (Go-style default-value semantics) — even when no explicit
-    // initializer expression is supplied. Without this, `var p Point`
-    // would read as uninitialized when its fields are later accessed,
-    // even though the struct's bytes are zeroed by the alloca.
+    // A variable with a declared type gets its zero value without an
+    // initializer, so `var p Point` is initialized.
     int is_initialized = (var_decl->values != NULL) || (declared_type != NULL);
-    for (size_t i = 0; i < var_decl->name_count; i++) {
-        Type* t = per_name_types ? per_name_types[i] : final_type;
-        if (!bind_var_decl_name(checker, var_decl, var_decl->names[i], t,
-                                 is_initialized, /*emit_errors=*/1)) {
-            free(per_name_types);
-            return 0;
-        }
-    }
-    
-    return 1;
+    return bind_declared_names(checker, var_decl, final_type, is_initialized);
 }
 
 // The node of the first VARIABLE that a const value reads, or NULL. Go
@@ -3183,7 +3046,7 @@ int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
 // (#517). The walk reads identifiers and package selectors under unary and
 // binary operators only. A call is left to the paths that fold it or refuse
 // it, because `len(a)` of an array variable is a constant in Go.
-static const ASTNode* const_value_reads_variable(TypeChecker* checker, const ASTNode* expr) {
+static const ASTNode* const_value_reads_variable(TypeChecker* checker, ASTNode* expr) {
     if (!expr) {
         return NULL;
     }
@@ -3206,9 +3069,9 @@ static const ASTNode* const_value_reads_variable(TypeChecker* checker, const AST
             return (exported && exported->is_package_var) ? expr : NULL;
         }
         case AST_UNARY_EXPR:
-            return const_value_reads_variable(checker, ((const UnaryExprNode*)expr)->operand);
+            return const_value_reads_variable(checker, ((UnaryExprNode*)expr)->operand);
         case AST_BINARY_EXPR: {
-            const BinaryExprNode* b = (const BinaryExprNode*)expr;
+            BinaryExprNode* b = (BinaryExprNode*)expr;
             const ASTNode* left = const_value_reads_variable(checker, b->left);
             return left ? left : const_value_reads_variable(checker, b->right);
         }
@@ -3269,17 +3132,17 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
         // decls already rejected the literal shape (adapt_untyped_int_
         // operand's range check) — const decls were the asymmetric hole.
         // Judge the FOLDED RHS against the declared type via the shared
-        // core (see check_const_int_expr_fits): unlike the chan-send gate
+        // core (see untyped_const_check_int_fits): unlike the chan-send gate
         // there is no kind-difference precondition, because `const k int64
         // = 18446744073709551615` is a same-kind, value-level hole (the
         // same bare-huge-literal rule the return gate enforces). Not-
         // applicable (0) — non-integer target, unfoldable RHS, comptime-
         // param-tainted — falls through unchanged.
-        if (check_const_int_expr_fits(checker, const_decl->values,
+        if (untyped_const_check_int_fits(checker, const_decl->values,
                                       declared_type) < 0) {
             return 0;
         }
-        if (!type_check_constant_to_float(checker, const_decl->values, value_type, declared_type)) {
+        if (!untyped_const_to_float(checker, const_decl->values, value_type, declared_type)) {
             return 0;
         }
         value_type = declared_type;
@@ -3873,7 +3736,7 @@ static int type_check_multi_assign_body(TypeChecker* checker, MultiAssignNode* m
                 // ma->values must be re-walked (linear in the name count).
                 ASTNode* v = ma->values;
                 for (size_t vi = 0; v && vi < i; vi++) v = v->next;
-                if (v && check_const_int_expr_fits(checker, v, tt) < 0) {
+                if (v && untyped_const_check_int_fits(checker, v, tt) < 0) {
                     return 0;
                 }
             }
@@ -4494,206 +4357,6 @@ int type_check_for_stmt(TypeChecker* checker, ASTNode* stmt) {
     return result;
 }
 
-// Returns non-zero if `node` is an untyped integer constant expression: a bare
-// integer literal, a unary minus applied to one (`-1`), or a binary/shift
-// expression whose operands are themselves untyped integer constant
-// expressions (`1 + 1`, `1 << 3`). Codegen materializes all of these as an
-// integer constant and then coerces it to the declared integer return type
-// (SExt to widen, constant-rebuild to narrow — see the return-coercion path in
-// statement_codegen.c). Such a return coerces into any integer return type in
-// which the constant is representable (Go representability rule); the caller
-// (`int_const_coerce`) accepts both widening and narrowing targets, but only
-// after int_const_fits_expected confirms the folded value fits — see there.
-int is_untyped_int_const_expr(ASTNode* node) {
-    if (!node) return 0;
-    if (node->type == AST_LITERAL)
-        return ((LiteralNode*)node)->literal_type == TOKEN_INT;
-    if (node->type == AST_UNARY_EXPR) {
-        UnaryExprNode* u = (UnaryExprNode*)node;
-        return u->operator == TOKEN_MINUS && u->operand &&
-               is_untyped_int_const_expr(u->operand);
-    }
-    if (node->type == AST_BINARY_EXPR) {
-        BinaryExprNode* b = (BinaryExprNode*)node;
-        return b->left && b->right &&
-               is_untyped_int_const_expr(b->left) &&
-               is_untyped_int_const_expr(b->right);
-    }
-    return 0;
-}
-
-// Genuinely negative-rooted, per the AST SHAPE, not the fold's sign: is
-// `node` a top-level unary MINUS? Sibling to is_untyped_int_const_expr just
-// above and to expression_checker.c's check_conversion_operand_range /
-// adapt_untyped_int_operand `negated` convention, but deliberately shallower
-// — it does NOT recurse through nested unary or binary structure the way
-// those adapters do, because it exists for exactly one purpose: telling
-// int_const_fits_expected's uint64 arm apart from a same-bit-pattern
-// non-negative fold (see that function's doc comment). `-1` (UnaryExprNode
-// wrapping the literal) is negated; `0 - 1` (BinaryExprNode) is NOT, even
-// though goo_fold_const_int folds both to the identical 64-bit pattern —
-// that gap is `int_const_fits_expected`'s documented deviation.
-int is_negated_int_const_expr(ASTNode* node) {
-    return node && node->type == AST_UNARY_EXPR &&
-           ((UnaryExprNode*)node)->operator == TOKEN_MINUS;
-}
-
-// Is `node` (the ORIGINAL, unfolded expression handed to int_const_fits_
-// expected) a bare integer-literal LEAF — no unary negation, no binary
-// arithmetic wrapping it? Sibling to is_negated_int_const_expr; feeds
-// int_const_fits_expected's signed-target bare-huge-literal reject (fix
-// round 4, correctness-burndown arc — see that function's doc comment for
-// the full rationale). The discriminator has to be this AST-SHAPE check, not
-// "folded raw > INT64_MAX" alone: legal constant arithmetic can fold into
-// that identical 64-bit range (`0 - 5` -> raw = 0xFFFFFFFFFFFFFFFB, since
-// -5's two's-complement encoding also has its top bit set) without being an
-// unrepresentable value — Go accepts int8(0 - 5) == -5. Only a literal
-// actually WRITTEN >= 2^63 in source (`18446744073709551615`) is
-// unrepresentable in every signed width, including int64.
-int is_bare_int_literal(ASTNode* node) {
-    return node && node->type == AST_LITERAL &&
-           ((LiteralNode*)node)->literal_type == TOKEN_INT;
-}
-
-// Go representability rule for return_stmt's int_const_coerce gate: `raw` is
-// the constant's folded value (goo_fold_const_int's two's-complement 64-bit
-// encoding — decoding it back through int64_t is well-defined on a C23
-// two's-complement target, which this project requires). Returns non-zero iff
-// that value fits `expected`'s [min,max] range: signed [-2^(w-1), 2^(w-1)-1]
-// or unsigned [0, 2^w-1]. Mirrors expression_checker.c's literal_fits_type
-// (same bounds, same Go-conformant "constant N overflows T" shape) but keyed
-// off an already-folded 64-bit value rather than a single literal's text, so
-// it also covers constant arithmetic (`1 + 200`) that is_untyped_int_const_expr
-// admits but literal_fits_type cannot parse. int64 targets are satisfied by
-// every value EXCEPT a bare literal >= 2^63 (see `bare_literal` below and the
-// signed case table) — raw is already the exact 64-bit value for anything an
-// int64 can hold, but a literal actually written >= 2^63 cannot be held by
-// ANY signed width, int64 included. uint64 is NOT unconditionally satisfied
-// either — see `negated` below.
-//
-// `negated` (is_negated_int_const_expr on the ORIGINAL, unfolded return
-// expression — see the caller) feeds the uint/uint64 arm's rejection rule
-// below: reject iff `sval < 0 && negated` — the fold's sign AND the AST
-// shape, a CONJUNCTION, not either alone (fix round 3, correctness-burndown
-// arc; round 2 used `negated` alone and over-rejected — see below).
-//
-// `bare_literal` (is_bare_int_literal on that same original, unfolded
-// expression) feeds the SIGNED arms' rejection rule (fix round 4): reject
-// unconditionally iff `bare_literal && raw > INT64_MAX` — see the signed
-// case table and int_const_fits_expected's body below for the full
-// rationale (in short: only a literal actually written >= 2^63 in source is
-// unrepresentable in every signed width; arithmetic that folds into that
-// same raw range, e.g. `0 - 5`, is legal and must not be caught by this).
-//
-// Why the conjunction, and why it's safe: goo_fold_const_int is 64-bit
-// MODULAR (documented at its definition), so `sval < 0` alone is ambiguous
-// ONLY inside [2^63, 2^64) — that's the one region where a legal top-of-range
-// uint64 literal (e.g. `18446744073709551615`, MaxUint64) and a genuinely
-// negative constant (e.g. `-1`) can share the identical bit pattern
-// (0xFFFFFFFFFFFFFFFF) and thus the same negative `sval`. `negated` (a
-// top-level-unary-minus AST check) is the one signal that disambiguates
-// exactly there. Outside that region (`sval >= 0`) the fold is authoritative
-// on its own and the shape check is never consulted — a double or
-// parenthesized negation that folds back to non-negative (`- -1`, `-(1 - 2)`,
-// both folding to +1) is accepted regardless of its unary-minus shape,
-// fixing round 2's over-reject (round 2 checked `negated` alone, so any
-// unary-minus-rooted expression rejected even when its fold was positive).
-//
-// Case table (uint64 target):
-//   -1                      -> sval<0, negated     -> REJECT (correct)
-//   18446744073709551615    -> sval<0, NOT negated -> ACCEPT (correct; MaxUint64)
-//   - -1, -(1 - 2)          -> sval=+1 (>=0)        -> ACCEPT (correct; shape
-//                                                      never consulted)
-//   -(9223372036854775808)  -> folds to INT64_MIN's bit pattern (negating
-//                              2^63 wraps to itself under 64-bit modular
-//                              arithmetic), sval<0, negated -> REJECT
-//                              (correct: mathematically negative)
-//   0 - 1                   -> sval<0, NOT negated -> ACCEPT-and-wraps to
-//                              18446744073709551615 — the ONE remaining
-//                              documented deviation (under-reject only; Go
-//                              would still reject this). Round 2's
-//                              over-reject deviation (rejecting `- -1` etc.)
-//                              is gone; only this pre-existing under-reject
-//                              gap remains.
-//
-// Case table (SIGNED target, e.g. int8/int64 — fix round 4):
-//   18446744073709551615    -> bare literal, raw > INT64_MAX -> REJECT (every
-//                              signed width, including int64: no signed type
-//                              can hold a value >= 2^63)
-//   0 - 5 (-> int8)         -> raw = 0xFFFF...FB (> INT64_MAX!) but NOT a
-//                              bare literal (BinaryExprNode) -> skips the new
-//                              check, falls through to sval=-5 range test ->
-//                              ACCEPT (correct: Go accepts int8(0 - 5) == -5;
-//                              same documented-deviation class as the uint64
-//                              `0 - 1` row above — arithmetic that folds into
-//                              the huge-raw range is not itself huge)
-//   -(9223372036854775808)  -> UnaryExprNode, not a bare literal -> skips the
-//                              new check; sval=INT64_MIN accepted for int64,
-//                              rejected for narrower widths (unchanged)
-//
-// Documented deviation (same class as this file's existing `^`-rooted
-// deviation — see check_conversion_operand_range's doc comment):
-// `is_negated_int_const_expr` only recognizes a top-level unary minus, so a
-// PURE-ARITHMETIC negative result with no such literal minus sign — e.g.
-// `return 0 - 1` into a uint64 — is not flagged `negated` and slips through
-// as its two's-complement reinterpretation (18446744073709551615), where Go
-// would still reject it (goo_fold_const_int's 64-bit-modular fold is what
-// produces that reinterpretation). Out of scope for this fix, same as the
-// `^`-rooted gap; narrower (uint8/16/32) targets are unaffected since they
-// keep the unconditional `sval < 0` rejection below. The SAME class of gap
-// exists in reverse for signed targets — a pure-arithmetic expression that
-// folds to a value >= 2^63 (there is no such legal Go constant expression at
-// this integer width without an explicit huge literal, so this is currently
-// unreachable in practice, but is called out here for completeness) would
-// likewise not be flagged by `bare_literal` and would fall through to the
-// ordinary sval range checks below.
-int int_const_fits_expected(uint64_t raw, Type* expected, int negated,
-                             int bare_literal) {
-    int64_t sval = (int64_t)raw;
-    if (type_is_signed(expected)) {
-        // A bare literal >= 2^63 as WRITTEN IN SOURCE (e.g.
-        // `18446744073709551615`) folds to a negative `sval` under 64-bit
-        // modular arithmetic (its top bit is set), which would otherwise
-        // slip past every per-width range check below and reinterpret as a
-        // small negative number (`return 18446744073709551615` into int8
-        // returning -1) — a reject->accept regression vs. base dd11713's old
-        // width gate (fix round 4, correctness-burndown arc, fable final
-        // review). No signed width, not even int64, can represent a value
-        // >= 2^63, so reject unconditionally here — before the per-width
-        // switch, since every arm would need the identical guard otherwise.
-        // Gated on `bare_literal` (an AST-shape check — see its doc comment)
-        // rather than `!negated`, so compound arithmetic that folds into the
-        // identical bit-pattern range (`0 - 5`) stays on the ordinary
-        // sval-range path below instead of being wrongly rejected — see the
-        // case table above.
-        if (bare_literal && raw > (uint64_t)INT64_MAX) return 0;
-        switch (expected->kind) {
-            case TYPE_INT8:  return sval >= INT8_MIN  && sval <= INT8_MAX;
-            case TYPE_INT16: return sval >= INT16_MIN && sval <= INT16_MAX;
-            case TYPE_INT32: return sval >= INT32_MIN && sval <= INT32_MAX;
-            default:         return 1; // int / int64
-        }
-    }
-    switch (expected->kind) {
-        // A negative constant can never satisfy a NARROWER unsigned target,
-        // at any width — Go rejects `var x uint8 = -1` regardless of how the
-        // negative value was produced (fold sign is trustworthy here: no
-        // narrower unsigned width can ever legitimately reach 2^63+, so
-        // there's no same-bit-pattern ambiguity to resolve via `negated`).
-        case TYPE_UINT8:  return sval >= 0 && (uint64_t)sval <= UINT8_MAX;
-        case TYPE_UINT16: return sval >= 0 && (uint64_t)sval <= UINT16_MAX;
-        case TYPE_UINT32: return sval >= 0 && (uint64_t)sval <= UINT32_MAX;
-        default:
-            // uint / uint64: reject iff BOTH the fold is negative AND the
-            // constant is syntactically negative-rooted (`sval < 0 &&
-            // negated`) — see the conjunction rationale and case table
-            // above. Otherwise the fold is authoritative and the full 64-bit
-            // range [0, 2^64-1] is representable, including values >= 2^63
-            // like MaxUint64.
-            return !(sval < 0 && negated);
-    }
-}
-
 static int check_result_count(TypeChecker* checker, size_t have, size_t want, Position pos) {
     if (have == want) {
         return 1;
@@ -4750,7 +4413,7 @@ static int check_result_values(TypeChecker* checker, ASTNode* values, const Type
     size_t i = 0;
     for (ASTNode* v = values; v; v = v->next, i++) {
         Type* want = results->data.struct_type.fields[i].type;
-        Type* have = type_check_constant_to_float(checker, v, v->node_type, want);
+        Type* have = untyped_const_to_float(checker, v, v->node_type, want);
         if (!have && v->node_type) {
             return 0;
         }
@@ -4909,7 +4572,7 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
         Type* expected = checker->current_return_type;
         if (expected && type_is_error_union(expected)) {
             Type* value_type = expected->data.error_union.value_type;
-            return_type = type_check_constant_to_float(checker, ret_stmt->values, return_type, value_type);
+            return_type = untyped_const_to_float(checker, ret_stmt->values, return_type, value_type);
             if (!return_type) { return 0; }
             int is_error_or_forward = type_equals(return_type, expected);
             const int width = int_width_mismatch(checker, ret_stmt->values, return_type, value_type);
@@ -4939,7 +4602,7 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
                                                ret_stmt->values->pos);
             }
 
-            return_type = type_check_constant_to_float(checker, ret_stmt->values, return_type, expected);
+            return_type = untyped_const_to_float(checker, ret_stmt->values, return_type, expected);
             if (!return_type) { return 0; }
 
             // A value returned from a function with no declared return type
@@ -4978,7 +4641,7 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
             // (e.g. `return 65` into a byte) gets no trunc and must still be
             // rejected here — gate the exemption on expected being no narrower
             // than the operand, mirroring codegen's widen-only behavior.
-            const int shift_adapted = adapt_int_shift(checker, ret_stmt->values, expected);
+            const int shift_adapted = untyped_const_adapt_shift(checker, ret_stmt->values, expected);
             if (shift_adapted < 0) { return 0; }
             if (shift_adapted > 0) { return_type = expected; }
             if (type_is_numeric(return_type) && type_is_numeric(expected)) {
@@ -5003,7 +4666,7 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
                 // the illusion of cross-decl poisoning.
                 int int_const_coerce =
                     type_is_integer(expected) &&
-                    is_untyped_int_const_expr(ret_stmt->values);
+                    untyped_const_is_int_expr(ret_stmt->values);
 
                 // Representability gate: an untyped constant's default type
                 // has no fixed width, but its VALUE does need to fit the
@@ -5019,10 +4682,10 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
                 // out of scope for this gate.
                 if (int_const_coerce) {
                     uint64_t raw;
-                    int negated = is_negated_int_const_expr(ret_stmt->values);
-                    int bare_literal = is_bare_int_literal(ret_stmt->values);
+                    int negated = const_range_is_negated(ret_stmt->values);
+                    int bare_literal = const_range_is_bare_int(ret_stmt->values);
                     if (goo_fold_const_int(ret_stmt->values, &raw) &&
-                        !int_const_fits_expected(raw, expected, negated,
+                        !const_range_int_fits(raw, expected, negated,
                                                   bare_literal)) {
                         type_error(checker, ret_stmt->values->pos,
                                    "constant %lld overflows %s",
@@ -5055,7 +4718,7 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
                     // non-constants. Not applicable (0) keeps the clean
                     // width-mismatch diagnostic below.
                     int ident_fit = type_is_integer(expected)
-                                    ? check_const_int_expr_fits(
+                                    ? untyped_const_check_int_fits(
                                           checker, ret_stmt->values, expected)
                                     : 0;
                     if (ident_fit < 0) return 0;
@@ -5094,183 +4757,6 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
         }
     }
 
-    return 1;
-}
-
-// Retype an untyped-int-constant-rooted case expression — is_untyped_int_
-// const_expr's exact shape (a bare literal, a unary MINUS through to one, or
-// a binary op whose sides are both recursively const-rooted) — to `target`
-// at EVERY level, not just the leaf literal. Mirrors expression_checker.c's
-// adapt_untyped_int_operand (that function is `static` to its own file and
-// wired only into binary-expr checking, so this is a same-shape companion
-// kept local rather than a header edit for this one call site — same
-// rationale as this file's pre-existing is_untyped_int_const_expr/
-// int_const_fits_expected staying local instead of reaching into
-// expression_checker.c). Only ever called AFTER int_const_fits_expected has
-// confirmed representability (see type_check_switch_stmt below), so no
-// range check happens here — pure stamping. codegen_generate_literal reads
-// node_type off exactly the literal leaf to pick the emitted constant's
-// LLVM width (see expression_codegen.c's TOKEN_INT arm), so stamping the
-// whole subtree — not just top-level — is what makes a compound case
-// expression (`-5`, `1+2`) emit at the switch tag's width, matching a bare
-// literal case (`'\n'`, `300`).
-//
-// A part can be larger than the target although the whole fits it, so the node gets the
-// literal of its result also.
-static void stamp_parts(ASTNode* node, Type* target) {
-    if (!node) { return; }
-    node->node_type = target;
-    if (node->type == AST_UNARY_EXPR) {
-        stamp_parts(((UnaryExprNode*)node)->operand, target);
-    } else if (node->type == AST_BINARY_EXPR) {
-        BinaryExprNode* b = (BinaryExprNode*)node;
-        stamp_parts(b->left, target);
-        stamp_parts(b->right, target);
-    } else {
-        // A leaf has no parts.
-    }
-}
-
-void stamp_int_const_expr_type(TypeChecker* checker, ASTNode* node, Type* target) {
-    (void)store_int_constant(checker, node, target);
-    stamp_parts(node, target);
-}
-
-// Correctness arc 4 (j): the shared chan-send representability gate, deduped
-// from the two send sinks that each carried an inline copy of arc 3's
-// literal-only gate (type_check_channel_send_op in expression_checker.c and
-// the select-comm send path in type_check_select_stmt below) — and extended
-// to close the const-IDENTIFIER fail-open both copies shared: their
-// is_untyped_int_const_expr admission is an AST-shape predicate that never
-// matches AST_IDENTIFIER, so `const k = 300; ch <- k` into a chan int8 fell
-// through to the blanket any-int type_compatible and the receiver printed 44.
-// Admission is now "does the checker-aware folder fold it": goo_fold_const_
-// int_ctx succeeds exactly when the expression is built entirely from integer
-// literals and cached-const identifiers, a superset of the old shape
-// predicate (it also folds ^/~ unaries the shape walk never admitted — those
-// now get the same representability treatment instead of silently wrapping).
-//
-// int_const_fits_expected wants the negated/bare_literal AST-shape signals of
-// the ORIGINAL expression (see its doc comment), which a folded identifier no
-// longer has — reconstruction is by shape class:
-//   - bare identifier: the resolved const's own type is authoritative (the
-//     arc-4 T1 decl fix is what makes its signedness trustworthy for
-//     negative folds): a signed const folding negative IS genuinely negative
-//     (negated=1); an unsigned const holding a raw > INT64_MAX IS a huge
-//     positive, unrepresentable in every signed width (bare_literal=1).
-//   - pure literal shape (is_untyped_int_const_expr): arc 3's exact
-//     conventions, bit-compatible — including the subtree stamp that makes
-//     codegen emit the constant at the element width.
-//   - compound with identifier leaves (`k + 100`): top-level shape checks
-//     only, bare_literal=0 — inheriting the same documented under-reject
-//     deviation class as `0 - 1` (a fold that lands in [2^63, 2^64) via
-//     arithmetic reads as huge-positive). NOT stamped: identifier leaves
-//     load at their variable's own width, so stamping the literal leaves
-//     would fight adapt_untyped_int_operand's earlier stamp and hand binary
-//     codegen mixed-width operands. Unstamped is safe — codegen_generate_
-//     channel_send coerces the send value to the element width regardless,
-//     and truncation of a representable value is exact.
-//
-// Returns 0 if the gate does not apply (caller falls through to its ordinary
-// type_compatible check), 1 if the send is representable and handled, -1 if
-// rejected (diagnostic already reported at value_expr's position).
-//
-// Arc 5 (h): the screen->fold->reconstruct->fit core moved to
-// check_const_int_expr_fits below when the typed-const/var decl gates became
-// its second and third consumers; this wrapper keeps only what is genuinely
-// send-specific — the kind-DIFFERENCE precondition (a same-kind send cannot
-// be unrepresentable: the decl gates have no such precondition because
-// `const k int64 = 18446744073709551615` is a same-kind, value-level hole)
-// and the pure-literal-shape stamp that makes codegen emit the constant at
-// the element width.
-int chan_send_const_int_gate(TypeChecker* checker, ASTNode* value_expr,
-                             Type* value_type, Type* elem_type) {
-    if (!checker || !value_expr || !value_type || !elem_type) return 0;
-    if (!type_is_integer(elem_type) || !type_is_integer(value_type) ||
-        elem_type->kind == value_type->kind)
-        return 0;
-    int fit = check_const_int_expr_fits(checker, value_expr, elem_type);
-    if (fit > 0 && is_untyped_int_const_expr(value_expr))
-        stamp_int_const_expr_type(checker, value_expr, elem_type);
-    return fit;
-}
-
-// The shared representability core for every ident-aware constant sink
-// (chan-send gate above; typed-const and var decl gates, arc 5 item (h)):
-// does `expr`, IF it is a compile-time integer constant the checker-aware
-// folder can resolve, fit integer type `target`? Returns 0 when the gate
-// simply does not apply — not a foldable constant, a non-integer target, or
-// comptime-param-tainted — so callers fall back to their ordinary path; 1
-// when the folded value fits; -1 when it does not (the "constant %lld
-// overflows %s" diagnostic is emitted here, at expr's position, so all
-// consumers report identically).
-//
-// Comptime-value-param screen (arc-4 review fix): inside a comptime
-// function's TEMPLATE body the param is a Variable with a PLACEHOLDER
-// const_int_value (1, bound purely for type-validity), which goo_fold_
-// const_int_ctx resolves like any cached const — so without this screen
-// the gate judged `ch <- 1000000 / n` from n=1 (hard-rejecting valid
-// instances, or blessing invalid ones). Same guard the folder's other
-// consumers use (see goo_expr_references_comptime_param's doc comment);
-// such expressions fall back to the caller's path, judged per-instance by
-// codegen as before these gates existed.
-//
-// int_const_fits_expected wants the negated/bare_literal AST-shape signals
-// of the ORIGINAL expression (see its doc comment), which a folded
-// identifier no longer has — reconstruction is by shape class:
-//   - bare identifier: the resolved const's own type is authoritative (the
-//     arc-4 T1 decl fix is what makes its signedness trustworthy for
-//     negative folds): a signed const folding negative IS genuinely
-//     negative (negated=1); an unsigned const holding a raw > INT64_MAX IS
-//     a huge positive, unrepresentable in every signed width
-//     (bare_literal=1).
-//   - pure literal shape (is_untyped_int_const_expr): the arc-3
-//     conventions, bit-compatible.
-//   - compound with identifier leaves (`k + 100`): top-level shape checks
-//     only, bare_literal=0 — inheriting the same documented under-reject
-//     deviation class as `0 - 1` (a fold that lands in [2^63, 2^64) via
-//     arithmetic reads as huge-positive).
-int check_const_int_expr_fits(TypeChecker* checker, ASTNode* expr,
-                              Type* target) {
-    if (!checker || !expr || !target || !type_is_integer(target)) return 0;
-    if (goo_expr_references_comptime_param(checker, expr)) return 0;
-    GooConstInt folded;
-    if (!goo_fold_const_int_signed(checker, expr, &folded)) {
-        return 0;
-    }
-    const uint64_t raw = folded.bits;
-
-    int negated, bare_literal;
-    Variable* pkg_const = goo_lookup_pkg_const(checker, expr);
-    if (expr->type == AST_IDENTIFIER || pkg_const) {
-        // Arc 12 (p): a `pkg.K` selector const reconstructs its shape
-        // signals exactly like a bare local const identifier — the
-        // resolved const's own type is authoritative for signedness.
-        Variable* var = pkg_const
-            ? pkg_const
-            : type_checker_lookup_variable(
-                  checker, ((IdentifierNode*)expr)->name);
-        int var_signed = var && var->type && type_is_signed(var->type);
-        negated = var_signed && (int64_t)raw < 0;
-        bare_literal = !var_signed && raw > (uint64_t)INT64_MAX;
-    } else if (is_untyped_int_const_expr(expr)) {
-        negated = is_negated_int_const_expr(expr);
-        bare_literal = is_bare_int_literal(expr);
-    } else {
-        negated = is_negated_int_const_expr(expr);
-        bare_literal = 0;
-    }
-    // The folded sign is exact, so it beats the AST-shape guess: `3 - 10`
-    // and `-7 / 2` are negative though neither is a top-level unary minus.
-    if (folded.sign == GOO_CONST_NEG) {
-        negated = 1;
-    }
-
-    if (!int_const_fits_expected(raw, target, negated, bare_literal)) {
-        type_error(checker, expr->pos, "constant %lld overflows %s",
-                   (long long)(int64_t)raw, type_to_string(target));
-        return -1;
-    }
     return 1;
 }
 
@@ -5323,7 +4809,7 @@ static bool check_switch_pair(TypeChecker* checker, Type* tag, Type* value, Posi
 // only, matching goo_fold_const_int's own literal-only reach:
 //   - STRING case duplicates (`case "a" + "b":` vs `case "ab":`) are NOT
 //     detected here even though a value-level folder exists
-//     (goo_fold_const_string, expression_helpers.c) — extending it would
+//     (goo_fold_const_string_ctx, const_fold.c) — extending it would
 //     need its own collision table (string equality, not integer identity)
 //     and its own diagnostic shape, both outside this task's explicit
 //     ask (the `%lld`-valued "duplicate case value" message below). Go
@@ -5455,12 +4941,12 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
             }
 
             if (type_is_integer(tag_type) && type_is_integer(e_type)) {
-                if (is_untyped_int_const_expr(e)) {
+                if (untyped_const_is_int_expr(e)) {
                     uint64_t raw;
-                    int negated = is_negated_int_const_expr(e);
-                    int bare_literal = is_bare_int_literal(e);
+                    int negated = const_range_is_negated(e);
+                    int bare_literal = const_range_is_bare_int(e);
                     if (goo_fold_const_int(e, &raw) &&
-                        !int_const_fits_expected(raw, tag_type, negated,
+                        !const_range_int_fits(raw, tag_type, negated,
                                                   bare_literal)) {
                         type_error(checker, e->pos, "constant %lld overflows %s",
                                    (long long)(int64_t)raw, type_to_string(tag_type));
@@ -5473,10 +4959,10 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
                     // case-expr subtree to the tag's type so codegen emits
                     // the constant at that width directly, closing the
                     // width-mismatched ICmp this fix targets.
-                    stamp_int_const_expr_type(checker, e, tag_type);
+                    untyped_const_stamp_int(checker, e, tag_type);
                     continue;
                 }
-                const int shift_adapted = adapt_int_shift(checker, e, tag_type);
+                const int shift_adapted = untyped_const_adapt_shift(checker, e, tag_type);
                 if (shift_adapted < 0) { ok = 0; }
                 if (shift_adapted != 0) { continue; }
                 // Non-constant int-kind mismatch (e.g. a typed int64
@@ -5496,7 +4982,7 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
             // An untyped constant takes the type of a FLOAT tag, or of the
             // number in a ?float tag, so that codegen compares two floats of
             // the same width.
-            e_type = type_check_constant_to_float(checker, e, e_type, tag_type);
+            e_type = untyped_const_to_float(checker, e, e_type, tag_type);
             if (!e_type) { ok = 0; continue; }
 
             // Untyped float-literal case against an INTEGER tag (`switch n {
@@ -5505,14 +4991,14 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
             // unguarded, this fell through to type_check_comparison_op
             // (which accepts a float-vs-int comparison) and codegen's
             // switch lowering built an ICmp with a float operand, crashing
-            // the LLVM verifier. Bridges into expression_checker.c's
-            // conversion-operand range check so the diagnostic and
+            // the LLVM verifier. untyped_const_adapt_float_case uses the
+            // conversion-operand range check, so the diagnostic and
             // representability rule match int(2.5)'s own rejection.
             // Tri-state: 0 = e is not float-rooted, fall through to the
             // ordinary comparison-op path below; >0 = fits, stamped to
             // tag_type; <0 = rejected (already reported at e->pos).
             if (type_is_integer(tag_type)) {
-                int adapted = adapt_switch_case_float_into_int(checker, e, tag_type);
+                int adapted = untyped_const_adapt_float_case(checker, e, tag_type);
                 if (adapted < 0) { ok = 0; continue; }
                 if (adapted > 0) continue;
             }
@@ -5533,11 +5019,11 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
 #undef SWITCH_DUP_CASE_MAX_VALUES
 
 // go and defer make a value of the function, and a C function has none.
-static bool reject_extern_statement(TypeChecker* checker, const ASTNode* call, const char* statement) {
+static bool reject_extern_statement(TypeChecker* checker, ASTNode* call, const char* statement) {
     if (call->type != AST_CALL_EXPR) {
         return true;
     }
-    const Variable* function = type_check_extern_callee(checker, ((const CallExprNode*)call)->function);
+    const Variable* function = type_check_extern_callee(checker, ((CallExprNode*)call)->function);
     if (!function) {
         return true;
     }
@@ -5747,12 +5233,12 @@ int type_check_select_stmt(TypeChecker* checker, ASTNode* stmt) {
                     // never routes through type_check_channel_send_op either
                     // (see the comment above this block), so it calls the
                     // same shared representability gate that site does —
-                    // chan_send_const_int_gate, deduped from the two former
+                    // untyped_const_gate_send, deduped from the two former
                     // inline copies (see its doc comment for the case
                     // classes). Not-applicable (0) falls through to the
                     // select-specific type_compatible diagnostic below.
                     } else {
-                        int gate = chan_send_const_int_gate(checker, send->right,
+                        int gate = untyped_const_gate_send(checker, send->right,
                                                             val_t, elem_t);
                         if (gate < 0) {
                             ok = 0;
@@ -5962,7 +5448,7 @@ int type_check_type_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
 // type is) but deferred to a later cycle: the synthesized comparator
 // (codegen_get_or_emit_struct_key_eq) has no per-element loop yet. A
 // slice/map/func/interface field is never comparable in Go. On rejection,
-// `*why` is set to "array" or "noncomparable" so the AST_MAP_TYPE gate below
+// `*why` is set to "array" or "noncomparable" so map_key_type_is_valid
 // can choose the matching diagnostic (deferred vs. permanently rejected).
 // Returns 1 iff `t` is a valid map key type.
 static int struct_is_comparable_key(Type* t, const char** why) {
@@ -6008,805 +5494,1084 @@ static InterfaceMethod* sort_interface_methods(InterfaceMethod* methods) {
     return sorted;
 }
 
+// A type identifier (for make_chan, etc.).
+static Type* named_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
+    const IdentifierNode* ident = (const IdentifierNode*)type_node;
+
+    // P4.2/B1 audit: a qualified `pkg.Type` name can never arrive
+    // here. IdentifierNode wraps exactly ONE `identifier` token;
+    // every producer of an AST_IDENTIFIER type-position node builds
+    // it from a single bare `identifier`, never `identifier DOT
+    // identifier` — that two-token shape is reachable only through
+    // parser.y's type_name rule, which mints a BasicTypeNode
+    // (basic_type_from_ast), not an IdentifierNode. No
+    // basic->package-style handling is needed or possible here.
+
+    // Map basic type names to TypeKind
+    Type* predeclared = predeclared_type(checker, ident->name);
+    if (predeclared) {
+        return predeclared;
+    }
+    // F8: Go's `error` interface. v1 represents it as a nullable
+    // pointer — nameable in signatures, accepts nil, and `== nil`
+    // works. Method dispatch (`.Error()`) is deferred to Phase 6.
+    if (strcmp(ident->name, "error") == 0) {
+        return type_checker_error_type(checker);
+    }
+    // Go 1.18+ predeclared `any` = the empty interface — see
+    // type_checker_any_type above. Interface-typed map keys (Task 2)
+    // is the first feature that needs `any` to resolve as a type.
+    if (strcmp(ident->name, "any") == 0) {
+        return type_checker_any_type();
+    }
+
+    // Function generics Task 3: a bare `T` in a generic function's
+    // signature/body may parse as AST_IDENTIFIER (this function) or
+    // AST_BASIC_TYPE (basic_type_from_ast) depending on context. Check the
+    // active-type-param stack BEFORE the user-named-type lookup
+    // below: a type parameter must shadow a package-level type of
+    // the same name (Go semantics — `func Id[T any](x T) T` binds
+    // `T` to the type parameter even if `type T struct{...}` exists
+    // at package scope). `active_type_params` is empty outside a
+    // generic declaration, so this is a no-op for ordinary
+    // (non-generic) type resolution.
+    Type* tp_ident = type_checker_lookup_type_param(checker, ident->name);
+    if (tp_ident) {
+        return tp_ident;
+    }
+
+    // User-defined named type (e.g. `new(Point)`): `type Foo ...` is
+    // registered as a Variable whose `type` field is the named Type
+    // (see basic_type_from_ast). Exclude package/function
+    // names, which are not user types.
+    return type_of_name(checker, ident->name, type_node->pos);
+}
+
+// P4.2/B1: qualified type name `pkg.Type` (basic->package set by
+// parser.y's type_name: identifier DOT identifier arm). Resolve
+// the package marker, then look up `name` in ITS exports scope
+// — mirrors the value-selector resolution in
+// type_check_selector_expr (expression_checker.c), but for a
+// TYPE position instead of an expression position.
+static Type* qualified_type_from_ast(TypeChecker* checker, BasicTypeNode* basic, Position pos) {
+    Package* package = type_checker_named_package(checker, basic->package, &basic->package_path);
+    if (!package) {
+        type_error(checker, pos, "Unknown package '%s'", basic->package);
+        return NULL;
+    }
+    // A hardcoded stdlib-shim package (fmt, os, math, errors) is
+    // seeded with a real Package* but an EMPTY exports scope (no
+    // source was ever type-checked into it — see
+    // imported_package) — so the lookup below cleanly misses for every shim
+    // symbol and falls through to the same "no exported type"
+    // diagnostic, rather than crashing. A source package's
+    // exports scope only ever holds CAPITALISED top-level names
+    // (package_export_filter), so a lowercase `basic->name`
+    // (`shapes.point`) also misses here and gets the identical
+    // diagnostic — no separate "unexported" message is needed.
+    const Variable* exp = scope_lookup_variable(package->exports, basic->name);
+    // Guard against a VALUE export (an exported package-level
+    // var/const, or a function) silently resolving as a type —
+    // e.g. `var x shapes.Version` where Version is `var Version
+    // int`. type_check_type_decl is the ONLY registration path
+    // that marks its Variable is_builtin=1 while giving it a
+    // named struct/enum/interface/alias Type (see its "not a
+    // real variable for use-tracking purposes" comment);
+    // ordinary var/const/func declarations (bind_var_decl_name,
+    // declare_function_signature) never set is_builtin. This is
+    // the same TYPE_PACKAGE/TYPE_FUNCTION exclusion the
+    // unqualified lookup (type_of_name) already applies, PLUS is_builtin
+    // — required here because an exported plain-typed value
+    // (e.g. a float64/int/string var) would otherwise pass the
+    // kind-only check and silently typecheck as that scalar
+    // type. Known residual imprecision (not exercised by this
+    // task's scope): an exported enum VARIANT CONSTRUCTOR is
+    // also is_builtin=1 with kind==TYPE_ENUM (the enum's own
+    // Type, not a function type — see type_check_type_decl), so
+    // it is indistinguishable from the enum type's own name by
+    // this check alone; no discriminator field exists on
+    // Variable for this narrower case.
+    if (!exp || !exp->type || !exp->is_builtin ||
+        exp->type->kind == TYPE_PACKAGE || exp->type->kind == TYPE_FUNCTION) {
+        type_error(checker, pos,
+                   "Package '%s' has no exported type '%s'",
+                   basic->package, basic->name);
+        return NULL;
+    }
+    // Return the SHARED Type* as-is — NEVER clone. Codegen's
+    // struct-cache is keyed on Type* pointer identity
+    // (type_mapping.c); sharing this exact pointer across every
+    // `shapes.Point` use (and with shapes' OWN internal uses) is
+    // what makes cross-package struct layouts agree on one LLVM
+    // struct type instead of silently diverging (P4 sub-B design
+    // doc recon).
+    return exp->type;
+}
+
+static Type* basic_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    BasicTypeNode* basic = (BasicTypeNode*)type_node;
+
+    if (basic->package) {
+        return qualified_type_from_ast(checker, basic, type_node->pos);
+    }
+
+    // Map basic type names to TypeKind
+    Type* predeclared = predeclared_type(checker, basic->name);
+    if (predeclared) {
+        return predeclared;
+    }
+    // F8: Go's `error` interface — see named_type_from_ast.
+    if (strcmp(basic->name, "error") == 0) {
+        return type_checker_error_type(checker);
+    }
+    // Go 1.18+ predeclared `any` — see named_type_from_ast.
+    if (strcmp(basic->name, "any") == 0) {
+        return type_checker_any_type();
+    }
+
+    // Function generics Task 3: see the analogous check in
+    // named_type_from_ast — a bare `T` can arrive as either
+    // node kind. Must run BEFORE the user-named-type lookup below
+    // so a type parameter shadows a package-level type of the same
+    // name (Go semantics); `active_type_params` is empty outside a
+    // generic declaration, so ordinary type resolution is unaffected.
+    Type* tp_basic = type_checker_lookup_type_param(checker, basic->name);
+    if (tp_basic) {
+        return tp_basic;
+    }
+
+    // User-defined named type? type_check_type_decl registers
+    // `type Foo = ...` aliases by piggybacking on the variable
+    // scope (Variable whose `type` field IS the named Type).
+    // Exclude TYPE_PACKAGE / TYPE_FUNCTION — those names came
+    // from stdlib-package vars or function decls, not from
+    // user `type` declarations.
+    return type_of_name(checker, basic->name, type_node->pos);
+}
+
+static Type* array_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    ArrayTypeNode* array = (ArrayTypeNode*)type_node;
+    Type* element_type = type_from_ast(checker, array->element_type);
+    if (!element_type) {
+        return NULL;
+    }
+
+    // Bare fixed-array type annotations (`var arr [3]int`, `owned
+    // [1024]char`, `var arr [N]int`, `var arr [N+1]int`) carry the
+    // length as an AST expression, not a resolved size_t. This used
+    // to only evaluate a plain integer literal and silently fall
+    // back to a fixed placeholder (10) for anything else — every
+    // const-identifier or const-expression length silently got the
+    // SAME wrong capacity, which also made per-element bounds checks
+    // meaningless (an OOB index against the real N could still be
+    // < 10 and never trip). goo_fold_const_int_ctx resolves both a
+    // literal and a const-identifier/const-expression (recursively,
+    // via each const's cached folded value — see
+    // type_check_const_decl); a length that isn't a compile-time
+    // integer constant at all is now a clean type error instead of
+    // a silent wrong length (mirrors the array-literal length check
+    // in expression_checker.c).
+    uint64_t length64 = 0;
+    if (!array->length || !goo_fold_const_int_ctx(checker, array->length, &length64)) {
+        type_error(checker, type_node->pos,
+                   "array length must be a constant expression");
+        return NULL;
+    }
+    // Fix round 3 (minor 3): a folded NEGATIVE length previously
+    // wrapped to a huge size_t and hung the compiler downstream
+    // (LLVM array/zero-init of ~2^64 elements). Both routes land
+    // here: the pre-existing `const N = -1; var buf [N]int`, and —
+    // one token away since comptime value params — a comptime
+    // instance re-derivation with `fill(-1, ...)` and `[n]int` in
+    // the body (the instance-bound mirror Variable folds to -1).
+    // A negative comptime value NOT used as an array length stays
+    // legal — this check is length-position-only.
+    if ((int64_t)length64 < 0) {
+        type_error(checker, type_node->pos,
+                   "array length must be non-negative");
+        return NULL;
+    }
+    size_t length = (size_t)length64;
+    Type* arr_t = type_array(element_type, length);
+    // Fix round 4: a length expression referencing a comptime
+    // parameter folded through that param's binding — the TEMPLATE
+    // placeholder during body check, the REAL value during instance
+    // re-derivation. Stamp the type either way so const-index and
+    // literal-count validation know this length is per-instance:
+    // the checker defers its upper-bound checks
+    // (type_check_index_expr), and codegen's index paths enforce
+    // against the instance's re-derived length instead
+    // (codegen_generate_index_expr / codegen_emit_lvalue_address).
+    if (arr_t && goo_expr_references_comptime_param(checker, array->length)) {
+        // M-r5c: flag + diagnostic-name rewrite in one place.
+        type_array_mark_comptime(arr_t, array->length);
+    }
+    return arr_t;
+}
+
+static Type* slice_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    SliceTypeNode* slice = (SliceTypeNode*)type_node;
+    Type* element_type = type_from_ast(checker, slice->element_type);
+    if (!element_type) {
+        return NULL;
+    }
+    return type_slice(element_type);
+}
+
+// Grouped fields `X, Y T` are one VarDeclNode with name_count>1 but yield one
+// struct field per name, so count names, not VarDeclNodes.
+static size_t count_struct_field_names(const ASTNode* fields) {
+    size_t count = 0;
+    for (const ASTNode* f = fields; f; f = f->next) {
+        if (f->type == AST_VAR_DECL) {
+            count += ((const VarDeclNode*)f)->name_count;
+        }
+    }
+    return count;
+}
+
+// Named-result ABI (P3-5): a parser-synthesized result tuple with a
+// SINGLE field is `func f() (r int)` — the common Go named-result
+// form (`(err error)`, `(n int)`). Collapse it to the field's scalar
+// type so callers see a plain scalar (not a 1-field aggregate) and an
+// explicit `return n+1` type-checks against the scalar. The name is
+// still bound as an in-scope local by the AST_STRUCT_TYPE walks in
+// type_check_function_decl / function_codegen (they key off the AST
+// node, which stays a struct). A >=2-field tuple keeps its struct ABI.
+static bool check_single_result_tuple(TypeChecker* checker, StructTypeNode* st,
+                                      size_t count, Type** result) {
+    if (!st->is_result_tuple || count != 1) {
+        return false;
+    }
+    for (ASTNode* f = st->fields; f; f = f->next) {
+        if (f->type != AST_VAR_DECL) {
+            continue;
+        }
+        VarDeclNode* fd = (VarDeclNode*)f;
+        *result = fd->type ? type_from_ast(checker, fd->type) : NULL;
+        return true;
+    }
+    return false;
+}
+
+// Embedded member: must be a named type or a pointer to
+// one. A named INTERFACE counts (Go's `struct { io.Reader }`
+// — the method set is promoted and dispatches dynamically
+// through the field), but its declared name lives in
+// data.interface.name rather than the generic Type.name
+// that the fallback below reads, so it needs its own arm.
+static bool embedded_field_is_valid(TypeChecker* checker, const VarDeclNode* fd,
+                                    const Type* ft, Position pos) {
+    const Type* base_t = ft;
+    int embed_via_ptr = 0;
+    if (base_t->kind == TYPE_POINTER) {
+        base_t = base_t->data.pointer.pointee_type;
+        embed_via_ptr = 1;
+    }
+    // Go rejects `struct { *I }` outright: a pointer to an
+    // interface has no method set to promote, since methods
+    // belong to the interface and not to a pointer to it.
+    // Caught in review — unwrapping the pointer BEFORE the
+    // interface arm below would otherwise accept it silently,
+    // and the promotion walk would then dereference a pointer
+    // to a fat pointer as though it were the fat pointer.
+    // Wording is Go's own.
+    if (embed_via_ptr && base_t && base_t->kind == TYPE_INTERFACE) {
+        type_error(checker, pos,
+                   "embedded field type cannot be a pointer to an interface");
+        return false;
+    }
+    // The grammar gives an embedded field a type NAME, so a struct here
+    // is always a declared one. Its own name is absent until its
+    // declaration is complete: the struct comes later in the source, or
+    // it is the struct that is being declared (`type T struct { *T }`).
+    // A struct that holds itself by value is refused at the end of the
+    // declaration (holds_by_value).
+    int named = base_t &&
+        (base_t->kind == TYPE_STRUCT ||
+         (base_t->kind == TYPE_INTERFACE && base_t->data.interface.name) ||
+         base_t->name);
+    if (!named) {
+        type_error(checker, pos,
+                   "embedded field '%s' must be a named type or pointer to a named type",
+                   fd->names[0]);
+        return false;
+    }
+    return true;
+}
+
+// The type of one field declaration of a struct, or NULL after a message.
+static Type* struct_field_decl_type(TypeChecker* checker, VarDeclNode* fd, Position pos) {
+    if (fd->name_count == 0) {
+        type_error(checker, pos,
+                   "internal: struct field with no name survived parsing");
+        return NULL;
+    }
+    Type* ft = fd->type ? type_from_ast(checker, fd->type) : NULL;
+    if (!ft) {
+        return NULL;
+    }
+    if (fd->is_embedded && !embedded_field_is_valid(checker, fd, ft, pos)) {
+        return NULL;
+    }
+    return ft;
+}
+
+// Fills the fields of `result`, which has room for one field for each name,
+// and sets its size and alignment. Returns false after a message.
+static bool lay_out_struct_fields(TypeChecker* checker, Type* result, ASTNode* fields) {
+    size_t idx = 0;
+    size_t total_size = 0;
+    size_t max_align = 1;
+    for (ASTNode* f = fields; f; f = f->next) {
+        if (f->type != AST_VAR_DECL) {
+            continue;
+        }
+        VarDeclNode* fd = (VarDeclNode*)f;
+        Type* ft = struct_field_decl_type(checker, fd, f->pos);
+        if (!ft) {
+            return false;
+        }
+        // One StructField per name. Grouped fields `X, Y T` share the
+        // single `ft` type here — the same way two separate `int`
+        // fields already share type_from_ast's result. Each name still
+        // gets its own offset so the layout is identical to writing the
+        // fields out one per line.
+        for (size_t k = 0; k < fd->name_count; k++) {
+            result->data.struct_type.fields[idx].name = xstrdup(fd->names[k]);
+            result->data.struct_type.fields[idx].type = ft;
+            result->data.struct_type.fields[idx].offset = total_size;
+            result->data.struct_type.fields[idx].is_embedded = fd->is_embedded;
+            total_size += ft->size ? ft->size : 8;
+            idx++;
+        }
+        if (ft->align > max_align) {
+            max_align = ft->align;
+        }
+    }
+    result->size = total_size;
+    result->align = max_align;
+    return true;
+}
+
+static bool struct_field_names_are_unique(TypeChecker* checker, const Type* result,
+                                          Position pos) {
+    size_t count = result->data.struct_type.field_count;
+    for (size_t a = 0; a < count; a++) {
+        for (size_t b = a + 1; b < count; b++) {
+            if (strcmp(result->data.struct_type.fields[a].name,
+                       result->data.struct_type.fields[b].name) == 0) {
+                type_error(checker, pos,
+                           "duplicate field name '%s' in struct",
+                           result->data.struct_type.fields[a].name);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// Build a TYPE_STRUCT directly. The struct's fields chain
+// is a list of VarDeclNode entries (one per field), since
+// the parser reuses VarDeclNode for struct fields (same
+// shape as a func parameter — name + type, no value).
+static Type* struct_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    StructTypeNode* st = (StructTypeNode*)type_node;
+    size_t count = count_struct_field_names(st->fields);
+    Type* single = NULL;
+    if (check_single_result_tuple(checker, st, count, &single)) {
+        return single;
+    }
+    Type* result = type_new(TYPE_STRUCT);
+    if (!result) {
+        return NULL;
+    }
+    result->data.struct_type.field_count = count;
+    result->data.struct_type.is_result_list = st->is_result_tuple != 0;
+    result->data.struct_type.fields = count ? calloc(count, sizeof(StructField)) : NULL;
+    if (!lay_out_struct_fields(checker, result, st->fields) ||
+        !struct_field_names_are_unique(checker, result, type_node->pos)) {
+        free(result->data.struct_type.fields);
+        free(result);
+        return NULL;
+    }
+    return result;
+}
+
+// Fills the fields of `payload`, which has room for one field for each
+// declaration, and sets its size and alignment. Returns false after a message
+// or after a field type that does not resolve.
+static bool lay_out_variant_fields(TypeChecker* checker, Type* payload, ASTNode* fields) {
+    size_t off = 0, palign = 1, fidx = 0;
+    for (ASTNode* f = fields; f; f = f->next) {
+        if (f->type != AST_VAR_DECL) {
+            continue;
+        }
+        VarDeclNode* fd = (VarDeclNode*)f;
+        if (fd->name_count == 0) {
+            continue;
+        }
+        if (fd->is_embedded) {
+            type_error(checker, f->pos,
+                       "embedded fields are not supported in enum variants");
+            return false;
+        }
+        Type* ft = fd->type ? type_from_ast(checker, fd->type) : NULL;
+        if (!ft) {
+            return false;
+        }
+        // Grouped fields `a, b int` are one node with two names, as in a struct (#766).
+        for (size_t k = 0; k < fd->name_count; k++) {
+            payload->data.struct_type.fields[fidx].name = xstrdup(fd->names[k]);
+            payload->data.struct_type.fields[fidx].type = ft;
+            payload->data.struct_type.fields[fidx].offset = off;
+            off += ft->size ? ft->size : 8;
+            fidx++;
+        }
+        if (ft->align > palign) {
+            palign = ft->align;
+        }
+    }
+    payload->size = off;
+    payload->align = palign;
+    return true;
+}
+
+// The payload TYPE_STRUCT of one variant, built from its fields (same walk
+// as struct_type_from_ast). NULL on failure, with nothing left allocated
+// for the payload itself.
+static Type* variant_payload_type(TypeChecker* checker, EnumVariantNode* vn) {
+    size_t fcount = count_struct_field_names(vn->fields);
+    Type* payload = type_new(TYPE_STRUCT);
+    if (!payload) {
+        return NULL;
+    }
+    payload->data.struct_type.field_count = fcount;
+    payload->data.struct_type.fields =
+        fcount ? calloc(fcount, sizeof(StructField)) : NULL;
+    payload->data.struct_type.name = xstrdup(vn->name);
+    if (!lay_out_variant_fields(checker, payload, vn->fields)) {
+        free(payload->data.struct_type.name);
+        free(payload->data.struct_type.fields);
+        free(payload);
+        return NULL;
+    }
+    return payload;
+}
+
+// Fills the variants of `result`, which has room for all of them, and sets
+// its size and alignment. Returns false on failure.
+static bool lay_out_enum_variants(TypeChecker* checker, Type* result, ASTNode* variants) {
+    size_t max_payload = 0, max_align = 4;
+    size_t idx = 0;
+    for (ASTNode* v = variants; v; v = v->next) {
+        if (v->type != AST_ENUM_VARIANT) {
+            continue;
+        }
+        EnumVariantNode* vn = (EnumVariantNode*)v;
+
+        Type* payload = variant_payload_type(checker, vn);
+        if (!payload) {
+            return false;
+        }
+
+        result->data.enum_type.variants[idx].name = xstrdup(vn->name);
+        result->data.enum_type.variants[idx].payload = payload;
+        result->data.enum_type.variants[idx].tag = (int)idx;
+        if (payload->size > max_payload) {
+            max_payload = payload->size;
+        }
+        if (payload->align > max_align) {
+            max_align = payload->align;
+        }
+        idx++;
+    }
+    // A size for the checker only: the plain sums above have no padding, and a
+    // string counts as 8. codegen_get_enum_type computes the real layout.
+    size_t tag_slot = (max_align > 4) ? max_align : 4;
+    result->size = tag_slot + max_payload;
+    result->align = max_align;
+    return true;
+}
+
+static Type* enum_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    EnumTypeNode* en = (EnumTypeNode*)type_node;
+    size_t vcount = 0;
+    for (const ASTNode* v = en->variants; v; v = v->next) {
+        if (v->type == AST_ENUM_VARIANT) {
+            vcount++;
+        }
+    }
+
+    Type* result = type_new(TYPE_ENUM);
+    if (!result) {
+        return NULL;
+    }
+    result->data.enum_type.variant_count = vcount;
+    result->data.enum_type.variants =
+        vcount ? calloc(vcount, sizeof(EnumVariant)) : NULL;
+
+    if (!lay_out_enum_variants(checker, result, en->variants)) {
+        free(result->data.enum_type.variants);
+        free(result);
+        return NULL;
+    }
+    return result;
+}
+
+// The method list of an interface type that is being built, in source order.
+typedef struct {
+    InterfaceMethod* head;
+    InterfaceMethod* tail;
+    size_t count;
+} InterfaceMethodList;
+
+static void append_interface_method(InterfaceMethodList* list, InterfaceMethod* im) {
+    if (list->tail) {
+        list->tail->next = im;
+    } else {
+        list->head = im;
+    }
+    list->tail = im;
+    list->count++;
+}
+
+// Frees the list nodes and their names. A method's function Type is
+// shared/checker-owned and is never freed here.
+static void free_interface_methods(InterfaceMethod* head) {
+    while (head) {
+        InterfaceMethod* next_im = head->next;
+        free(head->name);
+        free(head);
+        head = next_im;
+    }
+}
+
+// Embedded interface `Reader`: resolve the name to a
+// TYPE_INTERFACE and union its methods into this set.
+// Resolution uses the same named-type lookup as a normal
+// type reference, so the embedded interface can be
+// declared after this one. Duplicate method names are
+// caught by method_names_are_unique; the shared function
+// Type is reused, as add_interface_method also does.
+static bool add_embedded_interface(TypeChecker* checker, const ASTNode* m,
+                                   InterfaceMethodList* list) {
+    const IdentifierNode* emb = (const IdentifierNode*)m;
+    bool failed = false;
+    const Type* et = find_declared_type(checker, emb->name, &failed);
+    if (!et) {
+        if (!failed) {
+            type_error(checker, m->pos,
+                       "undeclared embedded interface '%s'", emb->name);
+        }
+        return false;
+    }
+    if (et->kind != TYPE_INTERFACE) {
+        type_error(checker, m->pos,
+                   "embedded type '%s' is not an interface", emb->name);
+        return false;
+    }
+    for (const InterfaceMethod* sm = et->data.interface.methods; sm; sm = sm->next) {
+        InterfaceMethod* im = xcalloc(1, sizeof(InterfaceMethod));
+        im->name = xstrdup(sm->name);
+        im->type = sm->type;
+        im->package = sm->package;
+        im->next = NULL;
+        append_interface_method(list, im);
+    }
+    return true;
+}
+
+// Comptime-value params gap-fix: an interface method's
+// per-argument comptime check is never reached at a call
+// site — type_check_call_expr's is_comptime_param lookup
+// walks a concrete callee Variable's func_decl_node, which
+// an InterfaceMethod (no Variable) never has, so a comptime
+// parameter here would silently behave as an ordinary
+// runtime int for every implementer's call. Reject it here,
+// at interface-type build time, instead.
+static bool interface_params_are_runtime(TypeChecker* checker, const ASTNode* params) {
+    for (const ASTNode* p = params; p; p = p->next) {
+        if (p->type != AST_VAR_DECL) {
+            continue;
+        }
+        if (((const VarDeclNode*)p)->is_comptime_param) {
+            type_error(checker, p->pos,
+                "comptime parameters are not supported on interface methods");
+            return false;
+        }
+    }
+    return true;
+}
+
+// A variadic parameter must be the LAST one (Go: "can only use
+// ... with final parameter in list"). Checked BEFORE the
+// signature is built, mirroring declare_function_signature's
+// identical guard: an earlier variadic param would otherwise be
+// wrapped into a slice at a non-final position while
+// is_variadic claims the LAST slot is the packed one, so every
+// arity computation downstream (which reads
+// param_types[param_count-1]) would silently read the wrong
+// slot. Expressed as "is any AST_VAR_DECL still to come?"
+// rather than index arithmetic because the parameter count of
+// interface_method_type counts NAMES, not nodes, after the
+// `i, j int` fan-out.
+static bool interface_variadic_is_final(TypeChecker* checker, const ASTNode* params) {
+    for (const ASTNode* p = params; p; p = p->next) {
+        if (p->type != AST_VAR_DECL) {
+            continue;
+        }
+        if (!((const VarDeclNode*)p)->is_variadic_param) {
+            continue;
+        }
+        for (const ASTNode* q = p->next; q; q = q->next) {
+            if (q->type == AST_VAR_DECL) {
+                type_error(checker, p->pos,
+                           "variadic parameter must be the final parameter");
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// Fills `ptypes`, which has room for `pcount` types, one for each parameter
+// name. Returns false when a type does not resolve.
+static bool fill_interface_param_types(TypeChecker* checker, ASTNode* params,
+                                       Type** ptypes, size_t pcount, int* is_variadic) {
+    size_t pidx = 0;
+    for (ASTNode* p = params; p; p = p->next) {
+        if (p->type != AST_VAR_DECL) {
+            continue;
+        }
+        VarDeclNode* pd = (VarDeclNode*)p;
+        Type* pt = pd->type ? type_from_ast(checker, pd->type) : NULL;
+        if (!pt) {
+            return false;
+        }
+        // #105 variadic model: the declared `...T` stores the
+        // ELEMENT type T, and the signature's slot must be []T with
+        // is_variadic on the function Type — the exact same wrap the
+        // three OTHER AST-param-walks in the checker apply
+        // (declare_function_signature, function_type_from_ast
+        // below, and type_check_func_lit in
+        // expression_checker.c). This walk was the only one missing
+        // it, so an interface method's variadic param stayed a bare
+        // T while every correct impl carried []T — no impl could
+        // satisfy the interface ("signature mismatch"), and any
+        // call that got past that was arity-checked as if the
+        // variadic slot took exactly one argument. Kept in lockstep
+        // by cross-reference rather than shared code, following
+        // type_check_func_lit's own precedent: the four walks
+        // diverge in their unresolvable-type fallback, their
+        // comptime-param rejection, and (here only) the name_count
+        // fan-out. Wrapping before that fan-out is safe — the
+        // grammar's `identifier ELLIPSIS type` arm binds exactly
+        // one name, so a variadic node never fans out.
+        if (pd->is_variadic_param) {
+            pt = type_slice(pt);
+            *is_variadic = 1;
+        }
+        // One declared type may cover several names (`i, j int`).
+        size_t n = pd->name_count ? pd->name_count : 1;
+        for (size_t k = 0; k < n && pidx < pcount; k++) {
+            ptypes[pidx++] = pt;
+        }
+    }
+    return true;
+}
+
+// Puts the function Type of one method signature in `*method_type`. Returns
+// false when a parameter type or the return type does not resolve.
+static bool interface_method_type(TypeChecker* checker, FuncDeclNode* fn,
+                                  Type** method_type) {
+    size_t pcount = 0;
+    for (const ASTNode* p = fn->params; p; p = p->next) {
+        if (p->type == AST_VAR_DECL) {
+            pcount += ((const VarDeclNode*)p)->name_count
+                          ? ((const VarDeclNode*)p)->name_count : 1;
+        }
+    }
+    Type** ptypes = pcount ? calloc(pcount, sizeof(Type*)) : NULL;
+    int is_variadic = 0;
+    if (!fill_interface_param_types(checker, fn->params, ptypes, pcount, &is_variadic)) {
+        free(ptypes);
+        return false;
+    }
+
+    Type* ret = fn->return_type
+                    ? type_from_ast(checker, fn->return_type)
+                    : type_checker_get_builtin(checker, TYPE_VOID);
+    if (!ret) {
+        free(ptypes);
+        return false;
+    }
+
+    Type* method_fn = type_function(ptypes, pcount, ret);
+    if (method_fn) {
+        method_fn->data.function.is_variadic = is_variadic;
+    }
+    free(ptypes);  // type_function copies what it needs
+    *method_type = method_fn;
+    return true;
+}
+
+// Adds one declared method of the interface to `list`. Returns false on
+// failure. After a refused parameter, the list is freed and left empty.
+static bool add_interface_method(TypeChecker* checker, FuncDeclNode* fn,
+                                 InterfaceMethodList* list) {
+    if (!interface_params_are_runtime(checker, fn->params) ||
+        !interface_variadic_is_final(checker, fn->params)) {
+        // Fix round 3 (minor 4): free the InterfaceMethod
+        // list partially built for EARLIER members of this
+        // interface before erroring out (names are strdup'd
+        // and list nodes calloc'd). Only the refused-parameter
+        // paths do this — the other error paths of an interface
+        // type leak the list and are deliberately left untouched.
+        free_interface_methods(list->head);
+        list->head = NULL;
+        list->tail = NULL;
+        return false;
+    }
+
+    Type* method_fn = NULL;
+    if (!interface_method_type(checker, fn, &method_fn)) {
+        return false;
+    }
+
+    // Build the InterfaceMethod inline (mirrors the struct/enum
+    // cases building their types via type_new rather than pulling in
+    // the concept/protocol subsystem helpers).
+    InterfaceMethod* im = xcalloc(1, sizeof(InterfaceMethod));
+    im->name = xstrdup(fn->name);
+    im->type = method_fn;
+    im->package = name_is_exported(fn->name) ? NULL : checker->current_package;
+    im->next = NULL;
+    append_interface_method(list, im);
+    return true;
+}
+
+// Reject duplicate method names, whether directly declared or
+// pulled in by embedding. Go 1.14+ permits identical duplicates
+// from separate embeds; v1 rejects any name clash — a deliberate
+// simplification (see design), loosenable later.
+static bool method_names_are_unique(TypeChecker* checker, const InterfaceMethod* head,
+                                    Position pos) {
+    for (const InterfaceMethod* a = head; a; a = a->next) {
+        for (const InterfaceMethod* b = a->next; b; b = b->next) {
+            if (strcmp(a->name, b->name) == 0) {
+                type_error(checker, pos,
+                           "duplicate method '%s' in interface", a->name);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// P4-2: build a TYPE_INTERFACE from the method-signature list. Each
+// method is a bodyless FuncDeclNode (name + params + return_type);
+// turn it into an InterfaceMethod carrying a function Type so P4-3/4-4
+// can check satisfaction and dispatch.
+static Type* interface_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    InterfaceTypeNode* it = (InterfaceTypeNode*)type_node;
+    InterfaceMethodList list = {0};
+
+    for (ASTNode* m = it->methods; m; m = m->next) {
+        if (m->type == AST_IDENTIFIER) {
+            if (!add_embedded_interface(checker, m, &list)) {
+                return NULL;
+            }
+            continue;
+        }
+        if (m->type != AST_FUNC_DECL) {
+            continue;
+        }
+        if (!add_interface_method(checker, (FuncDeclNode*)m, &list)) {
+            return NULL;
+        }
+    }
+
+    if (!method_names_are_unique(checker, list.head, type_node->pos)) {
+        return NULL;
+    }
+
+    // Empty interface (`interface {}`) is valid — every type satisfies it.
+    Type* result = type_new(TYPE_INTERFACE);
+    if (!result) {
+        return NULL;
+    }
+    result->data.interface.methods = sort_interface_methods(list.head);
+    result->data.interface.method_count = list.count;
+    result->data.interface.name = NULL;  // stamped by type_decl if named
+    result->data.interface.is_synthesized = 0;
+    result->data.interface.source_concept = NULL;
+    return result;
+}
+
+// Comparability gate of a map key type, not a string-only gate: the runtime keys
+// on an 8-byte int64 slot (string keys use strcmp, everything
+// else uses ==; see key_kind at codegen), so any type that fits
+// that slot and has well-defined equality is admitted. This
+// mirrors codegen_map_value_is_inline's kind set (int-family /
+// bool / char / pointer), plus TYPE_STRING which the runtime
+// has always supported. Returns false after a message.
+static bool map_key_type_is_valid(TypeChecker* checker, Type* key_type, Position pos) {
+    int key_ok = key_type->kind == TYPE_STRING || type_is_integer(key_type) ||
+                 key_type->kind == TYPE_BOOL || key_type->kind == TYPE_CHAR ||
+                 key_type->kind == TYPE_POINTER ||
+                 key_type->kind == TYPE_INTERFACE;
+    // Interface-typed key (interface-map-keys Task 2): interface
+    // TYPES are always statically comparable in Go — admit
+    // unconditionally, unlike struct keys below (whose comparability
+    // depends on their field types). The uncomparable case here is a
+    // DYNAMIC one (a `[]int`/func/map value stored in an `any` used
+    // as a key) and is handled by the vtable slot-0 panic-stub
+    // (codegen_get_or_emit_type_eq's uncomparable arm) at runtime,
+    // Go-faithfully — NOT a compile error, so TYPE_INTERFACE must
+    // NOT appear in the deferred-reject list below.
+    //
+    // Struct-typed key (Task 2, struct map keys): admit iff every
+    // field is recursively comparable — struct_is_comparable_key
+    // also tells us WHY a rejected struct was rejected (a deferred
+    // array field vs. a permanently non-comparable slice/map/func
+    // field), so the two-reason diagnostic below stays accurate for
+    // structs too instead of collapsing both into "not yet
+    // supported in v1".
+    const char* struct_reject_why = NULL;
+    if (!key_ok && key_type->kind == TYPE_STRUCT &&
+        struct_is_comparable_key(key_type, &struct_reject_why)) {
+        key_ok = 1;
+    }
+    if (key_ok) {
+        return true;
+    }
+    if (key_type->kind == TYPE_STRUCT && struct_reject_why &&
+        strcmp(struct_reject_why, "noncomparable") == 0) {
+        type_error(checker, pos,
+                   "invalid map key type: struct has a non-comparable field "
+                   "(slice/map/func/interface fields are never comparable)");
+        return false;
+    }
+    // Two-reason diagnostic: some rejected kinds are comparable
+    // in Go and just not wired into the v1 slot runtime yet
+    // (deferred); others are permanently non-comparable as map
+    // keys in Go itself (slice/map/func). TYPE_INTERFACE is
+    // deliberately absent here — it's unconditionally admitted
+    // above (key_ok), never reaches this point.
+    if (key_type->kind == TYPE_STRUCT || key_type->kind == TYPE_FLOAT32 ||
+        key_type->kind == TYPE_FLOAT64 ||
+        key_type->kind == TYPE_ARRAY) {
+        type_error(checker, pos,
+                   "map key type %s is not yet supported in v1 (comparable key "
+                   "types so far: string, integers, bool, rune, byte, pointers)",
+                   type_to_string(key_type));
+        return false;
+    }
+    type_error(checker, pos,
+               "invalid map key type %s (not comparable)", type_to_string(key_type));
+    return false;
+}
+
+static Type* map_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    MapTypeNode* map = (MapTypeNode*)type_node;
+    Type* key_type = type_from_ast(checker, map->key_type);
+    Type* value_type = type_from_ast(checker, map->value_type);
+    if (!key_type || !value_type) {
+        return NULL;
+    }
+    if (!map_key_type_is_valid(checker, key_type, type_node->pos)) {
+        return NULL;
+    }
+    // Any value type is accepted: inline scalars ride the 8-byte
+    // runtime slot directly; everything else is heap-boxed by the
+    // codegen slot helpers (spec 2026-07-04-func-map-values).
+    return type_map(key_type, value_type);
+}
+
+static Type* chan_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    ChanTypeNode* chan = (ChanTypeNode*)type_node;
+    Type* element_type = type_from_ast(checker, chan->element_type);
+    if (!element_type) {
+        return NULL;
+    }
+    return (chan->direction == CHANNEL_BOTH) ? type_channel(element_type, chan->pattern)
+                                             : type_directed_channel(element_type, chan->direction);
+}
+
+static Type* pointer_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    PointerTypeNode* ptr = (PointerTypeNode*)type_node;
+    Type* pointee_type = type_from_ast(checker, ptr->element_type);
+    if (!pointee_type) {
+        return NULL;
+    }
+    return type_pointer(pointee_type);
+}
+
+// Fills `param_types`, which has room for one type for each declaration.
+// Returns false when a type does not resolve.
+static bool fill_func_param_types(TypeChecker* checker, ASTNode* params,
+                                  Type** param_types, int* is_variadic) {
+    size_t idx = 0;
+    for (ASTNode* p = params; p; p = p->next) {
+        if (p->type != AST_VAR_DECL) {
+            continue;
+        }
+        VarDeclNode* pd = (VarDeclNode*)p;
+        Type* pt = pd->type ? type_from_ast(checker, pd->type)
+                            : type_checker_get_builtin(checker, TYPE_INT32);
+        if (!pt) {
+            return false;
+        }
+        if (pd->is_variadic_param) {
+            pt = type_slice(pt);
+            *is_variadic = 1;
+        }
+        param_types[idx++] = pt;
+    }
+    return true;
+}
+
+// `func(T...) R` in a type position (param, var decl, return
+// type, field, slice elem, ...). params is a ->next chain of
+// VarDeclNode — the same shape as a func_decl's parameter list,
+// already run through reinterpret_grouped_names by the parser's
+// func_signature rule — so walk it exactly like
+// declare_function_signature's signature-building loop,
+// including the #105 variadic-parameter model (last param's T
+// becomes []T with is_variadic=1 on the resulting function Type).
+static Type* function_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    FuncTypeNode* ft = (FuncTypeNode*)type_node;
+    size_t param_count = 0;
+    for (const ASTNode* p = ft->params; p; p = p->next) {
+        if (p->type == AST_VAR_DECL) {
+            param_count++;
+        }
+    }
+
+    Type** param_types = NULL;
+    int is_variadic = 0;
+    if (param_count > 0) {
+        param_types = calloc(param_count, sizeof(Type*));
+        if (!param_types) {
+            return NULL;
+        }
+        if (!fill_func_param_types(checker, ft->params, param_types, &is_variadic)) {
+            free(param_types);
+            return NULL;
+        }
+    }
+
+    Type* return_type = ft->return_type
+        ? type_from_ast(checker, ft->return_type)
+        : type_checker_get_builtin(checker, TYPE_VOID);
+    if (ft->return_type && !return_type) {
+        free(param_types);
+        return NULL;
+    }
+
+    Type* func_type = type_function(param_types, param_count, return_type);
+    if (func_type) {
+        func_type->data.function.is_variadic = is_variadic;
+    }
+    free(param_types);  // type_function copies what it needs
+    return func_type;
+}
+
+static Type* reference_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    ReferenceTypeNode* ref = (ReferenceTypeNode*)type_node;
+    Type* referenced_type = type_from_ast(checker, ref->element_type);
+    if (!referenced_type) {
+        return NULL;
+    }
+    return type_reference(referenced_type, ref->is_mutable);
+}
+
+static Type* error_union_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    ErrorUnionTypeNode* error_union = (ErrorUnionTypeNode*)type_node;
+    Type* value_type = type_from_ast(checker, error_union->value_type);
+    if (!value_type) {
+        return NULL;
+    }
+
+    // P0.3: reject !?T (error union whose payload is nullable) here,
+    // at the single chokepoint every !T spelling resolves through
+    // (return types, params, var decls, struct fields, ...) —
+    // codegen has no valid lowering for the nested tagged-struct
+    // shape this produces and previously SIGILLed with zero
+    // diagnostics (see the P0.2 verify-gate commit for the audit
+    // trail). ?!int (nullable of error union) is unaffected: it
+    // resolves through nullable_type_from_ast, wrapping a
+    // TYPE_ERROR_UNION value_type, which this check never sees.
+    if (value_type->kind == TYPE_NULLABLE) {
+        type_error(checker, type_node->pos,
+                   "error union of nullable type is not supported in v1");
+        return NULL;
+    }
+
+    Type* error_type = NULL;
+    if (error_union->error_type) {
+        error_type = type_from_ast(checker, error_union->error_type);
+        if (!error_type) {
+            return NULL;
+        }
+    }
+
+    return type_error_union(value_type, error_type);
+}
+
+static Type* nullable_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    NullableTypeNode* nullable = (NullableTypeNode*)type_node;
+    Type* base_type = type_from_ast(checker, nullable->base_type);
+    if (!base_type) {
+        return NULL;
+    }
+    return type_nullable(base_type);
+}
+
 // Helper function to convert AST type nodes to Type structures
 Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
     if (!checker || !type_node) return NULL;
     
     switch (type_node->type) {
-        case AST_IDENTIFIER: {
-            // Handle type identifiers (for make_chan, etc.)
-            IdentifierNode* ident = (IdentifierNode*)type_node;
-
-            // P4.2/B1 audit: a qualified `pkg.Type` name can never arrive
-            // here. IdentifierNode wraps exactly ONE `identifier` token;
-            // every producer of an AST_IDENTIFIER type-position node builds
-            // it from a single bare `identifier`, never `identifier DOT
-            // identifier` — that two-token shape is reachable only through
-            // parser.y's type_name rule, which mints a BasicTypeNode (the
-            // AST_BASIC_TYPE arm below), not an IdentifierNode. No
-            // basic->package-style handling is needed or possible here.
-
-            // Map basic type names to TypeKind
-            Type* predeclared = predeclared_type(checker, ident->name);
-            if (predeclared) return predeclared;
-            // F8: Go's `error` interface. v1 represents it as a nullable
-            // pointer — nameable in signatures, accepts nil, and `== nil`
-            // works. Method dispatch (`.Error()`) is deferred to Phase 6.
-            if (strcmp(ident->name, "error") == 0)
-                return type_checker_error_type(checker);
-            // Go 1.18+ predeclared `any` = the empty interface — see
-            // type_checker_any_type above. Interface-typed map keys (Task 2)
-            // is the first feature that needs `any` to resolve as a type.
-            if (strcmp(ident->name, "any") == 0)
-                return type_checker_any_type();
-
-            // Function generics Task 3: a bare `T` in a generic function's
-            // signature/body may parse as AST_IDENTIFIER (this branch) or
-            // AST_BASIC_TYPE (below) depending on context. Check the
-            // active-type-param stack BEFORE the user-named-type lookup
-            // below: a type parameter must shadow a package-level type of
-            // the same name (Go semantics — `func Id[T any](x T) T` binds
-            // `T` to the type parameter even if `type T struct{...}` exists
-            // at package scope). `active_type_params` is empty outside a
-            // generic declaration, so this is a no-op for ordinary
-            // (non-generic) type resolution.
-            Type* tp_ident = type_checker_lookup_type_param(checker, ident->name);
-            if (tp_ident) return tp_ident;
-
-            // User-defined named type (e.g. `new(Point)`): `type Foo ...` is
-            // registered as a Variable whose `type` field is the named Type
-            // (see the AST_BASIC_TYPE branch below). Exclude package/function
-            // names, which are not user types.
-            return type_of_name(checker, ident->name, type_node->pos);
-        }
-        case AST_BASIC_TYPE: {
-            BasicTypeNode* basic = (BasicTypeNode*)type_node;
-
-            // P4.2/B1: qualified type name `pkg.Type` (basic->package set by
-            // parser.y's type_name: identifier DOT identifier arm). Resolve
-            // the package marker, then look up `name` in ITS exports scope
-            // — mirrors the value-selector resolution in
-            // type_check_selector_expr (expression_checker.c), but for a
-            // TYPE position instead of an expression position.
-            if (basic->package) {
-                Variable* pkg_marker = type_checker_lookup_variable(checker, basic->package);
-                if (!pkg_marker || !pkg_marker->type || pkg_marker->type->kind != TYPE_PACKAGE) {
-                    type_error(checker, type_node->pos, "Unknown package '%s'", basic->package);
-                    return NULL;
-                }
-                // A hardcoded stdlib-shim package (fmt, os, math, errors) is
-                // seeded with a real Package* but an EMPTY exports scope (no
-                // source was ever type-checked into it — see
-                // seed_imported_stdlib_markers/is_stdlib_shim_import in
-                // goo.c) — so the lookup below cleanly misses for every shim
-                // symbol and falls through to the same "no exported type"
-                // diagnostic, rather than crashing. A source package's
-                // exports scope only ever holds CAPITALISED top-level names
-                // (package_export_filter), so a lowercase `basic->name`
-                // (`shapes.point`) also misses here and gets the identical
-                // diagnostic — no separate "unexported" message is needed.
-                Variable* exp = pkg_marker->package
-                    ? scope_lookup_variable(pkg_marker->package->exports, basic->name)
-                    : NULL;
-                // Guard against a VALUE export (an exported package-level
-                // var/const, or a function) silently resolving as a type —
-                // e.g. `var x shapes.Version` where Version is `var Version
-                // int`. type_check_type_decl is the ONLY registration path
-                // that marks its Variable is_builtin=1 while giving it a
-                // named struct/enum/interface/alias Type (see its "not a
-                // real variable for use-tracking purposes" comment);
-                // ordinary var/const/func declarations (bind_var_decl_name,
-                // declare_function_signature) never set is_builtin. This is
-                // the same TYPE_PACKAGE/TYPE_FUNCTION exclusion the
-                // unqualified lookup below already applies, PLUS is_builtin
-                // — required here because an exported plain-typed value
-                // (e.g. a float64/int/string var) would otherwise pass the
-                // kind-only check and silently typecheck as that scalar
-                // type. Known residual imprecision (not exercised by this
-                // task's scope): an exported enum VARIANT CONSTRUCTOR is
-                // also is_builtin=1 with kind==TYPE_ENUM (the enum's own
-                // Type, not a function type — see type_check_type_decl), so
-                // it is indistinguishable from the enum type's own name by
-                // this check alone; no discriminator field exists on
-                // Variable for this narrower case.
-                if (!exp || !exp->type || !exp->is_builtin ||
-                    exp->type->kind == TYPE_PACKAGE || exp->type->kind == TYPE_FUNCTION) {
-                    type_error(checker, type_node->pos,
-                               "Package '%s' has no exported type '%s'",
-                               basic->package, basic->name);
-                    return NULL;
-                }
-                // Return the SHARED Type* as-is — NEVER clone. Codegen's
-                // struct-cache is keyed on Type* pointer identity
-                // (type_mapping.c); sharing this exact pointer across every
-                // `shapes.Point` use (and with shapes' OWN internal uses) is
-                // what makes cross-package struct layouts agree on one LLVM
-                // struct type instead of silently diverging (P4 sub-B design
-                // doc recon).
-                return exp->type;
-            }
-
-            // Map basic type names to TypeKind
-            Type* predeclared = predeclared_type(checker, basic->name);
-            if (predeclared) return predeclared;
-            // F8: Go's `error` interface — see the AST_IDENTIFIER branch above.
-            if (strcmp(basic->name, "error") == 0)
-                return type_checker_error_type(checker);
-            // Go 1.18+ predeclared `any` — see the AST_IDENTIFIER branch above.
-            if (strcmp(basic->name, "any") == 0)
-                return type_checker_any_type();
-
-            // Function generics Task 3: see the analogous check in the
-            // AST_IDENTIFIER branch above — a bare `T` can arrive as either
-            // node kind. Must run BEFORE the user-named-type lookup below
-            // so a type parameter shadows a package-level type of the same
-            // name (Go semantics); `active_type_params` is empty outside a
-            // generic declaration, so ordinary type resolution is unaffected.
-            Type* tp_basic = type_checker_lookup_type_param(checker, basic->name);
-            if (tp_basic) return tp_basic;
-
-            // User-defined named type? type_check_type_decl registers
-            // `type Foo = ...` aliases by piggybacking on the variable
-            // scope (Variable whose `type` field IS the named Type).
-            // Exclude TYPE_PACKAGE / TYPE_FUNCTION — those names came
-            // from stdlib-package vars or function decls, not from
-            // user `type` declarations.
-            return type_of_name(checker, basic->name, type_node->pos);
-        }
-        
-        case AST_ARRAY_TYPE: {
-            ArrayTypeNode* array = (ArrayTypeNode*)type_node;
-            Type* element_type = type_from_ast(checker, array->element_type);
-            if (!element_type) return NULL;
-
-            // Bare fixed-array type annotations (`var arr [3]int`, `owned
-            // [1024]char`, `var arr [N]int`, `var arr [N+1]int`) carry the
-            // length as an AST expression, not a resolved size_t. This used
-            // to only evaluate a plain integer literal and silently fall
-            // back to a fixed placeholder (10) for anything else — every
-            // const-identifier or const-expression length silently got the
-            // SAME wrong capacity, which also made per-element bounds checks
-            // meaningless (an OOB index against the real N could still be
-            // < 10 and never trip). goo_fold_const_int_ctx resolves both a
-            // literal and a const-identifier/const-expression (recursively,
-            // via each const's cached folded value — see
-            // type_check_const_decl); a length that isn't a compile-time
-            // integer constant at all is now a clean type error instead of
-            // a silent wrong length (mirrors the array-literal length check
-            // in expression_checker.c).
-            uint64_t length64 = 0;
-            if (!array->length || !goo_fold_const_int_ctx(checker, array->length, &length64)) {
-                type_error(checker, type_node->pos,
-                           "array length must be a constant expression");
-                return NULL;
-            }
-            // Fix round 3 (minor 3): a folded NEGATIVE length previously
-            // wrapped to a huge size_t and hung the compiler downstream
-            // (LLVM array/zero-init of ~2^64 elements). Both routes land
-            // here: the pre-existing `const N = -1; var buf [N]int`, and —
-            // one token away since comptime value params — a comptime
-            // instance re-derivation with `fill(-1, ...)` and `[n]int` in
-            // the body (the instance-bound mirror Variable folds to -1).
-            // A negative comptime value NOT used as an array length stays
-            // legal — this check is length-position-only.
-            if ((int64_t)length64 < 0) {
-                type_error(checker, type_node->pos,
-                           "array length must be non-negative");
-                return NULL;
-            }
-            size_t length = (size_t)length64;
-            Type* arr_t = type_array(element_type, length);
-            // Fix round 4: a length expression referencing a comptime
-            // parameter folded through that param's binding — the TEMPLATE
-            // placeholder during body check, the REAL value during instance
-            // re-derivation. Stamp the type either way so const-index and
-            // literal-count validation know this length is per-instance:
-            // the checker defers its upper-bound checks
-            // (type_check_index_expr), and codegen's index paths enforce
-            // against the instance's re-derived length instead
-            // (codegen_generate_index_expr / codegen_emit_lvalue_address).
-            if (arr_t && goo_expr_references_comptime_param(checker, array->length)) {
-                // M-r5c: flag + diagnostic-name rewrite in one place.
-                type_array_mark_comptime(arr_t, array->length);
-            }
-            return arr_t;
-        }
-        
-        case AST_SLICE_TYPE: {
-            SliceTypeNode* slice = (SliceTypeNode*)type_node;
-            Type* element_type = type_from_ast(checker, slice->element_type);
-            if (!element_type) return NULL;
-            return type_slice(element_type);
-        }
-
-        case AST_STRUCT_TYPE: {
-            // Build a TYPE_STRUCT directly. The struct's fields chain
-            // is a list of VarDeclNode entries (one per field), since
-            // the parser reuses VarDeclNode for struct fields (same
-            // shape as a func parameter — name + type, no value).
-            StructTypeNode* st = (StructTypeNode*)type_node;
-            size_t count = 0;
-            for (ASTNode* f = st->fields; f; f = f->next) {
-                // Grouped fields `X, Y T` are one VarDeclNode with
-                // name_count>1 but yield one struct field per name, so
-                // count names, not VarDeclNodes.
-                if (f->type == AST_VAR_DECL) count += ((VarDeclNode*)f)->name_count;
-            }
-            // Named-result ABI (P3-5): a parser-synthesized result tuple with a
-            // SINGLE field is `func f() (r int)` — the common Go named-result
-            // form (`(err error)`, `(n int)`). Collapse it to the field's scalar
-            // type so callers see a plain scalar (not a 1-field aggregate) and an
-            // explicit `return n+1` type-checks against the scalar. The name is
-            // still bound as an in-scope local by the AST_STRUCT_TYPE walks in
-            // type_check_function_decl / function_codegen (they key off the AST
-            // node, which stays a struct). A >=2-field tuple keeps its struct ABI.
-            if (st->is_result_tuple && count == 1) {
-                for (ASTNode* f = st->fields; f; f = f->next) {
-                    if (f->type != AST_VAR_DECL) continue;
-                    VarDeclNode* fd = (VarDeclNode*)f;
-                    return fd->type ? type_from_ast(checker, fd->type) : NULL;
-                }
-            }
-            Type* result = type_new(TYPE_STRUCT);
-            if (!result) return NULL;
-            result->data.struct_type.field_count = count;
-            result->data.struct_type.is_result_list = st->is_result_tuple != 0;
-            result->data.struct_type.fields = count ? calloc(count, sizeof(StructField)) : NULL;
-            size_t idx = 0;
-            size_t total_size = 0;
-            size_t max_align = 1;
-            for (ASTNode* f = st->fields; f; f = f->next) {
-                if (f->type != AST_VAR_DECL) continue;
-                VarDeclNode* fd = (VarDeclNode*)f;
-                if (fd->name_count == 0) {
-                    type_error(checker, f->pos,
-                               "internal: struct field with no name survived parsing");
-                    free(result->data.struct_type.fields);
-                    free(result);
-                    return NULL;
-                }
-                Type* ft = fd->type ? type_from_ast(checker, fd->type) : NULL;
-                if (!ft) {
-                    free(result->data.struct_type.fields);
-                    free(result);
-                    return NULL;
-                }
-                if (fd->is_embedded) {
-                    // Embedded member: must be a named type or a pointer to
-                    // one. A named INTERFACE counts (Go's `struct { io.Reader }`
-                    // — the method set is promoted and dispatches dynamically
-                    // through the field), but its declared name lives in
-                    // data.interface.name rather than the generic Type.name
-                    // that the fallback below reads, so it needs its own arm.
-                    Type* base_t = ft;
-                    int embed_via_ptr = 0;
-                    if (base_t->kind == TYPE_POINTER) {
-                        base_t = base_t->data.pointer.pointee_type;
-                        embed_via_ptr = 1;
-                    }
-                    // Go rejects `struct { *I }` outright: a pointer to an
-                    // interface has no method set to promote, since methods
-                    // belong to the interface and not to a pointer to it.
-                    // Caught in review — unwrapping the pointer BEFORE the
-                    // interface arm below would otherwise accept it silently,
-                    // and the promotion walk would then dereference a pointer
-                    // to a fat pointer as though it were the fat pointer.
-                    // Wording is Go's own.
-                    if (embed_via_ptr && base_t && base_t->kind == TYPE_INTERFACE) {
-                        type_error(checker, f->pos,
-                                   "embedded field type cannot be a pointer to an interface");
-                        free(result->data.struct_type.fields);
-                        free(result);
-                        return NULL;
-                    }
-                    // The grammar gives an embedded field a type NAME, so a struct here
-                    // is always a declared one. Its own name is absent until its
-                    // declaration is complete: the struct comes later in the source, or
-                    // it is the struct that is being declared (`type T struct { *T }`).
-                    // A struct that holds itself by value is refused at the end of the
-                    // declaration (holds_by_value).
-                    int named = base_t &&
-                        (base_t->kind == TYPE_STRUCT ||
-                         (base_t->kind == TYPE_INTERFACE && base_t->data.interface.name) ||
-                         base_t->name);
-                    if (!named) {
-                        type_error(checker, f->pos,
-                                   "embedded field '%s' must be a named type or pointer to a named type",
-                                   fd->names[0]);
-                        free(result->data.struct_type.fields);
-                        free(result);
-                        return NULL;
-                    }
-                }
-                // One StructField per name. Grouped fields `X, Y T` share the
-                // single `ft` type here — the same way two separate `int`
-                // fields already share type_from_ast's result. Each name still
-                // gets its own offset so the layout is identical to writing the
-                // fields out one per line.
-                for (size_t k = 0; k < fd->name_count; k++) {
-                    result->data.struct_type.fields[idx].name = xstrdup(fd->names[k]);
-                    result->data.struct_type.fields[idx].type = ft;
-                    result->data.struct_type.fields[idx].offset = total_size;
-                    result->data.struct_type.fields[idx].is_embedded = fd->is_embedded;
-                    total_size += ft->size ? ft->size : 8;
-                    idx++;
-                }
-                if (ft->align > max_align) max_align = ft->align;
-            }
-            for (size_t a = 0; a < idx; a++) {
-                for (size_t b = a + 1; b < idx; b++) {
-                    if (strcmp(result->data.struct_type.fields[a].name,
-                               result->data.struct_type.fields[b].name) == 0) {
-                        type_error(checker, type_node->pos,
-                                   "duplicate field name '%s' in struct",
-                                   result->data.struct_type.fields[a].name);
-                        free(result->data.struct_type.fields);
-                        free(result);
-                        return NULL;
-                    }
-                }
-            }
-            result->size = total_size;
-            result->align = max_align;
-            return result;
-        }
-
-        case AST_ENUM_TYPE: {
-            EnumTypeNode* en = (EnumTypeNode*)type_node;
-            size_t vcount = 0;
-            for (ASTNode* v = en->variants; v; v = v->next)
-                if (v->type == AST_ENUM_VARIANT) vcount++;
-
-            Type* result = type_new(TYPE_ENUM);
-            if (!result) return NULL;
-            result->data.enum_type.variant_count = vcount;
-            result->data.enum_type.variants =
-                vcount ? calloc(vcount, sizeof(EnumVariant)) : NULL;
-
-            size_t max_payload = 0, max_align = 4;
-            size_t idx = 0;
-            for (ASTNode* v = en->variants; v; v = v->next) {
-                if (v->type != AST_ENUM_VARIANT) continue;
-                EnumVariantNode* vn = (EnumVariantNode*)v;
-
-                // Build the payload TYPE_STRUCT from vn->fields (same walk
-                // as the AST_STRUCT_TYPE case above).
-                size_t fcount = 0;
-                for (ASTNode* f = vn->fields; f; f = f->next)
-                    if (f->type == AST_VAR_DECL) fcount++;
-                Type* payload = type_new(TYPE_STRUCT);
-                if (!payload) { free(result->data.enum_type.variants); free(result); return NULL; }
-                payload->data.struct_type.field_count = fcount;
-                payload->data.struct_type.fields =
-                    fcount ? calloc(fcount, sizeof(StructField)) : NULL;
-                payload->data.struct_type.name = xstrdup(vn->name);
-                size_t off = 0, palign = 1, fidx = 0;
-                for (ASTNode* f = vn->fields; f; f = f->next) {
-                    if (f->type != AST_VAR_DECL) continue;
-                    VarDeclNode* fd = (VarDeclNode*)f;
-                    if (fd->name_count == 0) continue;
-                    if (fd->is_embedded) {
-                        type_error(checker, f->pos,
-                                   "embedded fields are not supported in enum variants");
-                        free(payload->data.struct_type.name);
-                        free(payload->data.struct_type.fields);
-                        free(payload);
-                        free(result->data.enum_type.variants);
-                        free(result);
-                        return NULL;
-                    }
-                    Type* ft = fd->type ? type_from_ast(checker, fd->type) : NULL;
-                    if (!ft) {
-                        free(payload->data.struct_type.name);
-                        free(payload->data.struct_type.fields);
-                        free(payload);
-                        free(result->data.enum_type.variants);
-                        free(result);
-                        return NULL;
-                    }
-                    payload->data.struct_type.fields[fidx].name = xstrdup(fd->names[0]);
-                    payload->data.struct_type.fields[fidx].type = ft;
-                    payload->data.struct_type.fields[fidx].offset = off;
-                    off += ft->size ? ft->size : 8;
-                    if (ft->align > palign) palign = ft->align;
-                    fidx++;
-                }
-                payload->size = off;
-                payload->align = palign;
-
-                result->data.enum_type.variants[idx].name = xstrdup(vn->name);
-                result->data.enum_type.variants[idx].payload = payload;
-                result->data.enum_type.variants[idx].tag = (int)idx;
-                if (off > max_payload) max_payload = off;
-                if (palign > max_align) max_align = palign;
-                idx++;
-            }
-            // A size for the checker only: the plain sums above have no padding, and a
-            // string counts as 8. codegen_get_enum_type computes the real layout.
-            size_t tag_slot = (max_align > 4) ? max_align : 4;
-            result->size = tag_slot + max_payload;
-            result->align = max_align;
-            return result;
-        }
-
-        case AST_INTERFACE_TYPE: {
-            // P4-2: build a TYPE_INTERFACE from the method-signature list. Each
-            // method is a bodyless FuncDeclNode (name + params + return_type);
-            // turn it into an InterfaceMethod carrying a function Type so P4-3/4-4
-            // can check satisfaction and dispatch.
-            InterfaceTypeNode* it = (InterfaceTypeNode*)type_node;
-            InterfaceMethod* head = NULL;
-            InterfaceMethod* tail = NULL;
-            size_t method_count = 0;
-
-            for (ASTNode* m = it->methods; m; m = m->next) {
-                if (m->type == AST_IDENTIFIER) {
-                    // Embedded interface `Reader`: resolve the name to a
-                    // TYPE_INTERFACE and union its methods into this set.
-                    // Resolution uses the same named-type lookup as a normal
-                    // type reference, so the embedded interface can be
-                    // declared after this one. Duplicate method names are
-                    // caught by the scan after this loop; the shared function
-                    // Type is reused, as the direct-method arm below also does.
-                    IdentifierNode* emb = (IdentifierNode*)m;
-                    bool failed = false;
-                    const Type* et = find_declared_type(checker, emb->name, &failed);
-                    if (!et) {
-                        if (!failed) {
-                            type_error(checker, m->pos,
-                                       "undeclared embedded interface '%s'", emb->name);
-                        }
-                        return NULL;
-                    }
-                    if (et->kind != TYPE_INTERFACE) {
-                        type_error(checker, m->pos,
-                                   "embedded type '%s' is not an interface", emb->name);
-                        return NULL;
-                    }
-                    for (InterfaceMethod* sm = et->data.interface.methods; sm; sm = sm->next) {
-                        InterfaceMethod* im = xcalloc(1, sizeof(InterfaceMethod));
-                        im->name = xstrdup(sm->name);
-                        im->type = sm->type;
-                        im->package = sm->package;
-                        im->next = NULL;
-                        if (tail) tail->next = im; else head = im;
-                        tail = im;
-                        method_count++;
-                    }
-                    continue;
-                }
-                if (m->type != AST_FUNC_DECL) continue;
-                FuncDeclNode* fn = (FuncDeclNode*)m;
-
-                // Comptime-value params gap-fix: an interface method's
-                // per-argument comptime check is never reached at a call
-                // site — type_check_call_expr's is_comptime_param lookup
-                // walks a concrete callee Variable's func_decl_node, which
-                // an InterfaceMethod (no Variable) never has, so a comptime
-                // parameter here would silently behave as an ordinary
-                // runtime int for every implementer's call. Reject it here,
-                // at interface-type build time, instead.
-                for (ASTNode* p = fn->params; p; p = p->next) {
-                    if (p->type != AST_VAR_DECL) continue;
-                    if (((VarDeclNode*)p)->is_comptime_param) {
-                        type_error(checker, p->pos,
-                            "comptime parameters are not supported on interface methods");
-                        // Fix round 3 (minor 4): free the InterfaceMethod
-                        // list partially built for EARLIER members of this
-                        // interface before erroring out (names are strdup'd
-                        // and list nodes calloc'd above; the method's
-                        // function Type is shared/checker-owned, never freed
-                        // here). Scoped to THIS branch's error path only —
-                        // the sibling pre-existing error paths leak
-                        // identically and are deliberately left untouched.
-                        while (head) {
-                            InterfaceMethod* next_im = head->next;
-                            free(head->name);
-                            free(head);
-                            head = next_im;
-                        }
-                        return NULL;
-                    }
-                }
-
-                // A variadic parameter must be the LAST one (Go: "can only use
-                // ... with final parameter in list"). Checked BEFORE the
-                // signature is built, mirroring declare_function_signature's
-                // identical guard: an earlier variadic param would otherwise be
-                // wrapped into a slice at a non-final position while
-                // is_variadic claims the LAST slot is the packed one, so every
-                // arity computation downstream (which reads
-                // param_types[param_count-1]) would silently read the wrong
-                // slot. Expressed as "is any AST_VAR_DECL still to come?"
-                // rather than index arithmetic because pcount below counts
-                // NAMES, not nodes, after the `i, j int` fan-out.
-                for (ASTNode* p = fn->params; p; p = p->next) {
-                    if (p->type != AST_VAR_DECL) continue;
-                    if (!((VarDeclNode*)p)->is_variadic_param) continue;
-                    int has_later_param = 0;
-                    for (ASTNode* q = p->next; q; q = q->next) {
-                        if (q->type == AST_VAR_DECL) { has_later_param = 1; break; }
-                    }
-                    if (has_later_param) {
-                        type_error(checker, p->pos,
-                                   "variadic parameter must be the final parameter");
-                        while (head) {
-                            InterfaceMethod* next_im = head->next;
-                            free(head->name);
-                            free(head);
-                            head = next_im;
-                        }
-                        return NULL;
-                    }
-                }
-
-                size_t pcount = 0;
-                for (ASTNode* p = fn->params; p; p = p->next) {
-                    if (p->type == AST_VAR_DECL) {
-                        pcount += ((VarDeclNode*)p)->name_count
-                                      ? ((VarDeclNode*)p)->name_count : 1;
-                    }
-                }
-                Type** ptypes = pcount ? calloc(pcount, sizeof(Type*)) : NULL;
-                size_t pidx = 0;
-                int is_variadic = 0;
-                for (ASTNode* p = fn->params; p; p = p->next) {
-                    if (p->type != AST_VAR_DECL) continue;
-                    VarDeclNode* pd = (VarDeclNode*)p;
-                    Type* pt = pd->type ? type_from_ast(checker, pd->type) : NULL;
-                    if (!pt) { free(ptypes); return NULL; }
-                    // #105 variadic model: the declared `...T` stores the
-                    // ELEMENT type T, and the signature's slot must be []T with
-                    // is_variadic on the function Type — the exact same wrap the
-                    // three OTHER AST-param-walks in the checker apply
-                    // (declare_function_signature, type_from_ast's
-                    // AST_FUNC_TYPE arm below, and type_check_func_lit in
-                    // expression_checker.c). This arm was the only one missing
-                    // it, so an interface method's variadic param stayed a bare
-                    // T while every correct impl carried []T — no impl could
-                    // satisfy the interface ("signature mismatch"), and any
-                    // call that got past that was arity-checked as if the
-                    // variadic slot took exactly one argument. Kept in lockstep
-                    // by cross-reference rather than shared code, following
-                    // type_check_func_lit's own precedent: the four walks
-                    // diverge in their unresolvable-type fallback, their
-                    // comptime-param rejection, and (here only) the name_count
-                    // fan-out. Wrapping before that fan-out is safe — the
-                    // grammar's `identifier ELLIPSIS type` arm binds exactly
-                    // one name, so a variadic node never fans out.
-                    if (pd->is_variadic_param) {
-                        pt = type_slice(pt);
-                        is_variadic = 1;
-                    }
-                    // One declared type may cover several names (`i, j int`).
-                    size_t n = pd->name_count ? pd->name_count : 1;
-                    for (size_t k = 0; k < n && pidx < pcount; k++) ptypes[pidx++] = pt;
-                }
-
-                Type* ret = fn->return_type
-                                ? type_from_ast(checker, fn->return_type)
-                                : type_checker_get_builtin(checker, TYPE_VOID);
-                if (!ret) { free(ptypes); return NULL; }
-
-                Type* method_fn = type_function(ptypes, pcount, ret);
-                if (method_fn) method_fn->data.function.is_variadic = is_variadic;
-                free(ptypes);  // type_function copies what it needs
-
-                // Build the InterfaceMethod inline (mirrors the struct/enum
-                // cases building their types via type_new rather than pulling in
-                // the concept/protocol subsystem helpers).
-                InterfaceMethod* im = xcalloc(1, sizeof(InterfaceMethod));
-                im->name = xstrdup(fn->name);
-                im->type = method_fn;
-                im->package = name_is_exported(fn->name) ? NULL : checker->current_package;
-                im->next = NULL;
-                if (tail) tail->next = im; else head = im;
-                tail = im;
-                method_count++;
-            }
-
-            // Reject duplicate method names, whether directly declared or
-            // pulled in by embedding. Go 1.14+ permits identical duplicates
-            // from separate embeds; v1 rejects any name clash — a deliberate
-            // simplification (see design), loosenable later.
-            for (InterfaceMethod* a = head; a; a = a->next) {
-                for (InterfaceMethod* b = a->next; b; b = b->next) {
-                    if (strcmp(a->name, b->name) == 0) {
-                        type_error(checker, type_node->pos,
-                                   "duplicate method '%s' in interface", a->name);
-                        return NULL;
-                    }
-                }
-            }
-
-            // Empty interface (`interface {}`) is valid — every type satisfies it.
-            Type* result = type_new(TYPE_INTERFACE);
-            if (!result) return NULL;
-            result->data.interface.methods = sort_interface_methods(head);
-            result->data.interface.method_count = method_count;
-            result->data.interface.name = NULL;  // stamped by type_decl if named
-            result->data.interface.is_synthesized = 0;
-            result->data.interface.source_concept = NULL;
-            return result;
-        }
-
-        case AST_MAP_TYPE: {
-            MapTypeNode* map = (MapTypeNode*)type_node;
-            Type* key_type = type_from_ast(checker, map->key_type);
-            Type* value_type = type_from_ast(checker, map->value_type);
-            if (!key_type || !value_type) return NULL;
-            // Comparability gate, not a string-only gate: the runtime keys
-            // on an 8-byte int64 slot (string keys use strcmp, everything
-            // else uses ==; see key_kind at codegen), so any type that fits
-            // that slot and has well-defined equality is admitted. This
-            // mirrors codegen_map_value_is_inline's kind set (int-family /
-            // bool / char / pointer), plus TYPE_STRING which the runtime
-            // has always supported.
-            int key_ok = key_type->kind == TYPE_STRING || type_is_integer(key_type) ||
-                         key_type->kind == TYPE_BOOL || key_type->kind == TYPE_CHAR ||
-                         key_type->kind == TYPE_POINTER ||
-                         key_type->kind == TYPE_INTERFACE;
-            // Interface-typed key (interface-map-keys Task 2): interface
-            // TYPES are always statically comparable in Go — admit
-            // unconditionally, unlike struct keys below (whose comparability
-            // depends on their field types). The uncomparable case here is a
-            // DYNAMIC one (a `[]int`/func/map value stored in an `any` used
-            // as a key) and is handled by the vtable slot-0 panic-stub
-            // (codegen_get_or_emit_type_eq's uncomparable arm) at runtime,
-            // Go-faithfully — NOT a compile error, so TYPE_INTERFACE must
-            // NOT appear in the deferred-reject list below.
-            //
-            // Struct-typed key (Task 2, struct map keys): admit iff every
-            // field is recursively comparable — struct_is_comparable_key
-            // also tells us WHY a rejected struct was rejected (a deferred
-            // array field vs. a permanently non-comparable slice/map/func
-            // field), so the two-reason diagnostic below stays accurate for
-            // structs too instead of collapsing both into "not yet
-            // supported in v1".
-            const char* struct_reject_why = NULL;
-            if (!key_ok && key_type->kind == TYPE_STRUCT &&
-                struct_is_comparable_key(key_type, &struct_reject_why)) {
-                key_ok = 1;
-            }
-            if (!key_ok) {
-                if (key_type->kind == TYPE_STRUCT && struct_reject_why &&
-                    strcmp(struct_reject_why, "noncomparable") == 0) {
-                    type_error(checker, type_node->pos,
-                               "invalid map key type: struct has a non-comparable field "
-                               "(slice/map/func/interface fields are never comparable)");
-                    return NULL;
-                }
-                // Two-reason diagnostic: some rejected kinds are comparable
-                // in Go and just not wired into the v1 slot runtime yet
-                // (deferred); others are permanently non-comparable as map
-                // keys in Go itself (slice/map/func). TYPE_INTERFACE is
-                // deliberately absent here — it's unconditionally admitted
-                // above (key_ok), never reaches this branch.
-                if (key_type->kind == TYPE_STRUCT || key_type->kind == TYPE_FLOAT32 ||
-                    key_type->kind == TYPE_FLOAT64 ||
-                    key_type->kind == TYPE_ARRAY) {
-                    type_error(checker, type_node->pos,
-                               "map key type %s is not yet supported in v1 (comparable key "
-                               "types so far: string, integers, bool, rune, byte, pointers)",
-                               type_to_string(key_type));
-                    return NULL;
-                }
-                type_error(checker, type_node->pos,
-                           "invalid map key type %s (not comparable)", type_to_string(key_type));
-                return NULL;
-            }
-            // Any value type is accepted: inline scalars ride the 8-byte
-            // runtime slot directly; everything else is heap-boxed by the
-            // codegen slot helpers (spec 2026-07-04-func-map-values).
-            return type_map(key_type, value_type);
-        }
-        
-        case AST_CHAN_TYPE: {
-            ChanTypeNode* chan = (ChanTypeNode*)type_node;
-            Type* element_type = type_from_ast(checker, chan->element_type);
-            if (!element_type) return NULL;
-            return (chan->direction == CHANNEL_BOTH) ? type_channel(element_type, chan->pattern)
-                                                     : type_directed_channel(element_type, chan->direction);
-        }
-        
-        case AST_POINTER_TYPE: {
-            PointerTypeNode* ptr = (PointerTypeNode*)type_node;
-            Type* pointee_type = type_from_ast(checker, ptr->element_type);
-            if (!pointee_type) return NULL;
-            return type_pointer(pointee_type);
-        }
-
-        case AST_FUNC_TYPE: {
-            // `func(T...) R` in a type position (param, var decl, return
-            // type, field, slice elem, ...). params is a ->next chain of
-            // VarDeclNode — the same shape as a func_decl's parameter list,
-            // already run through reinterpret_grouped_names by the parser's
-            // func_signature rule — so walk it exactly like
-            // declare_function_signature's signature-building loop above,
-            // including the #105 variadic-parameter model (last param's T
-            // becomes []T with is_variadic=1 on the resulting function Type).
-            FuncTypeNode* ft = (FuncTypeNode*)type_node;
-            size_t param_count = 0;
-            for (ASTNode* p = ft->params; p; p = p->next) {
-                if (p->type == AST_VAR_DECL) param_count++;
-            }
-
-            Type** param_types = NULL;
-            int is_variadic = 0;
-            if (param_count > 0) {
-                param_types = calloc(param_count, sizeof(Type*));
-                if (!param_types) return NULL;
-                size_t idx = 0;
-                for (ASTNode* p = ft->params; p; p = p->next) {
-                    if (p->type != AST_VAR_DECL) continue;
-                    VarDeclNode* pd = (VarDeclNode*)p;
-                    Type* pt = pd->type ? type_from_ast(checker, pd->type)
-                                        : type_checker_get_builtin(checker, TYPE_INT32);
-                    if (!pt) { free(param_types); return NULL; }
-                    if (pd->is_variadic_param) {
-                        pt = type_slice(pt);
-                        is_variadic = 1;
-                    }
-                    param_types[idx++] = pt;
-                }
-            }
-
-            Type* return_type = ft->return_type
-                ? type_from_ast(checker, ft->return_type)
-                : type_checker_get_builtin(checker, TYPE_VOID);
-            if (ft->return_type && !return_type) { free(param_types); return NULL; }
-
-            Type* func_type = type_function(param_types, param_count, return_type);
-            if (func_type) func_type->data.function.is_variadic = is_variadic;
-            free(param_types);  // type_function copies what it needs
-            return func_type;
-        }
-        
-        case AST_REFERENCE_TYPE: {
-            ReferenceTypeNode* ref = (ReferenceTypeNode*)type_node;
-            Type* referenced_type = type_from_ast(checker, ref->element_type);
-            if (!referenced_type) return NULL;
-            return type_reference(referenced_type, ref->is_mutable);
-        }
-        
-        case AST_ERROR_UNION_TYPE: {
-            ErrorUnionTypeNode* error_union = (ErrorUnionTypeNode*)type_node;
-            Type* value_type = type_from_ast(checker, error_union->value_type);
-            if (!value_type) return NULL;
-
-            // P0.3: reject !?T (error union whose payload is nullable) here,
-            // at the single chokepoint every !T spelling resolves through
-            // (return types, params, var decls, struct fields, ...) —
-            // codegen has no valid lowering for the nested tagged-struct
-            // shape this produces and previously SIGILLed with zero
-            // diagnostics (see the P0.2 verify-gate commit for the audit
-            // trail). ?!int (nullable of error union) is unaffected: it
-            // resolves through AST_NULLABLE_TYPE below, wrapping a
-            // TYPE_ERROR_UNION value_type, which this check never sees.
-            if (value_type->kind == TYPE_NULLABLE) {
-                type_error(checker, type_node->pos,
-                           "error union of nullable type is not supported in v1");
-                return NULL;
-            }
-
-            Type* error_type = NULL;
-            if (error_union->error_type) {
-                error_type = type_from_ast(checker, error_union->error_type);
-                if (!error_type) return NULL;
-            }
-            
-            return type_error_union(value_type, error_type);
-        }
-        
-        case AST_NULLABLE_TYPE: {
-            NullableTypeNode* nullable = (NullableTypeNode*)type_node;
-            Type* base_type = type_from_ast(checker, nullable->base_type);
-            if (!base_type) return NULL;
-            return type_nullable(base_type);
-        }
-        
+        case AST_IDENTIFIER:
+            return named_type_from_ast(checker, type_node);
+        case AST_BASIC_TYPE:
+            return basic_type_from_ast(checker, type_node);
+        case AST_ARRAY_TYPE:
+            return array_type_from_ast(checker, type_node);
+        case AST_SLICE_TYPE:
+            return slice_type_from_ast(checker, type_node);
+        case AST_STRUCT_TYPE:
+            return struct_type_from_ast(checker, type_node);
+        case AST_ENUM_TYPE:
+            return enum_type_from_ast(checker, type_node);
+        case AST_INTERFACE_TYPE:
+            return interface_type_from_ast(checker, type_node);
+        case AST_MAP_TYPE:
+            return map_type_from_ast(checker, type_node);
+        case AST_CHAN_TYPE:
+            return chan_type_from_ast(checker, type_node);
+        case AST_POINTER_TYPE:
+            return pointer_type_from_ast(checker, type_node);
+        case AST_FUNC_TYPE:
+            return function_type_from_ast(checker, type_node);
+        case AST_REFERENCE_TYPE:
+            return reference_type_from_ast(checker, type_node);
+        case AST_ERROR_UNION_TYPE:
+            return error_union_type_from_ast(checker, type_node);
+        case AST_NULLABLE_TYPE:
+            return nullable_type_from_ast(checker, type_node);
         default:
             type_error(checker, type_node->pos, "Invalid type node");
             return NULL;
     }
+}
+
+Type* type_from_signature(TypeChecker* checker, ASTNode* type_node) {
+    Scope* function_scope = checker->current_scope;
+    checker->current_scope = function_scope->parent;
+    Type* type = type_from_ast(checker, type_node);
+    checker->current_scope = function_scope;
+    return type;
 }

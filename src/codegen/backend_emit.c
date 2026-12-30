@@ -41,6 +41,23 @@ int codegen_emit_llvm_ir(CodeGenerator* codegen __attribute__((unused)), const c
 #endif
 }
 
+bool codegen_remove_unused(CodeGenerator* codegen) {
+#if LLVM_AVAILABLE
+    LLVMPassBuilderOptionsRef options = LLVMCreatePassBuilderOptions();
+    LLVMErrorRef error = LLVMRunPasses(codegen->module, "globaldce", NULL, options);
+    LLVMDisposePassBuilderOptions(options);
+    if (error) {
+        char* message = LLVMGetErrorMessage(error);
+        codegen_error(codegen, (Position){0}, "cannot remove the unused functions: %s", message);
+        LLVMDisposeErrorMessage(message);
+        return false;
+    }
+#else
+    (void)codegen;
+#endif
+    return true;
+}
+
 int codegen_emit_object_file(CodeGenerator* codegen, const char* filename) {
 #if LLVM_AVAILABLE
     if (!codegen || !filename) return 0;

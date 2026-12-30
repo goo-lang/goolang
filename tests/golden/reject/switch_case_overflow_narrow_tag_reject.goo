@@ -2,7 +2,7 @@
 // untyped-constant case value that doesn't fit the switch tag's (narrower)
 // type must be REJECTED at compile time, not silently truncated — the same
 // Go representability rule Task 1 enforced for `return` (see
-// int_const_fits_expected). `case 300:` overflows an int8 tag exactly the
+// const_range_int_fits). `case 300:` overflows an int8 tag exactly the
 // way `return 300` overflows an `int8`-returning function.
 package main
 

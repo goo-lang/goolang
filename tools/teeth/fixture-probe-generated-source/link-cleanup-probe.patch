@@ -1,13 +1,13 @@
 diff --git a/src/codegen/backend_link.c b/src/codegen/backend_link.c
-index 9f3a33b6..74e7aef4 100644
+index 0aef1740..27a2e6d2 100644
 --- a/src/codegen/backend_link.c
 +++ b/src/codegen/backend_link.c
-@@ -415,6 +415,8 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
- #endif
+@@ -487,6 +487,8 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
  
-     if (link_failed) {
-+        // CONTROL (link-cleanup-probe): keep the object when the runtime archive is missing.
-+        if (access(goo_runtime_archive_path(), F_OK) == 0)
-         remove(object_filename);   // don't leave a stray object behind
-         free(object_filename);
-         return 0;
+     bool linked = link_object(codegen, filename, object_filename);
+     // Remove the object after a failure too: no stray object stays behind.
++    // CONTROL (link-cleanup-probe): keep the object when the runtime archive is missing.
++    if (linked || access(goo_runtime_archive_path(), F_OK) == 0)
+     remove(object_filename);
+     free(object_filename);
+     return linked ? 1 : 0;

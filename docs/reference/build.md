@@ -226,6 +226,24 @@ checker's diagnostic strings live in `catalogue/diagnostics.tsv`, kept
 equal to the source by `//tests/probes:diagnostics_drift_probe`, because the Haskell
 front end matches reject fixtures on verbatim stderr text.
 
+**Release package.** `make GOO_VERSION=0.2.0 dist` writes
+`build/dist/goo-0.2.0-x86_64-unknown-linux-gnu.tar.gz` and its `.sha256`
+(`scripts/package_toolchain.sh`). `make install` writes the same files below
+`PREFIX`. Without `GOO_VERSION` the name holds the version of
+`src/compiler/version.bzl`, so two builds of different commits have the same name.
+The package holds the compiler, both runtime archives, `goostd` and
+`share/doc/goo`: the README for users (`tools/release/README.md`), `LICENSE` and
+the licence text of each library (`third_party/licenses/`). No script publishes it.
+Gated by `//tests/probes:release_package_probe`. That gate runs on the build
+machine, so try a new package on a clean system before you publish it. This image
+has `gcc` and nothing of Goo:
+
+    podman run --rm --network=none --security-opt label=disable \
+        -v "$PWD/build/dist:/dist:ro" docker.io/library/golang:1.26 bash -c '
+        cd /tmp && tar xzf /dist/goo-*.tar.gz && cd goo-* &&
+        printf "package main\n\nfunc main() { println(\"hello\") }\n" > hello.goo &&
+        bin/goo run hello.goo'
+
 ## Optimisation of the runtime
 
 The build mode is `dbg`: `-g` and no `-O`. That is correct for the compiler, whose own code takes a
@@ -250,3 +268,14 @@ checks hold this:
 `deps` cannot name, because each one is a cycle of calls. The gate also fails on a row that is not
 necessary or that is not a cycle. The simulator archive is not in the gate, because its targets get
 one of two OS layers when the archive is made.
+
+## Length of functions
+
+`//tools:function_length_test` refuses a C function of `src/` with more than 100 lines of code. A
+line with only a comment does not count. `tools/function_length_known.tsv` lists the functions that
+were longer when the gate arrived, each with a ceiling that can only go down. When the gate is red:
+
+- **A new long function**: give each step its own function. Do not add a row.
+- **A function above its ceiling**: move one step of it to its own function.
+- **A ceiling that is too high, or a row that is not necessary**: print the new list with
+  `python3 -I tools/function_length.py --known tools/function_length_known.tsv --tighten $(git ls-files 'src/*.c')`.

@@ -1,8 +1,8 @@
 diff --git a/src/codegen/statement_codegen.c b/src/codegen/statement_codegen.c
-index 6369a7b2..293ad369 100644
+index 68a983f0..d68ef523 100644
 --- a/src/codegen/statement_codegen.c
 +++ b/src/codegen/statement_codegen.c
-@@ -3017,6 +3017,14 @@ int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNo
+@@ -3291,6 +3291,14 @@ static void go_thunk_call(CodeGenerator* codegen, LLVMValueRef callee, LLVMValue
                                                   (unsigned)i, "ld_arg_ptr");
          LLVMTypeRef fty = LLVMStructGetTypeAtIndex(box_struct, (unsigned)i);
          call_args[i] = LLVMBuildLoad2(codegen->builder, fty, field, "ld_arg");
@@ -14,6 +14,6 @@ index 6369a7b2..293ad369 100644
 +            call_args[i] = LLVMBuildAdd(codegen->builder, call_args[i],
 +                                        LLVMConstInt(fty, 1, 0), "red_ctl");
 +        }
-         box.items[i].value = call_args[i];
+         box->items[i].value = call_args[i];
      }
      // Call the real function; any return value is discarded (Go semantics).

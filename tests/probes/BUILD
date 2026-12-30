@@ -748,8 +748,8 @@ goo_valgrind_probe(
 # arena-goto fix (2026-07-09): arena_goto_probe added to this list purely
 # for arena-valgrind-probe's UAF/double-free gate below — a regression
 # fence for "goto backward into an arena{} block double-frees" (a fixed
-# arena depth off-by-one in codegen_emit_arena_frees_to_depth,
-# statement_codegen.c, would show up here as an invalid free/UAF even
+# arena depth off-by-one in scope_exit_free_arenas_to_depth,
+# scope_exit.c, would show up here as an invalid free/UAF even
 # though the probe's own output would still happen to look right). NOT a
 # meaningful addition to arena-rss-probe's PROBES list (scripts/
 # arena_rss_probe.sh) — see the probe file's own header comment: any
@@ -1076,6 +1076,13 @@ SRC_PROBE_SOURCES = [
     "//:src_orphan_sources",
 ]
 
+# The same files for //tools:function_length_test.
+filegroup(
+    name = "src_probe_sources",
+    srcs = SRC_PROBE_SOURCES,
+    visibility = ["//tools:__pkg__"],
+)
+
 # ARC header-feasibility audit rider: only goo_alloc/goo_realloc/goo_free may
 # name a libc allocator, and no bare strdup may appear anywhere in src/. Pure
 # source scan, no compiler needed.
@@ -1327,6 +1334,7 @@ goo_script_probe(
     script = "//:scripts/release_package_probe.sh",
     data = [
         "//:probe_scripts",
+        "//:release_docs",
         "//tools/san:plain_runtime_sim_archive",
         "//goostd:files",
         "//tests/stdlib:tables",
@@ -3515,7 +3523,7 @@ goo_fixture(
 # truncation — that asymmetry is Go's, and conv_probe.goo's runtime-variable
 # SExt/Trunc lines lock the legal side. Go-conformant (go run rejects with
 # "constant 300 overflows int8"). See examples/constconv_reject.goo and
-# check_conversion_operand_range in expression_checker.c.
+# const_range_check_conversion in const_range.c.
 #
 # constconv-reject-probe: b := int8(300) constant conversion must reject (Go-conformant)
 goo_fixture(
@@ -3566,8 +3574,8 @@ goo_fixture(
 # float64 = 1e309` compiled and printed inf — the first task-3 commit's
 # errno-based float64 check was dead because the lexer/parser pipeline
 # hands the checker the TEXT "inf", which strtod parses without ERANGE; see
-# examples/constf64_reject.goo and float64_is_finite's doc comment in
-# expression_checker.c). Go-conformant (go run rejects with "... overflows
+# examples/constf64_reject.goo and const_range_is_finite's doc comment in
+# const_range.c). Go-conformant (go run rejects with "... overflows
 # float64" too).
 # Since audit item M7 the lexer refuses 1e309 itself ("floating-point constant
 # overflow"), before the checker can print "overflows float64". Go accepts
@@ -3588,7 +3596,7 @@ goo_fixture(
 # before this fix). Unlike constdiv/constmod/baremod above (deliberately
 # STRICTER than Go), this rejection is Go-CONFORMANT — go run rejects the
 # same program with "... overflows int8" too. See examples/constint8_reject.goo
-# and literal_fits_type's doc comment in expression_checker.c.
+# and literal_fits_type's doc comment in const_range.c.
 #
 # constint8-reject-probe: var b int8 = 300 must reject (Go-conformant)
 goo_fixture(
@@ -3629,11 +3637,11 @@ goo_fixture(
 # Rationale, moved from the deleted Make recipe:
 # var-init-cluster review-fix negative gate: a constant that overflows the
 # BASE type behind a NULLABLE declared type must be REJECTED (`var gz ?int8
-# = 300` compiled and printed 44 before this fix — adapt_var_decl_initializer
+# = 300` compiled and printed 44 before this fix — untyped_const_adapt_initializer
 # bailed on any TYPE_NULLABLE declared type since it isn't itself numeric, so
 # the range check never saw the literal). Go-conformant (go run rejects the
 # unwrapped equivalent with "constant 300 overflows int8" too). See
-# examples/constnul_reject.goo and adapt_var_decl_initializer's doc comment
+# examples/constnul_reject.goo and untyped_const_adapt_initializer's doc comment
 # in expression_checker.c. The accept side (boundary + negation through a
 # nullable declared type) lives in nullable_adapt_probe.goo.
 #
@@ -3654,10 +3662,10 @@ goo_fixture(
 # legal — that asymmetry is Go's, same shape as constconv-reject-probe's
 # overflow case above. Go-conformant: go run rejects (current toolchain
 # wording differs — "cannot convert 3.5 (untyped float constant) to type
-# int" — Goo's own diagnostic vocabulary continues check_literal_range's
+# int" — Goo's own diagnostic vocabulary continues const_range_check_literal's
 # "constant %s overflows %s" sibling wording instead; see task-2 report).
 # See examples/consttrunc_reject.goo and check_literal_integral /
-# check_conversion_operand_range in expression_checker.c.
+# const_range_check_conversion in const_range.c.
 #
 # consttrunc-reject-probe: a := int(3.5) constant conversion must reject (Go-conformant)
 goo_fixture(
@@ -3693,7 +3701,7 @@ goo_fixture(
 # TOKEN_MODULO arm is integer-only). Go-conformant: go run rejects the same
 # program too ("invalid operation: operator % not defined on g (variable of
 # type float64)"). See examples/floatmod_reject.goo and
-# type_check_arithmetic_op's `%` gate in expression_helpers.c.
+# type_check_arithmetic_op's `%` gate in operator_types.c.
 #
 # floatmod-reject-probe: g % 2.0 (g float64) must reject (Go-conformant)
 goo_fixture(
@@ -3789,7 +3797,7 @@ goo_fixture(
 # `var f func(int) int` is the {NULL,NULL} fat pointer, so `f == nil` reads
 # its fn-ptr word and is true; after `f = dbl` it is false and `f != nil` is
 # true, and the assigned value still calls. Exercises the typecheck exception
-# (expression_helpers.c) and the codegen fn-ptr compare (expression_codegen.c).
+# (operator_types.c) and the codegen fn-ptr compare (expression_codegen.c).
 # The probe panics on any wrong answer, so a clean rc=0 is the pass signal.
 #
 # funcval-nilcmp-probe: funcval == nil / != nil must be correct (exit 0)
@@ -3919,7 +3927,7 @@ goo_fixture(
 # Task 2 (variadic ...T params): the #102 narrow-integer range-check net must
 # fire for a variadic ELEMENT type at the call-site PACK, not just for an
 # ordinary fixed parameter. `small(300)` into `func small(bs ...int8)` routes
-# through the same is_untyped_int_rooted/adapt_untyped_int_operand path a
+# through the same untyped_const_is_int_rooted/untyped_const_adapt_int path a
 # non-variadic int8 param already uses (expression_checker.c's call-arg
 # loop, keyed off the variadic param's element type once the fixed prefix is
 # exhausted) — this is what proves that reuse actually happened instead of
@@ -6016,6 +6024,53 @@ test_suite(
     tests = [
         ":sim_deadlock_run",
         ":sim_deadlock_selftest",
+    ],
+)
+
+# The short demo of --sim. Its script checks each claim of demos/replay/README.md:
+# a rare deadlock, its replay with an identical trace, and the repaired code.
+goo_script_probe(
+    name = "sim_replay_demo_probe",
+    size = "small",
+    script = "//demos/replay:run_demo.sh",
+    data = [
+        "//demos/replay:packages",
+        "//src/runtime:goo_runtime_sim_archive",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+# The grid demo. The first script checks each claim of demos/grid/README.md about
+# the simulator: a lost tile that needs a late message, its replay with an
+# identical trace, and the repair of one line.
+goo_script_probe(
+    name = "sim_grid_demo_probe",
+    # medium: three runs of 500 seeds, about 20 s with three CPUs.
+    size = "medium",
+    script = "//demos/grid:run_demo.sh",
+    # notsan: the normal test links the NNG objects, as sim_far_contract.
+    # noasan: 100 s with 32 CPUs, and the nightly job runs each sim_ target 20
+    # times. sim_far_world and sim_fault_probe run the same simulator under asan.
+    tags = ["cpu:3", "noasan", "notsan"],
+    data = [
+        "//demos/grid:packages",
+        "//goostd:files",
+        "//src/runtime:goo_runtime_sim_archive",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+# The second script runs the grid as processes over TCP on the loopback of the
+# sandbox. It kills a worker, pauses one, and compares the pictures.
+goo_script_probe(
+    name = "grid_live_probe",
+    size = "medium",
+    script = "//demos/grid:run_live.sh",
+    args = ["--check"],
+    tags = ["cpu:8"],
+    data = [
+        "//demos/grid:packages",
+        "//goostd:files",
     ],
 )
 

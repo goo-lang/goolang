@@ -11,7 +11,7 @@
 // the constant-range-check path through a nullable declared type: an
 // in-range boundary literal (`?int8 = 100`) and its negative boundary
 // (`?int8 = -128`), both stamped/range-checked against the BASE type before
-// the nullable wrap (see adapt_var_decl_initializer in
+// the nullable wrap (see untyped_const_adapt_initializer in
 // expression_checker.c). The reject side (`?int8 = 300`) lives in
 // constnul_reject.goo / the constnul-reject-probe Makefile target.
 package main

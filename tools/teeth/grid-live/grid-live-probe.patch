@@ -1,0 +1,16 @@
+diff --git a/demos/grid/grid/coordinator.goo b/demos/grid/grid/coordinator.goo
+index b8cd6350..7a24d2d0 100644
+--- a/demos/grid/grid/coordinator.goo
++++ b/demos/grid/grid/coordinator.goo
+@@ -40,8 +40,9 @@ func Draw(n Net, peers int, tiles int, limitMs int, show func(p *Picture)) *Pict
+ 
+ 		// A tile is free again when its worker is gone or too slow.
+ 		for t := 0; t < tiles; t++ {
+-			lost := event == Gone && owner[t] == peer
+-			if state[t] == given && (lost || nowMs()-since[t] > limitMs) {
++			// CONTROL: the tile of a dead worker is never free again.
++			lost := false
++			if state[t] == given && lost {
+ 				state[t] = free
+ 			}
+ 		}

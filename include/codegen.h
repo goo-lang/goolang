@@ -94,6 +94,8 @@ struct CodeGenerator {
     // function boundaries and produce "Referring to an instruction
     // in another function" verifier errors on later lookups.
     size_t value_table_function_start;
+    // The value tables of the imported packages (src/codegen/package_values.c). Owned.
+    struct PackageValues* package_values;
     
     // Type cache for LLVM types
     LLVMTypeRef* type_cache;
@@ -503,26 +505,6 @@ struct ValueInfo {
 CodeGenerator* codegen_new(const char* module_name);
 void codegen_free(CodeGenerator* codegen);
 
-// Task 7: monomorphization name mangling (src/codegen/monomorphize.c). Used
-// by Tasks 9-10 to name each concrete instantiation of a generic function.
-// codegen_mangle_instance: `base` + type_identity of each type argument, e.g.
-// `Map` + {int, string} -> `Map__int64__string`. Malloc'd; caller frees.
-char* codegen_mangle_instance(const char* base, Type* const* args, size_t n);
-
-// Comptime+generic composition (sub-project 2), decision 3: `base` + type
-// args + comptime int values -> `base__tok0__tok1..__n<v0>__n<v1>...` — types
-// first, then `__n<value>` segments, e.g. `kernel` + {int64} + {4} ->
-// `kernel__int64__n4`. Pure composition of the two existing schemes (each
-// reused verbatim as a segment, in the order the spec fixes: types before
-// values), not a third mangling scheme — collision-safe because a single
-// function's type-arity and value-arity are both fixed by its declaration,
-// so segment counts are unambiguous, and distinct base names already share
-// one symbol namespace unambiguously (codegen_monomorphize below). Returns a
-// malloc'd string; caller frees. `nv == 0` degenerates to
-// codegen_mangle_instance's own output byte-for-byte (no `__n` suffix).
-char* codegen_mangle_combined_instance(const char* base, Type* const* targs, size_t nt,
-                                        const int64_t* values, size_t nv);
-
 // Function-generics Task 9: stamp ONE concrete instantiation of a generic
 // function template `tmpl` under mangled symbol `sym`, with `args[i]` bound
 // to `tmpl`'s type-param index i (n == the template's type-param count).
@@ -566,15 +548,6 @@ int codegen_generate_function_instance(CodeGenerator* codegen, TypeChecker* chec
 // codegen_generate_program: a caller's body emitted in that loop may
 // (Task 10) call a mangled instance symbol, which must already exist.
 int codegen_monomorphize(CodeGenerator* codegen, TypeChecker* checker);
-
-// Comptime value params Task 3: `base` + comptime int values -> mangled
-// instance symbol, e.g. `fill` + {4} -> `fill__n4`. Mirrors
-// codegen_mangle_instance (the type-arg axis) but for int64_t values. `__n`
-// is a fixed axis marker, NOT the source parameter's own name: the mangled
-// symbol must be determined by the function's identity plus these
-// instantiation values alone, independent of what the comptime parameter
-// happened to be called. Returns a malloc'd string; caller frees.
-char* codegen_mangle_comptime_instance(const char* base, const int64_t* values, size_t n);
 
 // Comptime value params Task 3: stamp ONE concrete instantiation of a
 // comptime-parameterized function template `tmpl` under mangled symbol
@@ -665,22 +638,12 @@ int codegen_generate_for_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTN
 int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 int codegen_generate_defer_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
-// Emit the current function's registered defers in LIFO order before a `ret`.
-void codegen_emit_deferred_calls(CodeGenerator* codegen);
-// Leave the function with a result: store it in the named results, run the
-// deferred calls, and return what the named results then hold. `value` has the
-// function's LLVM return type, or is NULL for a bare `return` of named results.
-void codegen_emit_return(CodeGenerator* codegen, LLVMValueRef value);
 // Decide a function's static/stack defer fork and set up the frame. Every
 // function generator calls it once, with the entry block as the insert point
 // and before any body statement (function_codegen.c).
 LLVMTypeRef codegen_get_defer_frame_type(CodeGenerator* codegen);
 void codegen_setup_defer_frame(CodeGenerator* codegen, FunctionInfo* func_info,
                                     ASTNode* body);
-// Ends the map iterators of the range-over-map frames [from_frame, loop_depth),
-// innermost first. A non-NULL goto_label skips the frames whose body declares
-// that label, because a goto inside the loop does not leave it.
-void codegen_emit_map_iter_ends(CodeGenerator* codegen, int from_frame, const char* goto_label);
 
 int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 int codegen_generate_switch_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
@@ -704,7 +667,7 @@ int codegen_setup_select_case(CodeGenerator* codegen, TypeChecker* checker,
 ValueInfo* codegen_generate_identifier(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 #if LLVM_AVAILABLE
 // Resolve a bare identifier to its module-level (non-local) function global,
-// if any — an intra-package symbol goo_pkg__<pkg>__<name> first, then the
+// if any — an intra-package symbol goo_pkg__<path>__<name> first, then the
 // bare name. Shared by codegen_generate_identifier's value-position fallback
 // (expression_codegen.c, which wraps the result into the universal
 // fat-pointer VALUE) and codegen_resolve_callee's direct-call bypass
@@ -830,12 +793,6 @@ LLVMTypeRef codegen_get_error_union_type(CodeGenerator* codegen, const Type* typ
 LLVMTypeRef codegen_get_nullable_type(CodeGenerator* codegen, const Type* type);
 LLVMTypeRef codegen_get_channel_type(CodeGenerator* codegen, const Type* type);
 
-// Function management
-FunctionInfo* function_info_new(const char* name, LLVMValueRef function, Type* goo_type);
-void function_info_free(FunctionInfo* info);
-int codegen_enter_function(CodeGenerator* codegen, FunctionInfo* func_info);
-void codegen_exit_function(CodeGenerator* codegen);
-
 // Helper functions
 LLVMValueRef codegen_create_alloca(CodeGenerator* codegen, LLVMTypeRef type, const char* name);
 LLVMValueRef codegen_create_entry_alloca(CodeGenerator* codegen, LLVMTypeRef type, const char* name);
@@ -892,7 +849,7 @@ void codegen_drop_held(CodeGenerator* codegen, const struct HeldValue* outer);
 bool codegen_call_is_conversion(TypeChecker* checker, const CallExprNode* call);
 // True for a call that formats its arguments, which Go puts in interfaces: print,
 // println, a function of fmt, and a method of testing.T.
-bool codegen_call_boxes_args(TypeChecker* checker, const CallExprNode* call);
+bool codegen_call_boxes_args(const CallExprNode* call);
 
 // The target `m[k]` of a store. It has no address, so it is a map and a key that
 // a call of the runtime takes.

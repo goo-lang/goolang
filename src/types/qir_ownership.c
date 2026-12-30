@@ -5,6 +5,7 @@
 #include "qir_ownership.h"
 #include "ownership_checker.h"
 #include "diagnostic.h"
+#include "src/types/const_fold.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -119,24 +120,15 @@ static int type_returns_any_qubit(const Type* ret) {
     return 0;
 }
 
-// Resolve `<pkg>.<sel>(...)` against the persistent top-level `TYPE_PACKAGE`
-// marker for `"qir"` (alias-safe, identical to `lane_call_is_lanes_selector`).
-static int qir_call_is_qir_selector(TypeChecker* checker, ASTNode* call_expr,
-                                    const char** out_selector) {
+// True when the type checker found that `call_expr` calls a function of "qir", as
+// lane_call_is_lanes_selector does for "lanes".
+static int qir_call_is_qir_selector(ASTNode* call_expr, const char** out_selector) {
     if (!call_expr || call_expr->type != AST_CALL_EXPR) return 0;
     CallExprNode* call = (CallExprNode*)call_expr;
     if (!call->function || call->function->type != AST_SELECTOR_EXPR) return 0;
 
-    SelectorExprNode* sel = (SelectorExprNode*)call->function;
-    if (!sel->expr || sel->expr->type != AST_IDENTIFIER) return 0;
-    IdentifierNode* pkg_ident = (IdentifierNode*)sel->expr;
-
-    Variable* pkg_marker = type_checker_lookup_variable(checker, pkg_ident->name);
-    if (!pkg_marker || !pkg_marker->package) return 0;
-    if (!pkg_marker->package->import_path ||
-        strcmp(pkg_marker->package->import_path, "qir") != 0) {
-        return 0;
-    }
+    const SelectorExprNode* sel = (const SelectorExprNode*)call->function;
+    if (!sel->package_path || strcmp(sel->package_path, "qir") != 0) return 0;
 
     if (out_selector) *out_selector = sel->selector;
     return 1;
@@ -304,7 +296,7 @@ static int qir_consume_qubit_rhs(QirWalkContext* ctx, ASTNode* rhs,
     if (rhs->type == AST_CALL_EXPR) {
         CallExprNode* call = (CallExprNode*)rhs;
         const char* sel = NULL;
-        if (qir_call_is_qir_selector(ctx->checker, rhs, &sel)) {
+        if (qir_call_is_qir_selector(rhs, &sel)) {
             if (sel && strcmp(sel, "Alloc") == 0) {
                 return 1;
             }
@@ -358,7 +350,7 @@ static void qir_error_overwrite_live(QirWalkContext* ctx, Position pos,
 static void qir_check_call_expr(QirWalkContext* ctx, ASTNode* expr, int result_is_bound) {
     CallExprNode* call = (CallExprNode*)expr;
     const char* qir_sel = NULL;
-    int is_qir = qir_call_is_qir_selector(ctx->checker, expr, &qir_sel);
+    int is_qir = qir_call_is_qir_selector(expr, &qir_sel);
 
     if (is_qir && qir_selector_is_producer(qir_sel)) {
         if (!result_is_bound) {
@@ -873,22 +865,372 @@ static void qir_join_branch_tables(QirWalkContext* ctx,
     }
 }
 
+static int qir_is_qubit_value(QirWalkContext* ctx, ASTNode* node) {
+    return type_is_qir_qubit(node->node_type) ||
+        (node->type == AST_IDENTIFIER &&
+         qir_find_binding(&ctx->table, ((IdentifierNode*)node)->name) != NULL);
+}
+
+static void qir_walk_block(QirWalkContext* ctx, ASTNode* stmt) {
+    BlockStmtNode* b = (BlockStmtNode*)stmt;
+    int saved_depth = ctx->scope_depth;
+    ctx->scope_depth++;
+    for (ASTNode* s = b->statements; s; s = s->next) {
+        qir_walk_stmt(ctx, s);
+        if (ctx->block_terminated) {
+            break;
+        }
+    }
+    qir_pop_scope_bindings(ctx, saved_depth, !ctx->block_terminated);
+    ctx->scope_depth = saved_depth;
+}
+
+static void qir_walk_expr_stmt(QirWalkContext* ctx, ASTNode* stmt) {
+    ExprStmtNode* es = (ExprStmtNode*)stmt;
+    qir_handle_expr_stmt(ctx, es->expr);
+    if (!es->expr || es->expr->type != AST_CALL_EXPR) {
+        return;
+    }
+    CallExprNode* call = (CallExprNode*)es->expr;
+    if (call->function && call->function->type == AST_IDENTIFIER &&
+        ((IdentifierNode*)call->function)->name &&
+        strcmp(((IdentifierNode*)call->function)->name, "panic") == 0) {
+        ctx->block_terminated = 1;
+    }
+}
+
+// One `target = qubit` pair of a multi-assignment, after the value was consumed.
+static void qir_bind_multi_target(QirWalkContext* ctx, MultiAssignNode* ma, ASTNode* t,
+                                  int has_static, uint64_t static_id) {
+    if (t->type != AST_IDENTIFIER) {
+        return;
+    }
+    const char* tname = ((IdentifierNode*)t)->name;
+    if (strcmp(tname, "_") == 0) {
+        type_error(ctx->checker, ma->base.pos,
+            "linear 'qir.Qubit' cannot be discarded via blank identifier '_'");
+    } else if (multi_assign_declares(ma, t)) {
+        qir_add_binding(ctx, tname, ma->base.pos, 0, has_static, static_id);
+    } else {
+        QirBinding* tb = qir_find_binding(&ctx->table, tname);
+        if (tb && tb->state == QIR_STATE_LIVE) {
+            qir_error_overwrite_live(ctx, ma->base.pos, tb);
+        } else if (tb) {
+            tb->state = QIR_STATE_LIVE;
+            tb->decl_pos = ma->base.pos;
+            tb->has_static_id = has_static;
+            tb->static_id = static_id;
+        }
+    }
+}
+
+// Handle parallel assignment/declaration (`a, b := qir.Alloc(), qir.Alloc()`
+// or `a, b = b, a`). First evaluate all RHS states.
+static void qir_walk_multi_assign(QirWalkContext* ctx, ASTNode* stmt) {
+    MultiAssignNode* ma = (MultiAssignNode*)stmt;
+    ASTNode* t = ma->targets;
+    ASTNode* v = ma->values;
+    for (; t && v; t = t->next, v = v->next) {
+        if (!qir_is_qubit_value(ctx, v)) {
+            qir_check_expr(ctx, v, 0);
+            continue;
+        }
+        int has_static = 0;
+        uint64_t static_id = 0;
+        qir_consume_qubit_rhs(ctx, v, &has_static, &static_id);
+        qir_bind_multi_target(ctx, ma, t, has_static, static_id);
+    }
+}
+
+// The qubit names that one `return` statement gave so far.
+typedef struct {
+    const char* names[16];
+    size_t      count;
+} QirReturnedNames;
+
+static void qir_walk_returned_qubit(QirWalkContext* ctx, ASTNode* v,
+                                    QirReturnedNames* returned) {
+    if (v->type == AST_IDENTIFIER) {
+        const char* rname = ((IdentifierNode*)v)->name;
+        for (size_t k = 0; k < returned->count; k++) {
+            if (strcmp(returned->names[k], rname) == 0) {
+                type_error(ctx->checker, v->pos,
+                    "cannot return linear qubit '%s' multiple times (no-cloning)",
+                    rname);
+                break;
+            }
+        }
+        if (returned->count < 16) {
+            returned->names[returned->count++] = rname;
+        }
+    }
+    int dummy_has = 0;
+    uint64_t dummy_id = 0;
+    qir_consume_qubit_rhs(ctx, v, &dummy_has, &dummy_id);
+}
+
+static void qir_walk_return(QirWalkContext* ctx, ASTNode* stmt) {
+    ReturnStmtNode* ret = (ReturnStmtNode*)stmt;
+    QirReturnedNames returned;
+    returned.count = 0;
+    for (ASTNode* v = ret->values; v; v = v->next) {
+        if (qir_is_qubit_value(ctx, v)) {
+            qir_walk_returned_qubit(ctx, v, &returned);
+        } else {
+            qir_check_expr(ctx, v, 0);
+        }
+    }
+    // Obligation 3: every non-borrowed Qubit binding in the function
+    // must be consumed or moved before `return`.
+    for (size_t i = 0; i < ctx->table.count; i++) {
+        QirBinding* b = &ctx->table.items[i];
+        if (!b->is_borrowed_param && b->state == QIR_STATE_LIVE) {
+            type_error(ctx->checker, stmt->pos,
+                "linear qubit '%s' (declared at line %d) exited scope without being consumed by qir.FreeZero, qir.MeasureReset, or returned",
+                b->name, b->decl_pos.line);
+        }
+    }
+    ctx->block_terminated = 1;
+}
+
+// The end of a branching statement: the code after it is dead when no branch
+// continues, else the joined table is the state of the context.
+static void qir_adopt_joined(QirWalkContext* ctx, const QirBindingTable* accum,
+                             int has_accum) {
+    if (!has_accum) {
+        ctx->block_terminated = 1;
+    } else {
+        ctx->table = *accum;
+    }
+}
+
+static void qir_walk_if(QirWalkContext* ctx, ASTNode* stmt) {
+    ASTNode* cond = (stmt->type == AST_IF_STMT)
+        ? ((IfStmtNode*)stmt)->condition
+        : ((IfLetStmtNode*)stmt)->nullable_expr;
+    ASTNode* then_s = (stmt->type == AST_IF_STMT)
+        ? ((IfStmtNode*)stmt)->then_stmt
+        : ((IfLetStmtNode*)stmt)->then_stmt;
+    ASTNode* else_s = (stmt->type == AST_IF_STMT)
+        ? ((IfStmtNode*)stmt)->else_stmt
+        : ((IfLetStmtNode*)stmt)->else_stmt;
+
+    qir_check_expr(ctx, cond, 0);
+
+    QirBindingTable pre_tbl = ctx->table;
+    size_t pre_count = pre_tbl.count;
+
+    QirWalkContext then_ctx = *ctx;
+    then_ctx.block_terminated = 0;
+    qir_walk_stmt(&then_ctx, then_s);
+    qir_pop_scope_bindings(&then_ctx, ctx->scope_depth, !then_ctx.block_terminated);
+
+    QirWalkContext else_ctx = *ctx;
+    else_ctx.table = pre_tbl;
+    else_ctx.block_terminated = 0;
+    if (else_s) {
+        qir_walk_stmt(&else_ctx, else_s);
+        qir_pop_scope_bindings(&else_ctx, ctx->scope_depth, !else_ctx.block_terminated);
+    }
+
+    QirBindingTable accum = pre_tbl;
+    int has_accum = 0;
+    if (!then_ctx.block_terminated) {
+        qir_join_branch_tables(ctx, &accum, &has_accum, &then_ctx.table, pre_count, stmt->pos);
+    }
+    if (!else_ctx.block_terminated) {
+        qir_join_branch_tables(ctx, &accum, &has_accum, &else_ctx.table, pre_count, stmt->pos);
+    }
+    qir_adopt_joined(ctx, &accum, has_accum);
+}
+
+// `switch` and type switch.
+static void qir_walk_switch(QirWalkContext* ctx, ASTNode* stmt) {
+    ASTNode* tag = (stmt->type == AST_SWITCH_STMT)
+        ? ((SwitchStmtNode*)stmt)->tag
+        : ((TypeSwitchNode*)stmt)->expr;
+    ASTNode* cases = (stmt->type == AST_SWITCH_STMT)
+        ? ((SwitchStmtNode*)stmt)->cases
+        : ((TypeSwitchNode*)stmt)->cases;
+    qir_check_expr(ctx, tag, 0);
+
+    QirBindingTable pre_tbl = ctx->table;
+    size_t pre_count = pre_tbl.count;
+    QirBindingTable accum = pre_tbl;
+    int has_accum = 0;
+    int has_default = 0;
+
+    for (ASTNode* c = cases; c; c = c->next) {
+        ASTNode* body = NULL;
+        if (stmt->type == AST_SWITCH_STMT) {
+            CaseClauseNode* cc = (CaseClauseNode*)c;
+            if (!cc->exprs) {
+                has_default = 1;
+            }
+            for (ASTNode* e = cc->exprs; e; e = e->next) {
+                qir_check_expr(ctx, e, 0);
+            }
+            body = cc->body;
+        } else {
+            TypeCaseNode* tc = (TypeCaseNode*)c;
+            if (!tc->types) {
+                has_default = 1;
+            }
+            body = tc->body;
+        }
+
+        QirWalkContext case_ctx = *ctx;
+        case_ctx.table = pre_tbl;
+        case_ctx.scope_depth = ctx->scope_depth + 1;
+        case_ctx.block_terminated = 0;
+        for (ASTNode* s = body; s; s = s->next) {
+            qir_walk_stmt(&case_ctx, s);
+            if (case_ctx.block_terminated) {
+                break;
+            }
+        }
+        qir_pop_scope_bindings(&case_ctx, ctx->scope_depth, !case_ctx.block_terminated);
+        if (!case_ctx.block_terminated) {
+            qir_join_branch_tables(ctx, &accum, &has_accum, &case_ctx.table, pre_count, c->pos);
+        }
+    }
+    if (!has_default) {
+        qir_join_branch_tables(ctx, &accum, &has_accum, &pre_tbl, pre_count, stmt->pos);
+    }
+    qir_adopt_joined(ctx, &accum, has_accum);
+}
+
+static void qir_walk_for(QirWalkContext* ctx, ASTNode* stmt) {
+    ForStmtNode* f = (ForStmtNode*)stmt;
+    int saved_scope = ctx->scope_depth;
+    int saved_loop = ctx->loop_depth;
+    ctx->scope_depth++;
+    qir_walk_stmt(ctx, f->init);
+    qir_check_expr(ctx, f->condition, 0);
+    qir_check_expr(ctx, f->range_expr, 0);
+    ctx->loop_depth++;
+    qir_walk_stmt(ctx, f->body);
+    qir_walk_stmt(ctx, f->post);
+    ctx->loop_depth = saved_loop;
+    ctx->block_terminated = 0;
+    qir_pop_scope_bindings(ctx, saved_scope, 1);
+    ctx->scope_depth = saved_scope;
+}
+
+// `break` and `continue`, with or without a label.
+static void qir_walk_jump(QirWalkContext* ctx, const ASTNode* stmt) {
+    // Obligation 5: any qubit allocated inside the current loop body
+    // must be consumed before breaking or continuing.
+    for (size_t i = 0; i < ctx->table.count; i++) {
+        QirBinding* b = &ctx->table.items[i];
+        if (b->loop_depth >= ctx->loop_depth && ctx->loop_depth > 0 &&
+            !b->is_borrowed_param && b->state == QIR_STATE_LIVE) {
+            type_error(ctx->checker, stmt->pos,
+                "linear qubit '%s' (declared at line %d) exited scope without being consumed by qir.FreeZero, qir.MeasureReset, or returned",
+                b->name, b->decl_pos.line);
+        }
+    }
+    ctx->block_terminated = 1;
+}
+
+static void qir_walk_go(QirWalkContext* ctx, ASTNode* stmt) {
+    GoStmtNode* gs = (GoStmtNode*)stmt;
+    if (!gs->call || gs->call->type != AST_CALL_EXPR) {
+        return;
+    }
+    CallExprNode* c = (CallExprNode*)gs->call;
+    for (ASTNode* a = c->args; a; a = a->next) {
+        if (qir_is_qubit_value(ctx, a)) {
+            const char* nm = (a->type == AST_IDENTIFIER)
+                ? ((IdentifierNode*)a)->name : "<qubit>";
+            type_error(ctx->checker, stmt->pos,
+                "linear qubit '%s' may not be passed to a goroutine", nm);
+        } else {
+            qir_check_expr(ctx, a, 0);
+        }
+    }
+    if (c->function && c->function->type == AST_FUNC_LIT) {
+        qir_check_expr(ctx, c->function, 0);
+    }
+}
+
+static void qir_walk_defer(QirWalkContext* ctx, ASTNode* stmt) {
+    DeferStmtNode* ds = (DeferStmtNode*)stmt;
+    if (!ds->call || ds->call->type != AST_CALL_EXPR) {
+        return;
+    }
+    CallExprNode* c = (CallExprNode*)ds->call;
+    for (ASTNode* a = c->args; a; a = a->next) {
+        if (qir_is_qubit_value(ctx, a)) {
+            const char* nm = (a->type == AST_IDENTIFIER)
+                ? ((IdentifierNode*)a)->name : "<qubit>";
+            type_error(ctx->checker, stmt->pos,
+                "linear qubit '%s' may not be passed to defer; consume it explicitly", nm);
+        } else {
+            qir_check_expr(ctx, a, 0);
+        }
+    }
+}
+
+static void qir_walk_select(QirWalkContext* ctx, ASTNode* stmt) {
+    SelectStmtNode* se = (SelectStmtNode*)stmt;
+    for (ASTNode* c = se->cases; c; c = c->next) {
+        SelectCaseNode* sc = (SelectCaseNode*)c;
+        qir_walk_stmt(ctx, sc->comm);
+        for (ASTNode* s = sc->body; s; s = s->next) {
+            qir_walk_stmt(ctx, s);
+        }
+    }
+}
+
+// The statements that branch, jump or start other work. Each other statement
+// that comes here has no qubit obligation.
+static void qir_walk_control_stmt(QirWalkContext* ctx, ASTNode* stmt) {
+    switch (stmt->type) {
+        case AST_RETURN_STMT:
+            qir_walk_return(ctx, stmt);
+            return;
+        case AST_IF_STMT:
+        case AST_IF_LET_STMT:
+            qir_walk_if(ctx, stmt);
+            return;
+        case AST_SWITCH_STMT:
+        case AST_TYPE_SWITCH:
+            qir_walk_switch(ctx, stmt);
+            return;
+        case AST_FOR_STMT:
+            qir_walk_for(ctx, stmt);
+            return;
+        case AST_BREAK_STMT:
+        case AST_CONTINUE_STMT:
+        case AST_BREAK_LABEL_STMT:
+        case AST_CONTINUE_LABEL_STMT:
+            qir_walk_jump(ctx, stmt);
+            return;
+        case AST_GO_STMT:
+            qir_walk_go(ctx, stmt);
+            return;
+        case AST_DEFER_STMT:
+            qir_walk_defer(ctx, stmt);
+            return;
+        case AST_SELECT_STMT:
+            qir_walk_select(ctx, stmt);
+            return;
+        case AST_COMPTIME_BLOCK:
+        case AST_GOTO_STMT:
+        case AST_FALLTHROUGH_STMT:
+        default:
+            return;
+    }
+}
+
 static void qir_walk_stmt(QirWalkContext* ctx, ASTNode* stmt) {
     if (!stmt || ctx->block_terminated) return;
 
     switch (stmt->type) {
-        case AST_BLOCK_STMT: {
-            BlockStmtNode* b = (BlockStmtNode*)stmt;
-            int saved_depth = ctx->scope_depth;
-            ctx->scope_depth++;
-            for (ASTNode* s = b->statements; s; s = s->next) {
-                qir_walk_stmt(ctx, s);
-                if (ctx->block_terminated) break;
-            }
-            qir_pop_scope_bindings(ctx, saved_depth, !ctx->block_terminated);
-            ctx->scope_depth = saved_depth;
+        case AST_BLOCK_STMT:
+            qir_walk_block(ctx, stmt);
             return;
-        }
         case AST_VAR_DECL:
             qir_handle_var_decl(ctx, (VarDeclNode*)stmt);
             return;
@@ -899,299 +1241,23 @@ static void qir_walk_stmt(QirWalkContext* ctx, ASTNode* stmt) {
             }
             return;
         }
-        case AST_EXPR_STMT: {
-            ExprStmtNode* es = (ExprStmtNode*)stmt;
-            qir_handle_expr_stmt(ctx, es->expr);
-            if (es->expr && es->expr->type == AST_CALL_EXPR) {
-                CallExprNode* call = (CallExprNode*)es->expr;
-                if (call->function && call->function->type == AST_IDENTIFIER &&
-                    ((IdentifierNode*)call->function)->name &&
-                    strcmp(((IdentifierNode*)call->function)->name, "panic") == 0) {
-                    ctx->block_terminated = 1;
-                }
-            }
+        case AST_EXPR_STMT:
+            qir_walk_expr_stmt(ctx, stmt);
             return;
-        }
-        case AST_MULTI_ASSIGN: {
-            MultiAssignNode* ma = (MultiAssignNode*)stmt;
-            // Handle parallel assignment/declaration (`a, b := qir.Alloc(), qir.Alloc()`
-            // or `a, b = b, a`). First evaluate all RHS states.
-            ASTNode* t = ma->targets;
-            ASTNode* v = ma->values;
-            for (; t && v; t = t->next, v = v->next) {
-                int rhs_is_qubit = type_is_qir_qubit(v->node_type) ||
-                    (v->type == AST_IDENTIFIER &&
-                     qir_find_binding(&ctx->table, ((IdentifierNode*)v)->name) != NULL);
-                if (rhs_is_qubit) {
-                    int has_static = 0;
-                    uint64_t static_id = 0;
-                    qir_consume_qubit_rhs(ctx, v, &has_static, &static_id);
-                    if (t->type == AST_IDENTIFIER) {
-                        const char* tname = ((IdentifierNode*)t)->name;
-                        if (strcmp(tname, "_") == 0) {
-                            type_error(ctx->checker, stmt->pos,
-                                "linear 'qir.Qubit' cannot be discarded via blank identifier '_'");
-                        } else if (multi_assign_declares(ma, t)) {
-                            qir_add_binding(ctx, tname, stmt->pos, 0, has_static, static_id);
-                        } else {
-                            QirBinding* tb = qir_find_binding(&ctx->table, tname);
-                            if (tb && tb->state == QIR_STATE_LIVE) {
-                                qir_error_overwrite_live(ctx, stmt->pos, tb);
-                            } else if (tb) {
-                                tb->state = QIR_STATE_LIVE;
-                                tb->decl_pos = stmt->pos;
-                                tb->has_static_id = has_static;
-                                tb->static_id = static_id;
-                            }
-                        }
-                    }
-                } else {
-                    qir_check_expr(ctx, v, 0);
-                }
-            }
+        case AST_MULTI_ASSIGN:
+            qir_walk_multi_assign(ctx, stmt);
             return;
-        }
-        case AST_RETURN_STMT: {
-            ReturnStmtNode* ret = (ReturnStmtNode*)stmt;
-            const char* returned_names[16];
-            size_t returned_count = 0;
-            for (ASTNode* v = ret->values; v; v = v->next) {
-                int is_q = type_is_qir_qubit(v->node_type) ||
-                    (v->type == AST_IDENTIFIER &&
-                     qir_find_binding(&ctx->table, ((IdentifierNode*)v)->name) != NULL);
-                if (is_q) {
-                    if (v->type == AST_IDENTIFIER) {
-                        const char* rname = ((IdentifierNode*)v)->name;
-                        for (size_t k = 0; k < returned_count; k++) {
-                            if (strcmp(returned_names[k], rname) == 0) {
-                                type_error(ctx->checker, v->pos,
-                                    "cannot return linear qubit '%s' multiple times (no-cloning)",
-                                    rname);
-                                break;
-                            }
-                        }
-                        if (returned_count < 16) returned_names[returned_count++] = rname;
-                    }
-                    int dummy_has = 0;
-                    uint64_t dummy_id = 0;
-                    qir_consume_qubit_rhs(ctx, v, &dummy_has, &dummy_id);
-                } else {
-                    qir_check_expr(ctx, v, 0);
-                }
-            }
-            // Obligation 3: every non-borrowed Qubit binding in the function
-            // must be consumed or moved before `return`.
-            for (size_t i = 0; i < ctx->table.count; i++) {
-                QirBinding* b = &ctx->table.items[i];
-                if (!b->is_borrowed_param && b->state == QIR_STATE_LIVE) {
-                    type_error(ctx->checker, stmt->pos,
-                        "linear qubit '%s' (declared at line %d) exited scope without being consumed by qir.FreeZero, qir.MeasureReset, or returned",
-                        b->name, b->decl_pos.line);
-                }
-            }
-            ctx->block_terminated = 1;
-            return;
-        }
-        case AST_IF_STMT:
-        case AST_IF_LET_STMT: {
-            ASTNode* cond = (stmt->type == AST_IF_STMT)
-                ? ((IfStmtNode*)stmt)->condition
-                : ((IfLetStmtNode*)stmt)->nullable_expr;
-            ASTNode* then_s = (stmt->type == AST_IF_STMT)
-                ? ((IfStmtNode*)stmt)->then_stmt
-                : ((IfLetStmtNode*)stmt)->then_stmt;
-            ASTNode* else_s = (stmt->type == AST_IF_STMT)
-                ? ((IfStmtNode*)stmt)->else_stmt
-                : ((IfLetStmtNode*)stmt)->else_stmt;
-
-            qir_check_expr(ctx, cond, 0);
-
-            QirBindingTable pre_tbl = ctx->table;
-            size_t pre_count = pre_tbl.count;
-
-            QirWalkContext then_ctx = *ctx;
-            then_ctx.block_terminated = 0;
-            qir_walk_stmt(&then_ctx, then_s);
-            qir_pop_scope_bindings(&then_ctx, ctx->scope_depth, !then_ctx.block_terminated);
-
-            QirWalkContext else_ctx = *ctx;
-            else_ctx.table = pre_tbl;
-            else_ctx.block_terminated = 0;
-            if (else_s) {
-                qir_walk_stmt(&else_ctx, else_s);
-                qir_pop_scope_bindings(&else_ctx, ctx->scope_depth, !else_ctx.block_terminated);
-            }
-
-            QirBindingTable accum = pre_tbl;
-            int has_accum = 0;
-            if (!then_ctx.block_terminated) {
-                qir_join_branch_tables(ctx, &accum, &has_accum, &then_ctx.table, pre_count, stmt->pos);
-            }
-            if (!else_ctx.block_terminated) {
-                qir_join_branch_tables(ctx, &accum, &has_accum, &else_ctx.table, pre_count, stmt->pos);
-            }
-
-            if (!has_accum) {
-                ctx->block_terminated = 1;
-            } else {
-                ctx->table = accum;
-            }
-            return;
-        }
-        case AST_SWITCH_STMT:
-        case AST_TYPE_SWITCH: {
-            ASTNode* tag = (stmt->type == AST_SWITCH_STMT)
-                ? ((SwitchStmtNode*)stmt)->tag
-                : ((TypeSwitchNode*)stmt)->expr;
-            ASTNode* cases = (stmt->type == AST_SWITCH_STMT)
-                ? ((SwitchStmtNode*)stmt)->cases
-                : ((TypeSwitchNode*)stmt)->cases;
-            qir_check_expr(ctx, tag, 0);
-
-            QirBindingTable pre_tbl = ctx->table;
-            size_t pre_count = pre_tbl.count;
-            QirBindingTable accum = pre_tbl;
-            int has_accum = 0;
-            int has_default = 0;
-
-            for (ASTNode* c = cases; c; c = c->next) {
-                ASTNode* body = NULL;
-                if (stmt->type == AST_SWITCH_STMT) {
-                    CaseClauseNode* cc = (CaseClauseNode*)c;
-                    if (!cc->exprs) has_default = 1;
-                    for (ASTNode* e = cc->exprs; e; e = e->next) qir_check_expr(ctx, e, 0);
-                    body = cc->body;
-                } else {
-                    TypeCaseNode* tc = (TypeCaseNode*)c;
-                    if (!tc->types) has_default = 1;
-                    body = tc->body;
-                }
-
-                QirWalkContext case_ctx = *ctx;
-                case_ctx.table = pre_tbl;
-                case_ctx.scope_depth = ctx->scope_depth + 1;
-                case_ctx.block_terminated = 0;
-                for (ASTNode* s = body; s; s = s->next) {
-                    qir_walk_stmt(&case_ctx, s);
-                    if (case_ctx.block_terminated) break;
-                }
-                qir_pop_scope_bindings(&case_ctx, ctx->scope_depth, !case_ctx.block_terminated);
-                if (!case_ctx.block_terminated) {
-                    qir_join_branch_tables(ctx, &accum, &has_accum, &case_ctx.table, pre_count, c->pos);
-                }
-            }
-            if (!has_default) {
-                qir_join_branch_tables(ctx, &accum, &has_accum, &pre_tbl, pre_count, stmt->pos);
-            }
-            if (!has_accum) {
-                ctx->block_terminated = 1;
-            } else {
-                ctx->table = accum;
-            }
-            return;
-        }
-        case AST_FOR_STMT: {
-            ForStmtNode* f = (ForStmtNode*)stmt;
-            int saved_scope = ctx->scope_depth;
-            int saved_loop = ctx->loop_depth;
-            ctx->scope_depth++;
-            qir_walk_stmt(ctx, f->init);
-            qir_check_expr(ctx, f->condition, 0);
-            qir_check_expr(ctx, f->range_expr, 0);
-            ctx->loop_depth++;
-            qir_walk_stmt(ctx, f->body);
-            qir_walk_stmt(ctx, f->post);
-            ctx->loop_depth = saved_loop;
-            ctx->block_terminated = 0;
-            qir_pop_scope_bindings(ctx, saved_scope, 1);
-            ctx->scope_depth = saved_scope;
-            return;
-        }
-        case AST_BREAK_STMT:
-        case AST_CONTINUE_STMT:
-        case AST_BREAK_LABEL_STMT:
-        case AST_CONTINUE_LABEL_STMT: {
-            // Obligation 5: any qubit allocated inside the current loop body
-            // must be consumed before breaking or continuing.
-            for (size_t i = 0; i < ctx->table.count; i++) {
-                QirBinding* b = &ctx->table.items[i];
-                if (b->loop_depth >= ctx->loop_depth && ctx->loop_depth > 0 &&
-                    !b->is_borrowed_param && b->state == QIR_STATE_LIVE) {
-                    type_error(ctx->checker, stmt->pos,
-                        "linear qubit '%s' (declared at line %d) exited scope without being consumed by qir.FreeZero, qir.MeasureReset, or returned",
-                        b->name, b->decl_pos.line);
-                }
-            }
-            ctx->block_terminated = 1;
-            return;
-        }
-        case AST_GO_STMT: {
-            GoStmtNode* gs = (GoStmtNode*)stmt;
-            if (gs->call && gs->call->type == AST_CALL_EXPR) {
-                CallExprNode* c = (CallExprNode*)gs->call;
-                for (ASTNode* a = c->args; a; a = a->next) {
-                    if (type_is_qir_qubit(a->node_type) ||
-                        (a->type == AST_IDENTIFIER &&
-                         qir_find_binding(&ctx->table, ((IdentifierNode*)a)->name) != NULL)) {
-                        const char* nm = (a->type == AST_IDENTIFIER)
-                            ? ((IdentifierNode*)a)->name : "<qubit>";
-                        type_error(ctx->checker, stmt->pos,
-                            "linear qubit '%s' may not be passed to a goroutine", nm);
-                    } else {
-                        qir_check_expr(ctx, a, 0);
-                    }
-                }
-                if (c->function && c->function->type == AST_FUNC_LIT) {
-                    qir_check_expr(ctx, c->function, 0);
-                }
-            }
-            return;
-        }
-        case AST_DEFER_STMT: {
-            DeferStmtNode* ds = (DeferStmtNode*)stmt;
-            if (ds->call && ds->call->type == AST_CALL_EXPR) {
-                CallExprNode* c = (CallExprNode*)ds->call;
-                for (ASTNode* a = c->args; a; a = a->next) {
-                    if (type_is_qir_qubit(a->node_type) ||
-                        (a->type == AST_IDENTIFIER &&
-                         qir_find_binding(&ctx->table, ((IdentifierNode*)a)->name) != NULL)) {
-                        const char* nm = (a->type == AST_IDENTIFIER)
-                            ? ((IdentifierNode*)a)->name : "<qubit>";
-                        type_error(ctx->checker, stmt->pos,
-                            "linear qubit '%s' may not be passed to defer; consume it explicitly", nm);
-                    } else {
-                        qir_check_expr(ctx, a, 0);
-                    }
-                }
-            }
-            return;
-        }
         case AST_ARENA_BLOCK:
             qir_walk_stmt(ctx, ((ArenaBlockNode*)stmt)->body);
             return;
         case AST_UNSAFE_STMT:
             qir_walk_stmt(ctx, ((UnsafeStmtNode*)stmt)->body);
             return;
-        case AST_COMPTIME_BLOCK:
-            return;
         case AST_LABEL_STMT:
             qir_walk_stmt(ctx, ((LabelStmtNode*)stmt)->stmt);
             return;
-        case AST_SELECT_STMT: {
-            SelectStmtNode* se = (SelectStmtNode*)stmt;
-            for (ASTNode* c = se->cases; c; c = c->next) {
-                SelectCaseNode* sc = (SelectCaseNode*)c;
-                qir_walk_stmt(ctx, sc->comm);
-                for (ASTNode* s = sc->body; s; s = s->next) {
-                    qir_walk_stmt(ctx, s);
-                }
-            }
-            return;
-        }
-        case AST_GOTO_STMT:
-        case AST_FALLTHROUGH_STMT:
-            return;
         default:
+            qir_walk_control_stmt(ctx, stmt);
             return;
     }
 }

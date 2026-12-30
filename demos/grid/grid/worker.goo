@@ -1,0 +1,26 @@
+package grid
+
+import "time"
+
+// Work draws tiles for the coordinator until it says stop. It takes tileMs for
+// each tile. After dieAfterMs it stops without a word, unless dieAfterMs is 0.
+func Work(n Net, region int, tileMs int, dieAfterMs int) {
+	start := nowMs()
+	n.Send(0, Pack(KindReady, region, 0))
+	for {
+		event, _, msg := n.Next(1000)
+		if event == Quiet {
+			continue
+		}
+		kind, tile, _ := Unpack(msg)
+		if event == Gone || kind == KindStop {
+			return
+		}
+		pixels := Render(tile)
+		time.Sleep(tileMs * time.Millisecond)
+		if dieAfterMs > 0 && nowMs()-start > dieAfterMs {
+			return
+		}
+		n.Send(0, Pack(KindDone, tile, pixels))
+	}
+}

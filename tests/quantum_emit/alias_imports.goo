@@ -1,0 +1,23 @@
+// The emitter finds qir and fmt by their import paths, and not by the name before the
+// dot. It took an alias of qir for an unknown call, and it wrote a circuit with no
+// gate and with exit status 0.
+package main
+
+import (
+	f "fmt"
+	k "qir"
+)
+
+func main() {
+	q := k.QubitAt(0)
+	k.X(q)
+	r := k.ResultAt(0)
+	k.Mz(q, r)
+	if k.ReadResult(r) {
+		k.X(q)
+	}
+	if k.MeasureReset(q) {
+		f.Println("one")
+	}
+	f.Println(k.ReadResult(r))
+}

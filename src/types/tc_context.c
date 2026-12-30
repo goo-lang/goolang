@@ -31,8 +31,10 @@
 //
 // The whole file depends on src/types/types.c and on no other file in this
 // package. scope_lookup_variable, type_receiver_owner_package, type_nullable
-// and type_pointer are all defined there.
+// and type_pointer are all defined there. Outside the package it uses only
+// src/comptime/comptime_value.c, for comptime_context_lookup_func.
 #include "types.h"
+#include "comptime.h"  // comptime_context_lookup_func: order-independent func registry
 #include <stdlib.h>
 #include <string.h>
 
@@ -87,7 +89,7 @@ bool name_is_exported(const char* name) {
 //     the METHOD name being exported (see the declaration comment for why
 //     the mangled name's own leading case is not sufficient).
 //   - owner == current_package (a package's own body checking/codegen'ing
-//     calls on its own types): the method Variable lives in the still-pushed
+//     calls on its own types): the method Variable lives in the
 //     package scope under the bare name — exports aren't even populated
 //     until the whole body has been checked (package_export_filter runs
 //     last) — so the current-scope lookup is the correct source, and
@@ -101,8 +103,8 @@ Variable* type_checker_lookup_method(TypeChecker* checker, const Type* recv_type
     }
     struct Package* owner = type_receiver_owner_package(recv_type);
     if (owner && owner != checker->current_package) {
-        if (checker->all_methods_visible && owner->methods) {
-            return scope_lookup_variable(owner->methods, mangled_name);
+        if (checker->all_methods_visible && owner->scope) {
+            return scope_lookup_variable(owner->scope, mangled_name);
         }
         if (!name_is_exported(method_name)) {
             return NULL;
@@ -110,6 +112,25 @@ Variable* type_checker_lookup_method(TypeChecker* checker, const Type* recv_type
         return scope_lookup_variable(owner->exports, mangled_name);
     }
     return type_checker_lookup_variable(checker, mangled_name);
+}
+
+Package* type_checker_named_package(TypeChecker* checker, const char* name, const char** path) {
+    if (checker->in_codegen) {
+        return type_checker_find_package(checker, *path);
+    }
+    const Variable* found = type_checker_lookup_variable(checker, name);
+    const bool is_package = found && found->type && (found->type->kind == TYPE_PACKAGE);
+    Package* package = is_package ? found->package : NULL;
+    *path = package ? package->import_path : NULL;
+    return package;
+}
+
+Package* type_checker_selector_package(TypeChecker* checker, SelectorExprNode* selector) {
+    if (!selector->expr || (selector->expr->type != AST_IDENTIFIER)) {
+        return NULL;
+    }
+    const char* name = ((const IdentifierNode*)selector->expr)->name;
+    return type_checker_named_package(checker, name, &selector->package_path);
 }
 
 // Linear search of the package registry by canonical import path.
@@ -123,4 +144,43 @@ Package* type_checker_find_package(TypeChecker* checker, const char* import_path
         }
     }
     return NULL;
+}
+
+// Does a user-declared symbol shadow the predeclared type `name`? Go permits
+// shadowing predeclared identifiers, so a value or function named `int`/`byte`
+// makes `int(x)` an ordinary reference/call, not a conversion. Two sources:
+//   1. scope_lookup_variable — a variable, or a top-level function declared
+//      *before* this use (functions are registered in scope as decls are
+//      processed in order).
+//   2. comptime_context_lookup_func — every top-level function, bound in the
+//      program pre-pass regardless of source order, so a *forward*-declared
+//      `func int(...)` is honored too. Methods (receiver != NULL) belong to a
+//      type's method set and do NOT shadow the conversion, so they are
+//      excluded — otherwise a method coincidentally named `int` would
+//      over-reject legitimate `int(x)` conversions.
+// Codegen mirrors this via type_checker_lookup_variable so the two stages agree
+// (avoids the silent miscompile where the checker calls through but codegen
+// still converts).
+int name_is_user_shadowed(TypeChecker* checker, const char* name) {
+    if (!checker || !name) { return 0; }
+    // fix/builtin-shadow-seeding: exclude is_builtin matches. Type-conversion
+    // names (int/string/...) are never registered in scope at all, so any
+    // scope_lookup_variable hit for those was already guaranteed to be a real
+    // user variable/function. But the nine call-builtins (len/cap/append/...)
+    // this arc newly gates through this same helper ARE unconditionally
+    // pre-seeded into the global scope as is_builtin Variables
+    // (type_checker_add_builtin_functions) — without this check, an
+    // UNSHADOWED len/cap/append/... would "find itself" via scope_lookup_
+    // variable and be misreported as user-shadowed, skipping the builtin
+    // arm's real type checking for every ordinary (non-shadowing) call.
+    const Variable* existing = scope_lookup_variable(checker->current_scope, name);
+    if (existing && !existing->is_builtin) { return 1; }
+    if (checker->comptime_type_ctx && checker->comptime_type_ctx->comptime_ctx) {
+        ASTNode* fn = comptime_context_lookup_func(
+            checker->comptime_type_ctx->comptime_ctx, name);
+        if (fn && fn->type == AST_FUNC_DECL && !((FuncDeclNode*)fn)->receiver) {
+            return 1;
+        }
+    }
+    return 0;
 }

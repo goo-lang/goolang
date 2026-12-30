@@ -1,4 +1,6 @@
 id	file	format
+344da34d	const_range.c	constant %s%s overflows %s
+6c3e70e3	const_range.c	constant %s%s truncated to integer
 f5dd6825	expression_checker.c	%s declares %zu type parameters; explicit instantiation with a single bracketed type argument is only supported for single-type-parameter generic functions
 c8c84881	expression_checker.c	%s does not implement %s (%s method %s)
 d868cfce	expression_checker.c	%s expects at least one argument
@@ -10,6 +12,7 @@ f8906dfa	expression_checker.c	%s is marked generic but has no function signature
 682af24d	expression_checker.c	%s: cannot mix string and numeric arguments
 5297d318	expression_checker.c	%s: mismatched types %s and %s
 252ad75a	expression_checker.c	'%s' is not a struct type, cannot use composite literal
+19ab8582	expression_checker.c	'%s' is not a type
 04326273	expression_checker.c	'%s' is not a variant of enum '%s'
 cd910274	expression_checker.c	Array index must be integer, got %s
 dd33eb60	expression_checker.c	Bitwise not requires integer type, got %s
@@ -80,6 +83,7 @@ e5a0286b	expression_checker.c	array literal: index %lld out of bounds for length
 e1aee7ce	expression_checker.c	array literal: unknown element type
 51237c76	expression_checker.c	call to %s: not enough arguments (have %zu, want at least %zu)
 2a7fc57c	expression_checker.c	call to %s: wrong number of arguments (have %zu, want %zu)
+c34fde40	expression_checker.c	cannot assign to a non-addressable expression
 5e432fae	expression_checker.c	cannot capture '%s' in a closure: declared via a form not yet supported for capture (multi-value ':=', an if-let binding, or a for-range loop variable) — bind it with a plain 'name := value' first
 221cd220	expression_checker.c	cannot capture loop variable '%s' in a closure (per-iteration capture semantics not yet supported; copy it to a local first: %s := %s)
 e37dbf08	expression_checker.c	cannot convert %s to %s
@@ -106,10 +110,6 @@ a2f2a453	expression_checker.c	clear expects exactly one argument (map or slice)
 44a7e298	expression_checker.c	comptime call to '%s' from within a package is not yet supported
 05608833	expression_checker.c	comptime parameters are only supported on named functions
 0eb92812	expression_checker.c	comptime-length array cannot bind a generic type parameter (not yet supported)
-a254a8ab	expression_checker.c	constant %s (%s) overflows %s
-01239384	expression_checker.c	constant %s overflows %s
-8bcce530	expression_checker.c	constant %s%s overflows %s
-8a404ade	expression_checker.c	constant %s%s truncated to integer
 0827c7e0	expression_checker.c	conversion %s() expects exactly one argument
 8400cb26	expression_checker.c	conversion string() expects exactly one argument
 b7692838	expression_checker.c	copy expects exactly two arguments (dst, src)
@@ -128,7 +128,6 @@ f55b4fcc	expression_checker.c	elided composite literal '{...}' requires a struct
 ec6fc387	expression_checker.c	error: argument must be a string, got %s
 cc9fd316	expression_checker.c	expression nesting exceeds %d levels
 73c69287	expression_checker.c	extern \"C\": '%s' can only be called
-86ea72f1	expression_checker.c	extern \"C\": a constant in the variable part has 32 bits. Write int64(x) or uint64(x).
 c78f5eed	expression_checker.c	floating-point constant overflow
 aebba07d	expression_checker.c	fmt.%s: %s is not a writer (needs a Write([]byte) (int, error) method)
 82166315	expression_checker.c	fmt.%s: missing writer argument
@@ -172,20 +171,6 @@ becfcd8f	expression_checker.c	type parameter %s (constraint %s) has no method '%
 ae5d1e4f	expression_checker.c	type used as value
 6ce08d33	expression_checker.c	used as value
 e7bb72b0	expression_checker.c	wrong number of arguments to %s: expected %zu, got %zu
-0847afa0	expression_helpers.c	Arithmetic operation requires numeric operands
-1dba8558	expression_helpers.c	Arithmetic operation requires numeric operands — error unions must be unwrapped before arithmetic — did you mean (try f()) + 1?
-1c6dfb9f	expression_helpers.c	Bitwise operation requires integer operands
-38cc90a8	expression_helpers.c	Cannot assign %s to %s
-f786c944	expression_helpers.c	Cannot compare incompatible types %s and %s
-b9402d7d	expression_helpers.c	Logical operation requires boolean operands
-4808b903	expression_helpers.c	cannot assign to a non-addressable expression
-09ce6d09	expression_helpers.c	invalid operation: %s %s %s (%s can only be compared to nil)
-186fdb71	expression_helpers.c	invalid operation: %s %s %s (nullable payload type %s does not support equality)
-b9b6e712	expression_helpers.c	invalid operation: %s %s %s (struct containing %s cannot be compared)
-908e2840	expression_helpers.c	invalid operation: %s %s %s (struct containing an interface field is not supported yet: comparing it needs a run-time dynamic compare)
-0f4884e7	expression_helpers.c	operator %% not defined on %s
-c96ff42e	expression_helpers.c	operator %s not defined on nullable type %s
-95d4666f	expression_helpers.c	used as value
 c58b3aeb	extern_check.c	'%s' already declared
 e67c47ed	extern_check.c	extern \"C\": %s %s %s, and C %s has 32 bits. Use %s%s32 or %s%s64.
 63f9b3ff	extern_check.c	extern \"C\": %s has type %s, which cannot cross a C call
@@ -212,6 +197,17 @@ d86e1dc7	lane_ownership.c	lane view '%s' (derived from the *Lane context) may no
 e9d0b1ee	lane_ownership.c	lanes.Partition: count %lld must divide the length %llu
 0caed26e	lane_ownership.c	use of '%s' after it was consumed by lanes.Run (consumed at %s:%d:%d)
 f1f54267	lane_ownership.c	use of '%s' after it was moved into lanes.Partition (moved at %s:%d:%d)
+f41cf61c	operator_types.c	Arithmetic operation requires numeric operands
+9748b56c	operator_types.c	Arithmetic operation requires numeric operands — error unions must be unwrapped before arithmetic — did you mean (try f()) + 1?
+4d362775	operator_types.c	Bitwise operation requires integer operands
+582c6932	operator_types.c	Cannot compare incompatible types %s and %s
+b0e4fa95	operator_types.c	Logical operation requires boolean operands
+1f46d183	operator_types.c	invalid operation: %s %s %s (%s can only be compared to nil)
+3225bd31	operator_types.c	invalid operation: %s %s %s (nullable payload type %s does not support equality)
+73b659c7	operator_types.c	invalid operation: %s %s %s (struct containing %s cannot be compared)
+b1710517	operator_types.c	invalid operation: %s %s %s (struct containing an interface field is not supported yet: comparing it needs a run-time dynamic compare)
+2759fa01	operator_types.c	operator %% not defined on %s
+4506abd1	operator_types.c	operator %s not defined on nullable type %s
 34af450a	ownership_checker.c	Cannot assign %s to %s
 c6b8ad8e	ownership_checker.c	Cannot assign nil to non-nullable type %s
 b8860c84	ownership_checker.c	Cannot assign nullable type %s to non-nullable type %s without explicit unwrapping
@@ -260,6 +256,9 @@ dccabd09	qir_ownership.c	result of 'qir.%s' is a linear qubit and cannot be disc
 922e355c	type_checker.c	%s
 7fac0317	type_checker.c	%s does not implement %s (%s method %s)
 9dd20a5f	type_checker.c	%s return values: have %zu, want %zu
+1caeb24b	type_checker.c	'%s' is declared here, and it is also the name of the import \"%s\"
+c9aff5e4	type_checker.c	'%s' is not a type
+cbcceb88	type_checker.c	'%s' names two imported packages in this file: \"%s\" and \"%s\"
 85d707f6	type_checker.c	Cannot assign %s to %s
 5db1c7b1	type_checker.c	Cannot assign %s to %s in multiple assignment
 eacc6c60	type_checker.c	Cannot assign %s to %s — error union must be handled: use try, catch, or v, err := destructuring
@@ -369,3 +368,7 @@ fae6bbfe	type_checker.c	too many labels in one function (max 64)
 0de1c716	type_checker.c	undefined label '%s'
 08b99946	type_checker.c	used as value
 4879eda1	type_checker.c	variadic parameter must be the final parameter
+b6596dc9	untyped_const.c	constant %lld overflows %s
+0268873c	untyped_const.c	constant %s (%s) overflows %s
+34a27468	untyped_const.c	constant %s overflows %s
+1d450bf5	untyped_const.c	extern \"C\": a constant in the variable part has 32 bits. Write int64(x) or uint64(x).

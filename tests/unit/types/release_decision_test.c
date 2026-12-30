@@ -22,6 +22,7 @@
 #include "types.h"
 #include "release_decision.h"
 #include "../goo_check.h"
+#include "seed_imports.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -2188,6 +2189,18 @@ static TestRow rows[] = {
         "f", { { "z", RELEASE_NO_ARENA } }, 1
     },
     {
+        // The direct call of row 80. The table says that qir.Alloc keeps no
+        // argument, and that proves nothing here: a qubit handle has no header.
+        161, "q := qir.Alloc() -> not owned",
+        "package main\n"
+        "import \"qir\"\n"
+        "func f() {\n"
+        "    q := qir.Alloc()\n"
+        "    qir.H(q)\n"
+        "}\n",
+        "f", { { "q", RELEASE_NO_NOT_OWNED } }, 1
+    },
+    {
         // A FIELD OF A STRUCT VALUE is part of the variable's own slot, so its
         // address is an address of the variable: the callee puts the CALLER's v
         // into s.
@@ -2989,10 +3002,7 @@ static ElemRow elem_rows[] = {
         // daemon's shape, so a rule that refuses it costs real reclamation for
         // no safety.
         //
-        // No shim here, on purpose: this harness has no shim packages, so a
-        // strings.Split p and its w would have no type, and the call rule
-        // fails closed on a missing type. The real compiler types them; the
-        // corpus count (7 owning slices, unchanged) is the check for that.
+        // No shim here, on purpose: row 6 has the slice that a shim makes.
         21, "q appends fresh values built from p's elements -> p still owns",
         "package main\n"
         "func up(w string) string {\n"
@@ -3114,8 +3124,8 @@ static ElemRow elem_rows[] = {
         "f", "p", false
     },
     {
-        // THE ALLOWLIST IS BY NAME, so a PARAMETER named strings must stop it:
-        // its Join is any method at all, and may write the slice.
+        // The allowlist is for the PACKAGE strings. A parameter of that name is
+        // not the package: its Join is any method at all, and may write the slice.
         29, "strings.Join(p, sep) where strings is a PARAMETER -> p does NOT own",
         "package main\n"
         "type J struct {\n"
@@ -3143,6 +3153,43 @@ static ElemRow elem_rows[] = {
         "    p := []string{s + \"1\", s + \"2\"}\n"
         "    go show(p[1])\n"
         "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // THE PATH DECIDES, not the name before the dot (#657). An alias of the
+        // standard package has the facts of rows 6 and 27.
+        61, "st.Split and st.Join of `import st \"strings\"` -> p owns its elements",
+        "package main\n"
+        "import st \"strings\"\n"
+        "func f(s string) int {\n"
+        "    p := st.Split(s, \",\")\n"
+        "    q := st.Join(p, \"-\")\n"
+        "    return len(p) + len(q)\n"
+        "}\n",
+        "f", "p", true
+    },
+    {
+        // SOUNDNESS, the other direction of row 61. This Split can return a
+        // slice that the package keeps.
+        62, "strings.Split of `import strings \"p/mine\"` -> p does NOT own",
+        "package main\n"
+        "import strings \"p/mine\"\n"
+        "func f(s string) int {\n"
+        "    p := strings.Split(s, \",\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // SOUNDNESS. This Join can write the slice, as in row 29.
+        63, "strings.Join(p, s) of `import strings \"p/mine\"` -> p does NOT own",
+        "package main\n"
+        "import strings \"p/mine\"\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    q := strings.Join(p, s)\n"
+        "    return len(p) + len(q)\n"
         "}\n",
         "f", "p", false
     },
@@ -3527,7 +3574,10 @@ int main(void) {
         goo_check(parse_rc == 0 && ast_root != NULL, ctx);
         if (parse_rc != 0 || !ast_root) continue;
         TypeChecker* checker = type_checker_new();
-        if (checker) type_check_program(checker, ast_root);  // rc ignored, as the siblings do
+        if (checker) {
+            seed_imports(checker, ast_root);
+            type_check_program(checker, ast_root);  // rc ignored, as the siblings do
+        }
 
         ReleasePlan* plan = release_plan_analyze(ast_root);
         goo_check(plan != NULL, "release_plan_analyze returned a plan");
@@ -3576,7 +3626,10 @@ int main(void) {
         goo_check(parse_rc == 0 && ast_root != NULL, ctx);
         if (parse_rc != 0 || !ast_root) continue;
         TypeChecker* checker = type_checker_new();
-        if (checker) type_check_program(checker, ast_root);
+        if (checker) {
+            seed_imports(checker, ast_root);
+            type_check_program(checker, ast_root);
+        }
 
         ReleasePlan* plan = release_plan_analyze(ast_root);
         goo_check(plan != NULL, "release_plan_analyze returned a plan");
@@ -3632,7 +3685,10 @@ int main(void) {
         goo_check(parse_rc == 0 && ast_root != NULL, ctx);
         if (parse_rc != 0 || !ast_root) continue;
         TypeChecker* checker = type_checker_new();
-        if (checker) type_check_program(checker, ast_root);
+        if (checker) {
+            seed_imports(checker, ast_root);
+            type_check_program(checker, ast_root);
+        }
 
         ReleasePlan* plan = release_plan_analyze(ast_root);
         goo_check(plan != NULL, "release_plan_analyze returned a plan");
@@ -3669,7 +3725,10 @@ int main(void) {
         goo_check(parse_rc == 0 && ast_root != NULL, ctx);
         if (parse_rc != 0 || !ast_root) continue;
         TypeChecker* checker = type_checker_new();
-        if (checker) type_check_program(checker, ast_root);
+        if (checker) {
+            seed_imports(checker, ast_root);
+            type_check_program(checker, ast_root);
+        }
 
         ReleasePlan* plan = release_plan_analyze(ast_root);
         const ASTNode* call = nth_go_call(ast_root, "f", row->call);

@@ -23,10 +23,51 @@ goo_cc_test(
     ],
 )
 
+# Two (import path, name) pairs must give two symbols (#654).
+goo_cc_test(
+    name = "package_symbol_test",
+    size = "small",
+    srcs = ["package_symbol_test.c"],
+    deps = [
+        "//include:codegen_h",
+        "//src/codegen",
+        "//src/codegen:symbols",
+        "//tests/unit:goo_check",
+    ],
+)
+
+# Two instances must give two symbols, and a call must name its function.
+goo_cc_test(
+    name = "instance_names_test",
+    size = "small",
+    srcs = ["instance_names_test.c"],
+    deps = [
+        "//include:ast_h",
+        "//include:types_h",
+        "//src/codegen:instance_names",
+        "//src/types:frontend",
+        "//tests/unit:goo_check",
+    ],
+)
+
+# What one function leaves for the next one: values, goto labels and release slots.
+goo_cc_test(
+    name = "function_frame_test",
+    size = "small",
+    srcs = ["function_frame_test.c"],
+    deps = [
+        "//include:codegen_h",
+        "//src/codegen:function_frame",
+        "//src/codegen:values",
+        "//tests/unit:goo_check",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
 # function_info_new() must define every field even when the allocator returns
 # a dirty block: the ARC release fields were set only by
 # codegen_enter_function() (the 2026-12-11 xmalloc audit). linkstatic puts
-# codegen.c's malloc calls through the 0xbe wrapper, as in
+# function_frame.c's malloc calls through the 0xbe wrapper, as in
 # //tests/unit/types:variable_new_test. The test builds an LLVM function
 # itself, so it names llvm_c directly.
 goo_cc_test(
@@ -37,7 +78,7 @@ goo_cc_test(
     linkstatic = True,
     deps = [
         "//include:codegen_h",
-        "//src/codegen",
+        "//src/codegen:function_frame",
         "//tests/unit:dirty_malloc",
         "//tests/unit:goo_check",
         "//third_party/llvm:llvm_c",

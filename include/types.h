@@ -153,7 +153,7 @@ struct Type {
             // func_decl_node back-reference (a fresh Variable — e.g. a var,
             // a parameter, an interface method slot — has none), so
             // type_check_call_expr's per-argument comptime-constant check
-            // (which walks checked_callee->func_decl_node) can never fire
+            // (which walks the callee's func_decl_node) can never fire
             // again for that alias: a runtime value silently reaches the
             // comptime slot. New Type structs are calloc/memset-zeroed
             // (type_new), so every OTHER creation site defaults this to 0
@@ -267,11 +267,9 @@ struct Type {
     // type declared in main and for anonymous/builtin types. A method call
     // or method-value bind on a package-owned receiver uses this to find the
     // mangled method Variable in the DECLARING package's exports scope
-    // (type_checker_lookup_method, type_checker.c) — the package's own body
-    // scope is torn down right after it is checked+codegen'd (see
-    // compile_resolved_packages in goo.c), so main's scope chain never sees
-    // it directly — and codegen mangles the emitted call/thunk symbol as
-    // goo_pkg__<pkg>__T__m to match the DEFINITION side, which already
+    // (type_checker_lookup_method, tc_context.c) — the scope of the package is
+    // never in main's scope chain (package_scope.h) — and codegen mangles the emitted call/thunk symbol as
+    // goo_pkg__<path>__T__m to match the DEFINITION side, which already
     // prefixes every package method this way (function_codegen.c). NOT
     // owned: points into TypeChecker.packages, which is freed only after
     // codegen completes (every type_checker_free call site follows codegen;
@@ -324,7 +322,7 @@ typedef struct Variable {
     int is_borrowed;        // Currently borrowed
     int borrow_count;       // Number of active borrows
     int is_initialized;
-    int is_builtin;         // Built-in function/variable
+    int is_builtin;         // Built-in function, or the name of a type or of an enum variant
     Position declared_pos;
     // M11-types-const-integrate: comptime-evaluated value attached to
     // is_comptime constants. NULL for non-comptime variables and for
@@ -429,13 +427,11 @@ typedef struct Variable {
     // package's `exports` scope (package_export_filter), the Package that owns
     // that function — so the comptime monomorphizer (comptime_instantiate,
     // monomorphize.c) can package-qualify the instance symbol
-    // (goo_pkg__<pkg>__<base>__n<v>) and a user `func Fill` never shares an
+    // (goo_pkg__<path>__<base>__n<v>) and a user `func Fill` never shares an
     // instance with `cpkg.Fill`. NULL for every non-export Variable, including
-    // a package's OWN inner-scope function Variable (which scope_pop frees
-    // after the package's codegen) — the seed-recording guard in
+    // the Variable of a function in Package.scope — the seed-recording guard in
     // expression_checker.c reads exactly this NULL to reject a same-package
-    // internal comptime call whose inner-scope callee would dangle before the
-    // main-pass monomorphizer runs. Not owned — the Package is owned by
+    // internal comptime call, whose instance would get the names of main. Not owned — the Package is owned by
     // TypeChecker.packages. Tail-appended per the no-header-deps convention.
     struct Package* owner_pkg;
     // The string twin of the integer cache above, set by type_check_const_decl
@@ -524,11 +520,14 @@ typedef struct Package {
     char** owned_file_names;
     size_t owned_file_name_count;
 
-    // Copies of every method declaration, also of the ones that `exports`
-    // leaves out (`box__Get`, `T__hidden`). NULL for a shim package, whose
-    // methods are all in `exports`. type_checker_lookup_method reads it only
-    // under TypeChecker.all_methods_visible.
-    Scope* methods;
+    // Every declaration of the package, also the ones that `exports` leaves out. The code
+    // of the package sees them when the package is compiled, and again when a call of
+    // another package makes an instance of a comptime function. type_checker_lookup_method
+    // also reads this under TypeChecker.all_methods_visible. NULL for a shim package. Owned.
+    Scope* scope;
+    // The functions of the package that comptime can call. While the package is current,
+    // this holds those of the package around it (type_checker_enter_package). Owned.
+    struct ComptimeFuncTable* comptime_functions;
 } Package;
 
 // Forward declarations for enhanced interface system
@@ -808,6 +807,9 @@ void tc_fctx_reset(TcFunctionContext* ctx);
 // Type checker state
 struct TypeChecker {
     Scope* current_scope;
+    // The builtins as an imported package sees them. The entry package has its own copy,
+    // because its `func max` takes the place of the builtin there. Owned.
+    Scope* import_builtins;
     int next_scope_id;
     Type** builtin_types;   // Array of builtin types
     
@@ -919,13 +921,24 @@ struct TypeChecker {
     // (src/types/init_order.c). NULL outside that check.
     struct InitOrder* init_order;
 
+    // The imports of each file of the package that the checker checks now, or NULL
+    // (file_scopes_open in type_checker.c).
+    struct FileScopes* files;
+
     // The number of names made for the results of `g(f())`.
     unsigned result_name_count;
 
-    // Code generation runs, and checks some nodes again. Its scope can lack a
-    // binding that the first check had, and a lookup then finds an outer constant
-    // of the same name. So only the first check attaches a constant to a node.
+    // The check of the current package is over, and code generation checks some nodes
+    // again. Its scope can lack a binding that the first check had: a lookup then finds
+    // an outer constant of the same name, or no import of the file. So only the first
+    // check writes the answer of a lookup into a node. type_check_package and
+    // type_check_program_files clear this at their start and set it at their end.
     bool in_codegen;
+
+    // type_checker_resolve_pending_decl, set by type_checker_new. It is a pointer
+    // because the fold of a constant is below the checker: a direct call makes a
+    // cycle. NULL means that no declaration is pending.
+    int (*resolve_pending_decl)(TypeChecker* checker, const char* name, Position use_pos);
 };
 
 // Type creation functions
@@ -1092,19 +1105,17 @@ void package_export_filter(Scope* pkg_scope, Scope* exports, struct Package* own
 Variable* type_checker_seed_package_marker(TypeChecker* checker,
                                            const char* name, Package* package);
 
-// Task B (alias imports): the single choke point for resolving a package-
-// qualified selector's dispatch key. `ident_name` is the SOURCE-LEVEL text
-// used at the use site (e.g. "f" in `f.Println(...)` after `import f
-// "fmt"`) — resolve it to the package marker's canonical import_path
-// (Package->import_path, set once from the import declaration and immune
-// to whatever alias spelling the call site uses) so shim-table lookups
-// (stdlib_package_lookup, shim_signature_*, and every codegen `pkg->name`
-// strcmp against a hardcoded shim name) key off the package's REAL identity
-// instead of the alias. Falls back to `ident_name` unchanged when no
-// marker/package is found (non-package identifiers, or a lookup miss) —
-// every unaliased call site is a no-op through here, since import_path ==
-// the bare name in that case anyway.
-const char* type_checker_pkg_dispatch_name(TypeChecker* checker, const char* ident_name);
+// The package that `name` means at one node, or NULL when it is not the name of an
+// imported package there. A name belongs to one file, and two files can give it to two
+// packages, so only the check of the node can answer. It writes the import path to
+// `*path`, which is a field of the node. Codegen gets the answer from `*path`.
+Package* type_checker_named_package(TypeChecker* checker, const char* name, const char** path);
+
+// type_checker_named_package for the base of `base.member`.
+Package* type_checker_selector_package(TypeChecker* checker, SelectorExprNode* selector);
+
+// True for an import path with no Goo source: the compiler knows the package.
+bool type_checker_is_shim_import(const char* path);
 
 // Scope management
 Scope* scope_new(Scope* parent);
@@ -1136,10 +1147,9 @@ Variable* type_checker_lookup_variable(TypeChecker* checker, const char* name);
 // package's exports scope is the ONLY source consulted (Go: methods on a
 // package's type can only be defined in that package) — a bare current-scope
 // hit would be a same-named MAIN type's method silently hijacking dispatch
-// (review-fix CRITICAL; see pkg_method_hijack_probe). The package's own body
-// scope is torn down right after it is checked+codegen'd (compile_resolved_
-// packages, goo.c), so main's scope chain never legitimately holds these
-// methods. Intra-package (owner == current_package) and main-owned (owner
+// (review-fix CRITICAL; see pkg_method_hijack_probe). The scope of the package
+// is never in main's scope chain (package_scope.h), so main never legitimately
+// finds these methods there. Intra-package (owner == current_package) and main-owned (owner
 // NULL) receivers resolve in the current scope chain as always. The exports
 // path demands `method_name` itself start with an uppercase letter (Go's
 // per-identifier export rule): the combined mangled name can start uppercase
@@ -1218,24 +1228,16 @@ int type_check_program(TypeChecker* checker, ASTNode* program);
 int type_check_program_files(TypeChecker* checker, ASTNode** programs,
                              size_t program_count);
 
-// stdlib Phase 0 (Task 4): type-check one imported package's body. Sets
-// checker->current_package = pkg, pushes a fresh package scope, runs the same
-// declaration loop as type_check_program, then publishes the package's A-Z
-// top-level symbols into pkg->exports via package_export_filter.
+// Type-checks the body of one imported package, which must be the current package
+// (type_checker_enter_package). It runs the same declaration loop as type_check_program,
+// and then publishes the A-Z top-level symbols of the package into pkg->exports.
 //
-// `programs` holds ONE PROGRAM AST PER FILE (multi-file-packages arc); a
-// package is the union of its files, so every pass below runs over ALL files
-// before the next pass starts. That ordering is what it means for a package to
-// be the compilation unit: a signature in a.go may name a type declared in
-// b.go, and a body in b.go may call a function declared in a.go, regardless of
-// which file the resolver happened to sort first.
+// `programs` holds one AST for each file. A package is the union of its files, so every
+// pass runs over all files before the next pass starts: a signature in a.go can name a
+// type of b.go, and a body in b.go can call a function of a.go, in each order of the files.
 //
-// LIFETIME CONTRACT (asymmetric BY DESIGN): on success this returns with the
-// package scope STILL PUSHED and current_package STILL SET. The caller codegens
-// the package while that scope is live (codegen recovers each function's
-// signature by looking it up under its bare name in this scope) and only then
-// calls scope_pop() and clears current_package. Popping here would hide the
-// package's functions from codegen and drop their parameters.
+// Codegen finds the signature of a function under its bare name in the scope of the
+// package. So the caller keeps the package current until its code is generated.
 int type_check_package(TypeChecker* checker, Package* pkg,
                        ASTNode** programs, size_t program_count);
 Type* type_check_expression(TypeChecker* checker, ASTNode* expr);
@@ -1284,6 +1286,10 @@ bool stmt_evaluates_first(const ASTNode* stmt, const ASTNode* call);
 
 // Helper functions
 Type* type_from_ast(TypeChecker* checker, ASTNode* type_node);
+// The type of a parameter or of a named result, while the scope of the function is the
+// current scope. A signature binds its names in that scope, but Go reads its types in the
+// scope around it: `func f(size int, n size)` is valid when `size` is also a type.
+Type* type_from_signature(TypeChecker* checker, ASTNode* type_node);
 
 // Named-return-parameter helper (P3-5): true iff `n` is a synthetic
 // `_0`/`_1`/... placeholder for an anonymous tuple-return field (not a
@@ -1306,8 +1312,6 @@ Type* type_check_try_expr(TypeChecker* checker, ASTNode* expr);
 Type* type_check_catch_expr(TypeChecker* checker, ASTNode* expr);
 
 // Expression helper functions
-Type* type_check_arithmetic_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos);
-Type* type_check_comparison_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos);
 // `value_expr` is the RHS expression node (Task 1, correctness-followups arc
 // 3: needed to detect an untyped-int-constant send and representability-gate
 // it against the channel's element type — see the definition's doc comment);
@@ -1319,19 +1323,12 @@ Type* type_check_channel_receive_op(TypeChecker* checker, Type* channel_type, Po
 // `use` is the verb, for example "send to" or "close".
 bool type_check_can_send(TypeChecker* checker, const Type* channel, const char* use, Position pos);
 bool type_check_can_receive(TypeChecker* checker, const Type* channel, const char* use, Position pos);
-Type* type_check_logical_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos);
-Type* type_check_bitwise_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos);
 // `value_expr` is the RHS expression node (Fix 2: supplies a captured
 // comptime-parameterized function's declared name for its rejection
 // diagnostic — see reject_comptime_function_value); pass NULL if unavailable.
 Type* type_check_assignment_op(TypeChecker* checker, ASTNode* target, Type* target_type, Type* value_type, ASTNode* value_expr, Position pos);
 
-// Fold an integer constant expression at 128-bit precision (see
-// expression_helpers.c). Returns 1 and sets *out on success; 0 if the
-// expression is not a pure compile-time integer constant. Used by const-decl
-// type-checking and codegen so masks like `1<<32 - 1` / `1<<64 - 1` evaluate to
-// their true value instead of a width-truncated LLVM shift.
-int goo_fold_const_int(ASTNode* expr, uint64_t* out);
+// The fold of a constant expression is in src/types/const_fold.h.
 
 // A folded integer constant with its sign (GOO_CONST_* below). Go untyped integer constants are
 // arbitrary precision, and this representation covers [-2^63, 2^64): the
@@ -1350,82 +1347,7 @@ typedef struct {
     int sign;
 } GooConstInt;
 
-// Fold with Go's signed constant semantics (division truncates toward zero,
-// the remainder takes the dividend's sign, >> on a negative value is
-// arithmetic). `checker` may be NULL, which gives the context-free folder.
-// goo_fold_const_int and goo_fold_const_int_ctx return the `bits` of this.
-int goo_fold_const_int_signed(TypeChecker* checker, ASTNode* expr,
-                              GooConstInt* out);
-// A new literal of `value`, below a minus if it is negative, with the type `type`.
-ASTNode* goo_int_literal_of(const GooConstInt* value, Type* type, Position pos);
-
-// Does the folded value need uint64 as its default type (a value above
-// INT64_MAX)? When the sign is UNKNOWN, falls back to the old rule that a
-// negative-rooted expression stays int64.
-int goo_const_int_needs_uint64(const GooConstInt* c, ASTNode* expr);
-
-// Checker-aware sibling of goo_fold_const_int: additionally resolves
-// AST_IDENTIFIER by looking the name up in checker's scope chain and using
-// its cached Variable->const_int_value (set by type_check_const_decl), and
-// recurses through unary/binary operators WITH that same context so a
-// const-expression built on a const-identifier (`[N+1]int`) folds too. Falls
-// back to goo_fold_const_int for literals and anything else it doesn't
-// special-case. Introduced for fix/const-array-length (array-length
-// resolution); the original context-free goo_fold_const_int above is
-// unchanged and keeps its existing (non-identifier) call sites.
-int goo_fold_const_int_ctx(TypeChecker* checker, ASTNode* expr, uint64_t* out);
-
-// Float sibling of goo_fold_const_int_ctx. Returns 1 and sets *out for a float
-// or integer literal, an identifier or `pkg.K` selector bound to a const (a
-// `comptime const` too) whose initializer folded, unary + and -, and binary
-// + - * /. Returns 0 for anything else, for a division by zero and for a
-// non-finite result, so a caller never sees a value that the source did not
-// give.
-int goo_fold_const_float_ctx(TypeChecker* checker, ASTNode* expr, double* out);
-// Folds an untyped constant expression with the rules of Go: `7 / 2` is the
-// integer 3, `7 / 2.0` is 3.5. Returns the kind of the constant and sets *out to
-// its value as float64. GOO_UNTYPED_NONE when a part has a type (a variable, a
-// call, `const k int = 3`), or when the value has no finite float64 form.
-typedef enum { GOO_UNTYPED_NONE, GOO_UNTYPED_INT, GOO_UNTYPED_FLOAT } GooUntypedKind;
-GooUntypedKind goo_fold_untyped_const(TypeChecker* checker, ASTNode* expr, double* out);
-// A new float literal that parses to exactly `value`. Its text is the short form
-// where possible, because a diagnostic shows it: 1e+39, not 9.9999999999999994e+38.
-ASTNode* goo_float_literal_of(double value, Position pos);
-// 1 and *out set when name is a float constant of Go's math package (Pi, E, Sqrt2, Phi, Ln2).
-int goo_math_const(const char* name, double* out);
-
-// Arc 12 (p): resolve a `pkg.K` selector expression to the imported
-// package's exported Variable, or NULL when the shape doesn't match
-// (not a selector, base not an identifier, base not an imported-package
-// marker, or no such export). The returned Variable is owned by the
-// package's exports scope — callers read, never free. Single resolution
-// point for cross-package const machinery: the checker-aware folder's
-// selector arm, the shared representability core's shape reconstruction,
-// and codegen's package-const materialization all route through it.
-Variable* goo_lookup_pkg_const(TypeChecker* checker, const ASTNode* expr);
-
-// Go untyped-int-constant representability machinery (type_checker.c): an
-// untyped integer constant (a bare literal, a unary-minus over one, or
-// constant arithmetic recursively built from those) unifies with a
-// DIFFERENTLY-KINDED integer target iff its folded value is representable
-// there — the rule `return 300` (int8 fn), `case 300:` (int8 tag), and
-// `ch <- 300` (chan int8) all share. Originally `static` to type_checker.c
-// (return_stmt's and switch_stmt's own gates live in that TU); promoted
-// here, unchanged, for Task 1 (chan-send representability, correctness-
-// followups arc 3) so expression_checker.c's type_check_channel_send_op can
-// reuse the identical gate instead of forking a copy — see that function's
-// call site and type_check_switch_stmt's doc comment (type_checker.c) for
-// the full case tables and the negated/bare_literal conjunction rationale.
-int is_untyped_int_const_expr(ASTNode* node);
-int is_negated_int_const_expr(ASTNode* node);
-int is_bare_int_literal(ASTNode* node);
-int int_const_fits_expected(uint64_t raw, Type* expected, int negated,
-                             int bare_literal);
-
-// Gives an untyped constant that a variable shifts (`1 << n`) the integer type
-// `expected` of its context. Returns 1 when it did so, 0 when `value` has no
-// such form, and -1 after a diagnostic.
-int adapt_int_shift(TypeChecker* checker, ASTNode* value, Type* expected);
+// The type of an untyped constant is in src/types/untyped_const.h.
 
 // Whether `value`, of type `type`, is an integer of another width than `target`
 // (or than the base type of a `?T` target) and is not a constant that fits.
@@ -1435,52 +1357,12 @@ int adapt_int_shift(TypeChecker* checker, ASTNode* value, Type* expected);
 // fit (reported here).
 int int_width_mismatch(TypeChecker* checker, ASTNode* value, const Type* type, Type* target);
 
-// Stamp an untyped-int-constant-rooted expression subtree (is_untyped_int_
-// const_expr's exact shape) to `target` at every level, so codegen emits the
-// constant at the unified target's width. Only call AFTER int_const_fits_
-// expected has confirmed representability — see type_check_switch_stmt
-// (type_checker.c) for the full rationale; promoted alongside the
-// predicates above for the same cross-TU reuse (Task 1).
-void stamp_int_const_expr_type(TypeChecker* checker, ASTNode* node, Type* target);
-// Give an integer constant that fits `target` the literal of its result (see
-// ast_constant_slot), so that no part of it is computed in the width of `target`.
-// False if `value` is no such constant or if its exact value is unknown. Each path that
-// makes a constant narrow calls this one, also an argument of a C function.
-bool store_int_constant(TypeChecker* checker, ASTNode* value, Type* target);
-
-// Correctness arc 4 (j): the shared chan-send representability gate — the
-// arc-3 literal gate deduped from its two send-sink copies and extended to
-// const-IDENTIFIER-bearing constant expressions (admission = "the checker-
-// aware folder folds it", closing the `const k = 300; ch <- k` fail-open).
-// Returns 0 = not applicable (caller falls through to its type_compatible
-// check), 1 = representable and handled (literal-only shapes stamped),
-// -1 = rejected (diagnostic already reported). See the definition
-// (type_checker.c) for the negated/bare_literal reconstruction rules.
-int chan_send_const_int_gate(TypeChecker* checker, ASTNode* value_expr,
-                             Type* value_type, Type* elem_type);
-
-// Arc 5 (h): the shared screen->fold->reconstruct->fit core behind every
-// ident-aware constant sink (the chan-send gate above; the typed-const and
-// var decl gates). Returns 0 = not applicable (not a foldable constant /
-// non-integer target / comptime-param-tainted — caller falls back to its
-// ordinary path), 1 = folded value fits `target`, -1 = overflow (the
-// "constant %lld overflows %s" diagnostic already emitted at expr's
-// position). See the definition (type_checker.c) for the negated/
-// bare_literal reconstruction rules per shape class.
-int check_const_int_expr_fits(TypeChecker* checker, ASTNode* expr,
-                              Type* target);
-
 // The type node of the `type name ...` declaration of the unit that is checked now,
 // or NULL.
 struct ASTNode* type_checker_declared_type_node(const TypeChecker* checker, const char* name);
 // A declaration of a program can take the name of a builtin such as len or close:
 // remove the builtin from the current scope.
 void type_checker_evict_builtin(TypeChecker* checker, const char* name);
-// Adapt a constant initializer to the declared type. 0 after a diagnostic.
-int adapt_var_decl_initializer(TypeChecker* checker, ASTNode* value, Type* declared);
-// An untyped integer constant in the variable part of a C call has 32 bits. 0: `value`
-// is no untyped integer constant. 1: it has 32 bits now. -1: too large, reported.
-int adapt_untyped_int_to_word(TypeChecker* checker, ASTNode* value);
 
 // Comptime value params Task 3 (fix round 2): does `t` contain a TYPE_ARRAY
 // anywhere in its structure (through nested arrays, slices, pointers,
@@ -1513,35 +1395,9 @@ int goo_type_contains_comptime_array(const Type* t);
 // this instead of setting the flag directly.
 void type_array_mark_comptime(Type* t, ASTNode* length_expr);
 
-// Comptime value params (fix round 3/4): does `expr` contain any identifier
-// that resolves, in checker's CURRENT scope, to a comptime PARAMETER
-// (Variable whose decl_node is a VarDeclNode with is_comptime_param)?
-// Recurses through the same expression shapes goo_fold_const_int_ctx folds.
-// Three consumers: the comptime-argument capture site (expression_checker.c
-// — keeps the const folder away from the enclosing param's placeholder),
-// the array-literal checker (defer count-vs-length validation to instance
-// time), and type_from_ast's AST_ARRAY_TYPE case (stamp
-// Type.data.array.comptime_length so const-index validation defers too).
-int goo_expr_references_comptime_param(TypeChecker* checker, ASTNode* expr);
-
 // 1 if a variable or a function of the program hides the builtin `name`, so a
 // call through the name is not a call of the builtin.
 int name_is_user_shadowed(TypeChecker* checker, const char* name);
-
-// Fold a compile-time string constant — string literals joined by `+` — into a
-// freshly malloc'd byte buffer. On success returns 1, writes *out (the buffer,
-// which the caller must free) and *out_len (the byte length, embedded NULs
-// preserved). Returns 0 for anything that is not a pure string-literal
-// concatenation. Enables package/local `const` string tables built by `+`
-// (e.g. the math/bits len8tab), which otherwise lower to a runtime
-// goo_string_concat call that is not a compile-time constant.
-int goo_fold_const_string(ASTNode* expr, char** out, size_t* out_len);
-
-// Checker-aware sibling of goo_fold_const_string, as goo_fold_const_int_ctx is
-// of goo_fold_const_int: an identifier or a `pkg.K` selector that names a
-// string const folds to its cached bytes (Variable.const_string_value). With a
-// NULL checker it is goo_fold_const_string.
-int goo_fold_const_string_ctx(TypeChecker* checker, ASTNode* expr, char** out, size_t* out_len);
 
 // Give `var` its own copy of the `len` bytes at `bytes` as its cached string
 // const value. Returns 0 when the allocation fails, and then `var` has no

@@ -85,16 +85,8 @@ static void sync_export_method(Package* pkg, Type* recv_struct, const char* meth
 
 // Populate the sync package's exports: types Mutex/WaitGroup plus their
 // method set (Mutex.Lock/Unlock, WaitGroup.Add/Done/Wait — the roadmap's
-// P4.7 acceptance surface). Non-static (declared in package_exports.h): called from
-// BOTH goo.c's seed_imported_stdlib_markers (main's own `import "sync"`)
-// and type_checker.c's seed_package_own_shim_imports (a vendored/local
-// package's own `import "sync"` — P6 M2-B1 Task 10). Idempotence guard: a
-// package can reach this seeding from at most one of those two call sites
-// in practice (each Package* is seeded once, keyed by import path via
-// type_checker_add_package), but the guard makes double-seeding a same
-// Package* harmless rather than relying on that invariant — cheap
-// insurance against a duplicate Mutex/WaitGroup export if a future caller
-// ever seeds the same Package* twice.
+// P4.7 acceptance surface). imported_package (type_checker.c) calls this for each
+// file that imports "sync", so the second call must do nothing.
 void seed_sync_package_exports(const TypeChecker* checker, Package* pkg) {
     if (scope_lookup_variable(pkg->exports, "Mutex")) return;
 

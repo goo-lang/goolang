@@ -1,6 +1,6 @@
 // One constant has one value on each path: a variable, a channel, a switch case, and a
 // fixed and a variadic argument of a C function. All of them take the exact result from
-// store_int_constant. A part of each constant is larger than 32 bits, so a path that
+// untyped_const_store_int. A part of each constant is larger than 32 bits, so a path that
 // does not use it prints a different number.
 package main
 

@@ -1,0 +1,74 @@
+package grid
+
+import (
+	"far"
+	"strconv"
+	"time"
+)
+
+type arrival struct {
+	peer int
+	msg  int
+}
+
+// farNet is a Net over the package far. With --sim, the simulator decides how
+// long each message travels. far does not report a dead peer, so Next never
+// gives Gone.
+type farNet struct {
+	handles []int
+	inbox   chan arrival
+}
+
+func newFarNet(handles []int) *farNet {
+	n := &farNet{handles: handles, inbox: make(chan arrival, 1024)}
+	for i := 0; i < len(handles); i++ {
+		go receive(i, handles[i], n.inbox)
+	}
+	return n
+}
+
+func receive(peer int, handle int, inbox chan arrival) {
+	for {
+		v := far.RecvF64(handle) catch e {
+			return
+		}
+		inbox <- arrival{peer: peer, msg: int(v)}
+	}
+}
+
+func (n *farNet) Send(peer int, msg int) { far.SendF64(n.handles[peer], float64(msg)) }
+
+func (n *farNet) Next(ms int) (int, int, int) {
+	select {
+	case a := <-n.inbox:
+		return Arrived, a.peer, a.msg
+	case <-time.After(ms * time.Millisecond):
+	}
+	return Quiet, 0, 0
+}
+
+func workFar(url string, region int, tileMs int, dieAfterMs int) {
+	h := far.Dial(url) catch e {
+		panic(e.Error())
+	}
+	Work(newFarNet([]int{h}), region, tileMs, dieAfterMs)
+}
+
+// drawWithFar draws the first tiles with one coordinator and some workers.
+// Worker dead stops without a word after dieAfterMs.
+func drawWithFar(workers int, tiles int, limitMs int, tileMs int, dead int, dieAfterMs int) *Picture {
+	handles := []int{}
+	for w := 0; w < workers; w++ {
+		url := "inproc://grid" + strconv.Itoa(w)
+		h := far.Listen(url) catch e {
+			panic(e.Error())
+		}
+		handles = append(handles, h)
+		die := 0
+		if w == dead {
+			die = dieAfterMs
+		}
+		go workFar(url, w, tileMs, die)
+	}
+	return Draw(newFarNet(handles), workers, tiles, limitMs, func(p *Picture) {})
+}

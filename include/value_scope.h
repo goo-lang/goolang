@@ -24,7 +24,7 @@
 // with no change to that site's control flow: the mark is just a local
 // variable, exactly as before, only obtained/consumed through this API
 // instead of reading/writing codegen->value_table_size directly.
-// codegen_enter_function/codegen_exit_function (codegen.c) are the one
+// codegen_enter_function/codegen_exit_function (function_frame.c) are the one
 // exception — their mark lives in codegen->value_table_function_start (a
 // CodeGenerator field, not a local) because codegen_generate_func_lit's
 // nested-emission save/restore (function_codegen.c) must snapshot and

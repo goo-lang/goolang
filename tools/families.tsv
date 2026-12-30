@@ -150,6 +150,8 @@ fpga-equiv-selftest	self-test	//tests/probes:fpga_equiv_selftest	tools/teeth/sel
 freestanding-probe	script probe (freestanding)	//tests/probes:freestanding_probe	tools/teeth/freestanding/freestanding-probe.patch
 frontend-diff-selftest	self-test	//tests/probes:frontend_diff_selftest	tools/teeth/self-test/frontend-diff-selftest.patch
 funcnil-abort-probe	fixture probe (example)	//tests/probes:funcnil_abort_probe	tools/teeth/fixture-probe-example/run.sh
+function-length-selftest	self-test	//tools:function_length_selftest	tools/teeth/self-test/function-length-selftest.patch
+function-length-test	meta-gate	//tools:function_length_test	tools/teeth/meta-gate/function-length-test.patch
 funcval-nilcmp-probe	fixture probe (example)	//tests/probes:funcval_nilcmp_probe	tools/teeth/fixture-probe-example/run.sh
 gen-probe-targets-test	meta-gate	//tools:gen_probe_targets_test	tools/teeth/meta-gate/gen-probe-targets-test.patch
 generics-bound-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:generics_bound_reject_probe	tools/teeth/fixture-probe-generated-source/generics-bound-reject-probe.patch
@@ -177,6 +179,7 @@ goostd-quantum-test-probe	script probe (sim regression)	//tests/probes:goostd_qu
 goostd-resolver-probe	unit test (C)	//tests/package:resolver_probe	tools/teeth/unit-test/goostd-resolver-probe.patch
 gpu-kernel-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:gpu_kernel_reject_probe	tools/teeth/fixture-probe-generated-source/gpu-kernel-reject-probe.patch
 gpu-kernel-reject-selftest	self-test	//tests/probes:gpu_kernel_reject_selftest	tools/teeth/self-test/gpu-kernel-reject-selftest.patch
+grid-live-probe	script probe (grid live)	//tests/probes:grid_live_probe	tools/teeth/grid-live/grid-live-probe.patch
 guard-probe	fixture probe (golden)	//tests/probes:guard_probe	tools/teeth/fixture-probe-golden/guard-probe.patch
 heap-growth-selftest	self-test	//tests/probes:heap_growth_selftest	tools/teeth/self-test/heap-growth-selftest.patch
 hermetic-link-probe	script probe	//tests/probes:hermetic_link_probe	tools/teeth/script-probe/hermetic-link-probe.patch
@@ -302,6 +305,7 @@ sim-false-deadlock-probe	concurrency probe (deterministic sim)	//tests/sim:sim_f
 sim-false-deadlock-selftest	self-test	//tests/probes:sim_false_deadlock_selftest	tools/teeth/self-test/sim-false-deadlock-selftest.patch
 sim-far-probe	script probe (sim far)	//tests/probes:sim_far_probe	tools/teeth/sim-far/sim-far-probe.patch
 sim-fault-probe	script probe (sim fault)	//tests/probes:sim_fault_probe	tools/teeth/sim-fault/sim-fault-probe.patch
+sim-grid-demo-probe	script probe (sim grid demo)	//tests/probes:sim_grid_demo_probe	tools/teeth/sim-grid-demo/sim-grid-demo-probe.patch
 sim-park-probe	parking probe (deterministic sim)	//tests/sim:sim_park_probe	tools/teeth/parking/early-unlock.patch
 sim-quantum-hash-probe	sim-quantum hash probe	//tests/probes:sim_quantum_hash_probe	tools/teeth/sim-quantum/sim-quantum-hash-probe.patch
 sim-quantum-kernel-probe	sim-quantum kernel probe	//tests/probes:sim_quantum_kernel_probe	tools/teeth/sim-quantum/sim-quantum-kernel-probe.patch
@@ -312,6 +316,7 @@ sim-quantum-schedule-probe	sim-quantum schedule probe	//tests/probes:sim_quantum
 sim-quantum-seed-probe	sim-quantum seed probe	//tests/probes:sim_quantum_seed_probe	tools/teeth/sim-quantum/sim-quantum-seed-probe.patch
 sim-quantum-selftest	self-test	//tests/probes:sim_quantum_selftest	tools/teeth/self-test/sim-quantum-selftest.patch
 sim-regression-selftest	self-test (sim regression)	//tests/probes:sim_regression_selftest	tools/teeth/self-test/sim-regression-selftest.patch
+sim-replay-demo-probe	script probe (sim replay demo)	//tests/probes:sim_replay_demo_probe	tools/teeth/sim-replay-demo/sim-replay-demo-probe.patch
 sim-sched-test	unit test binary	//tests/sim:sim_sched_test	tools/teeth/unit-test/sim-sched-test.patch
 sim-stack-guard-probe	script probe (sim regression)	//tests/probes:sim_stack_guard_probe	tools/teeth/sim-guard/sim-stack-guard-probe.patch
 slice-expr-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:slice_expr_bounds_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh

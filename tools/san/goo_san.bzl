@@ -53,13 +53,13 @@ PARKING_TEST_COPTS = select({
 
 _VALUES = ["none", "address", "undefined"]
 
-_SanitizerInfo = provider("The sanitizer of src/runtime.", fields = ["value"])
+SanitizerInfo = provider("The sanitizer of src/runtime.", fields = ["value"])
 
 def _flag_impl(ctx):
     value = ctx.build_setting_value
     if value not in _VALUES:
         fail("%s: %r is not one of %s" % (ctx.label, value, _VALUES))
-    return [_SanitizerInfo(value = value)]
+    return [SanitizerInfo(value = value)]
 
 runtime_sanitizer_flag = rule(
     implementation = _flag_impl,
@@ -94,7 +94,7 @@ exec "$goo" "${{sub[@]}}" "--linker=$clang" --link-flag=-fsanitize={value} "$@"
 """
 
 def _tool_impl(ctx):
-    value = ctx.attr._runtime[_SanitizerInfo].value
+    value = ctx.attr._runtime[SanitizerInfo].value
     is_goo = ctx.attr.kind == "goo"
     if value == "none":
         fail("%s: only --config=asan and --config=ubsan have a wrapper" % ctx.label)

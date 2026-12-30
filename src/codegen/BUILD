@@ -9,16 +9,20 @@ load("//tools:defs.bzl", "goo_cc_library")
 # to a function that codegen.h declares: nm on the archives shows those.
 #
 #   :codegen_context, :extern_symbols, :coerce, :wasm, :runtime_functions,
-#   :alloc, :symbols, :values, :nil_check              the leaves
+#   :alloc, :symbols, :values, :nil_check,
+#   :instance_names                                    the leaves
 #   :type_mapping, :cfctx                              on :codegen_context
 #   :equality                                          on :type_mapping
 #   :map_key                                           on :equality
+#   :package_values                                    the value table of each package, on :values
 #   :binary_ops                                        the parts of a binary operation, on :equality
 #   :interfaces                                        interface values, and the %v format
 #   :nullable                                          the value of a ?T, on :interfaces
 #   :map_slots                                         a key or a value of a map, on :nullable
 #   :arc_locals                                        the release of the objects of locals
 #   :value_scope                                       the scope of a local, on :arc_locals
+#   :scope_exit                                        the cleanup before a jump, on :arc_locals
+#   :function_frame                                    the state of one function, on :value_scope
 #   :backend                                           module -> IR, object, executable
 #   :freestanding                                      --target
 #   :qasm3                                             --emit-qasm3, --emit-mlir, --emit-sv
@@ -142,6 +146,7 @@ goo_cc_library(
         "//include:diagnostic_h",
         "//src/comptime",
         "//src/errors:diagnostic",
+        "//src/types:const_fold",
         "//src/types:frontend",
         "//third_party/llvm:llvm_c",
     ],
@@ -201,10 +206,24 @@ goo_cc_library(
     name = "symbols",
     srcs = ["symbols.c"],
     hdrs = ["symbols.h"],
-    visibility = ["//visibility:private"],
+    visibility = ["//tests/unit/codegen:__pkg__"],
     deps = [
         "//include:codegen_h",
         "//third_party/llvm:llvm_c",
+    ],
+)
+
+# A leaf without LLVM: the function that a call names, and the symbol of a generic or comptime
+# instance.
+goo_cc_library(
+    name = "instance_names",
+    srcs = ["instance_names.c"],
+    hdrs = ["instance_names.h"],
+    visibility = ["//tests/unit/codegen:__pkg__"],
+    deps = [
+        "//include:ast_h",
+        "//include:types_h",
+        "//src/types:frontend",
     ],
 )
 
@@ -212,9 +231,23 @@ goo_cc_library(
     name = "values",
     srcs = ["values.c"],
     hdrs = ["values.h"],
-    visibility = ["//visibility:private"],
+    visibility = ["//tests/unit/codegen:__pkg__"],
     deps = [
         "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# The value table of each package, and the change from one package to another.
+goo_cc_library(
+    name = "package_values",
+    srcs = ["package_values.c"],
+    hdrs = ["package_values.h"],
+    visibility = ["//src/compiler:__pkg__"],
+    deps = [
+        ":values",
+        "//include:codegen_h",
+        "//src/types:package_scope",
         "//third_party/llvm:llvm_c",
     ],
 )
@@ -329,6 +362,19 @@ goo_cc_library(
     ],
 )
 
+# The cleanup when control leaves a scope: arenas, map iterators, deferred calls and releases.
+goo_cc_library(
+    name = "scope_exit",
+    srcs = ["scope_exit.c"],
+    hdrs = ["scope_exit.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":arc_locals",
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
 # The operands of a binary operation, and the operations that need more than one instruction.
 goo_cc_library(
     name = "binary_ops",
@@ -354,6 +400,22 @@ goo_cc_library(
     visibility = ["//visibility:private"],
     deps = [
         ":arc_locals",
+        ":values",
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# What starts and ends with one function: its FunctionInfo, its values, goto labels and release
+# slots.
+goo_cc_library(
+    name = "function_frame",
+    srcs = ["function_frame.c"],
+    hdrs = ["function_frame.h"],
+    visibility = ["//tests/unit/codegen:__pkg__"],
+    deps = [
+        ":cfctx",
+        ":value_scope",
         ":values",
         "//include:codegen_h",
         "//third_party/llvm:llvm_c",
@@ -388,12 +450,16 @@ goo_cc_library(
         ":coerce",
         ":equality",
         ":extern_symbols",
+        ":function_frame",
+        ":instance_names",
         ":interfaces",
         ":map_key",
         ":map_slots",
         ":nil_check",
         ":nullable",
+        ":package_values",
         ":runtime_functions",
+        ":scope_exit",
         ":symbols",
         ":type_mapping",
         ":value_scope",
@@ -416,6 +482,7 @@ goo_cc_library(
         "//src/errors",
         "//src/parser",
         "//src/types:c_abi",
+        "//src/types:const_fold",
         "//src/types:frontend",
         "//third_party/llvm:llvm_c",
     ],

@@ -1,0 +1,8 @@
+[arc?] up: a -> RELEASE_NO_NO_BINDING
+[arc?] up: s -> RELEASE_OK
+[arc] up: will release s at function exit (field=0, dtor=none)
+[arc?] up: w -> RELEASE_OK
+[arc] up: w owns its elements (stride=16)
+[arc] up: will release w at function exit (field=0, dtor=none)
+[arc?] up: j -> RELEASE_OK
+[arc] up: will release j at function exit (field=0, dtor=none)

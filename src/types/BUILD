@@ -217,14 +217,17 @@ goo_cc_library(
 # The TypeChecker accessors, lifted out of type_checker.c so they stop closing
 # the cycle. See the file header for the four edges this cuts and for the rule
 # about what may live there. Depends on :types and on nothing else in this
-# package, which is the property that makes the cut work.
+# package, which is the property that makes the cut work. comptime_value is in
+# another package: name_is_user_shadowed asks it for the functions of the program.
 goo_cc_library(
     name = "tc_context",
     srcs = ["tc_context.c"],
     visibility = ["//visibility:private"],
     deps = [
         ":types",
+        "//include:comptime_h",
         "//include:types_h",
+        "//src/comptime:comptime_value",
     ],
 )
 
@@ -254,12 +257,99 @@ goo_cc_library(
     ],
 )
 
-# What sync, os, qir, testing and time export without the signature table. type_checker.c and goo.c use it.
+# What sync, os, qir, testing and time export without the signature table. type_checker.c uses it.
 goo_cc_library(
     name = "package_exports",
     srcs = ["package_exports.c"],
     hdrs = ["package_exports.h"],
-    visibility = ["//src/compiler:__pkg__"],
+    visibility = ["//tests/unit/types:__pkg__"],
+    deps = [
+        ":tc_context",
+        ":types",
+        "//include:types_h",
+    ],
+)
+
+# The package whose code is checked or compiled, and the names that this code sees.
+goo_cc_library(
+    name = "package_scope",
+    srcs = ["package_scope.c"],
+    hdrs = ["package_scope.h"],
+    visibility = [
+        "//src/codegen:__pkg__",
+        "//src/compiler:__pkg__",
+        "//tests/unit/types:__pkg__",
+    ],
+    deps = [
+        ":types",
+        "//include:comptime_h",
+        "//include:types_h",
+        "//src/comptime",
+    ],
+)
+
+# The arithmetic of an integer constant. It uses nothing of this package but the type GooConstInt.
+goo_cc_library(
+    name = "const_int",
+    srcs = ["const_int.c"],
+    hdrs = ["const_int.h"],
+    visibility = ["//tests/unit/types:__pkg__"],
+    deps = [
+        "//include:token_h",
+        "//include:types_h",
+    ],
+)
+
+# Does a constant fit the range of its type?
+goo_cc_library(
+    name = "const_range",
+    srcs = ["const_range.c"],
+    hdrs = ["const_range.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":types",
+        "//include:types_h",
+    ],
+)
+
+# The value of a constant expression. It calls up only through TypeChecker.resolve_pending_decl.
+goo_cc_library(
+    name = "const_fold",
+    srcs = ["const_fold.c"],
+    hdrs = ["const_fold.h"],
+    visibility = ["//src/codegen:__pkg__"],
+    deps = [
+        ":const_int",
+        ":const_range",
+        ":tc_context",
+        ":types",
+        "//include:types_h",
+        "//src/ast",
+    ],
+)
+
+# An untyped constant gets the type of its context.
+goo_cc_library(
+    name = "untyped_const",
+    srcs = ["untyped_const.c"],
+    hdrs = ["untyped_const.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":const_fold",
+        ":const_range",
+        ":tc_context",
+        ":types",
+        "//include:types_h",
+        "//src/ast",
+    ],
+)
+
+# The type rules of the binary operators.
+goo_cc_library(
+    name = "operator_types",
+    srcs = ["operator_types.c"],
+    hdrs = ["operator_types.h"],
+    visibility = ["//visibility:private"],
     deps = [
         ":tc_context",
         ":types",
@@ -276,22 +366,19 @@ goo_cc_library(
 # shim_signatures.c is inside a // comment; the includes are types.h,
 # comptime.h, embedding.h and lane_ownership.h.
 #
-# THE REMAINING FIVE ARE MEASURED, not assumed. expression_checker and
-# type_checker trade 16 symbols one way and 5 the other, which is the spine of
-# the cycle. The thin edges were checked one at a time, 2026-08-30:
+# WHAT STILL CALLS IN A CIRCLE, measured with nm on the objects, 2026-12-29.
+# expression_checker and type_checker call each other: 13 symbols one way and 4
+# the other. That is the spine. extern_check, lane_ownership, ownership_checker
+# and qir_ownership are in the same circle. So are param_escape and
+# returns_fresh, through is_synthetic_result_name (tools/module_borders_known.tsv),
+# and local_escape, which is between them.
 #
-#   expression_helpers -> type_checker   TWO symbols, and only one is cheap.
-#     reject_comptime_function_value calls type_error and type_to_string,
-#     both of which are in :types already, so it would move cleanly.
-#     check_interface_assign calls report_comptime_method_not_satisfied and
-#     type_interface_satisfied, BOTH still in type_checker.c, so moving it
-#     re-closes the edge it was meant to cut. Cutting one of the two leaves
-#     the edge, so neither is worth taking alone.
+# The constant fold is not in it. expression_helpers.c is now :const_fold. Its
+# four calls into the checker went: type_check_assignment_op moved up to
+# expression_checker.c, name_is_user_shadowed moved down to :tc_context, and the
+# pending declaration is a pointer, TypeChecker.resolve_pending_decl.
 #
-#   ownership_checker -> expression_checker   type_check_expression, which is
-#     the recursive-descent entry point and cannot move.
-#
-# So this cycle is the type checker's own mutual recursion, not an accessor
+# So this circle is the type checker's own mutual recursion, not an accessor
 # that leaked. The tc_context extraction already took the part that was.
 # The rules of a C call, which the checker and codegen share. A leaf.
 goo_cc_library(
@@ -308,7 +395,6 @@ goo_cc_library(
     name = "frontend",
     srcs = [
         "expression_checker.c",
-        "expression_helpers.c",
         "extern_check.c",
         "init_order.c",
         "lane_ownership.c",
@@ -319,16 +405,21 @@ goo_cc_library(
     visibility = [
         "//src/codegen:__pkg__",
         "//src/compiler:__pkg__",
+        "//tests/unit/codegen:__pkg__",
         "//tests/unit/types:__pkg__",
     ],
     deps = [
         ":block_escape",
         ":c_abi",
+        ":const_fold",
+        ":const_int",
+        ":const_range",
         ":embedding",
         ":escape_core",
         ":eval_order",
         ":local_escape",
         ":nonretaining",
+        ":operator_types",
         ":package_exports",
         ":param_escape",
         ":release_decision",
@@ -338,6 +429,7 @@ goo_cc_library(
         ":tc_fctx",
         ":terminating_stmt",
         ":types",
+        ":untyped_const",
         "//include:c_abi_h",
         "//include:comptime_h",
         "//include:diagnostic_h",

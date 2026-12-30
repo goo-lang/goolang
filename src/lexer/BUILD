@@ -4,8 +4,8 @@ load("//tools:defs.bzl", "goo_cc_library")
 # Makefile:81 LEXER_SRCS, as two targets rather than one.
 #
 # Measured with nm on the built objects, 2026-08-30: token.c is a leaf, and
-# lexer.c reaches it for exactly three symbols -- token_is_keyword,
-# token_keyword_type and token_new. Acyclic, so Bazel can say so. No source
+# lexer.c reaches it for exactly two symbols -- token_keyword_type and
+# token_new. Acyclic, so Bazel can say so. No source
 # changed.
 #
 # :token exists on its own because //src/ast needs it. ast.c calls token_new

@@ -1,73 +1,10 @@
 #include "codegen.h"
+#include "src/codegen/instance_names.h"
+#include "src/codegen/package_values.h"
 #include "src/codegen/symbols.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
-
-// Task 7: type-argument mangling for monomorphized generic instances. These
-// helpers are pure name-computation (no LLVM/codegen state touched) so they
-// can be unit-probed standalone; Tasks 9-10 call them from the monomorphization
-// worklist to name each concrete instantiation (e.g. `Id[int]` -> `Id__int`).
-
-// Task C (explicit generic instantiation, f[T](...)): per-file static copy
-// of call_codegen.c's identically-named/identically-bodied helper (same
-// per-TU-duplication convention str_dup above already follows). Recognizes
-// a call's function node as either a bare AST_IDENTIFIER (`f(...)`) or an
-// AST_INDEX_EXPR wrapping one (`f[int](...)`, Go's own grammar shape — see
-// the checker-side dispatch in expression_checker.c). Every call site below
-// that uses this helper is reached only for a CallExprNode already filtered
-// to type_arg_count > 0 || comptime_value_arg_count > 0 (collect_generic_
-// calls' own gate, below) — an ordinary index expression callee (`arr[i]
-// ()`) never satisfies that, so no extra gating is needed at the use sites,
-// unlike the defer-stack callee-snapshot site in statement_codegen.c (which
-// classifies EVERY call, not just already-filtered generic/comptime ones,
-// and guards this helper's use with an explicit call->type_arg_count > 0
-// check for that reason).
-static IdentifierNode* codegen_call_ident_callee(ASTNode* func_node) {
-    if (!func_node) return NULL;
-    if (func_node->type == AST_IDENTIFIER) return (IdentifierNode*)func_node;
-    if (func_node->type == AST_INDEX_EXPR) {
-        ASTNode* base = ((IndexExprNode*)func_node)->expr;
-        if (base && base->type == AST_IDENTIFIER) return (IdentifierNode*)base;
-    }
-    return NULL;
-}
-
-// `base` + `{args[0..n)}` -> `base__tok0__tok1...`, e.g. `Map` + {int,string}
-// -> `Map__int64__string`. A token is the identity of the type, so two different
-// types never share an instance. Caller frees the result.
-char* codegen_mangle_instance(const char* base, Type* const* args, size_t n) {
-    size_t cap = strlen(base) + 1;
-    char** toks = xcalloc(n ? n : 1, sizeof(char*));
-    for (size_t i = 0; i < n; i++) { toks[i] = type_identity(args[i], NULL, 0U); cap += strlen(toks[i]) + 2; }
-    char* out = xmalloc(cap); strcpy(out, base);
-    for (size_t i = 0; i < n; i++) { strcat(out, "__"); strcat(out, toks[i]); free(toks[i]); }
-    free(toks); return out;
-}
-
-// Comptime+generic composition (sub-project 2), decision 3: types first (via
-// codegen_mangle_instance), then `__n<value>` segments (via
-// codegen_mangle_comptime_instance) — see the doc comment at the declaration
-// (codegen.h) for the collision-safety argument. Implemented as a literal
-// composition of the two existing manglers, run in that fixed order, rather
-// than a hand-rolled third scheme: both already produce a
-// deterministic/dedup-on-identical-tuple, distinct-on-any-differing-component
-// mangling for their own axis, and stringing them together preserves both
-// properties for the combined tuple (two combined calls mangle identically
-// iff both their type tuples AND their value tuples mangle identically).
-// `nv == 0` degenerates to codegen_mangle_instance(base, targs, nt) exactly
-// (codegen_mangle_comptime_instance appends nothing for an empty value list),
-// matching the "0/NULL = today's behavior" contract used throughout this
-// file. Caller frees.
-char* codegen_mangle_combined_instance(const char* base, Type* const* targs, size_t nt,
-                                        const int64_t* values, size_t nv) {
-    if (!base) return NULL;
-    char* typed = codegen_mangle_instance(base, targs, nt);
-    if (!typed) return NULL;
-    char* out = codegen_mangle_comptime_instance(typed, values, nv);
-    free(typed);
-    return out;
-}
 
 // Task 9: stamp one concrete instantiation. See the doc comment at the
 // declaration (include/codegen.h) for the two-substitution contract; the
@@ -178,27 +115,6 @@ int codegen_generate_function_instance(CodeGenerator* codegen, TypeChecker* chec
 
     return ok;
 #endif
-}
-
-// Comptime value params Task 3: `base` + comptime int values -> mangled
-// instance symbol, e.g. `fill` + {4} -> `fill__n4`. `__n` is a fixed axis
-// marker (not the source parameter's own name) — see the declaration's doc
-// comment (codegen.h) for why. Mirrors codegen_mangle_instance above, one
-// axis over; caller frees.
-char* codegen_mangle_comptime_instance(const char* base, const int64_t* values, size_t n) {
-    if (!base) return NULL;
-    // Worst case per value: "__n" (3) + a sign + 20 digits (INT64_MIN) — 32
-    // bytes is generous headroom.
-    size_t cap = strlen(base) + 1 + n * 32;
-    char* out = malloc(cap);
-    if (!out) return NULL;
-    strcpy(out, base);
-    for (size_t i = 0; i < n; i++) {
-        char tok[40];
-        snprintf(tok, sizeof(tok), "__n%lld", (long long)values[i]);
-        strcat(out, tok);
-    }
-    return out;
 }
 
 // Comptime value params Task 3: stamp one concrete comptime instantiation.
@@ -748,12 +664,12 @@ static int comptime_instantiate(CodeGenerator* codegen, TypeChecker* checker,
     // `Fill__n4`) and `cpkg.Fill` can never share an instance
     // (struct-interning-hazard discipline, applied to function symbols). The
     // call site (codegen_generate_pkg_selector_call, call_codegen.c) rebuilds
-    // the identical string from the same package name + selector + values. A
+    // the identical string from the same import path + selector + values. A
     // local (non-package) comptime function has owner_pkg == NULL and keeps its
     // bare `<name>__n<v>` mangling, byte-identical to before this task.
     char* pkg_base = NULL;
-    if (fn_var->owner_pkg && fn_var->owner_pkg->name) {
-        pkg_base = codegen_pkg_mangled_symbol(fn_var->owner_pkg->name, fn_var->name);
+    if (fn_var->owner_pkg) {
+        pkg_base = codegen_pkg_mangled_symbol(fn_var->owner_pkg->import_path, fn_var->name);
         if (!pkg_base) return 0;
     }
     char* sym = codegen_mangle_comptime_instance(pkg_base ? pkg_base : fn_var->name,
@@ -847,72 +763,14 @@ static int comptime_instantiate(CodeGenerator* codegen, TypeChecker* checker,
     }
     mono_free_calls(calls);
 
-    if (ok) {
-        // P6 M1 (comptime-wall lift): a PACKAGE function's template is not in
-        // main's checker scope at monomorphization time — the package scope was
-        // torn down (scope_pop, goo.c) after the package's own codegen. But
-        // codegen_generate_function_decl recovers the instance's parameter
-        // signature via type_checker_lookup_variable(emit_name); a miss there
-        // silently emits a 0-parameter instance (param_count stays 0) whose body
-        // then can't resolve the parameters as identifiers ("Undefined
-        // identifier 'n'"). Publish the template Variable under its bare name in
-        // a throwaway scope for the duration of this one emission, mirroring the
-        // visibility the package's OWN codegen pass had (current_package kept it
-        // in scope there). A local (owner_pkg == NULL) comptime function is
-        // already in scope, so this is package-only and leaves the local path
-        // byte-identical. scope_pop frees the alias (a fresh copy sharing the
-        // template's Type*, which it does not own — no double free).
-        int pushed_alias = 0;
-        if (fn_var->owner_pkg) {
-            scope_push(checker);
-            Variable* alias = variable_new(fn_var->name, fn_var->type,
-                                           fn_var->declared_pos);
-            if (alias) {
-                alias->func_decl_node = fn_var->func_decl_node;
-                alias->owner_pkg = fn_var->owner_pkg;
-                alias->is_initialized = 1;
-                scope_add_variable(checker->current_scope, alias);
-            }
-            // P6 M1: the instance's signature is re-resolved from the template
-            // AST here (codegen_generate_function_decl -> type_from_ast on the
-            // return/param types). An UNQUALIFIED package-local type name in
-            // that signature (`func Partition(...) Partitioned`, `Partitioned`
-            // declared in the same package) resolves via
-            // type_checker_lookup_variable — but the package's own type
-            // declarations were freed by scope_pop after the package's codegen,
-            // so a bare `Partitioned` here would fail "Unknown type". Publish
-            // the owning package's exported TYPE declarations into this same
-            // throwaway scope (mirroring the visibility the package's OWN
-            // codegen pass had via current_package), so unqualified references
-            // to them resolve. Only type exports (is_builtin, non
-            // package/function kind — exactly what type_check_type_decl marks)
-            // are aliased; value/function exports are irrelevant to type
-            // resolution and left out. Each alias is a fresh Variable sharing
-            // the export's Type* (not owned — no double free on scope_pop).
-            if (fn_var->owner_pkg->exports) {
-                for (Variable* ev = fn_var->owner_pkg->exports->variables;
-                     ev; ev = ev->next) {
-                    if (!ev->is_builtin || !ev->type ||
-                        ev->type->kind == TYPE_PACKAGE ||
-                        ev->type->kind == TYPE_FUNCTION) {
-                        continue;
-                    }
-                    Variable* talias = variable_new(ev->name, ev->type,
-                                                    ev->declared_pos);
-                    if (!talias) continue;
-                    talias->is_builtin = 1;
-                    talias->is_initialized = 1;
-                    if (!scope_add_variable(checker->current_scope, talias)) {
-                        variable_free(talias);
-                    }
-                }
-            }
-            pushed_alias = 1;
-        }
-        ok = codegen_generate_comptime_function_instance(codegen, checker, tmpl, sym,
-                                                          values, n);
-        if (pushed_alias) scope_pop(checker);
+    if (!ok) return 0;
+    if (!fn_var->owner_pkg) {
+        return codegen_generate_comptime_function_instance(codegen, checker, tmpl, sym, values, n);
     }
+    // The body names the declarations of its own package, and main can have the same names.
+    const PackageOuter outer = codegen_enter_package(codegen, checker, fn_var->owner_pkg);
+    ok = codegen_generate_comptime_function_instance(codegen, checker, tmpl, sym, values, n);
+    codegen_leave_package(codegen, checker, outer);
     return ok;
 }
 

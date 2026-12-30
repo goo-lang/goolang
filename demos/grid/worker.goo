@@ -1,0 +1,34 @@
+// worker draws tiles for one region: worker PORT REGION TILE_MS
+package main
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+
+	"./grid"
+	"./tcp"
+)
+
+func main() {
+	if len(os.Args) != 4 {
+		fmt.Fprintln(os.Stderr, "usage: worker PORT REGION TILE_MS")
+		os.Exit(2)
+	}
+	port := argument(1)
+	region := argument(2)
+	tileMs := argument(3)
+	conns := tcp.Dial(port) catch e {
+		fmt.Fprintln(os.Stderr, "worker:", e.Error())
+		os.Exit(2)
+	}
+	grid.Work(conns, region, tileMs, 0)
+}
+
+func argument(i int) int {
+	n := strconv.Atoi(os.Args[i]) catch e {
+		fmt.Fprintln(os.Stderr, "worker: not a number:", os.Args[i])
+		os.Exit(2)
+	}
+	return n
+}

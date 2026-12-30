@@ -137,6 +137,7 @@ static void ast_node_free_one(ASTNode* node) {
             ImportSpecNode* imp = (ImportSpecNode*)node;
             free(imp->path);
             free(imp->alias);
+            free(imp->package_path);
             break;
         }
         case AST_FUNC_DECL: {
@@ -685,6 +686,7 @@ ASTNode* ast_type_clone(const ASTNode* node) {
             // via reinterpret_grouped_names) keeps its `pkg.Type` identity
             // instead of silently degrading to an unqualified lookup.
             c->package = s->package ? xstrdup(s->package) : NULL;
+            c->package_path = s->package_path;
             return (ASTNode*)c;
         }
         case AST_SLICE_TYPE: {
@@ -829,7 +831,7 @@ static int src_append(char** buf, size_t* len, size_t* cap, const char* s) {
 }
 
 // Operator spellings. Deliberately covers exactly the operators
-// goo_fold_const_int (expression_helpers.c) can fold, since constant-fold
+// goo_fold_const_int (const_fold.c) can fold, since constant-fold
 // diagnostics are the only caller — anything else returns NULL and makes the
 // whole render fail, so the caller falls back to a value-only message rather
 // than printing something wrong.
