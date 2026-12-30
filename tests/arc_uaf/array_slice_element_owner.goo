@@ -1,0 +1,42 @@
+// The array is in an element of a slice, and the slice of it leaves the function.
+package main
+
+import "fmt"
+
+func churn() int {
+	x := 0
+	for i := 0; i < 50; i++ {
+		b := make([]int, 4)
+		b[i%4] = i
+		x += b[i%4]
+		s := fmt.Sprintf("churn%d", i)
+		x += len(s)
+	}
+	return x
+}
+
+type T struct {
+	pad int
+	arr [4]int
+}
+
+func f() []int { xs := make([]T, 3); xs[1].arr[2] = 7; return xs[1].arr[1:] }
+func g() []int { xs := []T{T{arr: [4]int{1, 2, 3, 4}}}; v := xs[0].arr[:2]; return v }
+func h() int {
+	xs := make([]T, 1)
+	xs[0].arr[0] = 5
+	v := xs[0].arr[:]
+	for i := 0; i < 9; i++ {
+		var t T
+		xs = append(xs, t)
+	}
+	churn()
+	return v[0] + len(xs)
+}
+func k() []int { xs := make([][3]int, 2); xs[1][0] = 9; return xs[1][:] }
+func m() []int { xs := make([]*T, 2); xs[0] = &T{arr: [4]int{1, 2, 3, 6}}; return xs[0].arr[3:] }
+func main() {
+	a, b, c, d, e := f(), g(), h(), k(), m()
+	churn()
+	fmt.Println(a[1], b[1], c, d[0], e[0])
+}

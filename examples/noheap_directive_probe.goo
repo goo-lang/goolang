@@ -1,0 +1,114 @@
+package main
+
+import "fmt"
+
+// The functions with the directive use fixed memory only. Go ignores the directive, so this
+// program is also valid Go.
+
+type Transfer struct{ id, debit, credit, amount uint64 }
+
+type Ring struct {
+	items [4]Transfer
+	head  int
+	count int
+}
+
+type Account struct{ debits, credits uint64 }
+
+var ring Ring
+var accounts [8]Account
+
+//goo:noheap
+func (r *Ring) push(t Transfer) bool {
+	if r.count == len(r.items) {
+		return false
+	}
+	r.items[(r.head+r.count)%len(r.items)] = t
+	r.count++
+	return true
+}
+
+//goo:noheap
+func (r *Ring) pop() (Transfer, bool) {
+	if r.count == 0 {
+		return Transfer{}, false
+	}
+	t := r.items[r.head]
+	r.head = (r.head + 1) % len(r.items)
+	r.count--
+	return t, true
+}
+
+// find calls itself, and the check must end.
+//
+//goo:noheap
+func find(xs []uint64, x uint64, low int, high int) int {
+	if low >= high {
+		return -1
+	}
+	mid := (low + high) / 2
+	if xs[mid] == x {
+		return mid
+	}
+	if xs[mid] < x {
+		return find(xs, x, mid+1, high)
+	}
+	return find(xs, x, low, mid)
+}
+
+//goo:noheap
+func apply() uint64 {
+	var total uint64
+	for {
+		t, ok := ring.pop()
+		if !ok {
+			return total
+		}
+		accounts[t.debit].debits += t.amount
+		accounts[t.credit].credits += t.amount
+		total += t.amount
+	}
+}
+
+//goo:noheap
+func kind(name string) int {
+	switch name {
+	case "debit":
+		return 1
+	case "credit":
+		return 2
+	}
+	return 0
+}
+
+//goo:noheap
+func pick[T any](first bool, a T, b T) T {
+	if first {
+		return a
+	}
+	return b
+}
+
+//goo:noheap
+func move(to []uint64, from []uint64) int { return copy(to, from) }
+
+// An address that stays in the function needs no heap.
+//
+//goo:noheap
+func replace(a int, b int) int {
+	x := a
+	p := &x
+	*p = b
+	return x
+}
+
+func main() {
+	for i := 0; i < 5; i++ {
+		fmt.Println(ring.push(Transfer{uint64(i), 1, 2, 10}))
+	}
+	fmt.Println(apply(), accounts[1].debits, accounts[2].credits)
+	xs := []uint64{2, 3, 5, 7, 11}
+	ys := make([]uint64, 3)
+	fmt.Println(find(xs, 7, 0, len(xs)), find(xs, 4, 0, len(xs)), move(ys, xs), ys[2])
+	fmt.Println(kind("credit"), kind("other"), pick(true, 3, 4), pick(false, 1.5, 2.5), replace(1, 2))
+}

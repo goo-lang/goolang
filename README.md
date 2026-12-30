@@ -133,7 +133,7 @@ These limits come from `docs/reference/` and the open GitHub issues. They hold t
 - **A method of a shim type does not satisfy an interface.** `any(&mu).(Locker)` for a `sync.Mutex` gives `false`, and `var l Locker = &mu` does not compile. The exception is `os.File.Write`.
 - **Everyday Go that the compiler refuses today**, each with an error and not with a wrong result:
   - a type declaration in a function, a generic type (`type Box[T any]`), `init()` and `recover()`
-  - `append` with more than one element (`append(xs, 2, 3)`), a slice of an array (`a[1:3]`) and a slice with three indexes (`s[0:2:3]`)
+  - `append` with more than one element (`append(xs, 2, 3)`) and a slice with three indexes (`s[0:2:3]`)
   - `go func(i int) { ... }(i)` (capture the value in place of the argument), `struct{}{}`, and `len` or `cap` of a channel
   - a type constraint with a list (`int | float64`) or `comparable`, and complex numbers
   - a closure that uses a loop variable (copy it first: `i := i`), and `range` over a function

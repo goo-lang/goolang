@@ -1,0 +1,33 @@
+[arc?] churn: x -> RELEASE_NO_NOT_OWNED
+[arc?] churn: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] churn: b -> RELEASE_OK
+[arc] churn: will release b at scope exit (field=0, dtor=none)
+[arc?] churn: s -> RELEASE_OK
+[arc] churn: will release s at scope exit (field=0, dtor=none)
+[arc?] f: n -> RELEASE_NO_NO_BINDING
+[arc?] f: buf -> RELEASE_NO_NOT_OWNED
+[arc?] f: s -> RELEASE_NO_NOT_OWNED
+[arc?] f: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] f: t -> RELEASE_NO_NOT_OWNED
+[arc?] f: _ -> RELEASE_NO_NO_BINDING
+[arc?] f: x -> RELEASE_NO_LOOP_SCOPE
+[arc?] g: n -> RELEASE_NO_NO_BINDING
+[arc?] g: buf -> RELEASE_NO_ESCAPES
+[arc?] g: s -> RELEASE_NO_ESCAPES
+[arc?] g: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] h: n -> RELEASE_NO_NO_BINDING
+[arc?] h: buf -> RELEASE_NO_ESCAPES
+[arc?] h: s -> RELEASE_NO_ESCAPES
+[arc?] h: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] k: n -> RELEASE_NO_NO_BINDING
+[arc?] k: buf -> RELEASE_NO_ESCAPES
+[arc?] k: s -> RELEASE_NO_ESCAPES
+[arc?] k: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] k: v -> RELEASE_NO_ESCAPES
+[arc?] main: a -> RELEASE_OK
+[arc?] main: b -> RELEASE_NO_NOT_OWNED
+[arc?] main: c -> RELEASE_OK
+[arc] main: will release c at function exit (field=0, dtor=none)
+[arc?] main: d -> RELEASE_OK
+[arc] main: will release d at function exit (field=0, dtor=none)
+[arc?] main: e -> RELEASE_NO_NOT_OWNED

@@ -1,0 +1,1 @@
+noheap_second_error_reject.goo:6:2: error: 'both' is marked //goo:noheap, but append can allocate

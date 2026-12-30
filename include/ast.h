@@ -351,6 +351,7 @@ typedef struct {
     // functions. Linked list of VarDeclNode: names[] = a type-param group's
     // names, type = the constraint (Tier A: always `any`). Owned by this node.
     struct ASTNode* type_params;
+    bool no_heap;              // `//goo:noheap`, set by directives_apply
 } FuncDeclNode;
 
 // Variable declaration

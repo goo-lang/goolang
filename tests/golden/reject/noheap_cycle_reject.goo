@@ -1,0 +1,23 @@
+package main
+
+func even(n int, xs []int) int {
+	if n == 0 {
+		return len(append(xs, 1))
+	}
+	return odd(n-1, xs)
+}
+
+func odd(n int, xs []int) int {
+	if n == 0 {
+		return 0
+	}
+	return even(n-1, xs)
+}
+
+//goo:noheap
+func a(xs []int) int { return even(4, xs) }
+
+//goo:noheap
+func b(xs []int) int { return odd(4, xs) }
+
+func main() { println(a(nil), b(nil)) }

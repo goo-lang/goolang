@@ -1,0 +1,8 @@
+package main
+
+func work() {}
+
+//goo:noheap
+func start() { go work() }
+
+func main() { start() }

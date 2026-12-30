@@ -1,0 +1,1 @@
+error: 'show' is marked //goo:noheap, but the runtime function goo_print_int is not in the list of functions that use no heap

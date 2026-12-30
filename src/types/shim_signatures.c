@@ -465,3 +465,22 @@ Type* shim_signature_lookup(TypeChecker* checker, const char* package, const cha
     if (fn) fn->data.function.is_variadic = sig->is_variadic;
     return fn;
 }
+
+// Each symbol is a struct goo_fixed_error of the runtime (include/runtime.h).
+static const struct {
+    const char* package;
+    const char* name;
+    const char* symbol;
+} ERROR_VALUES[] = {
+    { "io", "EOF", "goo_io_eof" },
+};
+
+const char* shim_error_value_symbol(const char* package, const char* name) {
+    if (!package || !name) { return NULL; }
+    for (size_t i = 0; i < sizeof(ERROR_VALUES) / sizeof(ERROR_VALUES[0]); i++) {
+        if (strcmp(ERROR_VALUES[i].package, package) == 0 && strcmp(ERROR_VALUES[i].name, name) == 0) {
+            return ERROR_VALUES[i].symbol;
+        }
+    }
+    return NULL;
+}

@@ -1,0 +1,9 @@
+package main
+
+//goo:noheap
+func sum(n int) int {
+	xs := make([]int, n)
+	return len(xs)
+}
+
+func main() { println(sum(3)) }
