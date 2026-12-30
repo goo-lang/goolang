@@ -135,8 +135,10 @@ struct CodeGenerator {
     size_t package_start_count;
     // The program has an init function or a package with start code: code that a walk
     // from main does not reach. The position is that of the first one.
-    bool has_hidden_start;
     Position hidden_start_pos;
+    bool has_hidden_start;
+
+    bool in_package_constant;      // the value of a package constant: no variable can be read
 
     // Closures Branch B, Task 1: module-unique counter for func-literal LLVM
     // symbol names (`__goo_lit_<n>`, codegen_generate_func_lit in
@@ -155,7 +157,6 @@ struct CodeGenerator {
     // may refer to them. Owned.
     struct ExternSymbol* extern_symbols;
     size_t extern_symbol_count;
-    bool in_package_constant;      // the value of a package constant: no variable can be read
 
     // Struct-typed map keys (Task 2): cache of synthesized per-field
     // equality comparators, Goo Type* -> the `goo.structeq.<id>` LLVM
