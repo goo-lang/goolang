@@ -16,7 +16,7 @@ production runtime. The design is
   `tests/cli/cli_test.sh` in `make test`, which is not part of `make verify-core` or CI):
   `--seed=<n>` (default 1), `--trace-dir=<dir>` (default `./goo-sim-traces`,
   the trace is `<dir>/<seed>.trace`), `--sim-workers=<n>` (1..16, default 8),
-  `--fault=<list>` and `--expect=deadlock` (see below).
+  `--fault=<list>`, `--expect=deadlock` and `--sim-allow-extern` (see below).
   `goo test --sim` adds `--seeds=<n>` (1..1,000,000) and `--first-seed=<n>`.
   `goo build --sim` refuses `--seed`, `--trace-dir`, `--sim-workers`, `--fault` and `--expect` (a
   `--sim` binary reads its seed from `GOO_SIM_SEED`, and so on). Tested by
@@ -93,6 +93,12 @@ production runtime. The design is
   `at the end: socket 0 waits for a message from socket 1, which closed at step 137`.
   Gated by `//tests/probes:sim_far_report` and the `*_far_*` shapes of
   `//tests/probes:sim_deadlock_probe`.
+- **`--sim` refuses a call of a C function** (`extern "C"`), in `goo build`, `goo run`
+  and `goo test`. The simulator cannot control C code: a C function can read the clock,
+  block the thread or change a file, and then one seed does not always give one run.
+  The error names the call. `--sim-allow-extern` accepts such calls, for a C function
+  that only calculates, and the replay line keeps the option. A declaration that no
+  code calls is accepted. Gated by `//tests/probes:sim_extern_probe`.
 - **`--expect=deadlock`** turns the verdict round, for a scenario that shows a
   deadlock. `goo run --sim` then exits 0 on a deadlock and 1 on a pass, and it keeps
   the exit code of any other verdict. `goo test --sim` needs a deadlock on EVERY

@@ -1,0 +1,12 @@
+diff --git a/src/compiler/goo.c b/src/compiler/goo.c
+--- a/src/compiler/goo.c
++++ b/src/compiler/goo.c
+@@ -1933,7 +1933,7 @@
+     if (!c->checker) {
+         return false;
+     }
+-    c->checker->refuse_extern_calls = c->options->sim && !c->options->sim_allow_extern;
++    c->checker->refuse_extern_calls = false;  /* CONTROL: each call of a C function is accepted */
+ 
+ #if LLVM_AVAILABLE
+     // stdlib Phase 0 (Task 5): create the output module and compile the packages

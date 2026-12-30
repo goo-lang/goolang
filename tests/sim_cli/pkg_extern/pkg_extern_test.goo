@@ -1,0 +1,15 @@
+package pkg_extern
+
+import "testing"
+
+func TestSize(t *testing.T) {
+	if Size(-7) != 7 {
+		t.Fatal("wrong size")
+	}
+}
+
+func TestWrongSize(t *testing.T) {
+	if Size(-7) != 8 {
+		t.Fatal("this test fails on purpose, for the replay line")
+	}
+}

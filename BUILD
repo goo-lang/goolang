@@ -432,6 +432,7 @@ test_suite(
         "//tests/probes:selectsend_reject_probe",
         "//tests/probes:sim_deadlock_probe",
         "//tests/probes:sim_disk_probe",
+        "//tests/probes:sim_extern_probe",
         "//tests/probes:sim_far_probe",
         "//tests/probes:sim_fault_probe",
         "//tests/probes:sim_false_deadlock_selftest",
