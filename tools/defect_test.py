@@ -100,6 +100,22 @@ class Judge(unittest.TestCase):
             self.assertEqual(self.judge(script, "the lock is free").returncode, 0)
             self.assertEqual(self.judge(script, "Row 1").returncode, 1)
 
+    def test_a_text_that_names_two_lines_is_no_proof(self):
+        script = "echo '  FAIL: read 1 of 2'\necho '  FAIL: read 2 of 2'\nexit 1\n"
+        self.assertEqual(self.judge(script, "read 2 of").returncode, 0)
+        result = self.judge(script, "of 2")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("2 different lines", result.stdout)
+
+    def test_a_row_number_that_starts_another_one_is_no_proof(self):
+        script = "echo '=== Row 1: a ==='\necho '=== Row 10: b ==='\nkill -ALRM $$\n"
+        self.assertEqual(self.judge(script, "Row 1").returncode, 1)
+        self.assertEqual(self.judge(script, "Row 10").returncode, 0)
+
+    def test_the_same_check_can_fail_again(self):
+        script = "echo '  FAIL: the sum is 3'\necho '  FAIL: the sum is 3'\nexit 1\n"
+        self.assertEqual(self.judge(script, "the sum is 3").returncode, 0)
+
     def test_a_signal_before_the_first_row_is_no_proof(self):
         self.assertEqual(self.judge("kill -SEGV $$\n", "the lock is free").returncode, 1)
 

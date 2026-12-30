@@ -52,6 +52,7 @@ def defect(finds, *edits):
     Args:
       finds: a part of the text of the check that must fail. If the defect stops the
         program, for example with a deadlock, a part of the text of the row that ran.
+        It must name one check or row only.
       *edits: pairs (old, new). Each old text must occur exactly once in the source.
     """
     if not finds or not edits:
@@ -60,7 +61,7 @@ def defect(finds, *edits):
         fail("the text of the check goes through the shell quoting of Bazel, so use a part without ' and $")
     return struct(finds = finds, edits = [text for edit in edits for text in edit])
 
-def goo_defect_tests(name, program, src, defects, deps, copts = [], linkopts = [], local_defines = []):
+def goo_defect_tests(name, program, src, defects, deps, copts, linkopts = [], local_defines = []):
     """A test for each defect, and the test <name>_control with the unchanged source.
 
     The control builds in the same way as the defects. Without it, a program that never
@@ -72,7 +73,8 @@ def goo_defect_tests(name, program, src, defects, deps, copts = [], linkopts = [
       src: the label of the source file that gets the defects.
       defects: a dict from a short name to a defect().
       deps: what `program` and `src` include, and the libraries to link.
-      copts: as for a goo_cc_test.
+      copts: the copts of the target that ships `src`. It has no default, because a copy
+        with other flags is a proof about code that nobody runs.
       linkopts: as for a goo_cc_test.
       local_defines: as for a goo_cc_test.
     """
