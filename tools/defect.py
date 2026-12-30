@@ -10,7 +10,7 @@ tools/goo_defect.bzl runs both commands:
   defect.py judge PROGRAM TEXT
       Run PROGRAM, a suite of tests/unit/goo_check.h. The defect counts as found only
       if the reason is TEXT: a failed check contains TEXT, or a signal or the runtime
-      stopped the program in a row that contains TEXT.
+      stopped the program in a row that contains TEXT. TEXT must name one check or row.
 """
 
 import pathlib
@@ -60,6 +60,9 @@ def judge(program, text):
         return f"no proof: the program ended with status {result.returncode}, and a failed check gives 1"
     if not any(text in reason for reason in reasons):
         return f"no proof: the program failed, but not because of {text!r}"
+    named = {line for line in lines if text in line and line.startswith(("  FAIL: ", "=== Row "))}
+    if len(named) != 1:
+        return f"no proof: {text!r} is in {len(named)} different lines, so it names no single check"
     return None
 
 
