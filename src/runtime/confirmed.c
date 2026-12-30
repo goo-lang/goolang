@@ -20,8 +20,9 @@ static _Atomic(goo_mutex_t*) g_lock;
 
 static int compare(goo_string_t a, const char* name, size_t size) {
     const size_t common = (a.length < size) ? a.length : size;
-    const int order = (common == 0U) ? 0 : memcmp(a.data, name, common);
-    if (order != 0) { return order; }
+    size_t i = 0;
+    while ((i < common) && (a.data[i] == name[i])) { i++; }
+    if (i < common) { return ((unsigned char)a.data[i] < (unsigned char)name[i]) ? -1 : 1; }
     return (a.length > size) - (a.length < size);
 }
 
