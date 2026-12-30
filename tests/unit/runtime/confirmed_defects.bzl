@@ -13,7 +13,7 @@ CONFIRMED_DEFECTS = {
     ),
     "a_name_ends_at_a_zero_byte": defect(
         "a difference after a zero byte",
-        ("memcmp(a.data, name, common)", "strncmp(a.data, name, common)"),
+        ("if (i < common) { return", "if ((strnlen(name, common) > i) && (i < common)) { return"),
     ),
     "an_insert_replaces_the_next_name": defect(
         "each name has its last value",
