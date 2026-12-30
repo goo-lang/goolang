@@ -1,0 +1,8 @@
+package main
+
+extern "C" func abs(x int32) int32
+
+//goo:noheap
+func size(x int32) int32 { return abs(x) }
+
+func main() { println(size(-3)) }

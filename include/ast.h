@@ -354,6 +354,7 @@ typedef struct {
     // The place of this declaration in the summaries of param_escape, plus 1. Only that
     // pass reads and writes it. 0 before the pass runs.
     size_t escape_slot;
+    bool no_heap;              // `//goo:noheap`, set by directives_apply
 } FuncDeclNode;
 
 // Variable declaration

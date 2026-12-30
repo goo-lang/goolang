@@ -6,6 +6,7 @@
 #include "src/codegen/escape_prepass.h"
 #include "src/codegen/extern_symbols.h"
 #include "src/codegen/interfaces.h"
+#include "src/codegen/no_heap.h"
 #include "src/codegen/package_values.h"
 #include "src/codegen/runtime_functions.h"
 #include "src/codegen/values.h"
@@ -227,6 +228,7 @@ void codegen_free(CodeGenerator* codegen) {
         local_escape_result_free(codegen->local_escape);
     }
     param_escape_chain_free(codegen->param_escape);
+    no_heap_free(codegen);
 #else
     free(codegen->error_message);
     free(codegen->current_file);

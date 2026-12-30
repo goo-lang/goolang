@@ -85,6 +85,7 @@ FuncDeclNode* ast_func_decl_new(const char* name, Position pos) {
     node->receiver = NULL;
     node->type_params = NULL;
     node->escape_slot = 0;
+    node->no_heap = false;
 
     return node;
 }

@@ -1,0 +1,11 @@
+package main
+
+extern "C" func memcmp(a *byte, b *byte, n uint64) int32
+
+//goo:noheap
+func same(a *byte, b *byte) bool { return memcmp(a, b, 1) == 0 }
+
+func main() {
+	x := byte(1)
+	println(same(&x, &x))
+}

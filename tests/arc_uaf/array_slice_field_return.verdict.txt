@@ -1,0 +1,17 @@
+[arc?] churn: x -> RELEASE_NO_NOT_OWNED
+[arc?] churn: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] churn: b -> RELEASE_OK
+[arc] churn: will release b at scope exit (field=0, dtor=none)
+[arc?] churn: s -> RELEASE_OK
+[arc] churn: will release s at scope exit (field=0, dtor=none)
+[arc?] view: t -> RELEASE_NO_NO_BINDING
+[arc?] f: s -> RELEASE_NO_ESCAPES
+[arc?] T__all: t -> RELEASE_NO_NO_BINDING
+[arc?] T__copied: t -> RELEASE_NO_NO_BINDING
+[arc?] g: s -> RELEASE_NO_ESCAPES
+[arc?] h: s -> RELEASE_NO_ESCAPES
+[arc?] k: s -> RELEASE_NO_ESCAPES
+[arc?] main: a -> RELEASE_NO_NOT_OWNED
+[arc?] main: b -> RELEASE_NO_NOT_OWNED
+[arc?] main: c -> RELEASE_NO_NOT_OWNED
+[arc?] main: d -> RELEASE_NO_NOT_OWNED

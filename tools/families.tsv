@@ -98,6 +98,7 @@ diag-format-selftest	self-test	//tests/probes:diag_format_selftest	tools/teeth/s
 diagnostic-test	unit test binary	//tests/unit/error:diagnostic_test	tools/teeth/unit-test/diagnostic-test.patch
 diagnostics-drift-probe	meta-gate	//tests/probes:diagnostics_drift_probe	tools/teeth/meta-gate/diagnostics-drift-probe.patch
 diagnostics-drift-selftest	self-test	//tests/probes:diagnostics_drift_selftest	tools/teeth/self-test/diagnostics-drift-selftest.patch
+directives-test	unit test binary	//tests/unit/ast:directives_test	tools/teeth/unit-test/directives-test.patch
 doc-claims-probe	meta-gate	//tests/probes:doc_claims_probe	tools/teeth/meta-gate/doc-claims-probe.patch
 embed-ambiguous-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_ambiguous_reject_probe	tools/teeth/fixture-probe-generated-source/embed-ambiguous-reject-probe.patch
 embed-badtype-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_badtype_reject_probe	tools/teeth/fixture-probe-generated-source/embed-badtype-reject-probe.patch
@@ -235,6 +236,8 @@ multivar-reject-probe	fixture probe (example)	//tests/probes:multivar_reject_pro
 named-return-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:named_return_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 new-probe	fixture probe (golden)	//tests/probes:new_probe	tools/teeth/fixture-probe-golden/new-probe.patch
 nil-deref-probe	script probe	//tests/probes:nil_deref_probe	tools/teeth/script-probe/nil-deref-probe.patch
+no-heap-list-selftest	self-test	//tools:no_heap_list_selftest	tools/teeth/self-test/no-heap-list-selftest.patch
+no-heap-list-test	meta-gate	//tools:no_heap_list_test	tools/teeth/meta-gate/no-heap-list-test.patch
 no-skip-probe	meta-gate	-	-
 nonconst-arraylen-reject-probe	fixture probe (example)	//tests/probes:nonconst_arraylen_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 nullable-abi-probe	fixture probe (golden)	//tests/probes:nullable_abi_probe	tools/teeth/fixture-probe-golden/nullable-abi-probe.patch
