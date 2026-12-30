@@ -1,0 +1,8 @@
+package main
+
+import "fmt"
+
+// The result of a call has no storage to share.
+func f() [3]int { return [3]int{1, 2, 3} }
+
+func main() { fmt.Println(f()[1:]) }

@@ -9,16 +9,16 @@
 //            byte to the pipe. Without the handoff A holds the only worker and
 //            B never runs.
 //   bound    GOMAXPROCS=2. HANDOFF_BOUND_N goroutines each block in read() on
-//            their own pipe. The thread bound GOO_MAX_THREADS (144) is reached,
+//            their own pipe. The thread bound GOO_MAX_THREADS (400) is reached,
 //            and the process must stop with exit 2 and the message
 //            "fatal error: runtime: too many goroutines in blocking calls".
-//   bound-push   GOMAXPROCS=2. GOO_MAX_THREADS (144) goroutines each enter
+//   bound-push   GOMAXPROCS=2. GOO_MAX_THREADS (400) goroutines each enter
 //            their foreign call (a read() that nobody feeds), so every thread
 //            is in a call and no thread holds a token. Then main starts one
 //            more goroutine. That push must stop the process with exit 2 and
 //            the A4 message: no thread can run the goroutine until a call
 //            returns (design 4c: stop at once, do not wait).
-//   bound-holder GOMAXPROCS=2. 143 goroutines enter their call. Goroutine X
+//   bound-holder GOMAXPROCS=2. 399 goroutines enter their call. Goroutine X
 //            then runs on the last thread, which holds a token, and starts f.
 //            That push is at the bound, but the holder runs f after X, so
 //            the process must NOT stop: f runs, main feeds every pipe, and
@@ -58,7 +58,7 @@
 #endif
 #endif
 
-enum { HANDOFF_BOUND_N = 200, RETIRE_N = 20, MAX_THREADS = 144 };
+enum { HANDOFF_BOUND_N = 420, RETIRE_N = 20, MAX_THREADS = 400 };
 static const uint64_t MS = 1000000U;
 
 static int fail(const char* shape, const char* why) {

@@ -1,0 +1,1 @@
+noheap_misplaced_reject.goo:3:1: error: //goo:noheap must be directly above a function, with no empty line between them

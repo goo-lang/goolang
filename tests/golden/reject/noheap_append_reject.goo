@@ -1,0 +1,9 @@
+package main
+
+//goo:noheap
+func grow(xs []int) []int {
+	xs = append(xs, 1)
+	return xs
+}
+
+func main() { println(len(grow(nil))) }

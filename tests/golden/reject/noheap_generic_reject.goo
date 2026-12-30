@@ -1,0 +1,6 @@
+package main
+
+//goo:noheap
+func box[T any](x T) any { return x }
+
+func main() { println(box(3) == nil) }

@@ -17,6 +17,7 @@
 #include "src/codegen/local_slots.h"
 #include "src/codegen/map_slots.h"
 #include "src/codegen/nil_check.h"
+#include "src/codegen/no_heap.h"
 #include "src/codegen/nullable.h"
 #include "src/codegen/scope_exit.h"
 #include "src/codegen/values.h"
@@ -521,6 +522,7 @@ int codegen_generate_statement(CodeGenerator* codegen, TypeChecker* checker, AST
     codegen->calls_held = false;
     const int ok = generate_statement(codegen, checker, stmt);
     codegen_drop_held(codegen, outer);
+    no_heap_note_position(codegen, stmt->pos);
     return ok;
 }
 

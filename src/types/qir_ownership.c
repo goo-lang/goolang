@@ -470,6 +470,18 @@ static void qir_check_call_expr(QirWalkContext* ctx, ASTNode* expr, int result_i
 
 static void qir_walk_stmt(QirWalkContext* ctx, ASTNode* stmt);
 
+static void check_slice_index(QirWalkContext* ctx, SliceIndexExprNode* slice) {
+    // A slice of a register reaches its qubits under a second name.
+    if (type_is_illegal_qubit_container(slice->base.node_type)) {
+        type_error(ctx->checker, slice->base.pos,
+            "linear type 'qir.Qubit' cannot be stored in a struct, slice, array, map, channel, or pointer");
+        return;
+    }
+    qir_check_expr(ctx, slice->expr, 0);
+    qir_check_expr(ctx, slice->low, 0);
+    qir_check_expr(ctx, slice->high, 0);
+}
+
 // Walk an expression. When `allow_qubit_value` is 0, any bare `qir.Qubit`
 // identifier or composite literal containing a `qir.Qubit` in this expression
 // context (e.g., arithmetic, slice/array/struct literal, address-of) is
@@ -545,13 +557,9 @@ static void qir_check_expr(QirWalkContext* ctx, ASTNode* expr, int allow_qubit_v
             qir_check_expr(ctx, idx->index, 0);
             return;
         }
-        case AST_SLICE_INDEX_EXPR: {
-            SliceIndexExprNode* s = (SliceIndexExprNode*)expr;
-            qir_check_expr(ctx, s->expr, 0);
-            qir_check_expr(ctx, s->low, 0);
-            qir_check_expr(ctx, s->high, 0);
+        case AST_SLICE_INDEX_EXPR:
+            check_slice_index(ctx, (SliceIndexExprNode*)expr);
             return;
-        }
         case AST_SLICE_EXPR: {
             SliceLitNode* lit = (SliceLitNode*)expr;
             if (type_is_illegal_qubit_container(expr->node_type)) {
@@ -1439,6 +1447,19 @@ static void fpga_walk_expr(TypeChecker* checker, const char* fn_name, ASTNode* e
         case AST_POSTFIX_EXPR:
             fpga_walk_expr(checker, fn_name, ((PostfixExprNode*)expr)->operand);
             return;
+        case AST_SLICE_INDEX_EXPR: {
+            SliceIndexExprNode* slice = (SliceIndexExprNode*)expr;
+            if (type_is_fpga_forbidden(expr->node_type)) {
+                type_error(checker, expr->pos,
+                    "FPGA synthesis subset forbids a slice expression in '%s'; use an index",
+                    fn_name);
+                return;
+            }
+            fpga_walk_expr(checker, fn_name, slice->expr);
+            fpga_walk_expr(checker, fn_name, slice->low);
+            fpga_walk_expr(checker, fn_name, slice->high);
+            return;
+        }
         case AST_INDEX_EXPR: {
             IndexExprNode* idx = (IndexExprNode*)expr;
             fpga_walk_expr(checker, fn_name, idx->expr);

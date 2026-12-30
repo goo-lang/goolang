@@ -8,12 +8,12 @@
 #   pipe   GOMAXPROCS=1: a goroutine blocked in read() between
 #          goo_sched_enter_blocking and goo_sched_exit_blocking does not hold
 #          the only worker; the writer goroutine runs. Exit 0 and the OK line.
-#   bound  GOMAXPROCS=2: 200 goroutines in read() reach GOO_MAX_THREADS. Exit
+#   bound  GOMAXPROCS=2: 420 goroutines in read() reach GOO_MAX_THREADS. Exit
 #          2, and stderr is EXACTLY "fatal error: runtime: too many goroutines
 #          in blocking calls" and one newline (A4: no silent hang).
-#   bound-push GOMAXPROCS=2: 144 goroutines are in their call, then main
+#   bound-push GOMAXPROCS=2: 400 goroutines are in their call, then main
 #          starts one more. Exit 2 and exactly the A4 message, every run.
-#   bound-holder GOMAXPROCS=2: 143 goroutines are in their call, and a
+#   bound-holder GOMAXPROCS=2: 399 goroutines are in their call, and a
 #          goroutine on the token holder starts one more at the bound. It must
 #          NOT stop: exit 0 and the OK line.
 #   readline-gomaxprocs1 (Task B8): examples/park_readline.goo at GOMAXPROCS=1

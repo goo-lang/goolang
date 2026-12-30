@@ -121,6 +121,13 @@ cc_library(
 )
 
 cc_library(
+    name = "goo_file_h",
+    hdrs = ["goo_file.h"],
+    includes = ["."],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
     name = "import_resolver_h",
     hdrs = ["import_resolver.h"],
     includes = ["."],

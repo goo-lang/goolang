@@ -146,7 +146,7 @@ PARSER_SRCS = \
 	$(SRCDIR)/parser/parser_errors.c \
 	$(SRCDIR)/parser/parser_state.c \
 
-AST_SRCS = $(SRCDIR)/ast/ast.c $(SRCDIR)/ast/ast_constructors.c $(SRCDIR)/ast/json_writer.c
+AST_SRCS = $(SRCDIR)/ast/ast.c $(SRCDIR)/ast/ast_constructors.c $(SRCDIR)/ast/json_writer.c $(SRCDIR)/ast/directives.c
 TYPES_SRCS = \
 	$(SRCDIR)/types/block_escape.c \
 	$(SRCDIR)/types/c_abi.c \
@@ -221,6 +221,7 @@ CODEGEN_SRCS = \
 	$(SRCDIR)/codegen/map_slots.c \
 	$(SRCDIR)/codegen/monomorphize.c \
 	$(SRCDIR)/codegen/nil_check.c \
+	$(SRCDIR)/codegen/no_heap.c \
 	$(SRCDIR)/codegen/nullable_codegen.c \
 	$(SRCDIR)/codegen/package_values.c \
 	$(SRCDIR)/codegen/qasm3_codegen.c \
@@ -363,6 +364,7 @@ RUNTIME_OBJS = \
 	$(BUILDDIR)/runtime/deadlock.o \
 	$(BUILDDIR)/runtime/defer.o \
 	$(BUILDDIR)/runtime/far_transport.o \
+	$(BUILDDIR)/runtime/file_posix.o \
 	$(BUILDDIR)/runtime/float_format.o \
 	$(BUILDDIR)/runtime/goo_os_posix.o \
 	$(BUILDDIR)/runtime/io.o \

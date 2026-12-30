@@ -492,6 +492,7 @@ test_suite(
         "//tests/sim:sim_false_deadlock_probe",
         "//tests/sim:sim_park_probe",
         "//tests/sim:sim_sched_test",
+        "//tests/unit/ast:directives_test",
         "//tests/unit/ast:json_writer_test",
         "//tests/unit/codegen:arena_routing_test",
         "//tests/unit/error:diagnostic_test",
@@ -512,6 +513,8 @@ test_suite(
         "//tools:host_fingerprint_gate",
         "//tools:module_borders_selftest",
         "//tools:module_borders_test",
+        "//tools:no_heap_list_selftest",
+        "//tools:no_heap_list_test",
         "//tools:run_probe_selftest",
     ],
 )
