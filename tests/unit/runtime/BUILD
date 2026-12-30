@@ -89,6 +89,28 @@ goo_cc_test(
 )
 
 goo_cc_test(
+    name = "file_table_test",
+    size = "small",
+    srcs = ["file_table_test.c"],
+    deps = [
+        "//include:goo_file_h",
+        "//src/runtime:file_table",
+        "//tests/unit:goo_check",
+    ],
+)
+
+goo_cc_test(
+    name = "file_generation_test",
+    size = "small",
+    srcs = ["file_generation_test.c"],
+    deps = [
+        "//include:goo_file_h",
+        "//src/runtime:file_table_4_generations",
+        "//tests/unit:goo_check",
+    ],
+)
+
+goo_cc_test(
     name = "print_test",
     size = "small",
     srcs = ["print_test.c"],

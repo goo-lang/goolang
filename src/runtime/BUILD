@@ -248,6 +248,40 @@ goo_cc_library(
     ],
 )
 
+# The handles of open files, above goo_file.h. It names no body: the archive brings
+# one, and the unit test is one.
+goo_cc_library(
+    name = "file_table",
+    srcs = ["file_table.c"],
+    hdrs = ["file_table.h"],
+    copts = RUNTIME_COPTS,
+    visibility = ["//tests/unit/runtime:__pkg__"],
+    deps = [
+        ":core",
+        "//include:goo_file_h",
+        "//include:goo_os_h",
+        "//include:runtime_h",
+    ],
+)
+
+# The same file for file_generation_test: a slot has 4 generations, so the test can
+# reach the last one.
+goo_cc_library(
+    name = "file_table_4_generations",
+    testonly = True,
+    srcs = ["file_table.c"],
+    hdrs = ["file_table.h"],
+    copts = RUNTIME_COPTS,
+    local_defines = ["GENERATION_MAX=3U"],
+    visibility = ["//tests/unit/runtime:__pkg__"],
+    deps = [
+        ":core",
+        "//include:goo_file_h",
+        "//include:goo_os_h",
+        "//include:runtime_h",
+    ],
+)
+
 # The files of the real computer, behind goo_file.h. Only io.c calls it.
 goo_cc_library(
     name = "file_posix",
