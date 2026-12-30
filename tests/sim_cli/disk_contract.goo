@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 )
 
 // The rules of the files that a program can see. scripts/sim_disk_probe.sh runs this
@@ -88,6 +89,8 @@ func names() {
 	open("the directory, only a new one:", ".", os.O_RDONLY|os.O_CREATE|os.O_EXCL)
 	open("the root:", "/", os.O_RDONLY)
 	open("above the root:", "/../..", os.O_RDONLY)
+	open("a, in the root:", "/a", os.O_RDONLY)
+	open("a, in the directory above:", "../a", os.O_RDONLY)
 	_, err := os.Open("a\x00b")
 	fmt.Println("a NUL byte fails:", err != nil)
 	long := "0123456789"
@@ -174,7 +177,9 @@ func writes() {
 	fmt.Println("the position stays after a truncate:", n, text(err))
 	show("w")
 	fmt.Println("a negative size:", text(f.Truncate(-1)))
+	start := time.Now().UnixNano()
 	fmt.Println("sync:", text(f.Sync()))
+	fmt.Println("it takes time:", time.Now().UnixNano() > start)
 	f.Close()
 	open("truncate at the open:", "w", os.O_WRONLY|os.O_TRUNC)
 	show("w")
@@ -215,6 +220,8 @@ func renames() {
 	n, _ := old.ReadAt(buf, 0)
 	fmt.Println("the old file is still open:", seen(buf[:n]))
 	old.Close()
+	open("a new file, when the old one is gone:", "next", os.O_RDWR|os.O_CREATE)
+	show("next")
 	f, _ := os.OpenFile("ledger", os.O_RDWR, 0)
 	fmt.Println("an open file:", text(os.Rename("ledger", "moved")))
 	f.WriteAt([]byte("NEW"), 0)
@@ -230,6 +237,7 @@ func renames() {
 	fmt.Println("a slash after the file:", text(os.Rename("moved/", "x")))
 	fmt.Println("a slash after the new name:", text(os.Rename("moved", "x/")))
 	fmt.Println("the directory:", text(os.Rename(".", "x")))
+	fmt.Println("the directory to another form of it:", text(os.Rename(".", "./")))
 	fmt.Println("no name:", text(os.Rename("", "x")), "/", text(os.Rename("moved", "")))
 	show("moved")
 }

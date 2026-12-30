@@ -115,7 +115,8 @@ static bool take_report(SimSeedRun* run, const char* disk) {
     const bool read = (fgets(line, (int)sizeof(line), f) != NULL) && (fgets(confirmed, (int)sizeof(confirmed), f) != NULL);
     fclose(f);
     if (!read) { return false; }
-    line[strcspn(line, "\n")] = '\0';
+    char* const end = strchr(line, '\n');
+    if (end != NULL) { *end = '\0'; }
     if (strncmp(line, SIM_POWER_CUT_WORDS, sizeof(SIM_POWER_CUT_WORDS) - 1U) != 0) {
         run->kills++;
     } else {
