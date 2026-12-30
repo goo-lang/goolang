@@ -818,6 +818,10 @@ struct TypeChecker {
     char* current_file;
     int error_count;
     int warning_count;
+
+    // --sim: a call of an extern "C" function is an error, because the simulator cannot
+    // control C code. False in type_checker_new.
+    bool refuse_extern_calls;
     
     // Type cache for performance
     Type** type_cache;

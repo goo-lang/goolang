@@ -64,6 +64,7 @@ TypeChecker* type_checker_new(void) {
     checker->current_file = NULL;
     checker->error_count = 0;
     checker->warning_count = 0;
+    checker->refuse_extern_calls = false;
     checker->type_cache = NULL;
     checker->type_cache_size = 0;
     checker->type_cache_capacity = 0;

@@ -131,7 +131,7 @@ int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNo
         block_escape_result_free(codegen->block_escape);
         codegen->block_escape = NULL;
     }
-    ParamEscapeResult* pe = param_escape_analyze(program);
+    ParamEscapeResult* pe = param_escape_analyze_after(program, codegen->param_escape);
     codegen->block_escape = block_escape_analyze(program, pe); // does NOT retain pe
 
     // C1: which locals may outlive their function. The address-of promotion
@@ -144,9 +144,10 @@ int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     }
     codegen->local_escape = local_escape_analyze(program, pe); // does NOT retain pe
     codegen->local_escape_program = program;
-    // Kept, not freed: the pointer-receiver rule reads it during emission.
-    if (codegen->param_escape) { param_escape_result_free(codegen->param_escape); }
-    codegen->param_escape = pe;
+    // Kept, not freed: the pointer-receiver rule reads it during emission, and a later
+    // file asks it which arguments a method of this one keeps.
+    ParamEscapeResult* earlier = codegen->param_escape;
+    if (pe) { codegen->param_escape = pe; }
 
     // T4: the release plan, from the SAME `program`, for the same reason the two
     // analyses above run here -- a verdict is looked up by (function name, local
@@ -165,7 +166,7 @@ int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     {
         const char* arc_off = getenv("GOO_ARC_RELEASE");
         if (!(arc_off && strcmp(arc_off, "0") == 0)) {
-            codegen->release_plan = release_plan_analyze(program);
+            codegen->release_plan = release_plan_analyze_after(program, earlier);
         }
     }
 

@@ -1,0 +1,24 @@
+// Package methodargs is the other package of tests/arc_uaf/method_argument_read.goo.
+package methodargs
+
+type Sum struct{ total int }
+
+// Add keeps nothing of p.
+func (s *Sum) Add(p []byte) int {
+	for _, x := range p {
+		s.total += int(x)
+	}
+	return s.total
+}
+
+// State returns a pointer into the receiver and nothing of p.
+func (s *Sum) State(p []byte) *int {
+	s.total += len(p)
+	return &s.total
+}
+
+// Keep holds p until the next call.
+type Last struct{ p []byte }
+
+func (l *Last) Keep(p []byte) { l.p = p }
+func (l *Last) First() int    { return int(l.p[0]) }

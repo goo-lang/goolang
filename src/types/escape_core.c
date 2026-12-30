@@ -501,6 +501,12 @@ static bool name_is_local(EscapeCtx* ctx, const char* name) {
     return escape_env_find(ctx->env, name) != NULL || func_binds_name(ctx->func, name);
 }
 
+// The declaration of the method that the call names, or NULL.
+static const ASTNode* called_method(const CallExprNode* call) {
+    if (!call->function || call->function->type != AST_SELECTOR_EXPR) { return NULL; }
+    return ((const SelectorExprNode*)call->function)->method_decl;
+}
+
 static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
     size_t n = ctx->slot_count;
 
@@ -568,8 +574,13 @@ static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
                   && ctx->hooks->callee_retention(ctx, callee_name,
                                                   &callee_escapes, &callee_count,
                                                   &callee_return_escapes);
+    const ASTNode* method = called_method(call);
+    if (method && ctx->hooks->method_retention) {
+        callee = ctx->hooks->method_retention(ctx, method, &callee_escapes, &callee_count,
+                                              &callee_return_escapes);
+    }
     // 7a' non-retaining whitelist: only for calls that do NOT resolve to a user
-    // function. The summary above describes a function of this file. A function
+    // function. The summary above describes a function of this file, or a method. A function
     // of another file has none, so `len(&t)` with a user `len` there must take
     // the opaque arm and not the rule of the builtin.
     const bool callee_is_user = callee || callee_is_local || call->callee_is_declared;
@@ -666,9 +677,10 @@ static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
     // opened through a Goo helper, which is why no probe had caught it.
     //
     // Unioned for EVERY non-identifier callee rather than only for errors: the
-    // engine cannot prove a method does not return part of its receiver, and
-    // method summaries resolve by BARE NAME today, so there is no reliable
-    // per-method answer to consult. Over-marking costs reclamation on a
+    // engine cannot prove a method does not return part of its receiver.
+    // method_retention answers for the arguments of a method and not for its
+    // receiver, and a method of an interface has no declaration to ask.
+    // Over-marking costs reclamation on a
     // method-call result; under-marking dangles a pointer. An identifier callee
     // leaves callee_taint empty, so an ordinary function call is unaffected,
     // and a PACKAGE-qualified call resolves its base to nothing in ctx->env,

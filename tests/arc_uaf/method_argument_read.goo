@@ -1,0 +1,58 @@
+// A buffer that a method only reads is free after its last use. The summary of the method
+// answers, also for a method of another package. Each buffer here must be free at the end:
+// .leakcheck makes a lost block an error. The receivers are package variables, because a
+// local receiver moves to the heap and stays there. `kept` is the control: last holds it.
+package main
+
+import (
+	"fmt"
+
+	"./methodargs"
+)
+
+type Sum struct{ total int }
+
+func (s *Sum) add(n int, p []byte) { s.total += n * len(p) }
+
+func (s *Sum) down(n int, p []byte) {
+	if n > 0 {
+		s.down(n-1, p)
+	}
+	s.total += int(p[n])
+}
+
+func (s Sum) with(p []byte) int { return s.total + len(p) }
+
+var sum Sum
+var far methodargs.Sum
+var last methodargs.Last
+
+func own(k int) int {
+	p := make([]byte, 100+k)
+	sum.add(2, p)
+	sum.down(3, p)
+	return sum.with(p)
+}
+
+func other(k int) int {
+	p := make([]byte, 200+k)
+	p[0] = byte(k)
+	far.Add(p)
+	return *far.State(p)
+}
+
+func kept(k int) {
+	p := make([]byte, 300)
+	p[0] = byte(k)
+	last.Keep(p)
+}
+
+func main() {
+	n := 0
+	for i := 0; i < 20; i++ {
+		n += own(i) + other(i)
+	}
+	fmt.Println(n)
+	kept(7)
+	fmt.Println(last.First())
+}

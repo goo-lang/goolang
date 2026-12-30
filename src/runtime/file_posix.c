@@ -9,6 +9,8 @@
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <sys/stat.h>
+#include <sys/uio.h>
+#include <sys/utsname.h>
 #include <unistd.h>
 
 // A file number is the descriptor, with this bit for a file on a disk. A call on each
@@ -115,8 +117,59 @@ int64_t goo_file_open(const char* path, int flags, uint32_t perm) {
     return on_disk ? (fd | k_on_disk) : fd;
 }
 
+// Above this size, the copy costs much more than to give the token away.
+enum { k_first_try_max = 64 * 1024 };
+
+// The number at the start of `text`. *rest is the text behind it.
+static int leading_number(const char* text, const char** rest) {
+    int number = 0;
+    size_t i = 0;
+    while ((text[i] >= '0') && (text[i] <= '9') && (number < 1000)) {
+        number = (number * 10) + (text[i] - '0');
+        i++;
+    }
+    *rest = &text[i];
+    return number;
+}
+
+// Linux 5.9 and 5.10 can answer a first try with 0 bytes before the end of the file. So
+// a 0 is the end only from 5.11, or a program would lose data with no error.
+static bool zero_is_the_end(void) {
+    enum { UNKNOWN, NO, YES };
+    static _Atomic int g_answer;
+    int answer = atomic_load_explicit(&g_answer, memory_order_relaxed);
+    if (answer == UNKNOWN) {
+        struct utsname name;
+        const char* rest = "";
+        const int major = (uname(&name) == 0) ? leading_number(name.release, &rest) : 0;
+        const int minor = (*rest == '.') ? leading_number(&rest[1], &rest) : 0;
+        answer = ((major > 5) || ((major == 5) && (minor >= 11))) ? YES : NO;
+        atomic_store_explicit(&g_answer, answer, memory_order_relaxed);
+    }
+    return answer == YES;
+}
+
+// Reads bytes of a file on a disk that are in memory now. Gives -1 when only a normal
+// read can tell.
+static int64_t read_from_memory(int64_t file, void* data, size_t size, off_t offset) {
+    if (!is_on_disk(file) || (size > (size_t)k_first_try_max)) {
+        return -1;
+    }
+    const struct iovec part = { .iov_base = data, .iov_len = size };
+    const ssize_t n = preadv2(descriptor(file), &part, 1, offset, RWF_NOWAIT);
+    if ((n < 0) || ((n == 0) && !zero_is_the_end())) {
+        return -1;
+    }
+    goo_sched_kept_token();
+    return n;
+}
+
 int64_t goo_file_read(int64_t file, void* data, size_t size) {
-    int64_t n = 0;
+    const off_t current_position = -1;
+    int64_t n = read_from_memory(file, data, size, current_position);
+    if (n >= 0) {
+        return n;
+    }
     wait_begin(is_on_disk(file));
     UNTIL_NOT_INTERRUPTED(n, read(descriptor(file), data, size));
     return wait_end(is_on_disk(file), n);
@@ -130,7 +183,11 @@ int64_t goo_file_write(int64_t file, const void* data, size_t size) {
 }
 
 int64_t goo_file_pread(int64_t file, void* data, size_t size, int64_t offset) {
-    int64_t n = 0;
+    // A negative offset is an error here, and preadv2 has another meaning for -1.
+    int64_t n = (offset >= 0) ? read_from_memory(file, data, size, (off_t)offset) : -1;
+    if (n >= 0) {
+        return n;
+    }
     wait_begin(is_on_disk(file));
     UNTIL_NOT_INTERRUPTED(n, pread(descriptor(file), data, size, (off_t)offset));
     return wait_end(is_on_disk(file), n);

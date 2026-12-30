@@ -261,11 +261,13 @@ self_test() {
     # The aggregate mode of the Bazel test. A tiny tree with a fake compiler:
     # the action and the aggregator are proved against each other, and the
     # real compiler is not needed. The doc is built from the tiny manifest.
-    local ag="$tmp/ag" fake="$tmp/fakegoo" i out
+    # The folder has "bad" in its name, as a random name of mktemp had once: only
+    # the name of a file decides what the fake compiler does.
+    local ag="$tmp/bad" fake="$tmp/fakegoo" i out
     mkdir -p "$ag/spec" "$ag/res"
     printf '%s\n' '#!/bin/sh' 'out=; src=' \
         'while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift;; *) src=$1;; esac; shift; done' \
-        'case "$src" in *bad*) echo "$src:1:1: error: fake" >&2; exit 1;; esac' \
+        'case "${src##*/}" in *bad*) echo "$src:1:1: error: fake" >&2; exit 1;; esac' \
         'printf "#!/bin/sh\ncat \"%s\"\n" "${src%.goo}.expected.txt" > "$out"; chmod +x "$out"' > "$fake"
     chmod +x "$fake"
     for i in a b c_bad; do : > "$ag/spec/$i.goo"; done
