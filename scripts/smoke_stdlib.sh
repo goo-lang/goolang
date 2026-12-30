@@ -71,13 +71,15 @@ aggregate() {
 
 self_test() {
     local T bad=0 fake slow o rc
-    T=$(mktemp -d "${TMPDIR:-/tmp}/smoke-st.XXXXXX") || return 2
+    # "bad" is in the folder name, as a random name of mktemp had it once: only the
+    # name of a file decides what the fake compiler does.
+    T=$(mktemp -d "${TMPDIR:-/tmp}/smoke-bad.XXXXXX") || return 2
     fake=$T/fakegoo; slow=$T/slowgoo
     # The fake compiler writes a program that prints the first line of its
     # source, so a fixture chooses its own output. A source named bad* fails.
     printf '%s\n' '#!/bin/sh' 'out=; src=' \
         'while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift;; *) src=$1;; esac; shift; done' \
-        'case "$src" in *bad*) echo "$src:1:1: error: fake" >&2; exit 1;; esac' \
+        'case "${src##*/}" in *bad*) echo "$src:1:1: error: fake" >&2; exit 1;; esac' \
         'printf "#!/bin/sh\necho \"%s\"\n" "$(head -n 1 "$src")" > "$out"; chmod +x "$out"' > "$fake"
     printf '#!/bin/sh\nsleep 5\n' > "$slow"
     chmod +x "$fake" "$slow"
