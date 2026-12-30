@@ -30,7 +30,7 @@ int main(void) {
     LLVMValueRef message = LLVMConstNull(LLVMStructGetTypeAtIndex(LLVMStructGetTypeAtIndex(wide_l, 1), 1));
 
     goo_check_row(1, "a success");
-    LLVMValueRef success = codegen_create_error_union_success(cg, wide_l, seven, i64);
+    LLVMValueRef success = codegen_create_error_union_success(cg, wide_l, seven);
     goo_check(LLVMTypeOf(success) == wide_l, "the type");
     goo_check(LLVMIsNull(codegen_error_union_is_error(cg, success)), "the flag");
     goo_check(codegen_error_union_get_value(cg, success) == seven, "the value");
@@ -45,11 +45,15 @@ int main(void) {
 
     goo_check_row(3, "a narrow integer gets the width of the T, with its sign");
     LLVMValueRef minus = LLVMConstInt(codegen_type_to_llvm(cg, i32), (unsigned long long)-5, 1);
-    success = codegen_create_error_union_success(cg, wide_l, minus, i32);
-    goo_check(number(codegen_error_union_get_value(cg, success)) == -5, "-5");
+    success = codegen_create_error_union_success(cg, wide_l, minus);
+    LLVMValueRef value = codegen_error_union_get_value(cg, success);
+    goo_check(number(value) == -5, "-5");
+    goo_check(LLVMTypeOf(value) == codegen_type_to_llvm(cg, i64), "64 bits");
     goo_check_row(4, "a wide integer too");
-    success = codegen_create_error_union_success(cg, narrow_l, seven, i64);
-    goo_check(number(codegen_error_union_get_value(cg, success)) == 7, "7");
+    success = codegen_create_error_union_success(cg, narrow_l, seven);
+    value = codegen_error_union_get_value(cg, success);
+    goo_check(number(value) == 7, "7");
+    goo_check(LLVMTypeOf(value) == codegen_type_to_llvm(cg, i8), "8 bits");
 
     goo_check_row(5, "return of a T in a function that gives a !T");
     LLVMValueRef result = codegen_generate_error_return(cg, seven, i64, wide);

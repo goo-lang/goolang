@@ -3,15 +3,8 @@
 #include "src/codegen/nullable.h"
 #include <string.h>
 
-// Builtin numeric type-conversion name (F2): mirrors
-// builtin_conversion_target() in the type checker — the names that produce an
-// actual value conversion. This set is intentionally numeric-only: the checker
-// recognizes `string`/`bool` as conversion names too (full set in
-// name_is_builtin_conv_name) but REJECTS them as unsupported in v1, so a
-// `string(x)`/`bool(x)` program fails type-check and never reaches codegen.
-// Codegen therefore only ever needs the names it can actually lower.
-// Change-together: function_codegen.c's global_init_is_conversion_call has its
-// own copy of this set — update both when the kind list changes.
+// Change-together: name_is_builtin_conv_name in the type checker
+// (expression_checker.c) has these names too, and `string` and `bool`.
 int codegen_is_numeric_type_name(const char* name) {
     if (!name) return 0;
     static const char* kinds[] = {
@@ -52,7 +45,7 @@ int codegen_is_numeric_type_name(const char* name) {
 // PLUS the pre-existing string/numeric-conversion arms) so the two
 // families of guards can't drift apart.
 int call_codegen_name_is_user_shadowed(TypeChecker* checker, const char* name) {
-    Variable* v = type_checker_lookup_variable(checker, name);
+    const Variable* v = type_checker_lookup_variable(checker, name);
     return v && !v->is_builtin;
 }
 
@@ -92,40 +85,38 @@ bool codegen_call_boxes_args(const CallExprNode* call) {
 // narrow with Trunc; int<->float via {S,U}IToFP / FPTo{S,U}I; float<->float
 // via FPExt/FPTrunc. `from`/`to` are the Goo types; `to_l` the target LLVM type.
 LLVMValueRef codegen_numeric_convert(CodeGenerator* codegen, LLVMValueRef v,
-                                            Type* from, Type* to, LLVMTypeRef to_l) {
+                                     const Type* from, const Type* to, LLVMTypeRef to_l) {
     LLVMTypeRef from_l = LLVMTypeOf(v);
-    if (from_l == to_l) return v;
-    LLVMTypeKind fk = LLVMGetTypeKind(from_l), tk = LLVMGetTypeKind(to_l);
-    int from_signed = type_is_signed(from);
-    int to_signed = type_is_signed(to);
+    if (from_l == to_l) { return v; }
+    const LLVMTypeKind fk = LLVMGetTypeKind(from_l);
+    const LLVMTypeKind tk = LLVMGetTypeKind(to_l);
+    const bool from_int = fk == LLVMIntegerTypeKind;
+    const bool to_int = tk == LLVMIntegerTypeKind;
+    const bool from_float = (fk == LLVMFloatTypeKind) || (fk == LLVMDoubleTypeKind);
+    const bool to_float = (tk == LLVMFloatTypeKind) || (tk == LLVMDoubleTypeKind);
 
-    if (fk == LLVMIntegerTypeKind && tk == LLVMIntegerTypeKind) {
-        unsigned fb = LLVMGetIntTypeWidth(from_l), tb = LLVMGetIntTypeWidth(to_l);
-        if (fb < tb) {
-            return from_signed
-                ? LLVMBuildSExt(codegen->builder, v, to_l, "conv_sext")
-                : LLVMBuildZExt(codegen->builder, v, to_l, "conv_zext");
-        }
-        if (fb > tb) return LLVMBuildTrunc(codegen->builder, v, to_l, "conv_trunc");
-        return v;  // same width: signedness is not represented in LLVM ints
+    if (from_int && to_int) {
+        // The types differ, so the widths do too: LLVM integers have no sign.
+        const bool widens = LLVMGetIntTypeWidth(from_l) < LLVMGetIntTypeWidth(to_l);
+        if (!widens) { return LLVMBuildTrunc(codegen->builder, v, to_l, "conv_trunc"); }
+        return type_is_signed(from)
+            ? LLVMBuildSExt(codegen->builder, v, to_l, "conv_sext")
+            : LLVMBuildZExt(codegen->builder, v, to_l, "conv_zext");
     }
-    if (fk == LLVMIntegerTypeKind && (tk == LLVMFloatTypeKind || tk == LLVMDoubleTypeKind)) {
-        return from_signed
+    if (from_int && to_float) {
+        return type_is_signed(from)
             ? LLVMBuildSIToFP(codegen->builder, v, to_l, "conv_sitofp")
             : LLVMBuildUIToFP(codegen->builder, v, to_l, "conv_uitofp");
     }
-    if ((fk == LLVMFloatTypeKind || fk == LLVMDoubleTypeKind) && tk == LLVMIntegerTypeKind) {
-        return to_signed
+    if (from_float && to_int) {
+        return type_is_signed(to)
             ? LLVMBuildFPToSI(codegen->builder, v, to_l, "conv_fptosi")
             : LLVMBuildFPToUI(codegen->builder, v, to_l, "conv_fptoui");
     }
-    if ((fk == LLVMFloatTypeKind || fk == LLVMDoubleTypeKind) &&
-        (tk == LLVMFloatTypeKind || tk == LLVMDoubleTypeKind)) {
-        if (fk == LLVMFloatTypeKind && tk == LLVMDoubleTypeKind)
-            return LLVMBuildFPExt(codegen->builder, v, to_l, "conv_fpext");
-        if (fk == LLVMDoubleTypeKind && tk == LLVMFloatTypeKind)
-            return LLVMBuildFPTrunc(codegen->builder, v, to_l, "conv_fptrunc");
-        return v;
+    if (from_float && to_float) {
+        return (fk == LLVMFloatTypeKind)
+            ? LLVMBuildFPExt(codegen->builder, v, to_l, "conv_fpext")
+            : LLVMBuildFPTrunc(codegen->builder, v, to_l, "conv_fptrunc");
     }
     return v;
 }

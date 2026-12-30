@@ -20,6 +20,12 @@ static LLVMValueRef global_of(LLVMValueRef string) {
     return LLVMGetOperand(LLVMGetAggregateElement(string, 0), 0);
 }
 
+// The header is the first field of the object, and the count is the first word of the header.
+static bool is_immortal(LLVMValueRef string) {
+    LLVMValueRef header = LLVMGetAggregateElement(LLVMGetInitializer(global_of(string)), 0);
+    return LLVMConstIntGetZExtValue(LLVMGetAggregateElement(header, 0)) == GOO_RC_IMMORTAL;
+}
+
 int main(void) {
     goo_check_expect(5);
     CodeGenerator* cg = codegen_new("constant_strings_test");
@@ -35,9 +41,7 @@ int main(void) {
     goo_check(size == 4U && memcmp(bytes, "a\0b", 4) == 0, "the bytes, and one NUL after them");
 
     goo_check_row(2, "the header says that nothing can free the string");
-    LLVMValueRef header = LLVMGetAggregateElement(object, 0);
-    goo_check(LLVMConstIntGetZExtValue(LLVMGetAggregateElement(header, 0)) == GOO_RC_IMMORTAL,
-              "the count of references");
+    goo_check(is_immortal(string), "the count of references");
 
     goo_check_row(3, "the data comes directly after the header");
     LLVMTypeRef type = LLVMGlobalGetValueType(global);
@@ -56,7 +60,7 @@ int main(void) {
     goo_check_row(5, "an empty string has a header too");
     LLVMValueRef empty = codegen_const_string_value(cg, "", 0);
     goo_check(length_of(empty) == 0U, "the length");
-    goo_check(LLVMCountStructElementTypes(LLVMGlobalGetValueType(global_of(empty))) == 2U, "the object");
+    goo_check(is_immortal(empty), "the count of references");
 
     codegen_free(cg);
     return goo_check_done("a constant string");

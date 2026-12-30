@@ -8,7 +8,7 @@
 // unsigned index types, sign-extend for signed). Prevents a narrow unsigned
 // index (e.g. uint8 255) from sign-extending to -1 in an element GEP. Used by
 // both the index read path and the index-assignment lvalue path.
-LLVMValueRef codegen_widen_index(CodeGenerator* codegen, ValueInfo* idx);
+LLVMValueRef codegen_widen_index(CodeGenerator* codegen, const ValueInfo* idx);
 
 // Emit `index >= length` as an unsigned comparison, so a negative index fails too,
 // and a branch to a cold block that calls goo_bounds_fail. The builder is then in the

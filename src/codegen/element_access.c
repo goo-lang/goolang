@@ -31,8 +31,13 @@ void codegen_emit_bounds_check(CodeGenerator* codegen, LLVMValueRef index,
     // SExt by the index's SIGNEDNESS); this fallback is defensive-only and
     // sign-extends blindly — a raw unsigned narrow index passed here would
     // be mis-extended. All current callers arrive already at i64.
-    if (iw < 64)      idx64 = LLVMBuildSExt(codegen->builder, index, i64, "bc_idx");
-    else if (iw > 64) idx64 = LLVMBuildTrunc(codegen->builder, index, i64, "bc_idx");
+    if (iw < 64U) {
+        idx64 = LLVMBuildSExt(codegen->builder, index, i64, "bc_idx");
+    } else if (iw > 64U) {
+        idx64 = LLVMBuildTrunc(codegen->builder, index, i64, "bc_idx");
+    } else {
+        // The index has 64 bits already.
+    }
 
     LLVMValueRef cond = LLVMBuildICmp(codegen->builder, LLVMIntUGE, idx64, length, "bc_cond");
 
@@ -60,15 +65,14 @@ void codegen_emit_bounds_check(CodeGenerator* codegen, LLVMValueRef index,
 // reading before the buffer — the silent bug the table probe exposed. Signed
 // indices sign-extend (a genuinely negative index is a bounds panic, not a
 // wrap). The result feeds every element GEP and the bounds check, so they agree.
-LLVMValueRef codegen_widen_index(CodeGenerator* codegen, ValueInfo* idx) {
+LLVMValueRef codegen_widen_index(CodeGenerator* codegen, const ValueInfo* idx) {
     LLVMValueRef v = idx->llvm_value;
     LLVMTypeRef i64 = LLVMInt64TypeInContext(codegen->context);
     LLVMTypeRef vt = LLVMTypeOf(v);
     if (vt == i64) return v;
     unsigned w = LLVMGetIntTypeWidth(vt);
-    if (w > 64) return LLVMBuildTrunc(codegen->builder, v, i64, "idx.trunc");
-    if (w == 64) return v;
-    int is_unsigned = idx->goo_type && !type_is_signed(idx->goo_type);
+    if (w > 64U) { return LLVMBuildTrunc(codegen->builder, v, i64, "idx.trunc"); }
+    const bool is_unsigned = idx->goo_type && !type_is_signed(idx->goo_type);
     return is_unsigned ? LLVMBuildZExt(codegen->builder, v, i64, "idx.zext")
                        : LLVMBuildSExt(codegen->builder, v, i64, "idx.sext");
 }
@@ -80,8 +84,8 @@ LLVMValueRef codegen_widen_index(CodeGenerator* codegen, ValueInfo* idx) {
 void codegen_build_store(CodeGenerator* codegen, LLVMValueRef value, LLVMValueRef ptr) {
     LLVMTypeRef type = LLVMTypeOf(value);
     LLVMTypeKind kind = LLVMGetTypeKind(type);
-    if (((kind == LLVMArrayTypeKind) || (kind == LLVMStructTypeKind)) &&
-        LLVMIsConstant(value) && LLVMIsNull(value)) {
+    const bool is_aggregate = (kind == LLVMArrayTypeKind) || (kind == LLVMStructTypeKind);
+    if (is_aggregate && LLVMIsConstant(value) && LLVMIsNull(value)) {
         unsigned long long bytes =
             LLVMABISizeOfType(LLVMGetModuleDataLayout(codegen->module), type);
         if (bytes >= MEMSET_MIN_BYTES) {

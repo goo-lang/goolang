@@ -109,6 +109,9 @@ int main(void) {
     goo_check(extern_decl_size_type(cg) == i64, "the host");
     LLVMSetDataLayout(cg->module, "e-p:32:32");
     goo_check(extern_decl_size_type(cg) == i32, "32 bits");
+    LLVMTypeRef write_type = extern_decl_type(cg, type_checker_lookup_variable(checker, "write")->type);
+    goo_check(has_params(write_type, (LLVMTypeRef[]){i32, ptr, i32}, 3), "the parameters of write");
+    goo_check(LLVMGetReturnType(write_type) == i32, "the result of write");
 
     codegen_free(cg);
     checked_program_close(checker);

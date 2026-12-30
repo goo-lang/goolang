@@ -2,8 +2,8 @@
 #include "src/codegen/interfaces.h"
 
 // Generate code for creating an error union value from a success value
-LLVMValueRef codegen_create_error_union_success(CodeGenerator* codegen, LLVMTypeRef union_type, 
-                                               LLVMValueRef value, Type* value_type __attribute__((unused))) {
+LLVMValueRef codegen_create_error_union_success(CodeGenerator* codegen, LLVMTypeRef union_type,
+                                                LLVMValueRef value) {
     if (!codegen || !union_type || !value) return NULL;
     
     // Error union structure: { i1 is_error, union { value, error } }
@@ -26,14 +26,18 @@ LLVMValueRef codegen_create_error_union_success(CodeGenerator* codegen, LLVMType
     {
         LLVMTypeRef value_slot_type = LLVMStructGetTypeAtIndex(data_union_type, 0);
         LLVMTypeRef val_ty          = LLVMTypeOf(value);
-        if (LLVMGetTypeKind(val_ty)          == LLVMIntegerTypeKind &&
-            LLVMGetTypeKind(value_slot_type) == LLVMIntegerTypeKind) {
+        const bool both_integers = (LLVMGetTypeKind(val_ty) == LLVMIntegerTypeKind) &&
+                                   (LLVMGetTypeKind(value_slot_type) == LLVMIntegerTypeKind);
+        if (both_integers) {
             unsigned from_bits = LLVMGetIntTypeWidth(val_ty);
             unsigned to_bits   = LLVMGetIntTypeWidth(value_slot_type);
-            if (from_bits < to_bits)
+            if (from_bits < to_bits) {
                 value = LLVMBuildSExt(codegen->builder, value, value_slot_type, "erru_sext");
-            else if (from_bits > to_bits)
+            } else if (from_bits > to_bits) {
                 value = LLVMBuildTrunc(codegen->builder, value, value_slot_type, "erru_trunc");
+            } else {
+                // The value has the width of the slot already.
+            }
         }
     }
 
@@ -111,7 +115,7 @@ LLVMValueRef codegen_generate_error_return(CodeGenerator* codegen, LLVMValueRef 
         LLVMTypeRef error_union_type = codegen_type_to_llvm(codegen, function_return_type);
         LLVMValueRef value = codegen_interface_payload(
             codegen, function_return_type->data.error_union.value_type, return_type, return_value);
-        return codegen_create_error_union_success(codegen, error_union_type, value, return_type);
+        return codegen_create_error_union_success(codegen, error_union_type, value);
     }
     
     // If both are error unions, just return as-is

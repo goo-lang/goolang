@@ -15,17 +15,19 @@ int call_codegen_name_is_user_shadowed(TypeChecker* checker, const char* name);
 // numeric one.
 int codegen_is_numeric_type_name(const char* name);
 
-// True for `T(x)` with the name of a type, and false for `pkg.T(x)`.
+// True for `T(x)` with the name of a type, and false for `pkg.T(x)` and for a T that is a
+// function type.
 bool codegen_call_is_conversion(TypeChecker* checker, const CallExprNode* call);
 
 // True for a call that formats its arguments, which Go puts in interfaces: print,
-// println, a function of fmt, and a method of testing.T.
+// println, a function of fmt, and a method of testing.T. It reads only the name, so a function of
+// the program with the name `print` counts too.
 bool codegen_call_boxes_args(const CallExprNode* call);
 
 // The value of T(x) for two numeric types. `to_l` is the LLVM type of `to`. The sign of `from`
 // selects how an integer gets wider: int(byte(200)) is 200 and not -56.
 LLVMValueRef codegen_numeric_convert(CodeGenerator* codegen, LLVMValueRef v,
-                                     Type* from, Type* to, LLVMTypeRef to_l);
+                                     const Type* from, const Type* to, LLVMTypeRef to_l);
 
 // Makes `arg_val` a value that a slot of type `param_type` can hold: wraps a T
 // for a ?T, and boxes or converts a value for an interface. Other types stay as

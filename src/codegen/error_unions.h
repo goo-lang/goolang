@@ -8,7 +8,7 @@
 
 // `union_type` is the LLVM type of the !T. An integer `value` gets the width of the T.
 LLVMValueRef codegen_create_error_union_success(CodeGenerator* codegen, LLVMTypeRef union_type,
-                                                LLVMValueRef value, Type* value_type);
+                                                LLVMValueRef value);
 LLVMValueRef codegen_create_error_union_error(CodeGenerator* codegen, LLVMTypeRef union_type,
                                               LLVMValueRef error_value);
 

@@ -2,9 +2,9 @@ diff --git a/src/codegen/element_access.c b/src/codegen/element_access.c
 index d063139e..93399690 100644
 --- a/src/codegen/element_access.c
 +++ b/src/codegen/element_access.c
-@@ -34,6 +34,16 @@ void codegen_emit_bounds_check(CodeGenerator* codegen, LLVMValueRef index,
-     if (iw < 64)      idx64 = LLVMBuildSExt(codegen->builder, index, i64, "bc_idx");
-     else if (iw > 64) idx64 = LLVMBuildTrunc(codegen->builder, index, i64, "bc_idx");
+@@ -39,6 +39,16 @@ void codegen_emit_bounds_check(CodeGenerator* codegen, LLVMValueRef index,
+         // The index has 64 bits already.
+     }
  
 +    /* RED CONTROL of lanes-kernel-ir-pin: every bounds check also calls the
 +     * opaque, unconditional goo_bounds_check that arc-17 removed. The inline

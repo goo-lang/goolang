@@ -88,7 +88,7 @@ ValueInfo* codegen_generate_index_expr(CodeGenerator* codegen, TypeChecker* chec
     // `arr[s.id]`) before it is ever widened or used as a map key — mirrors
     // the write path's identical load in codegen_emit_lvalue_address's
     // AST_INDEX_EXPR arm (expression_codegen.c). Without this,
-    // codegen_widen_index below fed the field's ADDRESS into LLVMBuildSExt
+    // codegen_widen_index fed the field's ADDRESS into LLVMBuildSExt
     // ("SExt only operates on integer" module-verifier crash) on every
     // read whose index was itself an lvalue.
     if (index_val->is_lvalue && index_val->goo_type) {
@@ -395,7 +395,7 @@ ValueInfo* codegen_generate_slice_index_expr(CodeGenerator* codegen, TypeChecker
         max64 = old_cap;
     }
     // arc-17: same inline-compare-and-branch treatment as
-    // codegen_emit_bounds_check above, specialized to the three-way OR'd
+    // codegen_emit_bounds_check (element_access.c), specialized to the three-way OR'd
     // slice-bounds test (low < 0 || high < low || high > max) instead of a
     // single unsigned compare — see that function's comment for the
     // rationale (opaque call into a prebuilt archive blocks optimization

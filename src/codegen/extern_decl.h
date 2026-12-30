@@ -1,5 +1,6 @@
-// The declaration of an extern "C" function in the LLVM module: its symbol, the LLVM types of its
-// parameters, and which Goo types can cross. extern_codegen.c makes the call.
+// The declaration of an extern "C" function in the LLVM module: its symbol and its LLVM type.
+// src/types/extern_check.c decides which Goo types a declaration can have, and extern_codegen.c
+// makes the call.
 #ifndef EXTERN_DECL_H
 #define EXTERN_DECL_H
 
@@ -27,7 +28,7 @@ LLVMTypeRef extern_decl_type(CodeGenerator* codegen, const Type* type);
 // uses the symbol for something else, or it declares the function with another type.
 LLVMValueRef extern_decl_function(CodeGenerator* codegen, const ExternDeclNode* decl, LLVMTypeRef type);
 
-// Can a value of `type` cross a C call for this target? False after a diagnostic.
+// False, after a diagnostic, for a float on a freestanding target, which has soft floats.
 bool extern_decl_can_pass(CodeGenerator* codegen, const Type* type, Position pos);
 
 #endif

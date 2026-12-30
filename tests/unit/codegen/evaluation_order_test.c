@@ -36,12 +36,14 @@ static const char prelude[] =
     "func n() int { return 1 }\n"
     "func a() any { return 1 }\n"
     "func flags() []bool { return nil }\n"
-    "func pair() Pair { return Pair{1, 2} }\n"
+    "type Flags struct { on bool; off bool }\n"
+    "func both() Flags { return Flags{true, true} }\n"
     "func h(v any) {}\n"
     "func f(x int, small int8, b bool, str string, s []int, c chan int, i any, p *Pair, pr Pair,\n"
     "       g Gap, nm Name, mi map[int]int, mb map[int]bool, ml map[int]Large, me map[int]Edge,\n"
     "       ms map[string]int, mp map[Pair]int, mpl map[Pair]Large, mg map[Gap]int,\n"
-    "       mn map[Name]int, ma map[any]int, m8 map[int8]int, hl Hole, mh map[Hole]int) {\n"
+    "       mn map[Name]int, ma map[any]int, m8 map[int8]int, hl Hole, mh map[Hole]int,\n"
+    "       fl Flags) {\n"
     "    h(%s)\n"
     "}\n";
 
@@ -60,6 +62,7 @@ static const Row rows[] = {
     {RUNS_IN_ORDER, "i.(int)", true, "an assertion"},
     {RUNS_IN_ORDER, "[]byte(str)", true, "a conversion to a slice is a call of the runtime"},
     {RUNS_IN_ORDER, "Pair{1, 2}", false, "a literal"},
+    {RUNS_IN_ORDER, "map[string]int{str: 1}", true, "a literal of a map calls the runtime"},
 
     {COPIES_TO_INTERFACE, "x == 1", true, "a bool that has no address"},
     {COPIES_TO_INTERFACE, "b", false, "a variable has an address"},
@@ -74,6 +77,9 @@ static const Row rows[] = {
     {COPIES_TO_INTERFACE, "&x", true, "a pointer that has no address"},
     {COPIES_TO_INTERFACE, "a()", false, "an interface goes in as it is"},
     {COPIES_TO_INTERFACE, "mb[x]", true, "an element of a map has no address"},
+    {COPIES_TO_INTERFACE, "str[0]", true, "a byte of a string has no address"},
+    {COPIES_TO_INTERFACE, "both().on", true, "a field of a struct that has no address"},
+    {COPIES_TO_INTERFACE, "fl.on", false, "a field of a variable has an address"},
     {COPIES_TO_INTERFACE, "[]bool{b}[0]", false, "an element of a slice has an address"},
     {COPIES_TO_INTERFACE, "[1]bool{b}[0]", true, "an element of an array without an address"},
     {COPIES_TO_INTERFACE, "flags()[0]", false, "also if a call gives the slice"},

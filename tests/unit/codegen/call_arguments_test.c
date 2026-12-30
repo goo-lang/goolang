@@ -66,6 +66,35 @@ static void check_calls(void) {
     }
 }
 
+// x.print(1), where x is a package or a value of a type in a package.
+static void check_packages(int row) {
+    goo_check_row(row, "a function of fmt and a method of testing.T box their arguments");
+    TypeChecker* checker = checked_program_open(
+        "package main\ntype P struct { n int }\nfunc (p P) print(x int) {}\n"
+        "func f() { p := P{1}; p.print(1) }\n");
+    const CallExprNode* call = checker ? checked_program_last_call() : NULL;
+    goo_check(call != NULL, "the program compiles");
+    if (call) {
+        SelectorExprNode* callee = (SelectorExprNode*)call->function;
+        callee->package_path = "fmt";
+        goo_check(codegen_call_boxes_args(call), "fmt");
+        callee->package_path = "strings";
+        goo_check(!codegen_call_boxes_args(call), "a function of another package");
+        callee->package_path = NULL;
+        char testing[] = "testing";
+        char other[] = "strings";
+        Package package = {.import_path = testing, .name = testing};
+        Type* receiver = callee->expr->node_type;
+        Package* owner = receiver->owner_package;
+        receiver->owner_package = &package;
+        goo_check(codegen_call_boxes_args(call), "a method of a type in testing");
+        package.import_path = other;
+        goo_check(!codegen_call_boxes_args(call), "a method of a type in another package");
+        receiver->owner_package = owner;
+    }
+    checked_program_close(checker);
+}
+
 typedef struct {
     TypeKind from;
     TypeKind to;
@@ -77,16 +106,27 @@ typedef struct {
 static const NumberRow numbers[] = {
     {TYPE_UINT8, TYPE_INT64, 200, 200, "int64(uint8(200)) is not -56"},
     {TYPE_INT8, TYPE_INT64, -56, -56, "int64(int8(-56))"},
-    {TYPE_INT64, TYPE_UINT8, 300, 44, "uint8(300) keeps the low byte"},
+    {TYPE_INT64, TYPE_UINT8, 300, 44, "uint8(x) for x = 300 keeps the low byte"},
     {TYPE_INT8, TYPE_FLOAT64, -1, -1, "float64(int8(-1))"},
     {TYPE_UINT8, TYPE_FLOAT64, 200, 200, "float64(uint8(200))"},
-    {TYPE_FLOAT64, TYPE_INT64, -3.7, -3, "int64(-3.7) goes to zero"},
-    {TYPE_FLOAT64, TYPE_UINT32, 3e9, 3e9, "uint32(3e9) does not fit an int32"},
+    {TYPE_FLOAT64, TYPE_INT64, -3.7, -3, "int64(x) for x = -3.7 goes to zero"},
+    {TYPE_FLOAT64, TYPE_UINT32, 3e9, 3e9, "uint32(x) for x = 3e9, which does not fit an int32"},
     {TYPE_FLOAT32, TYPE_FLOAT64, 1.5, 1.5, "float64(float32(1.5))"},
     {TYPE_FLOAT64, TYPE_FLOAT32, 0.1, (double)0.1f, "float32(0.1) loses bits"},
 };
 
 static bool is_float(TypeKind kind) { return kind == TYPE_FLOAT32 || kind == TYPE_FLOAT64; }
+
+// LLVM folds a constant also through a cast that is not legal. So convert a parameter too, and ask
+// LLVM about the function.
+static bool is_legal(CodeGenerator* cg, const Type* from, const Type* to) {
+    LLVMTypeRef param[] = {codegen_type_to_llvm(cg, from)};
+    LLVMTypeRef to_l = codegen_type_to_llvm(cg, to);
+    LLVMValueRef fn = LLVMAddFunction(cg->module, "convert", LLVMFunctionType(to_l, param, 1, 0));
+    LLVMPositionBuilderAtEnd(cg->builder, LLVMAppendBasicBlockInContext(cg->context, fn, "entry"));
+    LLVMBuildRet(cg->builder, codegen_numeric_convert(cg, LLVMGetParam(fn, 0), from, to, to_l));
+    return !LLVMVerifyFunction(fn, LLVMReturnStatusAction);
+}
 
 // Each argument is a constant, so LLVM gives a constant back.
 static void check_numbers(CodeGenerator* cg, TypeChecker* checker, int first) {
@@ -107,6 +147,7 @@ static void check_numbers(CodeGenerator* cg, TypeChecker* checker, int first) {
                            : type_is_signed(to) ? (double)LLVMConstIntGetSExtValue(result)
                                                  : (double)LLVMConstIntGetZExtValue(result);
         goo_check(got == row->expected, "the value");
+        goo_check(is_legal(cg, from, to), "a legal cast");
     }
 }
 
@@ -190,7 +231,7 @@ static void check_parameters(int first) {
 
 int main(void) {
     enum { CALLS = sizeof(calls) / sizeof(calls[0]), NUMBERS = sizeof(numbers) / sizeof(numbers[0]) };
-    goo_check_expect(CALLS + NUMBERS + 8);
+    goo_check_expect(CALLS + NUMBERS + 9);
     check_calls();
     TypeChecker* checker = type_checker_new();
     CodeGenerator* cg = codegen_new("numeric_convert");
@@ -199,5 +240,6 @@ int main(void) {
     type_checker_free(checker);
     check_parameters(CALLS + NUMBERS + 1);
     check_names(CALLS + NUMBERS + 8);
+    check_packages(CALLS + NUMBERS + 9);
     return goo_check_done("the arguments of a call");
 }

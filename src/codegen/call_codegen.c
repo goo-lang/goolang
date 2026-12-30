@@ -646,7 +646,7 @@ static ValueInfo* codegen_generate_time_method_call(CodeGenerator* codegen, Type
 // `a.m(1, 2, 3)` against a `...T` parameter failed LLVM module verification
 // ("Incorrect number of arguments passed to called function!"). That is the
 // same two-loops-drift failure that motivated codegen_coerce_arg_to_param
-// above, which is precisely why this is extracted rather than copied.
+// (call_arguments.c), which is precisely why this is extracted rather than copied.
 static ValueInfo* codegen_emit_variadic_pack(CodeGenerator* codegen, TypeChecker* checker,
                                              ASTNode* first_trailing, int has_spread,
                                              Type* slice_type, Position pos) {
@@ -3111,7 +3111,7 @@ static ValueInfo* lower_append(CodeGenerator* codegen, TypeChecker* checker, AST
 // shadow a predeclared type name, so `func int(n int) int` makes
 // `int(5)` a CALL, not a conversion. The name alone is not enough to
 // decide — consult the symbol table (call_codegen_name_is_user_
-// shadowed above: a non-builtin hit means the name is shadowed). At
+// shadowed, call_arguments.c: a non-builtin hit means the name is shadowed). At
 // codegen time every top-level function lives in the (persisted)
 // global scope regardless of source order, so this needs no
 // forward-reference fallback: fall through to the ordinary call path
@@ -4045,8 +4045,7 @@ static ValueInfo* codegen_generate_atoi_call(CodeGenerator* codegen, TypeChecker
     // Success block: load *out, wrap in !int success union.
     codegen_set_insert_point(codegen, success_block);
     LLVMValueRef int_val = LLVMBuildLoad2(codegen->builder, i64_type, out_ptr, "atoi_val");
-    Type* int_type = result_type->data.error_union.value_type;
-    LLVMValueRef succ = codegen_create_error_union_success(codegen, union_llvm, int_val, int_type);
+    LLVMValueRef succ = codegen_create_error_union_success(codegen, union_llvm, int_val);
     LLVMBuildBr(codegen->builder, merge_block);
     LLVMBasicBlockRef success_exit = LLVMGetInsertBlock(codegen->builder);
 
@@ -4167,7 +4166,7 @@ static ValueInfo* codegen_generate_string_result_call(CodeGenerator* codegen, Ty
         success_val = LLVMBuildInsertValue(codegen->builder, success_val, len, 1, "bytes_result_sl_len");
         success_val = LLVMBuildInsertValue(codegen->builder, success_val, len, 2, "bytes_result_sl_cap");
     }
-    LLVMValueRef succ = codegen_create_error_union_success(codegen, union_llvm, success_val, value_type);
+    LLVMValueRef succ = codegen_create_error_union_success(codegen, union_llvm, success_val);
     LLVMBuildBr(codegen->builder, merge_block);
     LLVMBasicBlockRef success_exit = LLVMGetInsertBlock(codegen->builder);
 
@@ -4273,8 +4272,7 @@ static ValueInfo* codegen_generate_far_result_call(CodeGenerator* codegen, TypeC
 
     codegen_set_insert_point(codegen, success_block);
     LLVMValueRef success_val = LLVMBuildLoad2(codegen->builder, val_llvm, out_val_ptr, "far_result_v");
-    Type* value_type = result_type->data.error_union.value_type;
-    LLVMValueRef succ = codegen_create_error_union_success(codegen, union_llvm, success_val, value_type);
+    LLVMValueRef succ = codegen_create_error_union_success(codegen, union_llvm, success_val);
     LLVMBuildBr(codegen->builder, merge_block);
     LLVMBasicBlockRef success_exit = LLVMGetInsertBlock(codegen->builder);
 
