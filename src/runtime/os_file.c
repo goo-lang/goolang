@@ -9,16 +9,20 @@
 #include <fcntl.h>
 #include <string.h>
 
-#define STANDARD_FILE(object, number, path)                                                  \
-    {                                                                                        \
-        .header = {GOO_RC_IMMORTAL, 0},                                                      \
-        .file = {.handle = (number), .name = {.data = (object).name, .length = sizeof(path) - 1U}}, \
-        .name_header = {GOO_RC_IMMORTAL, 0},                                                 \
-        .name = {path},                                                                      \
-    }
+// The path of a standard file has 11 letters.
+#define STANDARD_FILE(object, number)                                                   \
+    .header = {GOO_RC_IMMORTAL, 0},                                                     \
+    .file = {.handle = (number), .name = {.data = (object).name, .length = 11U}},       \
+    .name_header = {GOO_RC_IMMORTAL, 0}
 
-struct goo_fixed_file goo_os_stdout = STANDARD_FILE(goo_os_stdout, 1, "/dev/stdout");
-struct goo_fixed_file goo_os_stderr = STANDARD_FILE(goo_os_stderr, 2, "/dev/stderr");
+struct goo_fixed_file goo_os_stdout = {
+    STANDARD_FILE(goo_os_stdout, 1),
+    .name = "/dev/stdout",
+};
+struct goo_fixed_file goo_os_stderr = {
+    STANDARD_FILE(goo_os_stderr, 2),
+    .name = "/dev/stderr",
+};
 
 // Writes all bytes, and continues after a short write. Gives 0 or an errno, and the
 // count of the bytes that arrived. No bytes are one call also, as in Go: a full disk

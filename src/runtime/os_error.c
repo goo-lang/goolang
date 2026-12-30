@@ -6,19 +6,32 @@
 #include <stdio.h>
 #include <string.h>
 
-#define FIXED_ERROR(object, words)                                      \
-    {                                                                   \
-        .header = {GOO_RC_IMMORTAL, 0},                                 \
-        .error = {.message = (object).text, .code = -1, .cause = NULL}, \
-        .text_header = {GOO_RC_IMMORTAL, 0},                            \
-        .text = {words},                                                \
-    }
+// All fields of a fixed error, except its text.
+#define FIXED_ERROR(object)                                         \
+    .header = {GOO_RC_IMMORTAL, 0},                                 \
+    .error = {.message = (object).text, .code = -1, .cause = NULL}, \
+    .text_header = {GOO_RC_IMMORTAL, 0}
 
-struct goo_fixed_error goo_os_err_invalid = FIXED_ERROR(goo_os_err_invalid, "invalid argument");
-struct goo_fixed_error goo_os_err_permission = FIXED_ERROR(goo_os_err_permission, "permission denied");
-struct goo_fixed_error goo_os_err_exist = FIXED_ERROR(goo_os_err_exist, "file already exists");
-struct goo_fixed_error goo_os_err_not_exist = FIXED_ERROR(goo_os_err_not_exist, "file does not exist");
-struct goo_fixed_error goo_os_err_closed = FIXED_ERROR(goo_os_err_closed, "file already closed");
+struct goo_fixed_error goo_os_err_invalid = {
+    FIXED_ERROR(goo_os_err_invalid),
+    .text = "invalid argument",
+};
+struct goo_fixed_error goo_os_err_permission = {
+    FIXED_ERROR(goo_os_err_permission),
+    .text = "permission denied",
+};
+struct goo_fixed_error goo_os_err_exist = {
+    FIXED_ERROR(goo_os_err_exist),
+    .text = "file already exists",
+};
+struct goo_fixed_error goo_os_err_not_exist = {
+    FIXED_ERROR(goo_os_err_not_exist),
+    .text = "file does not exist",
+};
+struct goo_fixed_error goo_os_err_closed = {
+    FIXED_ERROR(goo_os_err_closed),
+    .text = "file already closed",
+};
 
 goo_error_t* goo_os_error_value(int err) {
     switch (err) {
