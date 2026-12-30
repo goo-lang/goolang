@@ -1694,7 +1694,7 @@ static void* scheduler_main_loop(void* arg) {
             // mutant, which clears park_unlock itself, is caught by the
             // on_cpu checks it exists to test and not by this count.
             goo_goroutine_t* reap = tls->reap;
-            goo_goroutine_t* requeue = tls->requeue;
+            const goo_goroutine_t* requeue = tls->requeue;
             goo_mutex_t* park_lk = tls->park_unlock;
             int dispositions = 0;
             if (reap != NULL) {
