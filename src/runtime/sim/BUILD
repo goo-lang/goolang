@@ -62,6 +62,27 @@ goo_cc_library(
     ],
 )
 
+# The crash model: the bytes and the names of the simulated disk, and each state that a
+# power cut can leave of them. //tests/sim:disk_crash_test lists the states. The simulated
+# disk uses the bytes now, and `--fault=power-cut` will use the rest.
+[
+    goo_cc_library(
+        name = name,
+        srcs = [name + ".c"],
+        hdrs = [name + ".h"],
+        copts = RUNTIME_COPTS,
+        visibility = [
+            "//src/runtime:__pkg__",
+            "//tests/sim:__pkg__",
+        ],
+        deps = [":sim_sched"] + deps,
+    )
+    for name, deps in [
+        ("disk_data", []),
+        ("disk_names", [":disk_data"]),
+    ]
+]
+
 # The files of a program: a simulated disk in place of //src/runtime:file_posix.
 goo_cc_library(
     name = "sim_disk",
@@ -72,6 +93,7 @@ goo_cc_library(
         "//tests/sim:__pkg__",
     ],
     deps = [
+        ":disk_data",
         ":sim_sched",
         "//include:goo_file_h",
         "//include:goo_os_h",
@@ -100,4 +122,4 @@ filegroup(
     visibility = ["//tests/probes:__pkg__"],
 )
 
-exports_files(["sim.h", "sim_sched.c", "sim_os.c", "sim_far.c", "sim_disk.c", "sim_main.c"])
+exports_files(["sim.h", "sim_sched.c", "sim_os.c", "sim_far.c", "sim_disk.c", "disk_data.c", "disk_names.c", "sim_main.c"])

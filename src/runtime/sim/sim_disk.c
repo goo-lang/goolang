@@ -27,20 +27,20 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "disk_data.h"
 #include "goo_os.h"
 #include "sim.h"
 #include "src/runtime/file_wait.h"
 
-/* The limits of the simulator. A run that reaches one ends with the verdict SIM_LIMIT. */
+/* A run that needs more files ends with the verdict SIM_LIMIT. DISK_BYTES_MAX is the other
+ * limit of the simulator. */
 #define DISK_FILES_MAX  4096u
-#define DISK_BYTES_MAX  268435456u            /* 256 MiB */
 /* The limits of a real computer, which give an error: ulimit -n, and ext4. */
 #define DISK_OPENS_MAX  1024u
 #define FILE_SIZE_MAX   ((int64_t)1 << 44)
 
 #define PAGE_BYTES      4096
 #define FIRST_TRY_MAX   65536u                /* as in file_posix.c */
-#define FIRST_ROOM      4096u
 
 /* Log-uniform times, from 2^min to 2^(max + 1) ns. */
 #define CALL_EXPONENT_MIN 10u                 /* 1 us to 16 us: memory and names */
@@ -51,13 +51,11 @@
 #define SYNC_EXPONENT_MAX 21u
 
 typedef struct {
-    char*          name;     /* nullptr: no name, and the bytes go with the last close */
-    uint32_t       dir;      /* the directory that has the name; of `/`, itself */
-    bool           is_dir;
-    uint32_t       opens;
-    unsigned char* bytes;
-    int64_t        size;
-    size_t         room;     /* the bytes that `bytes` can hold */
+    char*        name;     /* nullptr: no name, and the data goes with the last close */
+    uint32_t     dir;      /* the directory that has the name; of `/`, itself */
+    bool         is_dir;
+    uint32_t     opens;
+    disk_bytes_t data;
 } disk_file_t;
 
 typedef struct {
@@ -77,56 +75,17 @@ static disk_file_t g_files[DISK_FILES_MAX] = {
     [WORKING_DIR] = { .name = (char[]){"sim"}, .dir = ROOT, .is_dir = true },
 };
 static uint32_t    g_files_used = FIRST_FILE;   /* no file from here on */
-static size_t      g_bytes;                     /* the sum of all `room` */
 static disk_open_t g_opens[DISK_OPENS_MAX];
 
 static void take_time(uint32_t exponent_min, uint32_t exponent_max) {
     sim_sleep_until(sim_now_ns() + sim_random_ns(exponent_min, exponent_max));
 }
 
-/* ---- the bytes of a file ---- */
-
-static void set_room(disk_file_t* file, size_t room) {
-    g_bytes = g_bytes - file->room + room;
-    if (g_bytes > DISK_BYTES_MAX) sim_exit_with(SIM_LIMIT, "limit-disk-bytes");
-    if (room == 0) {
-        free(file->bytes);
-        file->bytes = nullptr;
-    } else {
-        unsigned char* const bytes = realloc(file->bytes, room);
-        if (bytes == nullptr) sim_exit_with(SIM_LIMIT, "limit-memory");
-        file->bytes = bytes;
-    }
-    file->room = room;
-}
-
-/* New bytes are zeros. */
-static void set_size(disk_file_t* file, int64_t size) {
-    GOO_ASSERT(size >= 0 && size <= FILE_SIZE_MAX);
-    if ((size_t)size > file->room) {
-        size_t room = file->room == 0 ? FIRST_ROOM : file->room;
-        while (room < (size_t)size) room *= 2;
-        set_room(file, room);
-    }
-    if (size > file->size) memset(&file->bytes[file->size], 0, (size_t)(size - file->size));
-    file->size = size;
-}
-
 static int64_t put_bytes(disk_file_t* file, const void* data, size_t size, int64_t offset) {
     if (size == 0) return 0;
     if (offset >= FILE_SIZE_MAX || size > (size_t)(FILE_SIZE_MAX - offset)) return -EFBIG;
-    const int64_t end = offset + (int64_t)size;
-    if (end > file->size) set_size(file, end);
-    memcpy(&file->bytes[offset], data, size);
+    disk_bytes_put(&file->data, data, size, offset);
     return (int64_t)size;
-}
-
-static int64_t get_bytes(const disk_file_t* file, void* data, size_t size, int64_t offset) {
-    if (offset >= file->size) return 0;
-    const size_t left = (size_t)(file->size - offset);
-    const size_t n = size < left ? size : left;
-    if (n > 0) memcpy(data, &file->bytes[offset], n);
-    return (int64_t)n;
 }
 
 /* ---- names ---- */
@@ -193,10 +152,7 @@ static int64_t file_at(const char* path) {
 }
 
 static void drop_if_unused(disk_file_t* file) {
-    if (file->name == nullptr && file->opens == 0) {
-        set_room(file, 0);
-        file->size = 0;
-    }
+    if (file->name == nullptr && file->opens == 0) disk_bytes_free(&file->data);
 }
 
 static void set_name(disk_file_t* file, const place_t* place) {
@@ -241,7 +197,7 @@ static int64_t file_to_open(const char* path, int flags) {
     if (creates && (flags & O_EXCL) != 0) return -EEXIST;
     if (!is_dir(place.file)) {
         if (place.slash) return -ENOTDIR;
-        if ((flags & O_TRUNC) != 0) set_size(&g_files[place.file], 0);
+        if ((flags & O_TRUNC) != 0) disk_bytes_resize(&g_files[place.file].data, 0);
         return place.file;
     }
     const bool only_reads = (flags & (O_ACCMODE | O_TRUNC)) == O_RDONLY;
@@ -311,14 +267,14 @@ static int64_t read_at(const disk_open_t* open, void* data, size_t size, int64_t
     if (offset > FILE_SIZE_MAX) return 0;
     const size_t in_memory = bytes_in_memory(size, offset);
     if (in_memory > 0) {
-        const int64_t n = get_bytes(file, data, in_memory, offset);
+        const int64_t n = (int64_t)disk_bytes_get(&file->data, data, in_memory, offset);
         sim_trace_note("disk_cached", open->file, (uint64_t)n);
         goo_sched_kept_token();
         return n;
     }
     goo_file_wait_begin(true);
     take_time(READ_EXPONENT_MIN, READ_EXPONENT_MAX);
-    const int64_t n = get_bytes(file, data, size, offset);
+    const int64_t n = (int64_t)disk_bytes_get(&file->data, data, size, offset);
     sim_trace_note("disk_read", open->file, (uint64_t)n);
     goo_file_wait_end(true);
     return n;
@@ -358,7 +314,7 @@ static int64_t write_at(disk_open_t* open, const void* data, size_t size, const 
     take_time(CALL_EXPONENT_MIN, CALL_EXPONENT_MAX);
     disk_file_t* const file = &g_files[open->file];
     const int64_t position = offset != nullptr ? *offset : open->position;
-    const int64_t at = open->appends ? file->size : position;
+    const int64_t at = open->appends ? file->data.size : position;
     const int64_t n = put_bytes(file, data, size, at);
     if (offset == nullptr && n > 0) open->position = at + n;
     sim_trace_note("disk_write", open->file, (uint64_t)at);
@@ -381,7 +337,7 @@ int64_t goo_file_truncate(int64_t file, int64_t size) {
     const uint32_t on_disk = open_of(file)->file;
     goo_file_wait_begin(true);
     take_time(CALL_EXPONENT_MIN, CALL_EXPONENT_MAX);
-    set_size(&g_files[on_disk], size);
+    disk_bytes_resize(&g_files[on_disk].data, size);
     sim_trace_note("disk_trunc", on_disk, (uint64_t)size);
     goo_file_wait_end(true);
     return 0;
@@ -436,7 +392,7 @@ int64_t goo_file_rename(const char* from, const char* to) {
 }
 
 static int64_t size_of(int64_t file) {
-    return g_files[file].is_dir ? PAGE_BYTES : g_files[file].size;
+    return g_files[file].is_dir ? PAGE_BYTES : g_files[file].data.size;
 }
 
 int64_t goo_file_path_size(const char* path) {
