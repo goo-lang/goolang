@@ -38,7 +38,11 @@ node on the wait queue of the object, and the worker runs the next goroutine. So
   from memory spend most of their time on the scheduler lock. A loop of such reads
   never waits, so each 64th one gives the token away (`goo_sched_kept_token`). On Linux
   5.9 and 5.10 an answer of 0 bytes is not proof of the end of the file.
-- **Order.** The ready queue and each wait queue are first in, first out.
+- **Order.** The ready queue and each wait queue are first in, first out, with one
+  exception. A goroutine whose blocking call ended goes before the others in the ready
+  queue, behind the ones that did the same earlier. After 8 of them in a row, the next one
+  goes to the end. It still waits for the goroutine that runs now.
+  `//tests/unit/runtime:ready_order_test` forces each order.
 - **A goroutine can resume on another OS thread.** Do not keep the state of a
   goroutine in a `_Thread_local` variable, and do not hold a pthread mutex across a
   call that can park. State that follows the goroutine goes into `goo_goroutine_t`,

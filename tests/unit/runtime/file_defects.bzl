@@ -146,3 +146,23 @@ LAST_GENERATION_DEFECTS = {
         ("(generation < GENERATION_MAX)", "(generation <= GENERATION_MAX)"),
     ),
 }
+
+# src/runtime/concurrency.c against ready_order_test.c.
+READY_ORDER_DEFECTS = {
+    "a_call_that_ended_goes_to_the_end": defect(
+        "the order is XYabcZ",
+        ("(tls->requeue_returned != 0)", "(tls->requeue_returned > 1)"),
+    ),
+    "the_last_call_goes_first": defect(
+        "the order is cbaXYZ",
+        ("(g_scheduler->returned_tail != NULL) ? &g_scheduler->returned_tail->next : ", ""),
+    ),
+    "calls_have_no_limit": defect(
+        "the order is abcdefghijXkY",
+        ("#define RETURNED_IN_ROW_MAX 8", "#define RETURNED_IN_ROW_MAX 100"),
+    ),
+    "the_count_never_starts_again": defect(
+        "the order is abXYcdefghijk",
+        ("g_scheduler->returned_in_row = 0;", "g_scheduler->returned_in_row += 0;"),
+    ),
+}

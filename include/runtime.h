@@ -1082,8 +1082,11 @@ typedef struct {
 
 // Scheduler structure (simplified for header)
 struct goo_scheduler {
-    goo_goroutine_t* ready_queue;   // FIFO: pop at the head, push at ready_tail
+    goo_goroutine_t* ready_queue;   // pop at the head, push at ready_tail
     goo_goroutine_t* ready_tail;
+    // The goroutines whose blocking call ended go before the others, in their own order.
+    goo_goroutine_t* returned_tail;   // the last of them in ready_queue, or NULL
+    int returned_in_row;              // of them, since another goroutine left the queue
     
     int num_threads;
     int running;

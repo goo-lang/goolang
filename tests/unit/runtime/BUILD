@@ -1,4 +1,4 @@
-load("//tests/unit/runtime:file_defects.bzl", "FILE_CALL_DEFECTS", "FILE_ERROR_DEFECTS", "FILE_TABLE_DEFECTS", "LAST_GENERATION_DEFECTS", "OLD_KERNEL_DEFECTS", "SCHEDULER_DEFECTS", "SHORT_WRITE_DEFECTS")
+load("//tests/unit/runtime:file_defects.bzl", "FILE_CALL_DEFECTS", "FILE_ERROR_DEFECTS", "FILE_TABLE_DEFECTS", "LAST_GENERATION_DEFECTS", "OLD_KERNEL_DEFECTS", "READY_ORDER_DEFECTS", "SCHEDULER_DEFECTS", "SHORT_WRITE_DEFECTS")
 load("//tools:defs.bzl", "goo_cc_test")
 load("//tools:goo_defect.bzl", "goo_defect_tests")
 load("//tools/san:goo_san.bzl", "PARKING_TEST_COPTS", "RUNTIME_COPTS")
@@ -160,6 +160,32 @@ _FILE_TABLE_DEPS = [
     "//src/runtime:file_table",
     "//tests/unit:goo_check",
 ]
+
+_READY_ORDER_DEPS = [
+    "//include:goo_os_h",
+    "//include:runtime_h",
+    "//src/runtime:core",
+    "//tests/unit:goo_check",
+]
+
+goo_cc_test(
+    name = "ready_order_test",
+    size = "small",
+    srcs = ["ready_order_test.c"],
+    # Its goroutines park, as in //tests/concurrency.
+    copts = ["-fno-sanitize=thread"] + PARKING_TEST_COPTS,
+    linkstatic = True,
+    deps = _READY_ORDER_DEPS,
+)
+
+goo_defect_tests(
+    name = "ready_order_defect",
+    src = "//src/runtime:concurrency.c",
+    copts = RUNTIME_COPTS,
+    defects = READY_ORDER_DEFECTS,
+    program = "ready_order_test.c",
+    deps = _READY_ORDER_DEPS,
+)
 
 [
     goo_defect_tests(
