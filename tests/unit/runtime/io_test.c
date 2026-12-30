@@ -75,7 +75,7 @@ static const char* label(const char* fmt, ...) {
 }
 
 int main(void) {
-    goo_check_expect(22);
+    goo_check_expect(23);
 
     // -----------------------------------------------------------------
     goo_check_row(0, "goo_os_write_file refuses a NULL path or NULL data with an error");
@@ -569,6 +569,29 @@ int main(void) {
         const int negative = goo_sys_read_byte(p, len, -4294967291LL);
         goo_check(negative == -EINVAL, label("read_byte(-4294967291) = %d, want %d", negative, -EINVAL));
         unlink(p);
+    }
+
+    // -----------------------------------------------------------------
+    goo_check_row(22, "io.EOF is one immortal object: retain, release and free leave it and its message as they are");
+    {
+        // The release code takes a pointer that is not const. A write through it
+        // would stop the test, because the object is in read-only memory.
+        goo_error_t* const eof = (goo_error_t*)(uintptr_t)&goo_io_eof.error;
+        goo_check(goo_obj_refcount(eof) == GOO_RC_IMMORTAL, "the error is immortal");
+        goo_check(goo_obj_refcount(eof->message) == GOO_RC_IMMORTAL, "its message is immortal");
+        goo_retain(eof);
+        goo_release(eof);
+        goo_release(eof);
+        const goo_string_t text = goo_error_message(eof);
+        goo_release(text.data);
+        goo_error_free(eof);
+        goo_check(goo_obj_refcount(eof) == GOO_RC_IMMORTAL, "the error is still immortal");
+        goo_check(text.length == 3 && memcmp(text.data, "EOF", 3) == 0, "the message is still EOF");
+
+        goo_error_t* const same_text = goo_new_error("EOF");
+        goo_check(goo_error_is(eof, eof) == 1, "io.EOF is io.EOF");
+        goo_check(goo_error_is(same_text, eof) == 0, "a new error with the same text is another error");
+        goo_error_free(same_text);
     }
 
     return goo_check_done("io");

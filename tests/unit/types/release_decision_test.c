@@ -1220,6 +1220,46 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "q", RELEASE_NO_NOT_OWNED } }, 1
     },
+    {
+        // io.EOF is one immortal object of the runtime, so a release of it does
+        // nothing. A read loop returns it on one path and a new error on another,
+        // and that new error leaked while io.EOF counted as borrowed.
+        162, "a Goo function returning a new error or io.EOF -> released",
+        "package main\n"
+        "import (\n"
+        "    \"errors\"\n"
+        "    \"io\"\n"
+        ")\n"
+        "func mk(n int) error {\n"
+        "    if n == 1 {\n"
+        "        return errors.New(\"x\")\n"
+        "    }\n"
+        "    return io.EOF\n"
+        "}\n"
+        "func f() {\n"
+        "    e := mk(1)\n"
+        "    _ = e == nil\n"
+        "}\n",
+        "f", { { "e", RELEASE_OK } }, 1
+    },
+    {
+        // Only the fixed object. An error in a variable has another owner.
+        163, "a Goo function returning a new error or a global error -> not owned",
+        "package main\n"
+        "import \"errors\"\n"
+        "var EOF error = errors.New(\"EOF\")\n"
+        "func mk(n int) error {\n"
+        "    if n == 1 {\n"
+        "        return errors.New(\"x\")\n"
+        "    }\n"
+        "    return EOF\n"
+        "}\n"
+        "func f() {\n"
+        "    e := mk(1)\n"
+        "    _ = e == nil\n"
+        "}\n",
+        "f", { { "e", RELEASE_NO_NOT_OWNED } }, 1
+    },
 
     // ---- CONDITION 7 FOR A SELF-APPENDED LOCAL (PR #376 review) ----------
     //

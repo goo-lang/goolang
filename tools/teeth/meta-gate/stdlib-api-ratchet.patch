@@ -3,5 +3,5 @@ index f78edbe7..bfd1b1ef 100644
 --- a/tests/stdlib/api-floor.txt
 +++ b/tests/stdlib/api-floor.txt
 @@ -1 +1 @@
--linux-amd64 198 application 198
-+linux-amd64 199 application 198
+-linux-amd64 199 application 199
++linux-amd64 200 application 199

@@ -673,6 +673,7 @@ goo_cc_library(
         "//include:param_escape_h",
         "//include:release_decision_h",
         "//include:runtime_h",
+        "//include:shim_signatures_h",
         "//include:types_h",
         "//src/ast",
         "//src/comptime",

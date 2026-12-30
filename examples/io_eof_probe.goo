@@ -1,0 +1,108 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+)
+
+// io.EOF is one fixed object of the runtime. This program puts it in each place
+// that keeps a value, and each release of it must do nothing.
+
+var last error = io.EOF
+
+type source struct {
+	next   int
+	failed error
+}
+
+func (s *source) read() (int, error) {
+	if s.next == 3 {
+		return 0, io.EOF
+	}
+	s.next++
+	return s.next, nil
+}
+
+type box struct {
+	err error
+}
+
+// A new error and the fixed one come out of the same function.
+func result(n int) error {
+	if n%2 == 1 {
+		return errors.New("odd")
+	}
+	return io.EOF
+}
+
+func name(err error) string {
+	switch err {
+	case nil:
+		return "no error"
+	case io.EOF:
+		return "end"
+	}
+	return "other: " + err.Error()
+}
+
+func overwrite(rounds int) int {
+	ends := 0
+	b := &box{}
+	for i := 0; i < rounds; i++ {
+		b.err = result(i)
+		last = b.err
+		if last == io.EOF {
+			ends++
+		}
+	}
+	return ends
+}
+
+func main() {
+	s := &source{}
+	sum := 0
+	for {
+		n, err := s.read()
+		if err == io.EOF {
+			s.failed = err
+			break
+		}
+		sum += n
+	}
+	fmt.Println(sum, s.failed, s.failed == io.EOF, s.failed != io.EOF)
+
+	fmt.Println(last == io.EOF, io.EOF == nil, io.EOF != nil, io.EOF == io.EOF)
+	fmt.Println(name(nil), name(io.EOF), name(errors.New("EOF")))
+	fmt.Println(errors.New("EOF") == io.EOF, errors.Is(io.EOF, io.EOF), errors.Unwrap(io.EOF) == nil)
+
+	wrapped := fmt.Errorf("read ledger: %w", io.EOF)
+	fmt.Println(wrapped, wrapped == io.EOF, errors.Is(wrapped, io.EOF), errors.Unwrap(wrapped) == io.EOF)
+
+	fmt.Println(overwrite(1000), last)
+
+	list := []error{io.EOF, nil, errors.New("x"), io.EOF}
+	list = append(list, io.EOF)
+	ends := 0
+	for _, err := range list {
+		if err == io.EOF {
+			ends++
+		}
+	}
+	byName := map[string]error{"end": io.EOF}
+	fmt.Println(ends, byName["end"] == io.EOF, byName["none"] == nil)
+
+	ch := make(chan error, 2)
+	ch <- io.EOF
+	ch <- result(1)
+	first, second := <-ch, <-ch
+	fmt.Println(first == io.EOF, second)
+
+	text := io.EOF.Error()
+	again := text + "!" + io.EOF.Error()
+	fmt.Println(text, again, len(io.EOF.Error()))
+
+	var any interface{} = io.EOF
+	err, ok := any.(error)
+	fmt.Println(ok, err == io.EOF)
+}

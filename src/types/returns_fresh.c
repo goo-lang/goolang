@@ -809,6 +809,11 @@ static void classify_value(FreshClassify* c, const ASTNode* v) {
     // for the same reason, and a `return ""` error path must not make every
     // other path of the function leak.
     if (v->type == AST_LITERAL) { return; }
+    // io.EOF is immortal in the same way.
+    if (v->type == AST_SELECTOR_EXPR) {
+        const SelectorExprNode* value = (const SelectorExprNode*)v;
+        if (shim_error_value_symbol(value->package_path, value->selector)) { return; }
+    }
     if (v->type == AST_UNARY_EXPR) {
         const UnaryExprNode* u = (const UnaryExprNode*)v;
         if (u->operator == TOKEN_BIT_AND && u->operand && is_fresh_composite(u->operand)) {

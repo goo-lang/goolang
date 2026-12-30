@@ -441,6 +441,16 @@ void goo_panic_n(const char* message, int64_t len) {
     goo_panic_finish();
 }
 
+static const struct {
+    uint64_t header[2];
+    char text[sizeof("EOF")];
+} eof_message = {{GOO_RC_IMMORTAL, 0}, "EOF"};
+
+const struct goo_fixed_error goo_io_eof = {{GOO_RC_IMMORTAL, 0}, {eof_message.text, -1, NULL}};
+
+static_assert(offsetof(struct goo_fixed_error, error) == GOO_OBJ_HEADER_SIZE,
+              "a fixed error must have the layout of an object that goo_alloc gives");
+
 goo_error_t* goo_new_error(const char* message) {
     return goo_new_error_with_code(message, -1);
 }
