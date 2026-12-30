@@ -20,6 +20,14 @@ DISK_DATA_DEFECTS = {
         "the states of overwrite 5",
         ("history->oldest->number <= number", "history->oldest->number < number"),
     ),
+    "a_long_write_changes_the_size_at_once": defect(
+        "the states of blocks 4",
+        ("return border < end ? border : end;", "return border < end ? end : end;"),
+    ),
+    "a_sync_confirms_later_writes": defect(
+        "the states of during 6",
+        ("history->oldest->number <= number", "history->oldest->number <= number + 1"),
+    ),
     "each_size_change_survives": defect(
         "the states of append 5",
         ("sizes == 0 ? 0 : choose(context, sizes + 1)", "sizes"),

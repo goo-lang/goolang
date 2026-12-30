@@ -64,7 +64,9 @@ production runtime. The design is
   the time of each call, and if the bytes of a read are in memory. The rules are
   those of Linux, and `//tests/probes:sim_disk_contract` compares the two: one
   program (`tests/sim_cli/disk_contract.goo`) gives the same output on a real disk
-  and on 40 seeds. The standard output and error are the real ones.
+  and on 40 seeds. The standard output and error are the real ones. The model of a power
+  cut exists (`disk_data.c`, `disk_names.c`), and no option uses it yet. Its rules, and
+  the plan to check them on a real kernel, are in `docs/reference/disk-crash-check.md`.
 - **`--fault=<list>` adds network faults** that the seed selects, for example
   `--fault=loss,late`. The names and the parser are in `include/sim_faults.h`. Each
   fault in the list occurs at 1 departure of a message in 64. `split` occurs only at

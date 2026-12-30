@@ -180,30 +180,40 @@ static void cut_sector(const disk_history_t* history, uint64_t last_size, int64_
     disk_bytes_put(after, data, (size_t)(left < DISK_SECTOR_BYTES ? left : DISK_SECTOR_BYTES), sector);
 }
 
+/* The first size that `change` can leave on a file of `size` bytes, or `size` when it does
+ * not change it. A write that makes the file longer does so block by block. */
+static int64_t next_size(const disk_change_t* change, int64_t size) {
+    const int64_t end = size_after(change, size);
+    if (change->truncates || end == size) return end;
+    const int64_t start = change->offset > size ? change->offset : size;
+    const int64_t border = (start / DISK_BLOCK_BYTES + 1) * DISK_BLOCK_BYTES;
+    return border < end ? border : end;
+}
+
 disk_bytes_t disk_history_cut(const disk_history_t* history, disk_choose_t* choose, void* context) {
     uint32_t sizes = 0;
     int64_t size = history->confirmed.size;
     for (const disk_change_t* c = history->oldest; c != nullptr; c = c->next) {
-        const int64_t next = size_after(c, size);
-        if (next != size) sizes++;
-        size = next;
+        for (int64_t next = next_size(c, size); next != size; next = next_size(c, size)) {
+            size = next;
+            sizes++;
+        }
     }
     uint32_t survive = sizes == 0 ? 0 : choose(context, sizes + 1);
 
     uint64_t last_size = 0;
-    int64_t end = history->confirmed.size;
-    size = end;
-    for (const disk_change_t* c = history->oldest; c != nullptr && survive > 0; c = c->next) {
-        size = size_after(c, size);
-        if (size == end) continue;
-        end = size;
-        last_size = c->number;
-        survive--;
+    size = history->confirmed.size;
+    for (const disk_change_t* c = history->oldest; c != nullptr; c = c->next) {
+        for (int64_t next = next_size(c, size); next != size && survive > 0; next = next_size(c, size)) {
+            size = next;
+            last_size = c->number;
+            survive--;
+        }
     }
     const uint32_t kind = history->oldest == nullptr ? ALL_DATA_LOST : choose(context, DATA_KINDS);
     disk_bytes_t after = { 0 };
-    disk_bytes_resize(&after, end);
-    for (int64_t sector = 0; sector < end; sector += DISK_SECTOR_BYTES) {
+    disk_bytes_resize(&after, size);
+    for (int64_t sector = 0; sector < size; sector += DISK_SECTOR_BYTES) {
         cut_sector(history, last_size, sector, &after, kind, choose, context);
     }
     return after;

@@ -46,7 +46,8 @@ void disk_history_free(disk_history_t* history);
 
 /* One state that a power cut can leave. The caller owns it.
  *
- *   SIZE. A prefix of the changes of the size survives.
+ *   SIZE. A prefix of the changes of the size survives. A write that makes the file longer
+ *         does so block by block.
  *   DATA. For each sector, a prefix of its changes survives. The sectors are independent.
  *   BOTH. What a surviving truncate removed does not come back.
  *

@@ -28,12 +28,20 @@
 #include "disk_names.h"
 #include "tests/unit/goo_check.h"
 
-enum { UNIT = DISK_SECTOR_BYTES / 2, STEPS_MAX = 12, FILES = 6, FIRST_FILE = 2, STATES_MAX = 64, STATE_BYTES = 80,
-       LIST_BYTES = STATES_MAX * STATE_BYTES };
+enum { UNIT = DISK_SECTOR_BYTES / 2, STEPS_MAX = 12, UNITS_MAX = 32, FILES = 6, FIRST_FILE = 2, STATES_MAX = 64, STATE_BYTES = 80,
+       LIST_BYTES = (STATES_MAX + 1) * STATE_BYTES };
 
 /* ---- the cases ---- */
 
-typedef enum { END, WRITE, TRUNCATE, SYNC, SYNC_DIR, RENAME } step_kind_t;
+typedef enum {
+    END,
+    WRITE,
+    TRUNCATE,
+    SYNC,
+    SYNC_BEFORE,   /* a Sync that began before the last step, and ends now */
+    SYNC_DIR,
+    RENAME,
+} step_kind_t;
 
 typedef struct {
     step_kind_t kind;
@@ -52,6 +60,7 @@ typedef struct {
 #define PUT(name, from, letters) { WRITE, name, nullptr, from, letters }
 #define CUT_TO(name, size)       { TRUNCATE, name, nullptr, size, nullptr }
 #define SAFE(name)               { SYNC, name, nullptr, 0, nullptr }
+#define SAFE_BEFORE(name)        { SYNC_BEFORE, name, nullptr, 0, nullptr }
 #define SAFE_DIR(dir)            { SYNC_DIR, dir, nullptr, 0, nullptr }
 #define MOVE(name, to)           { RENAME, name, to, 0, nullptr }
 #define OLD(letters)             PUT("a", 0, letters), SAFE("a"), SAFE_DIR(".")   /* three steps */
@@ -60,7 +69,9 @@ typedef struct {
 static const case_t CASES[] = {
     { "overwrite", 3, { OLD("AAAA"), PUT("a", 0, "BBBB"), SAFE("a") } },
     { "twice", 3, { OLD("AA"), PUT("a", 0, "BB"), PUT("a", 0, "CC"), SAFE("a") } },
+    { "during", 3, { OLD("AA"), PUT("a", 0, "BB"), PUT("a", 0, "CC"), SAFE_BEFORE("a") } },
     { "append", 3, { OLD("AA"), PUT("a", 2, "BB"), PUT("a", 4, "CC"), SAFE("a") } },
+    { "blocks", 3, { OLD("AAAAAAAAAAAAAA"), PUT("a", 14, "BBBB"), SAFE("a") } },   /* 4 KiB are 16 letters */
     { "part", 3, { OLD("AA"), PUT("a", 1, "BB"), SAFE("a") } },
     { "shorter", 3, { OLD("AAAA"), PUT("a", 0, "BB"), CUT_TO("a", 2), SAFE("a") } },
     { "tail", 3, { OLD("AAAA"), CUT_TO("a", 1), CUT_TO("a", 4), SAFE("a") } },
@@ -80,10 +91,17 @@ static const char* const WANT[] = {
     "twice 4: a=AA, a=BB",
     "twice 5: a=AA, a=BB, a=CC",
     "twice 6: a=CC",
+    "during 3: a=AA",
+    "during 4: a=AA, a=BB",
+    "during 5: a=AA, a=BB, a=CC",
+    "during 6: a=BB, a=CC",
     "append 3: a=AA",
     "append 4: a=AA, a=AA.., a=AABB",
     "append 5: a=AA, a=AA.., a=AA...., a=AA..CC, a=AABB, a=AABB.., a=AABBCC",
     "append 6: a=AABBCC",
+    "blocks 3: a=AAAAAAAAAAAAAA",
+    "blocks 4: a=AAAAAAAAAAAAAA, a=AAAAAAAAAAAAAA.., a=AAAAAAAAAAAAAA...., a=AAAAAAAAAAAAAA..BB, a=AAAAAAAAAAAAAABB, a=AAAAAAAAAAAAAABB.., a=AAAAAAAAAAAAAABBBB",
+    "blocks 5: a=AAAAAAAAAAAAAABBBB",
     "part 3: a=AA",
     "part 4: a=AA, a=AA., a=AAB, a=AB, a=AB., a=ABB",
     "part 5: a=ABB",
@@ -131,7 +149,7 @@ static int step_count(const case_t* c) {
 }
 
 static _Noreturn void fail(const char* what, const char* name) {
-    fprintf(stderr, "disk_states: %s %s: %s\n", what, name, strerror(errno));
+    fprintf(stderr, "disk_crash_test: %s %s: %s\n", what, name, strerror(errno));
     exit(2);
 }
 
@@ -194,7 +212,7 @@ static void name_file(disk_t* disk, uint32_t file, const char* path) {
 }
 
 static void model_step(disk_t* disk, const step_t* step) {
-    static unsigned char data[STEPS_MAX * UNIT];
+    static unsigned char data[UNITS_MAX * UNIT];
     if (step->kind == SYNC_DIR) {
         disk_names_confirm(&disk->names, step->name[0] == 'd' ? 1 : 0, disk->number);
         return;
@@ -211,6 +229,8 @@ static void model_step(disk_t* disk, const step_t* step) {
         disk_history_truncate(&disk->data[file], ++disk->number, (int64_t)step->from * UNIT);
     } else if (step->kind == SYNC) {
         disk_history_confirm(&disk->data[file], disk->number);
+    } else if (step->kind == SYNC_BEFORE) {
+        disk_history_confirm(&disk->data[file], disk->number - 1);
     } else {
         name_file(disk, file, step->to);
     }
@@ -246,13 +266,17 @@ static bool count_on(counter_t* counter) {
 typedef struct {
     char   state[STATES_MAX][STATE_BYTES];
     size_t count;
+    bool   has_more;   /* a defect of the model can give more states than fit */
 } states_t;
 
 static void add_state(states_t* states, const char* state) {
     size_t i = 0;
     while (i < states->count && strcmp(states->state[i], state) != 0) i++;
     if (i < states->count) return;
-    if (i == STATES_MAX) fail("too many states in", "a case");
+    if (i == STATES_MAX) {
+        states->has_more = true;
+        return;
+    }
     strcpy(states->state[states->count++], state);
 }
 
@@ -278,6 +302,7 @@ static int by_text(const void* a, const void* b) { return strcmp(a, b); }
 static void list_states(const disk_t* disk, const case_t* c, int done, char* list) {
     static states_t states;
     states.count = 0;
+    states.has_more = false;
     counter_t counter = { 0 };
     do cut(disk, &counter, &states); while (count_on(&counter));
     qsort(states.state, states.count, STATE_BYTES, by_text);
@@ -285,6 +310,7 @@ static void list_states(const disk_t* disk, const case_t* c, int done, char* lis
     for (size_t i = 0; i < states.count; i++) {
         n += snprintf(&list[n], LIST_BYTES - (size_t)n, "%s %s", i == 0 ? "" : ",", states.state[i]);
     }
+    if (states.has_more) snprintf(&list[n], LIST_BYTES - (size_t)n, ", more");
 }
 
 /* Calls `see` for each step that a cut can follow. */
@@ -310,10 +336,10 @@ static void sync_path(const char* path, int flags) {
 }
 
 static void real_step(const step_t* step) {
-    static unsigned char data[STEPS_MAX * UNIT];
+    static unsigned char data[UNITS_MAX * UNIT];
     if (step->kind == SYNC_DIR) {
         sync_path(step->name, O_RDONLY | O_DIRECTORY);
-    } else if (step->kind == SYNC) {
+    } else if (step->kind == SYNC || step->kind == SYNC_BEFORE) {
         sync_path(step->name, O_RDWR);
     } else if (step->kind == TRUNCATE) {
         if (truncate(step->name, (off_t)step->from * UNIT) != 0) fail("truncate", step->name);
@@ -327,7 +353,7 @@ static void real_step(const step_t* step) {
 }
 
 static void look(char* state) {
-    static unsigned char data[STEPS_MAX * UNIT];
+    static unsigned char data[UNITS_MAX * UNIT];
     state[0] = '\0';
     for (size_t i = 0; i < NAME_COUNT; i++) {
         const int fd = open(NAMES[i], O_RDONLY);
