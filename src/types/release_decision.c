@@ -2296,6 +2296,20 @@ static void copy_go_calls(ReleasePlanFunction* pf, const LocalEscapeSummary* les
     }
 }
 
+// The sites that are fresh temporaries, in a new array of the caller. The plan needs the
+// answers now, because binding_is_owned reads `pe`, which the plan does not keep.
+static size_t owned_sites(Collected* c, const ParamEscapeResult* pe,
+                          ASTNode* const* sites, size_t count, ASTNode*** owned) {
+    if (count == 0) return 0;
+    *owned = calloc(count, sizeof(ASTNode*));
+    if (!*owned) return 0;   // no site is owned, which is the safe answer
+    size_t owned_count = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (binding_is_owned(c, pe, sites[i])) (*owned)[owned_count++] = sites[i];
+    }
+    return owned_count;
+}
+
 static const char* func_decl_name(ASTNode* decl) {
     if (!decl || decl->type != AST_FUNC_DECL) return NULL;
     return ((FuncDeclNode*)decl)->name;
@@ -2438,37 +2452,12 @@ ReleasePlan* release_plan_analyze_after(ASTNode* program, ParamEscapeResult* ear
                                           && all_owned && (any || from_binding);
         }
 
-        // Classify the key sites NOW, because binding_is_owned needs `pe` and
-        // release_plan_analyze frees it below.
-        if (c.key_count) {
-            pf->owned_keys = calloc(c.key_count, sizeof(ASTNode*));
-            if (pf->owned_keys) {
-                for (size_t i = 0; i < c.key_count; i++) {
-                    // Only a key EXPRESSION that is a fresh temporary. A name
-                    // is never handed over: its own release frees it, and the
-                    // program can read it after the store (issue #602).
-                    if (binding_is_owned(&c, pe, c.key_sites[i])) {
-                        pf->owned_keys[pf->owned_key_count++] = c.key_sites[i];
-                    }
-                }
-            }
-            // A NULL array means no key is owned, which is the safe answer.
-        }
-
-        // Same timing, same reason: binding_is_owned needs `pe`, which
-        // release_plan_analyze frees below.
-        if (c.concat_count) {
-            pf->owned_concat_operands = calloc(c.concat_count, sizeof(ASTNode*));
-            if (pf->owned_concat_operands) {
-                for (size_t i = 0; i < c.concat_count; i++) {
-                    if (binding_is_owned(&c, pe, c.concat_sites[i])) {
-                        pf->owned_concat_operands[pf->owned_concat_count++] =
-                            c.concat_sites[i];
-                    }
-                }
-            }
-            // A NULL array means no operand is owned, which is the safe answer.
-        }
+        // Only a key EXPRESSION that is a fresh temporary. A name is never handed
+        // over: its own release frees it, and the program can read it after the
+        // store (issue #602).
+        pf->owned_key_count = owned_sites(&c, pe, c.key_sites, c.key_count, &pf->owned_keys);
+        pf->owned_concat_count = owned_sites(&c, pe, c.concat_sites, c.concat_count,
+                                             &pf->owned_concat_operands);
 
         copy_go_calls(pf, les);
 
