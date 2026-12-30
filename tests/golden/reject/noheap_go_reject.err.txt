@@ -1,0 +1,1 @@
+error: 'start' is marked //goo:noheap, but a goroutine needs a stack from the heap

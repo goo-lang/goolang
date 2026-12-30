@@ -1,5 +1,8 @@
 load("//tools:defs.bzl", "goo_cc_library")
 
+# tools:no_heap_list_test reads the list in this file.
+exports_files(["no_heap.c"])
+
 # Makefile CODEGEN_SRCS. This package is the whole LLVM surface of the compiler apart from
 # src/compiler/goo.c.
 #
@@ -25,6 +28,7 @@ load("//tools:defs.bzl", "goo_cc_library")
 #   :function_frame                                    the state of one function, on :value_scope
 #   :backend                                           module -> IR, object, executable
 #   :freestanding                                      --target
+#   :no_heap                                           the proof of //goo:noheap, on :extern_symbols
 #   :qasm3                                             --emit-qasm3, --emit-mlir, --emit-sv
 #   :codegen                                           the lowering, 11 files
 #
@@ -88,6 +92,22 @@ goo_cc_library(
     hdrs = ["extern_symbols.h"],
     visibility = ["//visibility:private"],
     deps = [
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# The proof behind //goo:noheap: from a marked function, no call reaches the heap. The notes are
+# written by the lowering, and the driver asks for the verdict.
+goo_cc_library(
+    name = "no_heap",
+    srcs = ["no_heap.c"],
+    hdrs = ["no_heap.h"],
+    visibility = ["//src/compiler:__pkg__"],
+    deps = [
+        ":codegen_context",
+        ":extern_symbols",
+        "//include:ast_h",
         "//include:codegen_h",
         "//third_party/llvm:llvm_c",
     ],
@@ -456,6 +476,7 @@ goo_cc_library(
         ":map_key",
         ":map_slots",
         ":nil_check",
+        ":no_heap",
         ":nullable",
         ":package_values",
         ":runtime_functions",

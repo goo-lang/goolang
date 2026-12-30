@@ -236,6 +236,8 @@ struct CodeGenerator {
     // It is a pointer because the answer comes from the escape pre-pass of
     // function_codegen.c, which is above the ARC code that asks.
     bool (*object_address_lives_on)(const CodeGenerator* codegen, const char* name);
+    // The functions with //goo:noheap, or NULL. src/codegen/no_heap.c owns it.
+    struct NoHeapFunctions* no_heap;
 
     // Arena-regions early-exit free: arena_loop_depth[i] is
     // codegen->cfctx.loop_depth at the moment arena_stack[i] was pushed. A

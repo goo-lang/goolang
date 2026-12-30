@@ -1,0 +1,12 @@
+diff --git a/src/codegen/no_heap.c b/src/codegen/no_heap.c
+index f36fca4f..6ae411f7 100644
+--- a/src/codegen/no_heap.c
++++ b/src/codegen/no_heap.c
+@@ -18,6 +18,7 @@ struct NoHeapFunctions {
+ // The functions of the runtime that never allocate and never release. tools/no_heap_list.py
+ // reads this list, and follows each of them in the object code of the runtime.
+ static const char* const k_no_heap[] = {
++    "goo_string_concat",  // RED CONTROL of no-heap-list-test: this function allocates.
+     "goo_error_is", "goo_error_message", "goo_error_unwrap", "goo_hash_bytes", "goo_hash_word",
+     "goo_iface_convert", "goo_map_len_sv", "goo_math_abs", "goo_math_cos", "goo_math_exp",
+     "goo_math_log", "goo_math_pow", "goo_math_sin", "goo_math_sqrt", "goo_slice_copy_raw",

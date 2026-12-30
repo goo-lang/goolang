@@ -11,6 +11,7 @@
 #include "src/codegen/function_frame.h"
 #include "src/codegen/interfaces.h"
 #include "src/codegen/map_slots.h"
+#include "src/codegen/no_heap.h"
 #include "src/codegen/nullable.h"
 #include "src/codegen/scope_exit.h"
 #include "src/codegen/symbols.h"
@@ -1096,7 +1097,9 @@ static LLVMValueRef codegen_alloc_local_promoted(CodeGenerator* codegen, LLVMTyp
     // lexically precedes every use of its name, so the call instruction
     // dominates all uses the same way the decl's zero-init/initializer store
     // (emitted at this same position by every caller) always has.
-    return codegen_emit_alloc(codegen, LLVMSizeOf(type), ALLOC_KIND_DEFAULT, NULL);
+    LLVMValueRef slot = codegen_emit_alloc(codegen, LLVMSizeOf(type), ALLOC_KIND_DEFAULT, NULL);
+    no_heap_note_local(codegen, slot, name);
+    return slot;
 }
 
 // Public entry point (declared in codegen.h; called from every codegen file
@@ -2397,6 +2400,7 @@ static int emit_function(CodeGenerator* codegen, TypeChecker* checker, FunctionE
     if (!create_function_info(codegen, checker, emission)) { return 0; }
 
     open_function(codegen, checker, emission);
+    if (emission->decl->no_heap) { no_heap_mark_function(codegen, emission->decl); }
     push_mirror_scope(codegen, checker, emission);
     store_parameters(codegen, emission);
     bind_named_results(codegen, checker, emission);

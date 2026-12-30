@@ -1,0 +1,6 @@
+package main
+
+//goo:noheap
+func show(x int) { println(x) }
+
+func main() { show(3) }
