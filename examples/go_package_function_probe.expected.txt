@@ -1,0 +1,10 @@
+hello 1 2.5 true
+x 5 text 100%
+abab [0 1] 0
+abab [1 2] 1
+abab [2 3] 2
+generic 7
+generic seven
+100 6
+[1 2 3]
+println 6
