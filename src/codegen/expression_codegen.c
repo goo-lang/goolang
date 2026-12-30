@@ -322,11 +322,18 @@ static ValueInfo* codegen_generate_bytes_conversion(CodeGenerator* codegen, Type
     return value_info_new(NULL, result, slice_type);
 }
 
-// The {vtable, data} value of the operand of `x.(T)`. False when the operand
-// gave no code.
-static bool codegen_type_assert_operand(CodeGenerator* codegen, TypeChecker* checker, ASTNode* operand,
-                                        Type* iface_type, LLVMValueRef* out) {
-    ValueInfo* iv = codegen_generate_expression(codegen, checker, operand);
+// The operand of `x.(T)`: its interface type and its {vtable, data} value. The
+// type is read before the operand is emitted, because the emission can check a
+// call again and write its node_type.
+typedef struct {
+    Type* type;
+    LLVMValueRef value;
+} AssertOperand;
+
+// Fills the value of the operand. False when it gave no code.
+static bool codegen_type_assert_operand(CodeGenerator* codegen, TypeChecker* checker, ASTNode* node,
+                                        AssertOperand* operand) {
+    ValueInfo* iv = codegen_generate_expression(codegen, checker, node);
     if (!iv) {
         return false;
     }
@@ -337,13 +344,13 @@ static bool codegen_type_assert_operand(CodeGenerator* codegen, TypeChecker* che
     // (call_codegen.c ~1094). An identifier operand is already a
     // loaded rvalue.
     if (iv->is_lvalue) {
-        LLVMTypeRef ity = codegen_type_to_llvm(codegen, iface_type);
+        LLVMTypeRef ity = codegen_type_to_llvm(codegen, operand->type);
         if (ity) {
             iface_val = LLVMBuildLoad2(codegen->builder, ity, iface_val, "ta.operand");
         }
     }
     value_info_free(iv);
-    *out = iface_val;
+    operand->value = iface_val;
     return true;
 }
 
@@ -397,9 +404,10 @@ static ValueInfo* codegen_assert_to_interface(CodeGenerator* codegen, const ASTN
     return value_info_new(NULL, built, target);
 }
 
-static ValueInfo* codegen_assert_to_concrete(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
-                                             LLVMValueRef iface_val, Type* target) {
-    Type* iface_type = ((TypeAssertNode*)expr)->expr->node_type;
+static ValueInfo* codegen_assert_to_concrete(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
+                                             const AssertOperand* operand, Type* target) {
+    Type* iface_type = operand->type;
+    LLVMValueRef iface_val = operand->value;
     LLVMValueRef data = NULL;
     LLVMValueRef match = codegen_interface_assert_match(codegen, checker, iface_val,
                                                         iface_type, target, &data,
@@ -466,22 +474,21 @@ static ValueInfo* codegen_assert_to_concrete(CodeGenerator* codegen, TypeChecker
 static ValueInfo* codegen_generate_type_assert(CodeGenerator* codegen, TypeChecker* checker,
                                                ASTNode* expr) {
     TypeAssertNode* ta = (TypeAssertNode*)expr;
-    Type* iface_type = ta->expr->node_type;
+    AssertOperand operand = {.type = ta->expr->node_type, .value = NULL};
     Type* target = codegen_instance_type(codegen, expr->node_type);
-    if (!iface_type || !target) {
+    if (!operand.type || !target) {
         codegen_error(codegen, expr->pos,
                       "internal: type assertion missing resolved types");
         return NULL;
     }
 
-    LLVMValueRef iface_val = NULL;
-    if (!codegen_type_assert_operand(codegen, checker, ta->expr, iface_type, &iface_val)) {
+    if (!codegen_type_assert_operand(codegen, checker, ta->expr, &operand)) {
         return NULL;
     }
     if (target->kind == TYPE_INTERFACE) {
-        return codegen_assert_to_interface(codegen, expr, iface_val, target);
+        return codegen_assert_to_interface(codegen, expr, operand.value, target);
     }
-    return codegen_assert_to_concrete(codegen, checker, expr, iface_val, target);
+    return codegen_assert_to_concrete(codegen, checker, expr, &operand, target);
 }
 
 static ValueInfo* codegen_generate_postfix(CodeGenerator* codegen, TypeChecker* checker,
