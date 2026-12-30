@@ -162,6 +162,7 @@ static place_t step(uint32_t from, const char* name, size_t length) {
 
 /* Gives 0, or why the path leads to no place. */
 static int64_t walk(const char* path, place_t* place) {
+    *place = (place_t){ .file = -ENOENT };
     const size_t size = strnlen(path, PATH_MAX);
     if (size == 0) return -ENOENT;
     if (size == PATH_MAX) return -ENAMETOOLONG;
