@@ -128,6 +128,7 @@ typedef struct CompilerOptions {
     bool sim_workers_set;
     char* sim_faults;           // --fault: a list that sim_faults_parse accepts, or NULL
     bool sim_expect_deadlock;   // --expect=deadlock: the only value there is
+    bool sim_allow_extern;      // --sim-allow-extern: accept calls of C functions
     bool delete_output_after_run;  // P5.3: `goo run` temp binary cleanup
 } CompilerOptions;
 
@@ -267,6 +268,8 @@ static void print_usage(FILE* out, const char* program_name) {
     fputs("  --fault <list>           With --sim: network faults that the seed selects, a list of\n"
           "                           " SIM_FAULT_NAMES "\n", out);
     fputs("  --expect deadlock        With --sim: a run succeeds when it ends in a deadlock\n", out);
+    fputs("  --sim-allow-extern       With --sim: accept calls of C functions, which one seed\n"
+          "                           does not control\n", out);
     fputs("  --emit-llvm              Emit LLVM IR instead of executable\n", out);
     fputs("  --emit-qir               Emit QIR 1.0 Adaptive Profile LLVM IR\n", out);
     fputs("  --emit-qasm3             Emit OpenQASM 3.0 circuit\n", out);
@@ -373,7 +376,8 @@ static bool check_sim_flags(const CompilerOptions* options, GooMode mode) {
                        : options->sim_trace_dir ? "--trace-dir"
                        : options->sim_workers_set ? "--sim-workers"
                        : options->sim_faults ? "--fault"
-                       : options->sim_expect_deadlock ? "--expect" : NULL;
+                       : options->sim_expect_deadlock ? "--expect"
+                       : options->sim_allow_extern ? "--sim-allow-extern" : NULL;
     if (!options->sim && (orphan != NULL)) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "%s needs --sim", orphan);
         return false;
@@ -446,6 +450,7 @@ static const struct option kLongOptions[] = {
     {"sim-workers", required_argument, 0, 0},
     {"fault", required_argument, 0, 0},
     {"expect", required_argument, 0, 0},
+    {"sim-allow-extern", no_argument, 0, 0},
     {"emit-llvm", no_argument, 0, 0},
     {"emit-qir", no_argument, 0, 0},
     {"emit-qasm3", no_argument, 0, 0},
@@ -583,6 +588,8 @@ static bool take_sim_number_option(CompilerOptions* options, const char* name, c
 static bool take_sim_option(CompilerOptions* options, const char* name, const char* arg, bool* ok) {
     if (strcmp(name, "sim") == 0) {
         options->sim = true;
+    } else if (strcmp(name, "sim-allow-extern") == 0) {
+        options->sim_allow_extern = true;
     } else if (strcmp(name, "fault") == 0) {
         uint32_t set = 0;
         if (!sim_faults_parse(arg, &set)) {
@@ -1926,6 +1933,7 @@ static bool make_checker(Compilation* c) {
     if (!c->checker) {
         return false;
     }
+    c->checker->refuse_extern_calls = c->options->sim && !c->options->sim_allow_extern;
 
 #if LLVM_AVAILABLE
     // stdlib Phase 0 (Task 5): create the output module and compile the packages
@@ -1970,8 +1978,8 @@ static bool write_typed_dump(Compilation* c) {
     for (size_t fi = 0; fi < c->nfiles; fi++) {
         dump_names[fi] = fi < options->input_file_count ? options->input_files[fi] : kTestMainName;
     }
-    // Same plan codegen would build (codegen.c:378-384), built here so
-    // the dump needs no LLVM and no output file. GOO_ARC_RELEASE=0
+    // Same plan codegen would build (codegen_generate_program), built here so
+    // the dump needs no output file. GOO_ARC_RELEASE=0
     // yields NULL plans, emitted as null -- the kill switch is visible
     // in the dump.
     ReleasePlan** plans = calloc(c->nfiles, sizeof(ReleasePlan*));
@@ -1982,7 +1990,10 @@ static bool write_typed_dump(Compilation* c) {
     const char* arc_off = getenv("GOO_ARC_RELEASE");
     if (!(arc_off && strcmp(arc_off, "0") == 0)) {
         for (size_t fi = 0; fi < c->nfiles; fi++) {
-            plans[fi] = release_plan_analyze(c->asts[fi]);
+            plans[fi] = release_plan_analyze_after(c->asts[fi], c->codegen->param_escape);
+            ParamEscapeResult* escapes =
+                param_escape_analyze_after(c->asts[fi], c->codegen->param_escape);
+            if (escapes) { c->codegen->param_escape = escapes; }
         }
     }
     int dump_rc = program_dump_write(stdout, c->asts, dump_names, c->nfiles, plans, PROGRAM_DUMP_TYPED);
@@ -2243,6 +2254,9 @@ static void print_sim_replay_line(const CompilerOptions* options, const char* ve
     if (options->sim_expect_deadlock) {
         fputs(" --expect=deadlock", stderr);
     }
+    if (options->sim_allow_extern) {
+        fputs(" --sim-allow-extern", stderr);
+    }
     if (options->sim_trace_dir != NULL) {
         fputs(" --trace-dir=", stderr);
         sim_shell_quote(stderr, options->sim_trace_dir);
@@ -2340,6 +2354,7 @@ static int run_sim_tests(const CompilerOptions* options) {
         .replay_hint_dir = options->input_file,
         .faults = options->sim_faults,
         .expect_deadlock = options->sim_expect_deadlock,
+        .allow_extern = options->sim_allow_extern,
     };
     return sim_driver_run_seeds(options->output_file, &driver);
 }

@@ -98,7 +98,7 @@ die() {
 # for that reason and read as INCONCLUSIVE-build.
 # ---------------------------------------------------------------------------
 
-# SOUNDNESS x4, PRECISION x1.
+# SOUNDNESS x6, PRECISION x2.
 PARAM_MUTATIONS=(
 # The interprocedural return signal: F returns a value derived from its own
 # parameter. Suppressed here, every caller of such an F under-marks.
@@ -116,8 +116,16 @@ PARAM_MUTATIONS=(
 # is the precise answer and `true` is merely conservative. Only a row that
 # expects a deferred argument NOT to escape can notice.
 "defer-precision	    .defer_is_like_go = false,	    .defer_is_like_go = true,"
+# THE ARGUMENTS OF A METHOD CALL. The receiver is parameter 0 of the summary and no argument
+# of the call. With the shift lost, each argument takes the answer of its left neighbour.
+"method-receiver-shift	    *out_escapes = &escapes[1];	    *out_escapes = &escapes[0];"
+# A slot number means nothing without the declaration: here the caller itself has the slot of
+# the method of another file, and its own unfinished summary then answered.
+"method-decl-compared	    if (slot < own->reg->count && &own->reg->items[slot].decl->base == decl) {	    if (slot < own->reg->count) {"
+# PRECISION. The summaries of the earlier files, which hold each imported package.
+"method-earlier-files	    for (const ParamEscapeResult* r = result; r; r = r->earlier) {	    for (const ParamEscapeResult* r = result; r; r = NULL) {"
 )
-PARAM_EXPECTED=5
+PARAM_EXPECTED=8
 
 # SOUNDNESS x4, PRECISION x2.
 BLOCK_MUTATIONS=(
@@ -150,7 +158,7 @@ BLOCK_MUTATIONS=(
 )
 BLOCK_EXPECTED=6
 
-# SOUNDNESS x3, PRECISION x0 -- see the two dropped entries noted below for why
+# SOUNDNESS x3, PRECISION x1 -- see the two dropped entries noted below for why
 # this table is the shortest of the three.
 LOCAL_MUTATIONS=(
 # The local self-bit — the ONLY place a local becomes a taint source. Without
@@ -173,8 +181,10 @@ LOCAL_MUTATIONS=(
 # release ordering against deferred calls. Flipping it is the direction that
 # would dangle, so it is a soundness entry despite guarding precision today.
 "defer-is-like-go	    .defer_is_like_go = true,	    .defer_is_like_go = false,"
+# PRECISION. With no hook, each argument of a method call is kept.
+"method-retention	    .method_retention = local_method_retention,	    .method_retention = NULL,"
 )
-LOCAL_EXPECTED=3
+LOCAL_EXPECTED=4
 
 # ---------------------------------------------------------------------------
 # THE REASON AXIS (ADR 0005). These mutate src/types/escape_core.c, the SHARED

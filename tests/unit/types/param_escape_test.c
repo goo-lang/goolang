@@ -540,6 +540,57 @@ static TestRow rows[] = {
         "}\n",
         { { "field", 1, { true }, true, false }, { "holder", 1, { true }, true, false } }, 2
     },
+    {
+        // The receiver t stays marked.
+        37, "an argument of a method follows the summary of that method",
+        "package main\n"
+        "type T struct { v int }\n"
+        "var kept []byte\n"
+        "func (t *T) take(n int, b []byte) int { return len(b) + t.v + n }\n"
+        "func (t *T) keep(n int, b []byte) { kept = b }\n"
+        "func (t *T) same(n int, b []byte) []byte { return b }\n"
+        "func reads(t *T, b []byte) { _ = t.take(1, b) }\n"
+        "func stores(t *T, b []byte) { t.keep(1, b) }\n"
+        "func gives(t *T, b []byte) { _ = t.same(1, b) }\n",
+        { { "reads", 2, { true, false }, true, false },
+          { "stores", 2, { true, true }, true, false },
+          { "gives", 2, { true, true }, true, false } }, 3
+    },
+    {
+        // The result is the receiver and not the argument.
+        40, "a method that returns its receiver does not keep the argument",
+        "package main\n"
+        "type T struct { v int }\n"
+        "func (t *T) state(b []byte) *T { return t }\n"
+        "func asks(t *T, b []byte) { _ = t.state(b) }\n",
+        { { "state", 2, { true, false }, true, true },
+          { "asks", 2, { true, false }, true, false } }, 2
+    },
+    {
+        // The first pass sees no summary of `deep` that keeps b yet.
+        38, "methods that call each other reach the store at the end",
+        "package main\n"
+        "type T struct { v int }\n"
+        "var kept []byte\n"
+        "func top(t *T, b []byte) { t.even(4, b) }\n"
+        "func (t *T) even(n int, b []byte) { if n > 0 { t.odd(n - 1, b) } }\n"
+        "func (t *T) odd(n int, b []byte) { if n > 0 { t.even(n - 1, b) } else { t.deep(b) } }\n"
+        "func (t *T) deep(b []byte) { kept = b }\n",
+        { { "top", 2, { true, true }, true, false } }, 1
+    },
+    {
+        // No declaration is known for each of these calls.
+        39, "a method of an interface, and a variadic method with a spread, keep the argument",
+        "package main\n"
+        "type I interface { take(b []byte) int }\n"
+        "type T struct { v int }\n"
+        "func (t *T) take(b []byte) int { return len(b) }\n"
+        "func (t *T) many(b ...byte) int { return len(b) }\n"
+        "func iface(i I, b []byte) { _ = i.take(b) }\n"
+        "func spread(t *T, b []byte) { _ = t.many(b...) }\n",
+        { { "iface", 2, { true, true }, true, false },
+          { "spread", 2, { true, true }, true, false } }, 2
+    },
 };
 
 // returns_fresh rows (finding C2). A table of their own, because they assert
@@ -917,10 +968,68 @@ static void run_decl_row(int row) {
     ast_root = NULL;
 }
 
+static const ASTNode* first_method(const ASTNode* program) {
+    for (const ASTNode* d = ((const ProgramNode*)program)->decls; d; d = d->next) {
+        if (d->type == AST_FUNC_DECL && ((const FuncDeclNode*)d)->receiver) { return d; }
+    }
+    return NULL;
+}
+
+// The files of a program are analysed one after the other, the imported packages first. A
+// later file reads the summaries of the earlier ones. The call is changed by hand to name a
+// method of the first file, because this test has no import.
+static void run_earlier_row(int row) {
+    goo_check_row(row, "a method of an earlier file has its summary");
+    static const char kFirst[] =
+        "package main\n"
+        "type F struct { v int }\n"
+        "func (f *F) take(b []byte) int { return len(b) }\n"
+        "func main() { }\n";
+    static const char kSecond[] =
+        "package main\n"
+        "type F struct { v int }\n"
+        "func caller(f *F, b []byte) { f.take(b) }\n";
+    goo_check(parse_input(kFirst, "first.goo") == 0 && ast_root != NULL, "the first file parses");
+    ASTNode* first = ast_root;
+    ast_root = NULL;
+    goo_check(parse_input(kSecond, "second.goo") == 0 && ast_root != NULL, "the second file parses");
+    ASTNode* second = ast_root;
+    ast_root = NULL;
+    if (!first || !second) { return; }
+
+    ParamEscapeResult* earlier = param_escape_analyze(first);
+    CallExprNode* call = NULL;
+    for (ASTNode* d = ((ProgramNode*)second)->decls; d; d = d->next) {
+        if (d->type != AST_FUNC_DECL) { continue; }
+        const BlockStmtNode* body = (const BlockStmtNode*)((FuncDeclNode*)d)->body;
+        call = (CallExprNode*)((ExprStmtNode*)body->statements)->expr;
+    }
+    goo_check(call && call->function->type == AST_SELECTOR_EXPR, "the second file calls f.take(b)");
+    if (!call) { return; }
+    ((SelectorExprNode*)call->function)->method_decl = first_method(first);
+
+    ParamEscapeResult* alone = param_escape_analyze(second);
+    goo_check(param_escape_param_escapes(alone, "caller", 1), "without the first file, b is kept");
+    ParamEscapeResult* after = param_escape_analyze_after(second, earlier);
+    goo_check(!param_escape_param_escapes(after, "caller", 1), "with it, b is not kept");
+    goo_check(param_escape_param_escapes(after, "caller", 0), "the receiver f is kept as before");
+    goo_check(param_escape_of_decl(after, first_method(first)) == NULL,
+              "a summary of an earlier file does not answer for a receiver");
+
+    // A file between the two has nothing to say about the method.
+    ParamEscapeResult* later = param_escape_analyze_after(second, after);
+    goo_check(!param_escape_param_escapes(later, "caller", 1), "nor two files later");
+
+    param_escape_result_free(alone);
+    param_escape_chain_free(later);
+    ast_node_free(first);
+    ast_node_free(second);
+}
+
 int main(void) {
     size_t n = sizeof(rows) / sizeof(rows[0]);
     size_t n_fresh = sizeof(fresh_rows) / sizeof(fresh_rows[0]);
-    goo_check_expect((int)(n + n_fresh + 1));
+    goo_check_expect((int)(n + n_fresh + 2));
 
     for (size_t r = 0; r < n; r++) {
         TestRow* row = &rows[r];
@@ -1013,6 +1122,7 @@ int main(void) {
 
     for (size_t r = 0; r < n_fresh; r++) run_fresh_row(&fresh_rows[r]);
     run_decl_row((int)(n + n_fresh + 1));
+    run_earlier_row((int)(n + n_fresh + 2));
 
     return goo_check_done("param-escape-test");
 }

@@ -1,0 +1,18 @@
+[arc?] Sum__add: s -> RELEASE_NO_NO_BINDING
+[arc?] Sum__add: n -> RELEASE_NO_NO_BINDING
+[arc?] Sum__add: p -> RELEASE_NO_NO_BINDING
+[arc?] Sum__down: s -> RELEASE_NO_NO_BINDING
+[arc?] Sum__down: n -> RELEASE_NO_NO_BINDING
+[arc?] Sum__down: p -> RELEASE_NO_NO_BINDING
+[arc?] Sum__with: s -> RELEASE_NO_NO_BINDING
+[arc?] Sum__with: p -> RELEASE_NO_NO_BINDING
+[arc?] own: k -> RELEASE_NO_NO_BINDING
+[arc?] own: p -> RELEASE_OK
+[arc] own: will release p at function exit (field=0, dtor=none)
+[arc?] other: k -> RELEASE_NO_NO_BINDING
+[arc?] other: p -> RELEASE_OK
+[arc] other: will release p at function exit (field=0, dtor=none)
+[arc?] kept: k -> RELEASE_NO_NO_BINDING
+[arc?] kept: p -> RELEASE_NO_ESCAPES
+[arc?] main: n -> RELEASE_NO_NOT_OWNED
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE

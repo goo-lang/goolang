@@ -1,0 +1,8 @@
+package pkg_extern
+
+extern "C" func labs(n int64) int64
+
+// Size is the distance of n from zero. scripts/sim_extern_probe.sh tests this package.
+func Size(n int64) int64 {
+	return labs(n)
+}
