@@ -9,10 +9,10 @@
 
 #include "disk_names.h"
 
-/* Before the program runs. `image` is nullptr when no fault stops it. `start` counts from 0. A start after the first one gets the disk
- * in the file `image`. A stop writes that file and ends the process with SIM_STOPPED. The
- * seed selects the operation before which the first start stops, or `stop_at` when it is
- * not 0: then no later start stops. */
+/* Before the program runs. `image` is nullptr when no fault stops it. `start` counts from 0.
+ * A start after the first one gets the disk in the file `image`. A stop writes that file
+ * and ends the process with SIM_STOPPED. The seed selects the operation before which the
+ * first start stops, or `stop_at` when it is not 0: then no later start stops. */
 void disk_stop_begin(const char* image, uint32_t start, uint64_t stop_at, uint32_t files);
 
 /* An operation of the disk begins to have an effect: `what` it does, and with which file.
