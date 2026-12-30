@@ -11,9 +11,10 @@ import re
 import subprocess
 import sys
 
-# Functions of the C library and of the compiler that never allocate.
+# Functions of the C library and of the compiler that never allocate. With -O2, clang
+# calls bcmp for a memcmp whose result only answers "equal or not".
 HARMLESS = {
-    "memcmp", "memcpy", "memmove", "memset", "strlen", "strcmp", "strncmp",
+    "bcmp", "memcmp", "memcpy", "memmove", "memset", "strlen", "strcmp", "strncmp",
     "sqrt", "sin", "cos", "pow", "exp", "log", "fabs", "clock_gettime",
     "__stack_chk_fail",
 }
