@@ -138,6 +138,16 @@
 # Known exceptions, listed by name there: the three all-ID Bison entries
 # ("*:src/parser/parser.tab.c", ".tab.h", "parser.y"). A parse failure in
 # those files stays hidden; they are excluded from MISRA on purpose.
+# Reads all of the help text before the search. In `cppcheck --help | grep -q`, grep
+# can end before cppcheck has written its last line, and pipefail turns that into "no".
+# The lane then takes the XML way, whose results have other line numbers, and
+# findings-probe reports old findings as new (2 of 200 runs on a quiet computer).
+cppcheck_writes_sarif() {
+	local help
+	help="$(cppcheck --help 2>&1)" || { echo "$PROBE: FAIL (cppcheck --help failed)" >&2; exit 2; }
+	grep -q -- '--output-format' <<<"$help"
+}
+
 run_cppcheck_lane() { # $1 = compile_commands.json, $2 = sarif out dir, $3 = jobs, $4 = misra addon config, $5 = suppressions list
 	local cc_path="$1" out_dir="$2" jobs="$3" misra_json="$4" suppressions="$5"
 	mkdir -p "$out_dir"
@@ -151,7 +161,7 @@ run_cppcheck_lane() { # $1 = compile_commands.json, $2 = sarif out dir, $3 = job
 	# rejects it. Without it, write --xml and convert; a failed scan or a
 	# failed conversion leaves no SARIF and the verdict fails on the exit.
 	local fmt_args=(--output-format=sarif "--output-file=$sarif_out") xml_out=""
-	if ! cppcheck --help 2>&1 | grep -q -- '--output-format'; then
+	if ! cppcheck_writes_sarif; then
 		xml_out="$out_dir/cppcheck.xml"
 		rm -f "$sarif_out" "$xml_out"
 		fmt_args=(--xml "--output-file=$xml_out")
@@ -492,6 +502,25 @@ if [ "${1:-}" = "--self-test-from-data" ]; then
 		sed 's/^/        /' "$W/xml.out"
 		fail=1
 	fi
+	# Two false cppchecks. The help text is longer than a pipe holds and names the
+	# option first, so a reader that ends at the match always leaves the writer behind.
+	help_case() { # $1 = case name, $2 = the first help line, $3 = want (sarif|xml)
+		local got=xml
+		mkdir "$W/$1"
+		printf '#!/bin/bash\necho "%s"\nfor _ in {1..4000}; do echo "    --another-option   some text"; done\n' "$2" >"$W/$1/cppcheck"
+		chmod +x "$W/$1/cppcheck"
+		if (PATH="$W/$1:/usr/bin:/bin"; cppcheck_writes_sarif); then
+			got=sarif
+		fi
+		if [ "$got" = "$3" ]; then
+			echo "    ok: $1 gives $3"
+			return
+		fi
+		echo "$SELF: FAIL ($1: want $3, got $got)"
+		fail=1
+	}
+	help_case help_with_the_option "    --output-format=<format>" sarif
+	help_case help_without_the_option "    --xml" xml
 	if [ "$fail" -ne 0 ]; then
 		exit 1
 	fi
