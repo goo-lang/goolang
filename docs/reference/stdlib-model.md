@@ -100,6 +100,10 @@ API, NOT vendored source. Its generator is SplitMix64, so a seed gives a
 different sequence than Go's, and the shared generator starts at seed 1 (Go
 before 1.20). `Read`, `ExpFloat64`, `NormFloat64` and `NewZipf` are absent.
 
+`testing/crash` is Goo-authored too, and Go has no such package. Its source calls three
+functions of the runtime (`src/runtime/confirmed.c`), as `os` does. The simulator
+documentation (`simulation.md`) tells what it is for.
+
 A shim package that exports a TYPE WITH A METHOD SET (`sync.Mutex`,
 `time.Time`, `testing.T`) cannot use the signature table — it has
 no way to spell a receiver — so it gets a bespoke `seed_<pkg>_package_exports`

@@ -1992,6 +1992,17 @@ static bool lower_testing_call(CodeGenerator* codegen, TypeChecker* checker, AST
         *result = lower_testing_run(codegen, checker, expr, call);
         return true;
     }
+    static const struct { const char* name; const char* symbol; TypeKind result; } OF_CRASH[] = {
+        { "confirm", "goo_crash_confirm", TYPE_VOID },
+        { "confirmed", "goo_crash_confirmed", TYPE_INT64 },
+        { "isConfirmed", "goo_crash_is_confirmed", TYPE_BOOL },
+    };
+    for (size_t i = 0; strcmp(dispatch_pkg, "testing/crash") == 0 && i < sizeof OF_CRASH / sizeof OF_CRASH[0]; i++) {
+        if (strcmp(sel->selector, OF_CRASH[i].name) == 0) {
+            *result = codegen_generate_stdlib_call(codegen, checker, expr, OF_CRASH[i].symbol, OF_CRASH[i].result, 0);
+            return true;
+        }
+    }
     return false;
 }
 

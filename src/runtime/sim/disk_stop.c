@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "sim.h"
+#include "src/runtime/confirmed.h"
 
 /* The seed stops the program before one of its first 2^e operations, with e below this. So
  * a short program stops often, and a long one also stops late. */
@@ -139,6 +140,35 @@ static void cut(report_t* report) {
     free(after);
 }
 
+/* ---- the values of crash.Confirm, which no stop loses ---- */
+
+static void save_confirmed(FILE* image) {
+    const size_t count = goo_crash_count();
+    disk_image_put(image, &count, sizeof count);
+    for (size_t i = 0; i < count; i++) {
+        int64_t value = 0;
+        const goo_string_t name = goo_crash_at(i, &value);
+        disk_image_put(image, &value, sizeof value);
+        disk_image_put(image, &name.length, sizeof name.length);
+        disk_image_put(image, name.data, name.length);
+    }
+}
+
+static void load_confirmed(FILE* image) {
+    size_t count = 0;
+    disk_image_get(image, &count, sizeof count);
+    for (size_t i = 0; i < count; i++) {
+        int64_t value = 0;
+        size_t size = 0;
+        disk_image_get(image, &value, sizeof value);
+        disk_image_get(image, &size, sizeof size);
+        char* const name = xmalloc(size + 1);
+        disk_image_get(image, name, size);
+        goo_crash_restore(name, (int64_t)size, value);
+        free(name);
+    }
+}
+
 /* ---- the stop ---- */
 
 /* `when` is a sentence without its end, and `file` can be nullptr. */
@@ -158,9 +188,11 @@ static void cut(report_t* report) {
         if (report.losses > LOSSES_NAMED) fprintf(report.image, " and %u more", report.losses - LOSSES_NAMED);
     }
     fputc('\n', report.image);
+    fprintf(report.image, "%zu\n", goo_crash_count());
     disk_image_put(report.image, &g_change, sizeof g_change);
     disk_names_save(&g_names, report.image);
     for (uint32_t i = 0; i < g_names.files; i++) disk_history_save(&g_data[i], report.image);
+    save_confirmed(report.image);
     if (fclose(report.image) != 0) sim_exit_with(SIM_INVARIANT, "disk-image-write");
     sim_trace_event(sim_fault_event(cuts ? SIM_FAULT_POWER_CUT : SIM_FAULT_KILL), g_operation, report.losses);
     sim_exit_with(SIM_STOPPED, cuts ? "power-cut" : "kill");
@@ -182,10 +214,14 @@ void disk_stop_end(void) {
 static void load(void) {
     FILE* const image = fopen(g_image, "rb");
     if (image == nullptr) sim_exit_with(SIM_INVARIANT, "disk-image-open");
-    for (int c = fgetc(image); c != '\n' && c != EOF;) c = fgetc(image);
+    // Two lines are for the driver: the report, and the number of confirmed values.
+    for (int lines = 0, c = fgetc(image); c != EOF; c = fgetc(image)) {
+        if (c == '\n' && ++lines == 2) break;
+    }
     disk_image_get(image, &g_change, sizeof g_change);
     disk_names_load(&g_names, image);
     for (uint32_t i = 0; i < g_names.files; i++) disk_history_load(&g_data[i], image);
+    load_confirmed(image);
     if (fclose(image) != 0) sim_exit_with(SIM_INVARIANT, "disk-image-read");
 }
 

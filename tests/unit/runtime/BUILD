@@ -1,3 +1,4 @@
+load("//tests/unit/runtime:confirmed_defects.bzl", "CONFIRMED_DEFECTS")
 load("//tests/unit/runtime:file_defects.bzl", "FILE_CALL_DEFECTS", "FILE_ERROR_DEFECTS", "FILE_TABLE_DEFECTS", "FILE_WAIT_DEFECTS", "LAST_GENERATION_DEFECTS", "OLD_KERNEL_DEFECTS", "OS_ERROR_DEFECTS", "OS_FILE_DEFECTS", "SCHEDULER_DEFECTS")
 load("//tools:defs.bzl", "goo_cc_test")
 load("//tools:goo_defect.bzl", "goo_defect_tests")
@@ -332,4 +333,29 @@ goo_cc_test(
         "//src/runtime:core",
         "//tests/unit:goo_check",
     ],
+)
+
+# The values of crash.Confirm, which a stop of a simulated test must not lose.
+_CONFIRMED_TEST_DEPS = [
+    "//include:goo_os_h",
+    "//include:runtime_h",
+    "//src/runtime:confirmed_h",
+    "//src/runtime:core",
+    "//tests/unit:goo_check",
+]
+
+goo_cc_test(
+    name = "confirmed_test",
+    size = "small",
+    srcs = ["confirmed_test.c"],
+    deps = _CONFIRMED_TEST_DEPS + ["//src/runtime:confirmed"],
+)
+
+goo_defect_tests(
+    name = "confirmed_defect",
+    src = "//src/runtime:confirmed.c",
+    copts = RUNTIME_COPTS,
+    defects = CONFIRMED_DEFECTS,
+    program = "confirmed_test.c",
+    deps = _CONFIRMED_TEST_DEPS,
 )

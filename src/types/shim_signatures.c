@@ -152,6 +152,10 @@ static const ShimSignature SHIM_TABLE[] = {
     { "os", "fileSync",     SHIM_RET_ERROR, PARAMS_INT64_STRING, NPARAMS(PARAMS_INT64_STRING), 0, 1, 0 },
     { "os", "fileClose",    SHIM_RET_ERROR, PARAMS_INT64_STRING, NPARAMS(PARAMS_INT64_STRING), 0, 1, 0 },
     { "os", "Rename",       SHIM_RET_ERROR, PARAMS_STRING_STRING, NPARAMS(PARAMS_STRING_STRING), 0, 1, 0 },
+    // For goostd/testing/crash only. confirmed.c copies the name.
+    { "testing/crash", "confirm",     SHIM_RET_VOID,  PARAMS_STRING_INT64, NPARAMS(PARAMS_STRING_INT64), 0, 1, 0 },
+    { "testing/crash", "confirmed",   SHIM_RET_INT64, PARAMS_STRING,       NPARAMS(PARAMS_STRING), 0, 1, 0 },
+    { "testing/crash", "isConfirmed", SHIM_RET_BOOL,  PARAMS_STRING,       NPARAMS(PARAMS_STRING), 0, 1, 0 },
     { "os", "ReadByte",  SHIM_RET_INT32, PARAMS_STRING_INT64, NPARAMS(PARAMS_STRING_INT64), 0, 0, 0 },
     { "os", "FileSize",  SHIM_RET_INT64, PARAMS_STRING,       NPARAMS(PARAMS_STRING), 0, 0, 0 },
     // P4.8: os.ReadFile(string) ![]byte, os.ReadLine() !string — see the

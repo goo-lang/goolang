@@ -19,6 +19,7 @@ typedef struct {
     char stops[SIM_REPORT_BYTES];   // a line for each stop of that test
     uint64_t power_cuts;       // of all tests
     uint64_t cuts_with_loss;   // the power cuts that lost a change
+    uint64_t cuts_confirmed;   // the power cuts after a crash.Confirm of the test
     uint64_t kills;
 } SimSeedRun;
 

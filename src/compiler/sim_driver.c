@@ -336,8 +336,9 @@ static void print_stops(const SimSeedRun* total, const char* faults) {
     uint32_t set = 0;
     if ((faults == NULL) || !sim_faults_parse(faults, &set)) { return; }
     if (((set >> (uint32_t)SIM_FAULT_POWER_CUT) & 1U) != 0U) {
-        printf("sim: %llu power cuts, %llu of them lost a change\n", (unsigned long long)total->power_cuts,
-               (unsigned long long)total->cuts_with_loss);
+        printf("sim: %llu power cuts, %llu of them lost a change, %llu of them came after a crash.Confirm\n",
+               (unsigned long long)total->power_cuts, (unsigned long long)total->cuts_with_loss,
+               (unsigned long long)total->cuts_confirmed);
     }
     if (((set >> (uint32_t)SIM_FAULT_KILL) & 1U) != 0U) {
         printf("sim: %llu process stops\n", (unsigned long long)total->kills);
@@ -372,6 +373,7 @@ int sim_driver_run_seeds(const char* binary, const SimDriverOptions* opt) {
         if (run.failed) { result = EXIT_DRIVER_FAILURE; break; }
         total.power_cuts += run.power_cuts;
         total.cuts_with_loss += run.cuts_with_loss;
+        total.cuts_confirmed += run.cuts_confirmed;
         total.kills += run.kills;
 
         char name_buf[VERDICT_NAME_MAX];

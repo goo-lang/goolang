@@ -326,6 +326,10 @@ void goo_testing_fail(void* t);
 void goo_testing_failnow(void* t);
 void goo_testing_log(void* t, goo_string_t file, int64_t line, goo_string_t msg);
 void goo_testing_summary(void);
+// The calls of goostd/testing/crash (src/runtime/confirmed.c). A name is not kept.
+void goo_crash_confirm(const char* name, int64_t size, int64_t value);
+int64_t goo_crash_confirmed(const char* name, int64_t size);
+int goo_crash_is_confirmed(const char* name, int64_t size);
 void goo_println_int(int64_t value);
 void goo_println_bool(int value);
 void goo_println_float(double value);

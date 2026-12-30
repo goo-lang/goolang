@@ -45,6 +45,7 @@
 
 #include "runtime.h"
 #include "goo_os.h"
+#include "src/runtime/confirmed.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -169,6 +170,11 @@ static bool goo_testing_next_is_selected(void) {
 // the test pointer to the thunk's env parameter instead of its argument.
 void goo_testing_run(goo_string_t name, void (*fn)(void*, void*), void* env) {
     if (!goo_testing_next_is_selected()) return;
+    // Not before the first test of a process: after a stop, the simulator gives that test the
+    // values of its earlier starts.
+    static bool one_ran = false;
+    if (one_ran) goo_crash_forget();
+    one_ran = true;
     GooTest t;
     t.name = (name.data && name.data[0]) ? name.data : "?";
     t.failed = 0;

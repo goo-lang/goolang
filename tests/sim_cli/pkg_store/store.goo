@@ -37,6 +37,6 @@ func Save(name string, n int) {
 	f.Close()
 	os.Rename(name+".new", name)
 	dir, _ := os.Open(".")
-	dir.Sync()
+	dir.Sync() // before the caller can confirm n
 	dir.Close()
 }

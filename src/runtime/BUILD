@@ -25,7 +25,8 @@ load("//tools/san:goo_san.bzl", "RUNTIME_COPTS")
 #   channels   -> core                the sync, concurrency, runtime and
 #                                     platform families
 #   sync_shim  -> core                the goo_mutex and goo_waitgroup families
-#   testing    -> core                goo_exit
+#   confirmed  -> core                goo_mutex_once
+#   testing    -> confirmed, core     goo_exit
 #   time_shim  -> channels, core      goo_chan_*, goo_platform_*, goo_go
 #   io         -> nothing at all      a true leaf
 #
@@ -35,6 +36,7 @@ load("//tools/san:goo_san.bzl", "RUNTIME_COPTS")
 RUNTIME_UNITS = [
     ":arena",
     ":channels",
+    ":confirmed",
     ":core",
     ":qir_sim",
     ":qsim",
@@ -58,6 +60,7 @@ FILE_UNITS = [
 exports_files(
     [
         "concurrency.c",
+        "confirmed.c",
         "file_posix.c",
         "file_table.c",
         "file_wait.c",
@@ -162,12 +165,36 @@ goo_cc_library(
     ],
 )
 
+cc_library(
+    name = "confirmed_h",
+    hdrs = ["confirmed.h"],
+    visibility = ["//tests/unit/runtime:__pkg__"],
+    deps = ["//include:runtime_h"],
+)
+
+goo_cc_library(
+    name = "confirmed",
+    srcs = ["confirmed.c"],
+    copts = RUNTIME_COPTS,
+    visibility = [
+        "//src/runtime/sim:__pkg__",
+        "//tests/unit/runtime:__pkg__",
+    ],
+    deps = [
+        ":confirmed_h",
+        ":core",
+        "//include:goo_os_h",
+        "//include:runtime_h",
+    ],
+)
+
 goo_cc_library(
     name = "testing",
     srcs = ["testing.c"],
     copts = RUNTIME_COPTS,
     visibility = ["//tests/unit/runtime:__pkg__"],
     deps = [
+        ":confirmed",
         ":core",
         "//include:goo_os_h",
         "//include:runtime_h",

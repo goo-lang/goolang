@@ -111,7 +111,8 @@ static bool take_report(SimSeedRun* run, const char* disk) {
     FILE* f = fopen(disk, "rb");
     if (f == NULL) { return false; }
     char line[1024];
-    const bool read = (fgets(line, (int)sizeof(line), f) != NULL);
+    char confirmed[NUMBER_BYTES];
+    const bool read = (fgets(line, (int)sizeof(line), f) != NULL) && (fgets(confirmed, (int)sizeof(confirmed), f) != NULL);
     fclose(f);
     if (!read) { return false; }
     line[strcspn(line, "\n")] = '\0';
@@ -120,6 +121,7 @@ static bool take_report(SimSeedRun* run, const char* disk) {
     } else {
         run->power_cuts++;
         if (!ends_with(line, SIM_NO_LOSS_WORDS)) { run->cuts_with_loss++; }
+        if (strcmp(confirmed, "0\n") != 0) { run->cuts_confirmed++; }
     }
     const size_t used = strlen(run->stops);
     snprintf(&run->stops[used], sizeof(run->stops) - used, "      %s\n", line);

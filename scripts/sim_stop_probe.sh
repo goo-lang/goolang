@@ -5,11 +5,13 @@
 # Usage: scripts/sim_stop_probe.sh
 #        scripts/sim_stop_probe.sh --self-test
 #
-# tests/sim_cli/pkg_store keeps a number in a file, in the correct way. This probe makes a
-# second store without the Sync of the file. Then:
+# tests/sim_cli/pkg_store keeps a number in a file, in the correct way. This probe makes two
+# other stores, each without one line. Then:
 #
 #   - the correct store passes under both faults, and the run had stops that lost a change;
-#   - a power cut finds the missing Sync, and it does not need another start to see it;
+#   - a power cut finds the missing Sync;
+#   - a power cut finds a store without the Sync of the directory, which confirms a number
+#     too early. Only crash.Confirmed can show that, because the disk has a correct number;
 #   - a process stop loses nothing, so the store without Sync passes under `kill` alone;
 #   - the replay line of a failed seed gives the same report;
 #   - --power-cut-at=1 stops each test one time, before its first operation;
@@ -81,12 +83,16 @@ fi
 [ "$#" -eq 0 ] || die "usage: $0 [--self-test]"
 [ -x "$COMPILER" ] || die "compiler not found at $COMPILER"
 
-mkdir "$W/good" "$W/no_sync" "$W/tr" || die "mkdir failed"
+mkdir "$W/good" "$W/tr" || die "mkdir failed"
 cp "$ROOT"/tests/sim_cli/pkg_store/*.goo "$W/good/" || die "cannot copy the store"
-cp "$ROOT"/tests/sim_cli/pkg_store/*.goo "$W/no_sync/" || die "cannot copy the store"
-line='f\.Sync() // before the name leads to the data'
-[ "$(grep -c "$line" "$W/good/store.goo")" -eq 1 ] || die "the store has another Sync line"
-sed "\|$line|d" "$W/good/store.goo" >"$W/no_sync/store.goo" || die "sed failed"
+
+# $1 the name of a new store, $2 the line that it does not have.
+store_without() {
+	[ "$(grep -cF -- "$2" "$W/good/store.goo")" -eq 1 ] || die "the store does not have one line '$2'"
+	{ cp -r "$W/good" "$W/$1" && grep -vF -- "$2" "$W/good/store.goo" >"$W/$1/store.goo"; } || die "cannot write $1"
+}
+store_without no_sync 'f.Sync() // before the name leads to the data'
+store_without early 'dir.Sync() // before the caller can confirm n'
 cd "$W" || die "cannot enter $W"
 
 store() { # prefix, package, then flags
@@ -95,7 +101,7 @@ store() { # prefix, package, then flags
 }
 
 rc=0
-CUTS='^sim: [1-9][0-9]* power cuts, [1-9][0-9]* of them lost a change$'
+CUTS='^sim: [1-9][0-9]* power cuts, [1-9][0-9]* of them lost a change, [1-9][0-9]* of them came after a crash\.Confirm$'
 STOPS='^sim: [1-9][0-9]* process stops$'
 store good good --seeds="$SEEDS" --fault=power-cut,kill
 ran "the correct store passes after power cuts" 0 "$CUTS" "$W/good" || rc=1
@@ -105,6 +111,11 @@ store cut no_sync --seeds="$SEEDS" --fault=power-cut
 ran "a power cut finds the missing Sync" 1 'power cut before disk operation [0-9]+ \(.*\), lost: 1 of 1 sectors of count$' "$W/cut" || rc=1
 ran "a power cut comes also at the end of the program" 1 'power cut at the end of the program' "$W/cut" || rc=1
 lacks "each failed seed replays" "mismatch" "$W/cut" || rc=1
+
+# Without the Sync of the directory, the store confirms a number that a cut can take back.
+store early early --seeds="$SEEDS" --fault=power-cut
+ran "a power cut finds a promise that comes too early" 1 'the file has [0-9]+, and [0-9]+ is confirmed$' "$W/early" || rc=1
+lacks "that store has no damaged file" "is damaged" "$W/early" || rc=1
 
 store kill no_sync --seeds="$SEEDS" --fault=kill
 ran "a process stop loses nothing" 0 "$STOPS" "$W/kill" || rc=1
@@ -119,7 +130,7 @@ else
 fi
 
 store first good --seeds=10 --fault=power-cut --power-cut-at=1
-ran "--power-cut-at=1 stops each test one time" 0 '^sim: 20 power cuts, 0 of them lost a change$' "$W/first" || rc=1
+ran "--power-cut-at=1 stops each test one time" 0 '^sim: 20 power cuts, 0 of them lost a change, 0 of them came after a crash\.Confirm$' "$W/first" || rc=1
 
 if [ "$rc" -eq 0 ]; then echo "$PROBE: PASS"; else echo "$PROBE: FAIL"; fi
 exit "$rc"

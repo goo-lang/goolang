@@ -86,9 +86,19 @@ production runtime. The design is
         power cut before disk operation 7 (Rename to count), lost: 1 of 1 sectors of count
   ```
 
-  The last lines of the run count the stops and the power cuts that lost a change. Read
-  them: with no such cut, the run proves nothing about lost data. The traces are
-  `<seed>.test<n>.start<n>.trace`. Gated by `//tests/probes:sim_stop_probe`.
+  The last lines of the run count the stops, the power cuts that lost a change, and the
+  power cuts after a `crash.Confirm`. Read them: with no such cut, the run proves nothing
+  about lost data. The traces are `<seed>.test<n>.start<n>.trace`. Gated by
+  `//tests/probes:sim_stop_probe`.
+- **`testing/crash` holds what a program promised.** After a cut, the disk can have an old
+  state that is correct in itself. Only the client knows that the program confirmed a newer
+  one. So the test calls `crash.Confirm(name, value)` at the point where the program gives
+  its answer, and the next start compares the disk with `crash.Confirmed(name)`. The values
+  are outside the disk, and no stop loses them. Each test starts with none. A value is an
+  `int`, and a later one replaces the earlier one. Without `--sim`, the values stay in the
+  process, and the files of an earlier run are still on the disk. So such a test is for
+  `--sim` only. A program that confirms before the last `Sync` fails under `power-cut`, and
+  the gate above has such a store.
 - **`--fault=<list>` adds network faults** that the seed selects, for example
   `--fault=loss,late`. The names and the parser are in `include/sim_faults.h`. Each
   fault in the list occurs at 1 departure of a message in 64. `split` occurs only at
