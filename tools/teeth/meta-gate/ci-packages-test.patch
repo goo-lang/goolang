@@ -1,0 +1,13 @@
+diff --git a/tools/ci_packages.sh b/tools/ci_packages.sh
+index 46caf618..66d50cfa 100755
+--- a/tools/ci_packages.sh
++++ b/tools/ci_packages.sh
+@@ -50,7 +50,7 @@ install_packages() {
+ 	fi
+ 	if from_server "${@:2}"; then return; fi
+ 	echo "::warning::$SELF: attempt 1 failed or took more than $LIMIT seconds"
+-	[ ! -e "$MIRRORS" ] || sudo sed -i '/azure/d' "$MIRRORS"
++	[ ! -e "$MIRRORS" ] || sudo sed -i '/no such server/d' "$MIRRORS"  # RED CONTROL of ci-packages-test: the slow server stays.
+ 	from_server "${@:2}" || die "2 attempts did not install: ${*:2}"
+ }
+ 
