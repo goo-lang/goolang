@@ -292,6 +292,8 @@ run-exit-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/
 run-exit-selftest	self-test	//tests/probes:run_exit_selftest	tools/teeth/self-test/run-exit-selftest.patch
 run-fixture-test-selftest	self-test	//tests/probes:run_fixture_test_selftest	tools/teeth/self-test/run-fixture-test-selftest.patch
 run-probe-selftest	meta-gate	//tools:run_probe_selftest	tools/teeth/meta-gate/run-probe-selftest.patch
+runtime-optimized-probe	script probe	//tests/probes:runtime_optimized_probe	tools/teeth/script-probe/runtime-optimized-probe.patch
+runtime-optimized-selftest	self-test	//tests/probes:runtime_optimized_selftest	tools/teeth/self-test/runtime-optimized-selftest.patch
 runtime-seam-probe	analyser/lint	//tests/probes:runtime_seam_probe	tools/teeth/analyser/runtime-seam-probe.patch
 runtime-seam-selftest	self-test	//tests/probes:runtime_seam_selftest	tools/teeth/self-test/runtime-seam-selftest.patch
 safety-baseline-check	analyser/lint	//tests/probes:safety_baseline_check	tools/teeth/analyser/safety-baseline-check.patch
