@@ -1,0 +1,81 @@
+// An interface embeds an interface of another package: `io.Writer`, as hash.Hash of Go
+// does. The method set then has the methods of both.
+package main
+
+import (
+	"fmt"
+	stream "io"
+
+	"./embedpkg"
+)
+
+// A name after `Reset()` must not become the result of Reset.
+type Box interface {
+	Reset()
+	stream.Writer
+	Close()
+}
+
+type OneLine interface{ Sum() int; stream.Writer }
+
+// Named embeds an interface that has a qualified one.
+type Named interface {
+	embedpkg.Hash
+	Name() string
+}
+
+type counter struct{ n int }
+
+func (c *counter) Reset() { c.n = 0 }
+func (c *counter) Close() { c.n = -1 }
+func (c *counter) Write(p []byte) (int, error) {
+	c.n += len(p)
+	return len(p), nil
+}
+
+type labelled struct {
+	embedpkg.Hash
+	name string
+}
+
+func (l labelled) Name() string { return l.name }
+
+func feed(w stream.Writer, s string) { stream.WriteString(w, s) }
+
+func sumOf(h interface {
+	stream.Writer
+	Sum() int
+}) int {
+	return h.Sum()
+}
+
+func main() {
+	h := embedpkg.New()
+	n, err := h.Write([]byte("Wiki"))
+	fmt.Println(n, err)
+	feed(h, "pedia")
+	fmt.Println(h.Sum(), sumOf(h))
+
+	var one OneLine = h
+	fmt.Fprint(one, "!")
+	fmt.Println(one.Sum())
+
+	var named Named = labelled{embedpkg.New(), "adler32"}
+	feed(named, "abc")
+	fmt.Println(named.Name(), named.Sum())
+
+	c := &counter{}
+	var b Box = c
+	feed(b, "four")
+	fmt.Println(c.n)
+	b.Reset()
+	fmt.Println(c.n)
+	b.Close()
+	fmt.Println(c.n)
+
+	var held any = named
+	_, isHash := held.(embedpkg.Hash)
+	_, isWriter := held.(stream.Writer)
+	_, isBox := held.(Box)
+	fmt.Println(isHash, isWriter, isBox)
+}

@@ -1,0 +1,15 @@
+// An interface can embed only an interface, also when the name is of another package.
+// Go 1.27 refuses the variable: "cannot use type Sink outside a type constraint". Goo has
+// no type sets, so it refuses the embed itself.
+package main
+
+import "strings"
+
+type Sink interface {
+	strings.Builder
+}
+
+func main() {
+	var s Sink
+	_ = s
+}

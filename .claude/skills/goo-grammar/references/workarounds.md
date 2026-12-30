@@ -45,6 +45,9 @@ Each entry answers: what breaks if you don't know this.
   (asi_else_probe, word-boundary checked). The older struct-body/var-group scoped
   ASI (asi_ctx, #109/P1.2) remains in place beneath it — subsumed for value-enders,
   still load-bearing for its group-scoped edge shapes.
+- In a struct or interface body, `}` after a value-ender also gets a SEMICOLON in front
+  of it (`lexer_member_ends`, embed_one_line_probe): `struct{ Base }` on one line needs
+  the terminator that `struct_field` asks for after an embedded name.
 - Breaks if ignored: a new statement/decl construct whose members end in
   value-enders WILL receive semicolons between newline-separated members — give it
   member-attached trailing-SEMICOLON arms (`spec SEMICOLON`, the house pattern:

@@ -1,6 +1,5 @@
 cmp	-	package	go1.27.4
 cmp	-	unshipped	vendored by S0.4; the S1 cmp task ships it
 container/heap	-	package	go1.27.4
-container/heap	heap.go	override	Goo does not parse the embedded sort.Interface: its three methods replace it, and the import of sort is gone. The pristine copy is from go1.27.5
 math	-	package	go1.27.4
 math	const.go	override	Goo has no hexadecimal float and rounds each step of a float constant: four limits are decimal, and Log10E is its value

@@ -88,6 +88,7 @@ _GOLDEN_PKG_DIRS = {
     "decl_order_pkg_probe": ["declorder"],
     "type_order_pkg": ["typeorder"],
     "c_names_package_probe": ["cnamespkg"],
+    "embed_pkg_iface_probe": ["embedpkg"],
     "extern_c_pkg_probe": ["externpkg"],
     "const_string_probe": ["conststr"],
     "goopkg_probe": ["goopkg"],

@@ -216,6 +216,7 @@ ASTNode* struct_field_new(ASTNode* name_ident, ASTNode* type);
 ASTNode* slice_lit_new(ASTNode* elements, ASTNode* elem_type);
 
 // array_type and open_array_type: `[N]T`, and `[...]T` with a NULL length.
+ASTNode* qualified_type_new(ASTNode* package, ASTNode* name, Position pos);
 ASTNode* array_type_new(ASTNode* length, ASTNode* element_type, Position pos);
 
 // slice_lit: the 6 arms producing an ArrayLitNode — `[N]T{...}` and

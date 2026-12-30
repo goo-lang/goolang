@@ -7,7 +7,9 @@ Moved verbatim from `CLAUDE.md` on 2026-12-22. Update this file, not `CLAUDE.md`
 - **Go-compatible core**: functions/methods/interfaces (method-set
   enforcement), structs + embedding (incl. qualified `sync.Mutex` and an
   embedded INTERFACE, which promotes its method set and dispatches
-  dynamically — Go's `sort.Reverse` shape),
+  dynamically — Go's `sort.Reverse` shape), an interface that embeds an
+  interface of its own package or of another one (`io.Writer` in the form of
+  `hash.Hash`),
   packages (shim + vendored + local), goroutines/channels/select/close,
   defer (incl. in-loop), switch/type-switch, slices/maps/strings, os.Args,
   Go-parity nil and exit semantics.

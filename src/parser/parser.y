@@ -2571,6 +2571,9 @@ interface_method:
         // the method arms above; end-of-member (next name or '}') reduces here.
         $$ = $1;
     }
+    // Embedded interface of another package, `io.Writer`. It is a type name, so the
+    // checker resolves it as each other qualified type.
+    | identifier DOT identifier { $$ = qualified_type_new($1, $3, POS(@$)); }
     ;
 
 struct_field_list:
@@ -2883,23 +2886,7 @@ type_name:
     // cut in the goo-grammar skill / P4 sub-B design doc rider B4).
     // Grammar-only: the checker (type_from_ast's AST_BASIC_TYPE arm)
     // resolves `package` against the imported package's exports scope.
-    | identifier DOT identifier {
-        BasicTypeNode* basic = (BasicTypeNode*)malloc(sizeof(BasicTypeNode));
-        basic->base.type = AST_BASIC_TYPE;
-        basic->base.pos = POS(@$);
-        basic->base.node_type = NULL;
-        basic->base.next = NULL;
-        basic->base.tail = NULL;
-
-        IdentifierNode* pkg_ident = (IdentifierNode*)$1;
-        IdentifierNode* name_ident = (IdentifierNode*)$3;
-        basic->package = strdup(pkg_ident->name);
-        basic->package_path = NULL;
-        basic->name = strdup(name_ident->name);
-        ast_node_free($1);
-        ast_node_free($3);
-        $$ = (ASTNode*)basic;
-    }
+    | identifier DOT identifier { $$ = qualified_type_new($1, $3, POS(@$)); }
     ;
 
 array_type:
