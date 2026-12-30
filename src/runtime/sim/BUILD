@@ -98,6 +98,7 @@ goo_cc_library(
         "//include:goo_file_h",
         "//include:goo_os_h",
         "//src/runtime:file_wait",
+        "//src/runtime:file_wait_h",
     ],
 )
 
