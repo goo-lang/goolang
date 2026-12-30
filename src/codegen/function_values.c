@@ -78,7 +78,7 @@ LLVMValueRef codegen_get_func_thunk(CodeGenerator* codegen, TypeChecker* checker
     // Thunk param 0 is env (ignored); the wrapped function's real params
     // start at thunk param index 1.
     size_t np = fn_type->data.function.param_count;
-    LLVMValueRef* call_args = np ? malloc(sizeof(LLVMValueRef) * np) : NULL;
+    LLVMValueRef* call_args = np ? xmalloc(sizeof(LLVMValueRef) * np) : NULL;
     for (size_t i = 0; i < np; i++) call_args[i] = LLVMGetParam(thunk, (unsigned)(i + 1));
 
     LLVMTypeRef ret_llvm = LLVMGetReturnType(thunk_ty);
