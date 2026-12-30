@@ -327,6 +327,7 @@ static void print_failed_seed(uint64_t seed, const SimSeedRun* run, const char* 
            (opt->faults != NULL) ? " " : "");
     if (opt->stop_at != 0U) { printf("--power-cut-at=%llu ", (unsigned long long)opt->stop_at); }
     if (opt->expect_deadlock) { printf("--expect=deadlock "); }
+    if (opt->allow_extern) { printf("--sim-allow-extern "); }
     sim_shell_quote(stdout, opt->replay_hint_dir);
     printf("\n");
 }

@@ -11,6 +11,7 @@ filegroup(
         "*.py",
         "*.txt",
         "pkg_deadlock/*.goo",
+        "pkg_extern/*.goo",
         "pkg_far_lost/*.goo",
         "pkg_pass/*.goo",
         "pkg_store/*.goo",
