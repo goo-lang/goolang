@@ -4632,6 +4632,281 @@ static ValueInfo* codegen_generate_stdlib_call(CodeGenerator* codegen, TypeCheck
 }
 
 #if LLVM_AVAILABLE
+// What the steps of codegen_emit_fmt_value read and do not change: the code
+// generator, the checker, the position of the call, the depth of the value that
+// is printed now and goo_print.
+typedef struct {
+    CodeGenerator* codegen;
+    TypeChecker* checker;
+    Position pos;
+    int depth;
+    LLVMValueRef print_func;
+} FmtPrint;
+
+// Calls the print function `fn` of the runtime with its one argument.
+static void fmt_print_call(CodeGenerator* codegen, LLVMValueRef fn, LLVMValueRef arg) {
+    LLVMValueRef args[] = { arg };
+    LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn, args, 1, "");
+}
+
+static void fmt_print_lit(const FmtPrint* p, const char* text, const char* name) {
+    LLVMValueRef lit = LLVMBuildGlobalStringPtr(p->codegen->builder, text, name);
+    fmt_print_call(p->codegen, p->print_func, lit);
+}
+
+// error (Phase 6 Task 4): tagged nullable, not one of fmt's primitive kinds, so
+// it must be special-cased before the tests of the kind (it would otherwise fall
+// into the "unsupported argument type" error). Print "<nil>" when null, else the
+// boxed message — same nil-guard/extract/goo_error_message shape as .Error().
+static int fmt_print_error(const FmtPrint* p, LLVMValueRef val) {
+    CodeGenerator* codegen = p->codegen;
+    LLVMValueRef to_print = codegen_error_display_string(codegen, val, p->pos);
+    if (!to_print) {
+        return 0;
+    }
+
+    LLVMValueRef str_fn = LLVMGetNamedFunction(codegen->module, "goo_print_string");
+    if (!str_fn) {
+        codegen_error(codegen, p->pos, "goo_print_string not found in module");
+        return 0;
+    }
+    fmt_print_call(codegen, str_fn, to_print);
+    return 1;
+}
+
+// Pass the whole goo_string struct to the length-aware printer. Extracting just
+// the data ptr and calling goo_print (strlen) is wrong for a substring (F5): a
+// shared-buffer slice like "hello"[1:3] has no '\0' after "el", so strlen would
+// read past the logical length. goo_print_string honours the length field.
+static int fmt_print_text(const FmtPrint* p, LLVMValueRef val) {
+    CodeGenerator* codegen = p->codegen;
+    LLVMValueRef str_fn = LLVMGetNamedFunction(codegen->module, "goo_print_string");
+    if (!str_fn) {
+        codegen_error(codegen, p->pos, "goo_print_string not found in module");
+        return 0;
+    }
+    fmt_print_call(codegen, str_fn, val);
+    return 1;
+}
+
+static void fmt_print_float(CodeGenerator* codegen, LLVMValueRef val, TypeKind kind) {
+    LLVMValueRef float_fn = LLVMGetNamedFunction(codegen->module, "goo_print_float");
+    LLVMValueRef widened = (kind == TYPE_FLOAT32)
+        ? LLVMBuildFPExt(codegen->builder, val,
+                         LLVMDoubleTypeInContext(codegen->context), "fpext")
+        : val;
+    LLVMValueRef args[] = { widened, fmt_float_bits(codegen, kind) };
+    LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(float_fn),
+                  float_fn, args, 2, "");
+}
+
+// True when `kind` is a number or a bool. Then the value is printed.
+static bool check_fmt_print_scalar(CodeGenerator* codegen, LLVMValueRef val, TypeKind kind) {
+    if (kind == TYPE_INT8 || kind == TYPE_INT16 || kind == TYPE_INT32 || kind == TYPE_INT64) {
+        LLVMValueRef int_fn = LLVMGetNamedFunction(codegen->module, "goo_print_int");
+        LLVMValueRef widened = LLVMBuildSExt(codegen->builder, val,
+                                             LLVMInt64TypeInContext(codegen->context), "sext");
+        fmt_print_call(codegen, int_fn, widened);
+        return true;
+    }
+    if (kind == TYPE_UINT8 || kind == TYPE_UINT16 || kind == TYPE_UINT32 || kind == TYPE_UINT64) {
+        // Unsigned: zero-extend (not sign-extend) to u64 and use the unsigned
+        // printer so large values print correctly (uint64 above INT64_MAX
+        // would show negative through goo_print_int).
+        LLVMValueRef uint_fn = LLVMGetNamedFunction(codegen->module, "goo_print_uint");
+        LLVMValueRef widened = LLVMBuildZExt(codegen->builder, val,
+                                             LLVMInt64TypeInContext(codegen->context), "zext");
+        fmt_print_call(codegen, uint_fn, widened);
+        return true;
+    }
+    if (kind == TYPE_BOOL) {
+        LLVMValueRef bool_fn = LLVMGetNamedFunction(codegen->module, "goo_print_bool");
+        LLVMValueRef widened = LLVMBuildZExt(codegen->builder, val,
+                                             LLVMInt32TypeInContext(codegen->context), "zext");
+        fmt_print_call(codegen, bool_fn, widened);
+        return true;
+    }
+    if (kind == TYPE_FLOAT32 || kind == TYPE_FLOAT64) {
+        fmt_print_float(codegen, val, kind);
+        return true;
+    }
+    return false;
+}
+
+// Print an interface value by its dynamic type: {vtable,data} ->
+// goo_iface_format (runtime helper: nil vtable -> "<nil>", else
+// vtable[0]=desc, desc.fmt_fn(data)) -> goo_print_string.
+static int fmt_print_interface(const FmtPrint* p, LLVMValueRef val) {
+    CodeGenerator* codegen = p->codegen;
+    // `val` is {ptr vtable, ptr data}.
+    LLVMValueRef vtab = LLVMBuildExtractValue(codegen->builder, val, 0, "ifvt");
+    LLVMValueRef data = LLVMBuildExtractValue(codegen->builder, val, 1, "ifdata");
+
+    LLVMValueRef fmtcall = LLVMGetNamedFunction(codegen->module, "goo_iface_format");
+    if (!fmtcall) {
+        codegen_error(codegen, p->pos, "goo_iface_format not found");
+        return 0;
+    }
+    LLVMValueRef fargs[] = { vtab, data };
+    LLVMValueRef s = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fmtcall),
+                                    fmtcall, fargs, 2, "ifstr");
+
+    LLVMValueRef str_fn = LLVMGetNamedFunction(codegen->module, "goo_print_string");
+    if (!str_fn) {
+        codegen_error(codegen, p->pos, "goo_print_string not found in module");
+        return 0;
+    }
+    fmt_print_call(codegen, str_fn, s);
+    return 1;
+}
+
+// "{" field0 " " field1 ... "}" — Go-style struct formatting.
+static int fmt_print_struct(const FmtPrint* p, LLVMValueRef val, const Type* ty) {
+    fmt_print_lit(p, "{", "fmt_struct_open");
+
+    size_t fcount = ty->data.struct_type.field_count;
+    const StructField* fields = ty->data.struct_type.fields;
+    for (size_t i = 0; i < fcount; i++) {
+        if (i > 0) {
+            fmt_print_lit(p, " ", "fmt_struct_sp");
+        }
+        LLVMValueRef fv = LLVMBuildExtractValue(p->codegen->builder, val, (unsigned)i, "fmt_struct_field");
+        if (!codegen_emit_fmt_value(p->codegen, p->checker, fv, fields[i].type, p->depth + 1, p->pos,
+                                    fmt_field_exported(fields[i].name))) {
+            return 0;
+        }
+    }
+
+    fmt_print_lit(p, "}", "fmt_struct_close");
+    return 1;
+}
+
+// Pointer-to-struct: nil check -> "<nil>", else "&" + the pointee struct's own
+// formatting (no phi — both arms just emit print side effects and fall through
+// to a shared continuation block).
+static int fmt_print_pointer(const FmtPrint* p, LLVMValueRef val, const Type* ty) {
+    CodeGenerator* codegen = p->codegen;
+    LLVMValueRef null_ptr = LLVMConstNull(LLVMTypeOf(val));
+    LLVMValueRef is_null = LLVMBuildICmp(codegen->builder, LLVMIntEQ, val, null_ptr, "fmt_ptr_isnull");
+    LLVMBasicBlockRef nil_bb    = codegen_create_block(codegen, "fmt.nil");
+    LLVMBasicBlockRef nonnil_bb = codegen_create_block(codegen, "fmt.nonnil");
+    LLVMBasicBlockRef cont_bb   = codegen_create_block(codegen, "fmt.cont");
+    LLVMBuildCondBr(codegen->builder, is_null, nil_bb, nonnil_bb);
+
+    codegen_set_insert_point(codegen, nil_bb);
+    fmt_print_lit(p, "<nil>", "fmt_ptr_nilstr");
+    LLVMBuildBr(codegen->builder, cont_bb);
+
+    codegen_set_insert_point(codegen, nonnil_bb);
+    fmt_print_lit(p, "&", "fmt_ptr_amp");
+
+    Type* pointee = ty->data.pointer.pointee_type;
+    LLVMTypeRef struct_llvm = codegen_type_to_llvm(codegen, pointee);
+    if (!struct_llvm) {
+        codegen_error(codegen, p->pos, "fmt.Println: cannot lower pointee struct type");
+        return 0;
+    }
+    LLVMValueRef loaded = LLVMBuildLoad2(codegen->builder, struct_llvm, val, "fmt_ptr_load");
+    if (!codegen_emit_fmt_value(codegen, p->checker, loaded, pointee, p->depth + 1, p->pos, 0)) {
+        return 0;
+    }
+    LLVMBuildBr(codegen->builder, cont_bb);
+
+    codegen_set_insert_point(codegen, cont_bb);
+    return 1;
+}
+
+// "[" e0 " " e1 ... "]" — Go's %v slice shape. Length is a RUNTIME value
+// (extracted from the {ptr,len,cap} aggregate), unlike a struct's compile-time
+// field count, so — unlike fmt_print_struct and fmt_print_array — this needs a
+// real IR loop (cond/body/post blocks) rather than an unrolled C loop. []byte
+// recurses into the unsigned case of check_fmt_print_scalar and so prints as
+// NUMBERS ("[104 105]"), matching Go's %v (only %s strings a []byte) — no
+// special-casing needed here.
+static int fmt_print_slice(const FmtPrint* p, LLVMValueRef val, const Type* ty) {
+    CodeGenerator* codegen = p->codegen;
+    fmt_print_lit(p, "[", "fmt_slice_open");
+
+    Type* elem_type = ty->data.slice.element_type;
+    LLVMTypeRef llvm_elem = elem_type ? codegen_type_to_llvm(codegen, elem_type) : NULL;
+    if (!llvm_elem) {
+        codegen_error(codegen, p->pos, "fmt.Println: cannot lower slice element type");
+        return 0;
+    }
+    LLVMValueRef data_ptr = LLVMBuildExtractValue(codegen->builder, val, 0, "fmt_slice_data");
+    LLVMValueRef len64 = LLVMBuildExtractValue(codegen->builder, val, 1, "fmt_slice_len");
+
+    LLVMTypeRef i32 = LLVMInt32TypeInContext(codegen->context);
+    LLVMValueRef idx_alloca = codegen_create_entry_alloca(codegen, i32, "fmt_slice_i");
+    LLVMBuildStore(codegen->builder, LLVMConstInt(i32, 0, 0), idx_alloca);
+
+    LLVMBasicBlockRef cond_bb = codegen_create_block(codegen, "fmt.slice.cond");
+    LLVMBasicBlockRef body_bb = codegen_create_block(codegen, "fmt.slice.body");
+    LLVMBasicBlockRef post_bb = codegen_create_block(codegen, "fmt.slice.post");
+    LLVMBasicBlockRef exit_bb = codegen_create_block(codegen, "fmt.slice.exit");
+    LLVMBuildBr(codegen->builder, cond_bb);
+
+    codegen_set_insert_point(codegen, cond_bb);
+    LLVMValueRef i_loaded = LLVMBuildLoad2(codegen->builder, i32, idx_alloca, "fmt_slice_i_ld");
+    LLVMValueRef i64w = LLVMBuildSExt(codegen->builder, i_loaded,
+                                      LLVMInt64TypeInContext(codegen->context), "fmt_slice_i64");
+    LLVMValueRef loop_cond = LLVMBuildICmp(codegen->builder, LLVMIntSLT, i64w, len64, "fmt_slice_cond");
+    LLVMBuildCondBr(codegen->builder, loop_cond, body_bb, exit_bb);
+
+    codegen_set_insert_point(codegen, body_bb);
+    // Separator: a runtime SELECT between "" (first element) and " "
+    // (all others) rather than a branch on i==0 — just a choice of
+    // which literal to print, so it doesn't need its own block.
+    LLVMValueRef is_first = LLVMBuildICmp(codegen->builder, LLVMIntEQ, i_loaded,
+                                          LLVMConstInt(i32, 0, 0), "fmt_slice_first");
+    LLVMValueRef sep_space = LLVMBuildGlobalStringPtr(codegen->builder, " ", "fmt_slice_sp");
+    LLVMValueRef sep_empty = LLVMBuildGlobalStringPtr(codegen->builder, "", "fmt_slice_nosp");
+    LLVMValueRef sep = LLVMBuildSelect(codegen->builder, is_first, sep_empty, sep_space, "fmt_slice_sep");
+    fmt_print_call(codegen, p->print_func, sep);
+
+    LLVMValueRef indices[] = { i_loaded };
+    LLVMValueRef elem_ptr = LLVMBuildGEP2(codegen->builder, llvm_elem, data_ptr, indices, 1, "fmt_slice_elem_ptr");
+    LLVMValueRef elem_val = LLVMBuildLoad2(codegen->builder, llvm_elem, elem_ptr, "fmt_slice_elem");
+    if (!codegen_emit_fmt_value(codegen, p->checker, elem_val, elem_type, p->depth + 1, p->pos, 1)) {
+        return 0;
+    }
+    LLVMBuildBr(codegen->builder, post_bb);
+
+    codegen_set_insert_point(codegen, post_bb);
+    LLVMValueRef i_next = LLVMBuildAdd(codegen->builder, i_loaded, LLVMConstInt(i32, 1, 0), "fmt_slice_inc");
+    LLVMBuildStore(codegen->builder, i_next, idx_alloca);
+    LLVMBuildBr(codegen->builder, cond_bb);
+
+    codegen_set_insert_point(codegen, exit_bb);
+    fmt_print_lit(p, "]", "fmt_slice_close");
+    return 1;
+}
+
+// Static length (known at compile time): unrolled exactly like fmt_print_struct
+// rather than an IR loop. `val` here is already a loaded raw [N x T] LLVM
+// aggregate value — every call site auto-loads an lvalue before reaching
+// codegen_emit_fmt_value (see e.g. Println's arg-load block) — not an address,
+// so extractvalue at each constant index is both simpler and correct (LLVM
+// arrays support extractvalue the same as structs).
+static int fmt_print_array(const FmtPrint* p, LLVMValueRef val, const Type* ty) {
+    fmt_print_lit(p, "[", "fmt_array_open");
+
+    size_t n = ty->data.array.length;
+    Type* elem_type = ty->data.array.element_type;
+    for (size_t i = 0; i < n; i++) {
+        if (i > 0) {
+            fmt_print_lit(p, " ", "fmt_array_sp");
+        }
+        LLVMValueRef ev = LLVMBuildExtractValue(p->codegen->builder, val, (unsigned)i, "fmt_array_elem");
+        if (!codegen_emit_fmt_value(p->codegen, p->checker, ev, elem_type, p->depth + 1, p->pos, 1)) {
+            return 0;
+        }
+    }
+
+    fmt_print_lit(p, "]", "fmt_array_close");
+    return 1;
+}
+
 // codegen_emit_fmt_value: recursive fmt.Println value formatter (struct /
 // pointer-to-struct formatting task). Emits the no-newline print call(s) for
 // ONE already-loaded value `val` of goo type `ty`. Moved verbatim from the
@@ -4664,7 +4939,6 @@ static ValueInfo* codegen_generate_stdlib_call(CodeGenerator* codegen, TypeCheck
 // is non-deterministic and not needed here.
 //
 // Returns 1 on success, 0 after emitting a source-located codegen_error.
-
 static int codegen_emit_fmt_value(CodeGenerator* codegen, TypeChecker* checker,
                                    LLVMValueRef val, Type* declared, int depth, Position pos,
                                    int stringer_ok) {
@@ -4675,6 +4949,12 @@ static int codegen_emit_fmt_value(CodeGenerator* codegen, TypeChecker* checker,
         codegen_error(codegen, pos, "goo_print function not found in module");
         return 0;
     }
+    FmtPrint p;
+    p.codegen = codegen;
+    p.checker = checker;
+    p.pos = pos;
+    p.depth = depth;
+    p.print_func = print_func;
 
     // A value with `String() string` prints through that method (Go's
     // Stringer rule). A caller passes stringer_ok = 0 for an unexported struct
@@ -4682,15 +4962,7 @@ static int codegen_emit_fmt_value(CodeGenerator* codegen, TypeChecker* checker,
     if (stringer_ok) {
         LLVMValueRef disp = codegen_stringer_string(codegen, checker, val, ty, pos);
         if (disp) {
-            LLVMValueRef str_fn = LLVMGetNamedFunction(codegen->module, "goo_print_string");
-            if (!str_fn) {
-                codegen_error(codegen, pos, "goo_print_string not found in module");
-                return 0;
-            }
-            LLVMValueRef sargs[] = { disp };
-            LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(str_fn),
-                           str_fn, sargs, 1, "");
-            return 1;
+            return fmt_print_text(&p, disp);
         }
     }
 
@@ -4699,282 +4971,45 @@ static int codegen_emit_fmt_value(CodeGenerator* codegen, TypeChecker* checker,
     // runtime value, so without this the compiler itself would never
     // terminate on `type Node struct { next *Node }`.
     if (depth > FMT_MAX_DEPTH) {
-        LLVMValueRef dots = LLVMBuildGlobalStringPtr(codegen->builder, "...", "fmt_depth_cap");
-        LLVMValueRef dargs[] = { dots };
-        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(print_func),
-                      print_func, dargs, 1, "");
+        fmt_print_lit(&p, "...", "fmt_depth_cap");
         return 1;
     }
 
     TypeKind kind = (ty ? ty->kind : TYPE_VOID);
 
-    // error (Phase 6 Task 4): tagged nullable, not one of fmt's primitive
-    // kinds, so it must be special-cased before the kind switch below (it
-    // would otherwise fall into the "unsupported argument type" error).
-    // Print "<nil>" when null, else the boxed message — same nil-guard/
-    // extract/goo_error_message shape as .Error() (Task 3, ~line 495).
     if (type_is_error(ty)) {
-        LLVMValueRef to_print = codegen_error_display_string(codegen, val, pos);
-        if (!to_print) return 0;
-
-        LLVMValueRef str_fn = LLVMGetNamedFunction(codegen->module, "goo_print_string");
-        if (!str_fn) {
-            codegen_error(codegen, pos, "goo_print_string not found in module");
-            return 0;
-        }
-        LLVMValueRef pargs[] = { to_print };
-        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(str_fn),
-                      str_fn, pargs, 1, "");
-    } else if (kind == TYPE_STRING) {
-        // Pass the whole goo_string struct to the length-aware printer.
-        // Extracting just the data ptr and calling goo_print (strlen) is
-        // wrong for a substring (F5): a shared-buffer slice like
-        // "hello"[1:3] has no '\0' after "el", so strlen would read past
-        // the logical length. goo_print_string honours the length field.
-        LLVMValueRef str_fn = LLVMGetNamedFunction(codegen->module, "goo_print_string");
-        if (!str_fn) {
-            codegen_error(codegen, pos, "goo_print_string not found in module");
-            return 0;
-        }
-        LLVMValueRef args[] = { val };
-        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(str_fn),
-                      str_fn, args, 1, "");
-    } else if (kind == TYPE_INT8 || kind == TYPE_INT16 || kind == TYPE_INT32 || kind == TYPE_INT64) {
-        LLVMValueRef int_fn = LLVMGetNamedFunction(codegen->module, "goo_print_int");
-        LLVMValueRef widened = LLVMBuildSExt(codegen->builder, val,
-                                             LLVMInt64TypeInContext(codegen->context), "sext");
-        LLVMValueRef args[] = { widened };
-        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(int_fn),
-                      int_fn, args, 1, "");
-    } else if (kind == TYPE_UINT8 || kind == TYPE_UINT16 || kind == TYPE_UINT32 || kind == TYPE_UINT64) {
-        // Unsigned: zero-extend (not sign-extend) to u64 and use the unsigned
-        // printer so large values print correctly (uint64 above INT64_MAX
-        // would show negative through goo_print_int).
-        LLVMValueRef uint_fn = LLVMGetNamedFunction(codegen->module, "goo_print_uint");
-        LLVMValueRef widened = LLVMBuildZExt(codegen->builder, val,
-                                             LLVMInt64TypeInContext(codegen->context), "zext");
-        LLVMValueRef args[] = { widened };
-        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(uint_fn),
-                      uint_fn, args, 1, "");
-    } else if (kind == TYPE_BOOL) {
-        LLVMValueRef bool_fn = LLVMGetNamedFunction(codegen->module, "goo_print_bool");
-        LLVMValueRef widened = LLVMBuildZExt(codegen->builder, val,
-                                             LLVMInt32TypeInContext(codegen->context), "zext");
-        LLVMValueRef args[] = { widened };
-        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(bool_fn),
-                      bool_fn, args, 1, "");
-    } else if (kind == TYPE_FLOAT32 || kind == TYPE_FLOAT64) {
-        LLVMValueRef float_fn = LLVMGetNamedFunction(codegen->module, "goo_print_float");
-        LLVMValueRef widened = (kind == TYPE_FLOAT32)
-            ? LLVMBuildFPExt(codegen->builder, val,
-                             LLVMDoubleTypeInContext(codegen->context), "fpext")
-            : val;
-        LLVMValueRef args[] = { widened, fmt_float_bits(codegen, kind) };
-        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(float_fn),
-                      float_fn, args, 2, "");
-    } else if (kind == TYPE_INTERFACE) {
-        // Print an interface value by its dynamic type: {vtable,data} ->
-        // goo_iface_format (runtime helper: nil vtable -> "<nil>", else
-        // vtable[0]=desc, desc.fmt_fn(data)) -> goo_print_string.
-        LLVMValueRef ival = val;   // {ptr vtable, ptr data}
-        LLVMValueRef vtab = LLVMBuildExtractValue(codegen->builder, ival, 0, "ifvt");
-        LLVMValueRef data = LLVMBuildExtractValue(codegen->builder, ival, 1, "ifdata");
-
-        LLVMValueRef fmtcall = LLVMGetNamedFunction(codegen->module, "goo_iface_format");
-        if (!fmtcall) {
-            codegen_error(codegen, pos, "goo_iface_format not found");
-            return 0;
-        }
-        LLVMValueRef fargs[] = { vtab, data };
-        LLVMValueRef s = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fmtcall),
-                                        fmtcall, fargs, 2, "ifstr");
-
-        LLVMValueRef str_fn = LLVMGetNamedFunction(codegen->module, "goo_print_string");
-        if (!str_fn) {
-            codegen_error(codegen, pos, "goo_print_string not found in module");
-            return 0;
-        }
-        LLVMValueRef pargs[] = { s };
-        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(str_fn), str_fn, pargs, 1, "");
-    } else if (kind == TYPE_STRUCT) {
-        // "{" field0 " " field1 ... "}" — Go-style struct formatting.
-        LLVMValueRef brace_open = LLVMBuildGlobalStringPtr(codegen->builder, "{", "fmt_struct_open");
-        LLVMValueRef oargs[] = { brace_open };
-        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(print_func),
-                      print_func, oargs, 1, "");
-
-        size_t fcount = ty->data.struct_type.field_count;
-        StructField* fields = ty->data.struct_type.fields;
-        for (size_t i = 0; i < fcount; i++) {
-            if (i > 0) {
-                LLVMValueRef sp = LLVMBuildGlobalStringPtr(codegen->builder, " ", "fmt_struct_sp");
-                LLVMValueRef spargs[] = { sp };
-                LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(print_func),
-                              print_func, spargs, 1, "");
-            }
-            LLVMValueRef fv = LLVMBuildExtractValue(codegen->builder, val, (unsigned)i, "fmt_struct_field");
-            if (!codegen_emit_fmt_value(codegen, checker, fv, fields[i].type, depth + 1, pos,
-                                              fmt_field_exported(fields[i].name))) {
-                return 0;
-            }
-        }
-
-        LLVMValueRef brace_close = LLVMBuildGlobalStringPtr(codegen->builder, "}", "fmt_struct_close");
-        LLVMValueRef cargs[] = { brace_close };
-        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(print_func),
-                      print_func, cargs, 1, "");
-    } else if (kind == TYPE_POINTER && ty->data.pointer.pointee_type &&
-               ty->data.pointer.pointee_type->kind == TYPE_STRUCT) {
-        // Pointer-to-struct: nil check -> "<nil>", else "&" + the pointee
-        // struct's own formatting (no phi — both arms just emit print side
-        // effects and fall through to a shared continuation block).
-        LLVMValueRef null_ptr = LLVMConstNull(LLVMTypeOf(val));
-        LLVMValueRef is_null = LLVMBuildICmp(codegen->builder, LLVMIntEQ, val, null_ptr, "fmt_ptr_isnull");
-        LLVMBasicBlockRef nil_bb    = codegen_create_block(codegen, "fmt.nil");
-        LLVMBasicBlockRef nonnil_bb = codegen_create_block(codegen, "fmt.nonnil");
-        LLVMBasicBlockRef cont_bb   = codegen_create_block(codegen, "fmt.cont");
-        LLVMBuildCondBr(codegen->builder, is_null, nil_bb, nonnil_bb);
-
-        codegen_set_insert_point(codegen, nil_bb);
-        LLVMValueRef nil_str = LLVMBuildGlobalStringPtr(codegen->builder, "<nil>", "fmt_ptr_nilstr");
-        LLVMValueRef nargs[] = { nil_str };
-        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(print_func),
-                      print_func, nargs, 1, "");
-        LLVMBuildBr(codegen->builder, cont_bb);
-
-        codegen_set_insert_point(codegen, nonnil_bb);
-        LLVMValueRef amp = LLVMBuildGlobalStringPtr(codegen->builder, "&", "fmt_ptr_amp");
-        LLVMValueRef aargs[] = { amp };
-        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(print_func),
-                      print_func, aargs, 1, "");
-
-        Type* pointee = ty->data.pointer.pointee_type;
-        LLVMTypeRef struct_llvm = codegen_type_to_llvm(codegen, pointee);
-        if (!struct_llvm) {
-            codegen_error(codegen, pos, "fmt.Println: cannot lower pointee struct type");
-            return 0;
-        }
-        LLVMValueRef loaded = LLVMBuildLoad2(codegen->builder, struct_llvm, val, "fmt_ptr_load");
-        if (!codegen_emit_fmt_value(codegen, checker, loaded, pointee, depth + 1, pos, 0)) {
-            return 0;
-        }
-        LLVMBuildBr(codegen->builder, cont_bb);
-
-        codegen_set_insert_point(codegen, cont_bb);
-    } else if (kind == TYPE_SLICE) {
-        // "[" e0 " " e1 ... "]" — Go's %v slice shape. Length is a RUNTIME
-        // value (extracted from the {ptr,len,cap} aggregate), unlike a
-        // struct's compile-time field count, so — unlike the struct/array
-        // arms — this needs a real IR loop (cond/body/post blocks) rather
-        // than an unrolled C loop. []byte recurses into the TYPE_UINT8 arm
-        // above and so prints as NUMBERS ("[104 105]"), matching Go's %v
-        // (only %s strings a []byte) — no special-casing needed here.
-        LLVMValueRef bracket_open = LLVMBuildGlobalStringPtr(codegen->builder, "[", "fmt_slice_open");
-        LLVMValueRef boargs[] = { bracket_open };
-        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(print_func),
-                      print_func, boargs, 1, "");
-
-        Type* elem_type = ty->data.slice.element_type;
-        LLVMTypeRef llvm_elem = elem_type ? codegen_type_to_llvm(codegen, elem_type) : NULL;
-        if (!llvm_elem) {
-            codegen_error(codegen, pos, "fmt.Println: cannot lower slice element type");
-            return 0;
-        }
-        LLVMValueRef data_ptr = LLVMBuildExtractValue(codegen->builder, val, 0, "fmt_slice_data");
-        LLVMValueRef len64 = LLVMBuildExtractValue(codegen->builder, val, 1, "fmt_slice_len");
-
-        LLVMTypeRef i32 = LLVMInt32TypeInContext(codegen->context);
-        LLVMValueRef idx_alloca = codegen_create_entry_alloca(codegen, i32, "fmt_slice_i");
-        LLVMBuildStore(codegen->builder, LLVMConstInt(i32, 0, 0), idx_alloca);
-
-        LLVMBasicBlockRef cond_bb = codegen_create_block(codegen, "fmt.slice.cond");
-        LLVMBasicBlockRef body_bb = codegen_create_block(codegen, "fmt.slice.body");
-        LLVMBasicBlockRef post_bb = codegen_create_block(codegen, "fmt.slice.post");
-        LLVMBasicBlockRef exit_bb = codegen_create_block(codegen, "fmt.slice.exit");
-        LLVMBuildBr(codegen->builder, cond_bb);
-
-        codegen_set_insert_point(codegen, cond_bb);
-        LLVMValueRef i_loaded = LLVMBuildLoad2(codegen->builder, i32, idx_alloca, "fmt_slice_i_ld");
-        LLVMValueRef i64w = LLVMBuildSExt(codegen->builder, i_loaded,
-                                          LLVMInt64TypeInContext(codegen->context), "fmt_slice_i64");
-        LLVMValueRef loop_cond = LLVMBuildICmp(codegen->builder, LLVMIntSLT, i64w, len64, "fmt_slice_cond");
-        LLVMBuildCondBr(codegen->builder, loop_cond, body_bb, exit_bb);
-
-        codegen_set_insert_point(codegen, body_bb);
-        // Separator: a runtime SELECT between "" (first element) and " "
-        // (all others) rather than a branch on i==0 — just a choice of
-        // which literal to print, so it doesn't need its own block.
-        LLVMValueRef is_first = LLVMBuildICmp(codegen->builder, LLVMIntEQ, i_loaded,
-                                              LLVMConstInt(i32, 0, 0), "fmt_slice_first");
-        LLVMValueRef sep_space = LLVMBuildGlobalStringPtr(codegen->builder, " ", "fmt_slice_sp");
-        LLVMValueRef sep_empty = LLVMBuildGlobalStringPtr(codegen->builder, "", "fmt_slice_nosp");
-        LLVMValueRef sep = LLVMBuildSelect(codegen->builder, is_first, sep_empty, sep_space, "fmt_slice_sep");
-        LLVMValueRef separgs[] = { sep };
-        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(print_func),
-                      print_func, separgs, 1, "");
-
-        LLVMValueRef indices[] = { i_loaded };
-        LLVMValueRef elem_ptr = LLVMBuildGEP2(codegen->builder, llvm_elem, data_ptr, indices, 1, "fmt_slice_elem_ptr");
-        LLVMValueRef elem_val = LLVMBuildLoad2(codegen->builder, llvm_elem, elem_ptr, "fmt_slice_elem");
-        if (!codegen_emit_fmt_value(codegen, checker, elem_val, elem_type, depth + 1, pos, 1)) {
-            return 0;
-        }
-        LLVMBuildBr(codegen->builder, post_bb);
-
-        codegen_set_insert_point(codegen, post_bb);
-        LLVMValueRef i_next = LLVMBuildAdd(codegen->builder, i_loaded, LLVMConstInt(i32, 1, 0), "fmt_slice_inc");
-        LLVMBuildStore(codegen->builder, i_next, idx_alloca);
-        LLVMBuildBr(codegen->builder, cond_bb);
-
-        codegen_set_insert_point(codegen, exit_bb);
-        LLVMValueRef bracket_close = LLVMBuildGlobalStringPtr(codegen->builder, "]", "fmt_slice_close");
-        LLVMValueRef bcargs[] = { bracket_close };
-        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(print_func),
-                      print_func, bcargs, 1, "");
-    } else if (kind == TYPE_ARRAY) {
-        // Static length (known at compile time): unrolled exactly like the
-        // struct arm above rather than an IR loop. `val` here is already a
-        // loaded raw [N x T] LLVM aggregate value — every call site
-        // auto-loads an lvalue before reaching this helper (see e.g.
-        // Println's arg-load block) — not an address, so extractvalue at
-        // each constant index is both simpler and correct (LLVM arrays
-        // support extractvalue the same as structs).
-        LLVMValueRef bracket_open = LLVMBuildGlobalStringPtr(codegen->builder, "[", "fmt_array_open");
-        LLVMValueRef boargs[] = { bracket_open };
-        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(print_func),
-                      print_func, boargs, 1, "");
-
-        size_t n = ty->data.array.length;
-        Type* elem_type = ty->data.array.element_type;
-        for (size_t i = 0; i < n; i++) {
-            if (i > 0) {
-                LLVMValueRef sp = LLVMBuildGlobalStringPtr(codegen->builder, " ", "fmt_array_sp");
-                LLVMValueRef spargs[] = { sp };
-                LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(print_func),
-                              print_func, spargs, 1, "");
-            }
-            LLVMValueRef ev = LLVMBuildExtractValue(codegen->builder, val, (unsigned)i, "fmt_array_elem");
-            if (!codegen_emit_fmt_value(codegen, checker, ev, elem_type, depth + 1, pos, 1)) {
-                return 0;
-            }
-        }
-
-        LLVMValueRef bracket_close = LLVMBuildGlobalStringPtr(codegen->builder, "]", "fmt_array_close");
-        LLVMValueRef bcargs[] = { bracket_close };
-        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(print_func),
-                      print_func, bcargs, 1, "");
-    } else {
-        // P0-3: an unsupported argument type is a clean source-located
-        // codegen error, not a type-mismatched goo_print call that only
-        // surfaces (as invalid IR) at the LLVM verifier.
-        codegen_error(codegen, pos,
-                      "fmt.Println: unsupported argument type (only string, integer, "
-                      "bool, float, struct, pointer-to-struct, slice, and array "
-                      "are supported in v1)");
-        return 0;
+        return fmt_print_error(&p, val);
     }
-
-    return 1;
+    if (kind == TYPE_STRING) {
+        return fmt_print_text(&p, val);
+    }
+    if (check_fmt_print_scalar(codegen, val, kind)) {
+        return 1;
+    }
+    if (kind == TYPE_INTERFACE) {
+        return fmt_print_interface(&p, val);
+    }
+    if (kind == TYPE_STRUCT) {
+        return fmt_print_struct(&p, val, ty);
+    }
+    if (kind == TYPE_POINTER && ty->data.pointer.pointee_type &&
+        ty->data.pointer.pointee_type->kind == TYPE_STRUCT) {
+        return fmt_print_pointer(&p, val, ty);
+    }
+    if (kind == TYPE_SLICE) {
+        return fmt_print_slice(&p, val, ty);
+    }
+    if (kind == TYPE_ARRAY) {
+        return fmt_print_array(&p, val, ty);
+    }
+    // P0-3: an unsupported argument type is a clean source-located
+    // codegen error, not a type-mismatched goo_print call that only
+    // surfaces (as invalid IR) at the LLVM verifier.
+    codegen_error(codegen, pos,
+                  "fmt.Println: unsupported argument type (only string, integer, "
+                  "bool, float, struct, pointer-to-struct, slice, and array "
+                  "are supported in v1)");
+    return 0;
 }
 
 #endif
