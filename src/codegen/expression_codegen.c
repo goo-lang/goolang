@@ -264,6 +264,369 @@ ValueInfo* codegen_generate_expression(CodeGenerator* codegen, TypeChecker* chec
     return result;
 }
 
+static ValueInfo* codegen_generate_bytes_conversion(CodeGenerator* codegen, TypeChecker* checker,
+                                                    ASTNode* expr) {
+    // []byte(s) (Task 2, stdlib unblocker). The checker has already
+    // validated conv->operand as TYPE_STRING and stamped the []byte
+    // Type on expr->node_type. Go copies on conversion:
+    // goo_bytes_from_string allocates a fresh buffer and memcpy's,
+    // so mutating the result slice never aliases the source string
+    // (see the bytesconv_probe golden's mutation-independence
+    // lines).
+    SliceConvNode* conv = (SliceConvNode*)expr;
+    ValueInfo* src = codegen_generate_expression(codegen, checker, conv->operand);
+    if (!src) {
+        return NULL;
+    }
+    LLVMValueRef sval = src->llvm_value;
+    if (src->is_lvalue && src->goo_type) {
+        LLVMTypeRef st = codegen_type_to_llvm(codegen, src->goo_type);
+        if (st) {
+            sval = LLVMBuildLoad2(codegen->builder, st, sval, "conv_load");
+        }
+    }
+    // String rep is {i8* ptr, i64 len} — field 0/1.
+    LLVMValueRef str_ptr = LLVMBuildExtractValue(codegen->builder, sval, 0, "bytesconv_str_ptr");
+    LLVMValueRef str_len = LLVMBuildExtractValue(codegen->builder, sval, 1, "bytesconv_str_len");
+    value_info_free(src);
+
+    // goo_bytes_from_string is not registered by runtime_functions.def
+    // (out of this task's file allowlist) — declare it lazily here on
+    // first use, the same lazy-fallback pattern call_codegen.c's
+    // string(x) arm uses for goo_string_from_rune.
+    LLVMValueRef from_str_fn = LLVMGetNamedFunction(codegen->module, "goo_bytes_from_string");
+    if (!from_str_fn) {
+        LLVMTypeRef i8_ptr = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
+        LLVMTypeRef i64_l = LLVMInt64TypeInContext(codegen->context);
+        LLVMTypeRef params[] = { i8_ptr, i64_l };
+        LLVMTypeRef fn_type = LLVMFunctionType(i8_ptr, params, 2, 0);
+        from_str_fn = LLVMAddFunction(codegen->module, "goo_bytes_from_string", fn_type);
+    }
+    LLVMValueRef args[] = { str_ptr, str_len };
+    LLVMValueRef data_ptr = LLVMBuildCall2(codegen->builder,
+        LLVMGlobalGetValueType(from_str_fn), from_str_fn, args, 2, "bytesconv_data");
+
+    Type* slice_type = expr->node_type;
+    LLVMTypeRef slice_llvm = codegen_type_to_llvm(codegen, slice_type);
+    if (!slice_llvm) {
+        codegen_error(codegen, expr->pos, "[]byte(s): cannot lower slice type");
+        return NULL;
+    }
+    // Build the {ptr, len, cap=len} slice aggregate. data_ptr's LLVM
+    // type is already i8* (goo_bytes_from_string's declared return),
+    // matching field 0's element-pointer type for []byte exactly.
+    LLVMValueRef result = LLVMGetUndef(slice_llvm);
+    result = LLVMBuildInsertValue(codegen->builder, result, data_ptr, 0, "bytesconv_sl_data");
+    result = LLVMBuildInsertValue(codegen->builder, result, str_len, 1, "bytesconv_sl_len");
+    result = LLVMBuildInsertValue(codegen->builder, result, str_len, 2, "bytesconv_sl_cap");
+    return value_info_new(NULL, result, slice_type);
+}
+
+// The {vtable, data} value of the operand of `x.(T)`. False when the operand
+// gave no code.
+static bool codegen_type_assert_operand(CodeGenerator* codegen, TypeChecker* checker, ASTNode* operand,
+                                        Type* iface_type, LLVMValueRef* out) {
+    ValueInfo* iv = codegen_generate_expression(codegen, checker, operand);
+    if (!iv) {
+        return false;
+    }
+    LLVMValueRef iface_val = iv->llvm_value;
+    // A selector/index operand (e.g. `s.field.(T)`) is an lvalue
+    // (an address) — load the {vtable, data} struct before
+    // extracting, mirroring codegen_interface_dispatch's call site
+    // (call_codegen.c ~1094). An identifier operand is already a
+    // loaded rvalue.
+    if (iv->is_lvalue) {
+        LLVMTypeRef ity = codegen_type_to_llvm(codegen, iface_type);
+        if (ity) {
+            iface_val = LLVMBuildLoad2(codegen->builder, ity, iface_val, "ta.operand");
+        }
+    }
+    value_info_free(iv);
+    *out = iface_val;
+    return true;
+}
+
+// Interface-target RTTI, Task 1: `x.(I)` where I is itself an
+// INTERFACE routes through the conversion table
+// (codegen_interface_target_match) instead of the
+// concrete-target vtable-pointer compare of
+// codegen_assert_to_concrete. On a match the
+// primitive's OWN built (T,I) interface value IS the result —
+// there is no separate unbox step (I's thunks read the data
+// word exactly as the concrete boxing site produced it).
+static ValueInfo* codegen_assert_to_interface(CodeGenerator* codegen, ASTNode* expr,
+                                              LLVMValueRef iface_val, Type* target) {
+    LLVMValueRef built = NULL;
+    LLVMValueRef itm_match = codegen_interface_target_match(codegen, iface_val, target, &built);
+    if (!itm_match || !built) {
+        codegen_error(codegen, expr->pos,
+                      "internal: cannot build interface-target type assertion");
+        return NULL;
+    }
+
+    LLVMValueRef notimpl_fn = LLVMGetNamedFunction(codegen->module,
+                                                   "goo_panic_iface_notimpl");
+    if (!notimpl_fn) {
+        codegen_error(codegen, expr->pos, "goo_panic_iface_notimpl not found in module");
+        return NULL;
+    }
+
+    LLVMBasicBlockRef tai_match_bb = codegen_create_block(codegen, "tai.ok");
+    LLVMBasicBlockRef tai_miss_bb  = codegen_create_block(codegen, "tai.panic");
+    LLVMBuildCondBr(codegen->builder, itm_match, tai_match_bb, tai_miss_bb);
+
+    // Miss: panic naming the DYNAMIC type held, Go's "is not"
+    // wording for an interface target (goo_panic_iface_notimpl,
+    // runtime.c) — distinct from the concrete-target message
+    // (goo_panic_iface_conversion's "is X, not Y").
+    codegen_set_insert_point(codegen, tai_miss_bb);
+    const char* tai_iname = target->data.interface.name
+                                 ? target->data.interface.name : "interface";
+    LLVMValueRef tai_iname_g = LLVMBuildGlobalStringPtr(codegen->builder, tai_iname,
+                                                        "tai_panic_iname");
+    LLVMValueRef tai_vt = LLVMBuildExtractValue(codegen->builder, iface_val, 0,
+                                                "tai_panic_vt");
+    LLVMValueRef tai_panic_args[2] = { tai_vt, tai_iname_g };
+    LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(notimpl_fn), notimpl_fn,
+                   tai_panic_args, 2, "");
+    LLVMBuildUnreachable(codegen->builder);
+
+    // Match: the built target-interface value IS the result.
+    codegen_set_insert_point(codegen, tai_match_bb);
+    return value_info_new(NULL, built, target);
+}
+
+static ValueInfo* codegen_assert_to_concrete(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                             LLVMValueRef iface_val, Type* target) {
+    Type* iface_type = ((TypeAssertNode*)expr)->expr->node_type;
+    LLVMValueRef data = NULL;
+    LLVMValueRef match = codegen_interface_assert_match(codegen, checker, iface_val,
+                                                        iface_type, target, &data,
+                                                        expr->pos);
+    if (!match) {
+        codegen_error(codegen, expr->pos,
+                      "internal: cannot build type assertion vtable compare");
+        return NULL;
+    }
+
+    LLVMValueRef panic_fn = LLVMGetNamedFunction(codegen->module, "goo_panic_iface_conversion");
+    if (!panic_fn) {
+        codegen_error(codegen, expr->pos, "goo_panic_iface_conversion not found in module");
+        return NULL;
+    }
+
+    LLVMBasicBlockRef match_bb = codegen_create_block(codegen, "ta.ok");
+    LLVMBasicBlockRef miss_bb  = codegen_create_block(codegen, "ta.panic");
+    LLVMBuildCondBr(codegen->builder, match, match_bb, miss_bb);
+
+    // Miss: panic naming the DYNAMIC (actually held) type, not just
+    // the static ones (Task 4 of the interface-type-descriptor plan).
+    // The static interface/target names are still baked in here as
+    // globals — codegen only ever sees TYPES, never the runtime
+    // value's identity — but the dynamic name lives behind the
+    // interface value's vtable (slot 0 -> descriptor field 1), which
+    // is only resolvable at runtime, so the message itself must be
+    // built at runtime too (goo_panic_iface_conversion, runtime.c).
+    codegen_set_insert_point(codegen, miss_bb);
+    const char* iname = iface_type->data.interface.name
+                             ? iface_type->data.interface.name : "interface";
+    const char* tname = type_receiver_name(target);
+    LLVMValueRef iname_g = LLVMBuildGlobalStringPtr(codegen->builder, iname, "ta_panic_iname");
+    LLVMValueRef tname_g = LLVMBuildGlobalStringPtr(codegen->builder,
+                               tname ? tname : type_to_string(target), "ta_panic_tname");
+    LLVMValueRef vtable_val = LLVMBuildExtractValue(codegen->builder, iface_val, 0,
+                                                    "ta_panic_vt");
+    LLVMValueRef panic_args[3] = { iname_g, vtable_val, tname_g };
+    LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(panic_fn), panic_fn,
+                   panic_args, 3, "");
+    LLVMBuildUnreachable(codegen->builder);
+
+    // Match: recover the concrete value and continue here.
+    codegen_set_insert_point(codegen, match_bb);
+    LLVMValueRef loaded = codegen_interface_assert_unbox(codegen, target, data);
+    if (!loaded) {
+        codegen_error(codegen, expr->pos,
+                      "internal: cannot lower type assertion target type");
+        return NULL;
+    }
+    return value_info_new(NULL, loaded, target);
+}
+
+// Task 2 of type assertions: single-return `d2 := a.(Dog)` /
+// `_ = a.(T)` / any other single-value use of x.(T). The checker
+// already rejected a non-interface operand, an interface target, and
+// an impossible assertion — codegen only emits the runtime
+// vtable-pointer compare (codegen_interface_assert_match, shared
+// with the comma-ok arm in function_codegen.c and Task 3's type
+// switch) and picks load-on-match vs panic-on-miss. Unlike the
+// comma-ok form there is no phi/join: the panic block is
+// unreachable, so the match block IS the continuation and
+// codegen_assert_to_concrete can just return its loaded value directly.
+static ValueInfo* codegen_generate_type_assert(CodeGenerator* codegen, TypeChecker* checker,
+                                               ASTNode* expr) {
+    TypeAssertNode* ta = (TypeAssertNode*)expr;
+    Type* iface_type = ta->expr->node_type;
+    Type* target = codegen_instance_type(codegen, expr->node_type);
+    if (!iface_type || !target) {
+        codegen_error(codegen, expr->pos,
+                      "internal: type assertion missing resolved types");
+        return NULL;
+    }
+
+    LLVMValueRef iface_val = NULL;
+    if (!codegen_type_assert_operand(codegen, checker, ta->expr, iface_type, &iface_val)) {
+        return NULL;
+    }
+    if (target->kind == TYPE_INTERFACE) {
+        return codegen_assert_to_interface(codegen, expr, iface_val, target);
+    }
+    return codegen_assert_to_concrete(codegen, checker, expr, iface_val, target);
+}
+
+static ValueInfo* codegen_generate_postfix(CodeGenerator* codegen, TypeChecker* checker,
+                                           ASTNode* expr) {
+    // `j++` / `j--` / `c.n++` / `a[i]++`: load operand, compute
+    // load ± 1, store back, return the LOADED (pre-modification)
+    // value. Postfix semantics. The operand's storage ADDRESS is
+    // resolved via codegen_emit_lvalue_address — the SAME helper
+    // `x = v` / `s.field = v` / `a[i] = v` assignment uses
+    // (expression_codegen.c's codegen_generate_assign) — so identifier,
+    // selector, and index operands are all handled uniformly here
+    // and `a[i]++` inherits whatever GEP/bounds behavior `a[i] = x`
+    // already has (same code path, not a re-walk).
+    PostfixExprNode* p = (PostfixExprNode*)expr;
+    ValueInfo* target;
+    LLVMTypeRef elem_llvm;
+    LLVMValueRef loaded;
+
+    // `m[k]++` / `m[k]--`: map values are never addressable (see
+    // codegen_emit_lvalue_address's AST_INDEX_EXPR arm below), so
+    // route to the read-modify-write helper BEFORE resolving an
+    // lvalue address — mirrors the `m[k] = v` fast path's map
+    // detection (type_check_expression + TYPE_MAP) in the
+    // check_map_assign.
+    if (p->operand->type == AST_INDEX_EXPR) {
+        IndexExprNode* pidx = (IndexExprNode*)p->operand;
+        const Type* pbase_t = type_check_expression(checker, pidx->expr);
+        if (pbase_t && pbase_t->kind == TYPE_MAP) {
+            return codegen_map_index_rmw(codegen, checker, p->operand, expr);
+        }
+    }
+
+    target = codegen_emit_lvalue_address(codegen, checker, p->operand);
+    if (!target || !target->is_lvalue) {
+        codegen_error(codegen, expr->pos,
+                      "postfix ++/-- operand must be an addressable lvalue "
+                      "(identifier, field, or index)");
+        return NULL;
+    }
+    elem_llvm = target->goo_type
+        ? codegen_type_to_llvm(codegen, target->goo_type)
+        : LLVMInt32TypeInContext(codegen->context);
+    loaded = LLVMBuildLoad2(codegen->builder, elem_llvm, target->llvm_value, "postfix_load");
+    LLVMBuildStore(codegen->builder,
+                   codegen_step(codegen, target->goo_type, loaded, p->operator),
+                   target->llvm_value);
+    return value_info_new(NULL, loaded, target->goo_type);
+}
+
+// What each entry of one map literal is stored into.
+typedef struct {
+    ASTNode* expr;       // the literal
+    LLVMValueRef handle; // the new map
+    LLVMValueRef setter; // goo_map_set_sv
+    Type* key_type;
+    Type* val_type;
+} MapLiteral;
+
+// False after a diagnostic, or when a part of the entry gave no code.
+static bool codegen_store_map_literal_entry(CodeGenerator* codegen, TypeChecker* checker,
+                                            const MapLiteral* map, ASTNode* k, ASTNode* v) {
+    const ASTNode* expr = map->expr;
+    // Go stores each entry before it runs the calls of the next one.
+    const struct HeldValue* outer = codegen->held;
+    if (!codegen_hold_key(codegen, checker, k, expr->node_type) ||
+        !codegen_hold_calls(codegen, checker, v)) {
+        return false;
+    }
+    ValueInfo* kv = codegen_generate_expression(codegen, checker, k);
+    ValueInfo* vv = codegen_generate_expression(codegen, checker, v);
+    codegen_drop_held(codegen, outer);
+    if (!kv || !vv) {
+        return false;
+    }
+    // Box a concrete key into the map's interface-typed key slot
+    // BEFORE slot-packing (Task 2) — mirrors the value-boxing
+    // step just below for the value half. No-op for every
+    // non-interface-keyed map (codegen_box_map_key_if_needed).
+    if (!codegen_box_map_key_if_needed(codegen, checker, kv, map->key_type, expr->pos)) {
+        value_info_free(kv);
+        value_info_free(vv);
+        return false;
+    }
+    LLVMValueRef kp = codegen_map_key_to_slot(codegen, checker, kv, map->key_type);
+    // A field or an element comes as its address.
+    if (vv->is_lvalue && vv->goo_type) {
+        vv->llvm_value = LLVMBuildLoad2(codegen->builder,
+                                        codegen_type_to_llvm(codegen, vv->goo_type),
+                                        vv->llvm_value, "mapval");
+        vv->is_lvalue = 0;
+    }
+    const MapElement element = {.handle = map->handle, .key = kp, .value_type = map->val_type,
+                                .setter = map->setter};
+    if (!codegen_map_element_store(codegen, checker, &element, vv->llvm_value,
+                                   vv->goo_type, expr->pos)) {
+        value_info_free(kv);
+        value_info_free(vv);
+        return false;
+    }
+    value_info_free(kv);
+    value_info_free(vv);
+    return true;
+}
+
+// MapLitNode — `map[K]V{ … }`. Lowers to:
+//   m = codegen_emit_map_new(K)
+//   for each (k,v): goo_map_set_sv(m, key_slot(k), slot(v))
+// where slot(v)/key_slot(k) pack the declared V/K into the
+// 8-byte i64 slot (codegen_map_value_to_slot /
+// codegen_map_key_to_slot — the latter never boxes strings).
+// Returns the GooMapSV* as a raw ptr-typed value.
+static ValueInfo* codegen_generate_map_lit(CodeGenerator* codegen, TypeChecker* checker,
+                                           ASTNode* expr) {
+    MapLitNode* lit = (MapLitNode*)expr;
+    Type* key_type = (expr->node_type && expr->node_type->kind == TYPE_MAP)
+        ? expr->node_type->data.map.key_type : NULL;
+    Type* val_type = (expr->node_type && expr->node_type->kind == TYPE_MAP)
+        ? codegen_instance_type(codegen, expr->node_type->data.map.value_type) : NULL;
+    if (!val_type) {
+        codegen_error(codegen, expr->pos, "map literal missing resolved value type");
+        return NULL;
+    }
+    LLVMValueRef set_fn = LLVMGetNamedFunction(codegen->module, "goo_map_set_sv");
+    if (!set_fn) {
+        codegen_error(codegen, expr->pos, "map runtime symbols missing");
+        return NULL;
+    }
+    LLVMValueRef m = codegen_emit_map_new(codegen, checker, key_type, expr->pos);
+    if (!m) {
+        return NULL;
+    }
+    const MapLiteral map = {.expr = expr, .handle = m, .setter = set_fn, .key_type = key_type,
+                            .val_type = val_type};
+    ASTNode* k = lit->keys;
+    ASTNode* v = lit->values;
+    while (k && v) {
+        if (!codegen_store_map_literal_entry(codegen, checker, &map, k, v)) {
+            return NULL;
+        }
+        k = k->next;
+        v = v->next;
+    }
+    return value_info_new(NULL, m, expr->node_type);
+}
+
 static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
     
     switch (expr->type) {
@@ -307,310 +670,15 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
             return codegen_generate_match(codegen, checker, expr);
         case AST_FUNC_LIT:
             return codegen_generate_func_lit(codegen, checker, expr);
-        case AST_SLICE_CONVERSION: {
-            // []byte(s) (Task 2, stdlib unblocker). The checker has already
-            // validated conv->operand as TYPE_STRING and stamped the []byte
-            // Type on expr->node_type. Go copies on conversion:
-            // goo_bytes_from_string allocates a fresh buffer and memcpy's,
-            // so mutating the result slice never aliases the source string
-            // (see the bytesconv_probe golden's mutation-independence
-            // lines).
-            SliceConvNode* conv = (SliceConvNode*)expr;
-            ValueInfo* src = codegen_generate_expression(codegen, checker, conv->operand);
-            if (!src) return NULL;
-            LLVMValueRef sval = src->llvm_value;
-            if (src->is_lvalue && src->goo_type) {
-                LLVMTypeRef st = codegen_type_to_llvm(codegen, src->goo_type);
-                if (st) sval = LLVMBuildLoad2(codegen->builder, st, sval, "conv_load");
-            }
-            // String rep is {i8* ptr, i64 len} — field 0/1.
-            LLVMValueRef str_ptr = LLVMBuildExtractValue(codegen->builder, sval, 0, "bytesconv_str_ptr");
-            LLVMValueRef str_len = LLVMBuildExtractValue(codegen->builder, sval, 1, "bytesconv_str_len");
-            value_info_free(src);
-
-            // goo_bytes_from_string is not registered by runtime_functions.def
-            // (out of this task's file allowlist) — declare it lazily here on
-            // first use, the same lazy-fallback pattern call_codegen.c's
-            // string(x) arm uses for goo_string_from_rune.
-            LLVMValueRef from_str_fn = LLVMGetNamedFunction(codegen->module, "goo_bytes_from_string");
-            if (!from_str_fn) {
-                LLVMTypeRef i8_ptr = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
-                LLVMTypeRef i64_l = LLVMInt64TypeInContext(codegen->context);
-                LLVMTypeRef params[] = { i8_ptr, i64_l };
-                LLVMTypeRef fn_type = LLVMFunctionType(i8_ptr, params, 2, 0);
-                from_str_fn = LLVMAddFunction(codegen->module, "goo_bytes_from_string", fn_type);
-            }
-            LLVMValueRef args[] = { str_ptr, str_len };
-            LLVMValueRef data_ptr = LLVMBuildCall2(codegen->builder,
-                LLVMGlobalGetValueType(from_str_fn), from_str_fn, args, 2, "bytesconv_data");
-
-            Type* slice_type = expr->node_type;
-            LLVMTypeRef slice_llvm = codegen_type_to_llvm(codegen, slice_type);
-            if (!slice_llvm) {
-                codegen_error(codegen, expr->pos, "[]byte(s): cannot lower slice type");
-                return NULL;
-            }
-            // Build the {ptr, len, cap=len} slice aggregate. data_ptr's LLVM
-            // type is already i8* (goo_bytes_from_string's declared return),
-            // matching field 0's element-pointer type for []byte exactly.
-            LLVMValueRef result = LLVMGetUndef(slice_llvm);
-            result = LLVMBuildInsertValue(codegen->builder, result, data_ptr, 0, "bytesconv_sl_data");
-            result = LLVMBuildInsertValue(codegen->builder, result, str_len, 1, "bytesconv_sl_len");
-            result = LLVMBuildInsertValue(codegen->builder, result, str_len, 2, "bytesconv_sl_cap");
-            return value_info_new(NULL, result, slice_type);
-        }
-        // Task 2 of type assertions: single-return `d2 := a.(Dog)` /
-        // `_ = a.(T)` / any other single-value use of x.(T). The checker
-        // already rejected a non-interface operand, an interface target, and
-        // an impossible assertion — codegen only emits the runtime
-        // vtable-pointer compare (codegen_interface_assert_match, shared
-        // with the comma-ok arm in function_codegen.c and Task 3's type
-        // switch) and picks load-on-match vs panic-on-miss. Unlike the
-        // comma-ok form there is no phi/join: the panic block is
-        // unreachable, so the match block IS the continuation and this
-        // function can just return its loaded value directly.
-        case AST_TYPE_ASSERT: {
-            TypeAssertNode* ta = (TypeAssertNode*)expr;
-            Type* iface_type = ta->expr->node_type;
-            Type* target = codegen_instance_type(codegen, expr->node_type);
-            if (!iface_type || !target) {
-                codegen_error(codegen, expr->pos,
-                              "internal: type assertion missing resolved types");
-                return NULL;
-            }
-
-            ValueInfo* iv = codegen_generate_expression(codegen, checker, ta->expr);
-            if (!iv) return NULL;
-            LLVMValueRef iface_val = iv->llvm_value;
-            // A selector/index operand (e.g. `s.field.(T)`) is an lvalue
-            // (an address) — load the {vtable, data} struct before
-            // extracting, mirroring codegen_interface_dispatch's call site
-            // (call_codegen.c ~1094). An identifier operand is already a
-            // loaded rvalue.
-            if (iv->is_lvalue) {
-                LLVMTypeRef ity = codegen_type_to_llvm(codegen, iface_type);
-                if (ity) {
-                    iface_val = LLVMBuildLoad2(codegen->builder, ity, iface_val, "ta.operand");
-                }
-            }
-            value_info_free(iv);
-
-            // Interface-target RTTI, Task 1: `x.(I)` where I is itself an
-            // INTERFACE routes through the conversion table
-            // (codegen_interface_target_match) instead of the
-            // concrete-target vtable-pointer compare below. On a match the
-            // primitive's OWN built (T,I) interface value IS the result —
-            // there is no separate unbox step (I's thunks read the data
-            // word exactly as the concrete boxing site produced it).
-            if (target->kind == TYPE_INTERFACE) {
-                LLVMValueRef built = NULL;
-                LLVMValueRef itm_match = codegen_interface_target_match(codegen, iface_val, target, &built);
-                if (!itm_match || !built) {
-                    codegen_error(codegen, expr->pos,
-                                  "internal: cannot build interface-target type assertion");
-                    return NULL;
-                }
-
-                LLVMValueRef notimpl_fn = LLVMGetNamedFunction(codegen->module,
-                                                               "goo_panic_iface_notimpl");
-                if (!notimpl_fn) {
-                    codegen_error(codegen, expr->pos, "goo_panic_iface_notimpl not found in module");
-                    return NULL;
-                }
-
-                LLVMBasicBlockRef tai_match_bb = codegen_create_block(codegen, "tai.ok");
-                LLVMBasicBlockRef tai_miss_bb  = codegen_create_block(codegen, "tai.panic");
-                LLVMBuildCondBr(codegen->builder, itm_match, tai_match_bb, tai_miss_bb);
-
-                // Miss: panic naming the DYNAMIC type held, Go's "is not"
-                // wording for an interface target (goo_panic_iface_notimpl,
-                // runtime.c) — distinct from the concrete-target message
-                // below (goo_panic_iface_conversion's "is X, not Y").
-                codegen_set_insert_point(codegen, tai_miss_bb);
-                const char* tai_iname = target->data.interface.name
-                                             ? target->data.interface.name : "interface";
-                LLVMValueRef tai_iname_g = LLVMBuildGlobalStringPtr(codegen->builder, tai_iname,
-                                                                    "tai_panic_iname");
-                LLVMValueRef tai_vt = LLVMBuildExtractValue(codegen->builder, iface_val, 0,
-                                                            "tai_panic_vt");
-                LLVMValueRef tai_panic_args[2] = { tai_vt, tai_iname_g };
-                LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(notimpl_fn), notimpl_fn,
-                               tai_panic_args, 2, "");
-                LLVMBuildUnreachable(codegen->builder);
-
-                // Match: the built target-interface value IS the result.
-                codegen_set_insert_point(codegen, tai_match_bb);
-                return value_info_new(NULL, built, target);
-            }
-
-            LLVMValueRef data = NULL;
-            LLVMValueRef match = codegen_interface_assert_match(codegen, checker, iface_val,
-                                                                iface_type, target, &data,
-                                                                expr->pos);
-            if (!match) {
-                codegen_error(codegen, expr->pos,
-                              "internal: cannot build type assertion vtable compare");
-                return NULL;
-            }
-
-            LLVMValueRef panic_fn = LLVMGetNamedFunction(codegen->module, "goo_panic_iface_conversion");
-            if (!panic_fn) {
-                codegen_error(codegen, expr->pos, "goo_panic_iface_conversion not found in module");
-                return NULL;
-            }
-
-            LLVMBasicBlockRef match_bb = codegen_create_block(codegen, "ta.ok");
-            LLVMBasicBlockRef miss_bb  = codegen_create_block(codegen, "ta.panic");
-            LLVMBuildCondBr(codegen->builder, match, match_bb, miss_bb);
-
-            // Miss: panic naming the DYNAMIC (actually held) type, not just
-            // the static ones (Task 4 of the interface-type-descriptor plan).
-            // The static interface/target names are still baked in here as
-            // globals — codegen only ever sees TYPES, never the runtime
-            // value's identity — but the dynamic name lives behind the
-            // interface value's vtable (slot 0 -> descriptor field 1), which
-            // is only resolvable at runtime, so the message itself must be
-            // built at runtime too (goo_panic_iface_conversion, runtime.c).
-            codegen_set_insert_point(codegen, miss_bb);
-            const char* iname = iface_type->data.interface.name
-                                     ? iface_type->data.interface.name : "interface";
-            const char* tname = type_receiver_name(target);
-            LLVMValueRef iname_g = LLVMBuildGlobalStringPtr(codegen->builder, iname, "ta_panic_iname");
-            LLVMValueRef tname_g = LLVMBuildGlobalStringPtr(codegen->builder,
-                                       tname ? tname : type_to_string(target), "ta_panic_tname");
-            LLVMValueRef vtable_val = LLVMBuildExtractValue(codegen->builder, iface_val, 0,
-                                                            "ta_panic_vt");
-            LLVMValueRef panic_args[3] = { iname_g, vtable_val, tname_g };
-            LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(panic_fn), panic_fn,
-                           panic_args, 3, "");
-            LLVMBuildUnreachable(codegen->builder);
-
-            // Match: recover the concrete value and continue here.
-            codegen_set_insert_point(codegen, match_bb);
-            LLVMValueRef loaded = codegen_interface_assert_unbox(codegen, target, data);
-            if (!loaded) {
-                codegen_error(codegen, expr->pos,
-                              "internal: cannot lower type assertion target type");
-                return NULL;
-            }
-            return value_info_new(NULL, loaded, target);
-        }
-        case AST_POSTFIX_EXPR: {
-            // `j++` / `j--` / `c.n++` / `a[i]++`: load operand, compute
-            // load ± 1, store back, return the LOADED (pre-modification)
-            // value. Postfix semantics. The operand's storage ADDRESS is
-            // resolved via codegen_emit_lvalue_address — the SAME helper
-            // `x = v` / `s.field = v` / `a[i] = v` assignment uses
-            // (expression_codegen.c's codegen_generate_assign) — so identifier,
-            // selector, and index operands are all handled uniformly here
-            // and `a[i]++` inherits whatever GEP/bounds behavior `a[i] = x`
-            // already has (same code path, not a re-walk).
-            PostfixExprNode* p = (PostfixExprNode*)expr;
-            ValueInfo* target;
-            LLVMTypeRef elem_llvm;
-            LLVMValueRef loaded;
-
-            // `m[k]++` / `m[k]--`: map values are never addressable (see
-            // codegen_emit_lvalue_address's AST_INDEX_EXPR arm below), so
-            // route to the read-modify-write helper BEFORE resolving an
-            // lvalue address — mirrors the `m[k] = v` fast path's map
-            // detection (type_check_expression + TYPE_MAP) in the
-            // check_map_assign.
-            if (p->operand->type == AST_INDEX_EXPR) {
-                IndexExprNode* pidx = (IndexExprNode*)p->operand;
-                const Type* pbase_t = type_check_expression(checker, pidx->expr);
-                if (pbase_t && pbase_t->kind == TYPE_MAP) {
-                    return codegen_map_index_rmw(codegen, checker, p->operand, expr);
-                }
-            }
-
-            target = codegen_emit_lvalue_address(codegen, checker, p->operand);
-            if (!target || !target->is_lvalue) {
-                codegen_error(codegen, expr->pos,
-                              "postfix ++/-- operand must be an addressable lvalue "
-                              "(identifier, field, or index)");
-                return NULL;
-            }
-            elem_llvm = target->goo_type
-                ? codegen_type_to_llvm(codegen, target->goo_type)
-                : LLVMInt32TypeInContext(codegen->context);
-            loaded = LLVMBuildLoad2(codegen->builder, elem_llvm, target->llvm_value, "postfix_load");
-            LLVMBuildStore(codegen->builder,
-                           codegen_step(codegen, target->goo_type, loaded, p->operator),
-                           target->llvm_value);
-            return value_info_new(NULL, loaded, target->goo_type);
-        }
-        case AST_PAREN_EXPR: {
-            // MapLitNode — `map[K]V{ … }`. Lowers to:
-            //   m = codegen_emit_map_new(K)
-            //   for each (k,v): goo_map_set_sv(m, key_slot(k), slot(v))
-            // where slot(v)/key_slot(k) pack the declared V/K into the
-            // 8-byte i64 slot (codegen_map_value_to_slot /
-            // codegen_map_key_to_slot — the latter never boxes strings).
-            // Returns the GooMapSV* as a raw ptr-typed value.
-            MapLitNode* lit = (MapLitNode*)expr;
-            Type* key_type = (expr->node_type && expr->node_type->kind == TYPE_MAP)
-                ? expr->node_type->data.map.key_type : NULL;
-            Type* val_type = (expr->node_type && expr->node_type->kind == TYPE_MAP)
-                ? codegen_instance_type(codegen, expr->node_type->data.map.value_type) : NULL;
-            if (!val_type) {
-                codegen_error(codegen, expr->pos, "map literal missing resolved value type");
-                return NULL;
-            }
-            LLVMValueRef set_fn = LLVMGetNamedFunction(codegen->module, "goo_map_set_sv");
-            if (!set_fn) {
-                codegen_error(codegen, expr->pos, "map runtime symbols missing");
-                return NULL;
-            }
-            LLVMValueRef m = codegen_emit_map_new(codegen, checker, key_type, expr->pos);
-            if (!m) {
-                return NULL;
-            }
-            ASTNode* k = lit->keys;
-            ASTNode* v = lit->values;
-            while (k && v) {
-                // Go stores each entry before it runs the calls of the next one.
-                const struct HeldValue* outer = codegen->held;
-                if (!codegen_hold_key(codegen, checker, k, expr->node_type) ||
-                    !codegen_hold_calls(codegen, checker, v)) {
-                    return NULL;
-                }
-                ValueInfo* kv = codegen_generate_expression(codegen, checker, k);
-                ValueInfo* vv = codegen_generate_expression(codegen, checker, v);
-                codegen_drop_held(codegen, outer);
-                if (!kv || !vv) return NULL;
-                // Box a concrete key into the map's interface-typed key slot
-                // BEFORE slot-packing (Task 2) — mirrors the value-boxing
-                // step just below for the value half. No-op for every
-                // non-interface-keyed map (codegen_box_map_key_if_needed).
-                if (!codegen_box_map_key_if_needed(codegen, checker, kv, key_type, expr->pos)) {
-                    value_info_free(kv);
-                    value_info_free(vv);
-                    return NULL;
-                }
-                LLVMValueRef kp = codegen_map_key_to_slot(codegen, checker, kv, key_type);
-                // A field or an element comes as its address.
-                if (vv->is_lvalue && vv->goo_type) {
-                    vv->llvm_value = LLVMBuildLoad2(codegen->builder,
-                                                    codegen_type_to_llvm(codegen, vv->goo_type),
-                                                    vv->llvm_value, "mapval");
-                    vv->is_lvalue = 0;
-                }
-                const MapElement element = {.handle = m, .key = kp, .value_type = val_type,
-                                            .setter = set_fn};
-                if (!codegen_map_element_store(codegen, checker, &element, vv->llvm_value,
-                                               vv->goo_type, expr->pos)) {
-                    value_info_free(kv);
-                    value_info_free(vv);
-                    return NULL;
-                }
-                value_info_free(kv);
-                value_info_free(vv);
-                k = k->next;
-                v = v->next;
-            }
-            return value_info_new(NULL, m, expr->node_type);
-        }
+        case AST_SLICE_CONVERSION:
+            return codegen_generate_bytes_conversion(codegen, checker, expr);
+        case AST_TYPE_ASSERT:
+            return codegen_generate_type_assert(codegen, checker, expr);
+        case AST_POSTFIX_EXPR:
+            return codegen_generate_postfix(codegen, checker, expr);
+        case AST_PAREN_EXPR:
+            // MapLitNode — `map[K]V{ … }`.
+            return codegen_generate_map_lit(codegen, checker, expr);
         default:
             codegen_error(codegen, expr->pos, "Unknown expression type for code generation");
             return NULL;
