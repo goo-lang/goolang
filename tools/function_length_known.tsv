@@ -5,7 +5,6 @@
 ast_node_free_one	490
 build_thunk	140
 codegen_build_slice_from_elems_site	160
-codegen_emit_executable	230
 codegen_emit_lvalue_address	150
 codegen_generate_array_lit	130
 codegen_generate_catch_expr_impl	130
