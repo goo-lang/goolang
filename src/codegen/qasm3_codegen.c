@@ -778,6 +778,35 @@ static void qasm3_walk_body(Qasm3Ctx* ctx, ASTNode* body) {
     }
 }
 
+static void qasm3_walk_var_decl(Qasm3Ctx* ctx, ASTNode* stmt) {
+    VarDeclNode* vd = (VarDeclNode*)stmt;
+    const char* name = (vd->name_count > 0 && vd->names) ? vd->names[0] : NULL;
+    size_t before = ctx->var_count;
+    if (vd->values && vd->values->type == AST_CALL_EXPR) {
+        qasm3_handle_call(ctx, (CallExprNode*)vd->values, name);
+    } else {
+        int64_t ival = 0;
+        if (name && qasm3_eval_int(ctx, vd->values, &ival)) {
+            qasm3_set_var(ctx, name, QASM3_VAR_INT, ival);
+        }
+    }
+    // Every name of the declaration shadows an outer const, tracked or not.
+    qasm3_shadow_names(ctx, vd->names, vd->name_count, before);
+}
+
+// A local const shadows a package const of the same name, as a var does.
+static void qasm3_walk_const_decl(Qasm3Ctx* ctx, ASTNode* stmt) {
+    ConstDeclNode* cd = (ConstDeclNode*)stmt;
+    GOO_ASSERT(cd->name_count == 0U || cd->names != NULL);
+    size_t before = ctx->var_count;
+    int64_t ival = 0;
+    if (cd->name_count > 0U && cd->names != NULL && cd->names[0] != NULL &&
+        qasm3_eval_int(ctx, cd->values, &ival)) {
+        qasm3_set_var(ctx, cd->names[0], QASM3_VAR_INT, ival);
+    }
+    qasm3_shadow_names(ctx, cd->names, cd->name_count, before);
+}
+
 // A plain assignment to a name or to an element with a constant index.
 // Returns false when `bin` is not one.
 static bool qasm3_check_assignment(Qasm3Ctx* ctx, BinaryExprNode* bin) {
@@ -1021,35 +1050,12 @@ static void qasm3_walk_stmt(Qasm3Ctx* ctx, ASTNode* stmt) {
         case AST_ARENA_BLOCK:
             qasm3_walk_stmt(ctx, ((ArenaBlockNode*)stmt)->body);
             return;
-        case AST_VAR_DECL: {
-            VarDeclNode* vd = (VarDeclNode*)stmt;
-            const char* name = (vd->name_count > 0 && vd->names) ? vd->names[0] : NULL;
-            size_t before = ctx->var_count;
-            if (vd->values && vd->values->type == AST_CALL_EXPR) {
-                qasm3_handle_call(ctx, (CallExprNode*)vd->values, name);
-            } else {
-                int64_t ival = 0;
-                if (name && qasm3_eval_int(ctx, vd->values, &ival)) {
-                    qasm3_set_var(ctx, name, QASM3_VAR_INT, ival);
-                }
-            }
-            // Every name of the declaration shadows an outer const, tracked or not.
-            qasm3_shadow_names(ctx, vd->names, vd->name_count, before);
+        case AST_VAR_DECL:
+            qasm3_walk_var_decl(ctx, stmt);
             return;
-        }
-        case AST_CONST_DECL: {
-            // A local const shadows a package const of the same name, as a var does.
-            ConstDeclNode* cd = (ConstDeclNode*)stmt;
-            GOO_ASSERT(cd->name_count == 0U || cd->names != NULL);
-            size_t before = ctx->var_count;
-            int64_t ival = 0;
-            if (cd->name_count > 0U && cd->names != NULL && cd->names[0] != NULL &&
-                qasm3_eval_int(ctx, cd->values, &ival)) {
-                qasm3_set_var(ctx, cd->names[0], QASM3_VAR_INT, ival);
-            }
-            qasm3_shadow_names(ctx, cd->names, cd->name_count, before);
+        case AST_CONST_DECL:
+            qasm3_walk_const_decl(ctx, stmt);
             return;
-        }
         case AST_EXPR_STMT:
             qasm3_walk_expr_stmt(ctx, stmt);
             return;
