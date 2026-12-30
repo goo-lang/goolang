@@ -130,13 +130,15 @@ bool goo_file_table_acquire(int64_t handle, int64_t* file) {
         return false;
     }
     uint64_t state = atomic_load_explicit(&slot->state, memory_order_relaxed);
+    bool taken = false;
     do {
         if (!is_open(state, handle)) {
             return false;
         }
         GOO_ASSERT(CALLS(state) < UINT32_MAX);
-    } while (!atomic_compare_exchange_weak_explicit(&slot->state, &state, state + 1U,
-                                                    memory_order_acquire, memory_order_relaxed));
+        taken = atomic_compare_exchange_weak_explicit(&slot->state, &state, state + 1U,
+                                                      memory_order_acquire, memory_order_relaxed);
+    } while (!taken);
     *file = slot->file;
     return true;
 }
@@ -163,12 +165,14 @@ bool goo_file_table_close(int64_t handle, int64_t* result) {
         return false;
     }
     uint64_t state = atomic_load_explicit(&slot->state, memory_order_relaxed);
+    bool closed = false;
     do {
         if (!is_open(state, handle)) {
             return false;
         }
-    } while (!atomic_compare_exchange_weak_explicit(&slot->state, &state, state & ~OPEN,
-                                                    memory_order_acq_rel, memory_order_relaxed));
+        closed = atomic_compare_exchange_weak_explicit(&slot->state, &state, state & ~OPEN,
+                                                       memory_order_acq_rel, memory_order_relaxed);
+    } while (!closed);
     *result = (CALLS(state) == 0U) ? slot_retire((uint32_t)handle, slot) : 0;
     return true;
 }
