@@ -271,11 +271,13 @@ void goo_panic_n(const char* message, int64_t len) __attribute__((noreturn));
 goo_error_t* goo_new_error(const char* message);
 
 // An error that is one object for the whole program, as io.EOF is. Its header says
-// GOO_RC_IMMORTAL, and so does the header of its message, because a program can
-// keep the string that Error() gives. Codegen refers to `error` by its offset.
+// GOO_RC_IMMORTAL, and so does the header of its text, because a program can keep
+// the string that Error() gives. Codegen refers to `error` by its offset.
 struct goo_fixed_error {
     uint64_t header[2];
     goo_error_t error;
+    uint64_t text_header[2];
+    char text[32];
 };
 extern const struct goo_fixed_error goo_io_eof;
 
