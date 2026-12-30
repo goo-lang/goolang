@@ -31,21 +31,23 @@ static void skip_quoted(Cursor* cursor) {
     if (*cursor->at) { step(cursor); }
 }
 
-static void skip_block_comment(Cursor* cursor) {
+static void skip_comment(Cursor* cursor) {
+    if (cursor->at[1] == '/') {
+        cursor->at += strcspn(cursor->at, "\n");
+        return;
+    }
     const char* end = strstr(cursor->at + 2, "*/");
     while (*cursor->at && (cursor->at != end)) { step(cursor); }
     if (end) { cursor->at += 2; }
 }
 
-// Moves to the next `//` comment. False at the end of the text.
-static bool find_line_comment(Cursor* cursor) {
+// Moves to the next comment. False at the end of the text.
+static bool find_comment(Cursor* cursor) {
     while (*cursor->at) {
         const char c = *cursor->at;
         if ((c == '"') || (c == '\'') || (c == '`')) {
             skip_quoted(cursor);
-        } else if (strncmp(cursor->at, "/*", 2) == 0) {
-            skip_block_comment(cursor);
-        } else if (strncmp(cursor->at, "//", 2) == 0) {
+        } else if ((c == '/') && ((cursor->at[1] == '/') || (cursor->at[1] == '*'))) {
             return true;
         } else {
             step(cursor);
@@ -69,6 +71,17 @@ static int line_below(Cursor cursor) {
     return cursor.line;
 }
 
+// A comment that holds only the name of the directive, but in a form that has no effect:
+// `// goo:noheap`, `//go:noheap` or `/*goo:noheap*/`.
+static bool is_misspelled(const char* comment) {
+    const char* rest = skip_blanks(comment + 2);
+    if (strncmp(rest, "go", 2) != 0) { return false; }
+    rest += (rest[2] == 'o') ? 3 : 2;
+    if ((*rest != ':') || (strncmp(rest + 1, k_no_heap, strlen(k_no_heap)) != 0)) { return false; }
+    rest = skip_blanks(rest + 1 + strlen(k_no_heap));
+    return (*rest == '\0') || (*rest == '\n') || (strncmp(rest, "*/", 2) == 0);
+}
+
 static FuncDeclNode* function_at(ASTNode* program, int line) {
     for (ASTNode* decl = ((ProgramNode*)program)->decls; decl; decl = decl->next) {
         if ((decl->type == AST_FUNC_DECL) && (decl->pos.line == line)) { return (FuncDeclNode*)decl; }
@@ -76,8 +89,16 @@ static FuncDeclNode* function_at(ASTNode* program, int line) {
     return NULL;
 }
 
-static bool apply_one(Cursor cursor, const char* filename, ASTNode* program) {
+// Applies the comment under the cursor. False after an error.
+static bool apply_comment(Cursor cursor, const char* filename, ASTNode* program) {
     const Position pos = {cursor.line, (int)(cursor.at - cursor.line_start) + 1, 0, filename};
+    if (strncmp(cursor.at, k_prefix, strlen(k_prefix)) != 0) {
+        const bool misspelled = is_misspelled(cursor.at);
+        if (misspelled) {
+            diag_emit(DIAG_ERROR, pos, NULL, NULL, "this comment does nothing, write it as //goo:noheap");
+        }
+        return !misspelled;
+    }
     const char* name = cursor.at + strlen(k_prefix);
     const size_t length = strcspn(name, " \t\r\n");
     if ((length != strlen(k_no_heap)) || (strncmp(name, k_no_heap, length) != 0)) {
@@ -96,15 +117,13 @@ static bool apply_one(Cursor cursor, const char* filename, ASTNode* program) {
 }
 
 bool directives_apply(const char* text, const char* filename, ASTNode* program) {
-    // Almost no file has a directive.
-    if (!strstr(text, k_prefix)) { return true; }
+    // Almost no file has a directive. "o:noheap" is in each misspelled form.
+    if (!strstr(text, k_prefix) && !strstr(text, "o:noheap")) { return true; }
     bool ok = true;
     Cursor cursor = {text, 1, text};
-    while (find_line_comment(&cursor)) {
-        if (strncmp(cursor.at, k_prefix, strlen(k_prefix)) == 0) {
-            ok = apply_one(cursor, filename, program) && ok;
-        }
-        cursor.at += strcspn(cursor.at, "\n");
+    while (find_comment(&cursor)) {
+        ok = apply_comment(cursor, filename, program) && ok;
+        skip_comment(&cursor);
     }
     return ok;
 }

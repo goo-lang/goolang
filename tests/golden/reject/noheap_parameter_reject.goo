@@ -1,0 +1,10 @@
+package main
+
+//goo:noheap
+func set(a int, b int) int {
+	p := &a
+	*p = b
+	return a
+}
+
+func main() { println(set(1, 2)) }

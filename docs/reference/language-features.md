@@ -175,7 +175,7 @@ function, the calls on the way and the reason:
 - The proof is not about the stack, and it gives no bound for the time of a function.
 
 A `//goo:` comment with another name, or at another place, is an error, so a spelling mistake does
-not look like a proof. `src/codegen/no_heap.c` lists the runtime functions that use no heap, and
+not look like a proof. The forms `// goo:noheap`, `//go:noheap` and `/*goo:noheap*/` are errors too. `src/codegen/no_heap.c` lists the runtime functions that use no heap, and
 `//tools:no_heap_list_test` follows each of them in the object code of the runtime. Fixtures:
 `examples/noheap_directive_probe.goo` and `tests/golden/reject/noheap_*.goo`.
 

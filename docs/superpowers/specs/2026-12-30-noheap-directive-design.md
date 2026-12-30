@@ -20,7 +20,8 @@ release memory. The error names the line in `apply`, the calls on the way and th
 1. The comment is a line of its own, directly above the function or in its doc comment. Go
    ignores it, so the file stays valid Go. gofmt keeps it.
 2. A `//goo:` comment with another name, or at another place, is an error. A directive with a
-   spelling mistake must not look like a proof.
+   spelling mistake must not look like a proof. A comment that holds only the name in a form that
+   has no effect (`// goo:noheap`, `//go:noheap`, `/*goo:noheap*/`) is an error too.
 3. From the function, each call must reach one of these:
    - a function of the module, for which the same rule holds,
    - an LLVM intrinsic,

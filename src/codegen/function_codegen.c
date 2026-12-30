@@ -2404,6 +2404,7 @@ static int emit_function(CodeGenerator* codegen, TypeChecker* checker, FunctionE
     push_mirror_scope(codegen, checker, emission);
     store_parameters(codegen, emission);
     bind_named_results(codegen, checker, emission);
+    no_heap_note_position(codegen, emission->decl->base.pos);
 
     // Generate function body
     int result = 1;

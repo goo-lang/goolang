@@ -21,8 +21,9 @@ HARMLESS = {
 INSTRUMENTATION = ("__asan_", "__tsan_", "__ubsan_", "__sanitizer_")
 
 FUNCTION = re.compile(r"^[0-9a-f]+ <([^>]+)>:$")
-RELOCATION = re.compile(r"\sR_\S+\s+([^\s+-]+)")
-BRANCH = re.compile(r"\t(?:bnd |notrack )?(call|jmp|j[a-z]+)q?\s+(.*)$")
+RELOCATION = re.compile(r"\s(R_\S+)\s+([^\s+-]+)")
+CALL_RELOCATION = "R_X86_64_PLT32"  # the assembler uses it for a branch only
+BRANCH = re.compile(r"\t(?:\S+ )*(call|jmp|j[a-z]+)q?\s+(.*)$")
 TARGET = re.compile(r"<([^>+]+)(\+0x[0-9a-f]+)?>")
 
 
@@ -41,8 +42,8 @@ def parse_calls(text):
             continue
         relocation = RELOCATION.search(line)
         if relocation:
-            if waiting:
-                current.add(relocation.group(1))
+            if waiting or relocation.group(1) == CALL_RELOCATION:
+                current.add(relocation.group(2))
             waiting = False
             continue
         branch = BRANCH.search(line)
@@ -107,10 +108,13 @@ def self_test():
         "0030 <tail>:", "  30:\tjmp 20 <local>",
         "0040 <computed>:", "  40:\tcall *%rax",
         "0050 <loop>:", "  50:\tjne 50 <loop>", "  52:\tcall 0 <clean>",
+        "0070 <prefix>:", "  70:\tdata16 rex.W call 75 <prefix+0x5>", "\t\t\t71: R_X86_64_PLT32\tmalloc-0x4",
+        "0080 <unknown_form>:", "  80:\tnewjump 85 <unknown_form+0x5>", "\t\t\t81: R_X86_64_PLT32\tmalloc-0x4",
         "0060 <dies>:", "  60:\tcall 65 <dies+0x5>", "\t\t\t61: R_X86_64_PLT32\tgoo_panic-0x4",
     ])
     calls = parse_calls(text)
-    wanted = {"clean": 0, "direct": 1, "local": 1, "tail": 1, "computed": 1, "loop": 0, "dies": 0, "absent": 1}
+    wanted = {"clean": 0, "direct": 1, "local": 1, "tail": 1, "computed": 1, "loop": 0, "prefix": 1, "unknown_form": 1,
+              "dies": 0, "absent": 1}
     for function, count in wanted.items():
         got = check(calls, [function], ["goo_panic"])
         if len(got) != count:

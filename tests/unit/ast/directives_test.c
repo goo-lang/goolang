@@ -15,10 +15,16 @@ typedef struct {
 } Row;
 
 #define MISPLACED "//goo:noheap must be directly above a function"
+#define MISSPELLED "this comment does nothing, write it as //goo:noheap"
 
 static const Row rows[] = {
     {"a line above the function", "package p\n//goo:noheap\nfunc f() {}\n", 3, true, NULL},
-    {"no directive", "package p\n// goo:noheap\nfunc f() {}\n", 3, false, NULL},
+    {"no directive", "package p\n// f uses no heap.\nfunc f() {}\n", 3, false, NULL},
+    {"a space before the name", "package p\n// goo:noheap\nfunc f() {}\n", 3, false, MISSPELLED},
+    {"the prefix of Go", "package p\n//go:noheap\nfunc f() {}\n", 3, false, MISSPELLED},
+    {"in a block comment of its own", "package p\n/* goo:noheap */\nfunc f() {}\n", 3, false, MISSPELLED},
+    {"a directive of Go", "package p\n//go:noinline\nfunc f() {}\n", 3, false, NULL},
+    {"a sentence that starts with the name", "package p\n// goo:noheap is a promise.\nfunc f() {}\n", 3, false, NULL},
     {"in the doc comment", "package p\n// f is fast.\n//goo:noheap\n// It is.\nfunc f() {}\n", 5, true, NULL},
     {"spaces after the name", "package p\n//goo:noheap  \r\nfunc f() {}\n", 3, true, NULL},
     {"the last line of the file has no newline", "package p\n//goo:noheap\nfunc f() {}", 3, true, NULL},

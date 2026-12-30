@@ -20,8 +20,9 @@ struct NoHeapFunctions {
 static const char* const k_no_heap[] = {
     "goo_error_is", "goo_error_message", "goo_error_unwrap", "goo_hash_bytes", "goo_hash_word",
     "goo_iface_convert", "goo_map_len_sv", "goo_math_abs", "goo_math_cos", "goo_math_exp",
-    "goo_math_log", "goo_math_pow", "goo_math_sin", "goo_math_sqrt", "goo_slice_copy_raw",
-    "goo_string_cmp", "goo_string_eq", "goo_time_unix_ns", "goo_utf8_decode", "memcmp",
+    "goo_math_log", "goo_math_pow", "goo_math_sin", "goo_math_sqrt", "goo_os_args_init",
+    "goo_slice_copy_raw", "goo_string_cmp", "goo_string_eq", "goo_time_unix_ns", "goo_utf8_decode",
+    "memcmp",
 };
 
 // These end the program, so what they do with the heap has no effect on the function.
