@@ -1,0 +1,149 @@
+// A caller frees the buffer that it gave to a method, unless the method can keep it. Each
+// method below keeps its argument in another way. After each call, churn takes the blocks
+// that are free, so a buffer that was freed too early gives a wrong number.
+package main
+
+import "fmt"
+
+type Box struct {
+	buf  []byte
+	list [][]byte
+}
+
+var global []byte
+var hold any
+
+func (b *Box) field(p []byte)                    { b.buf = p }
+func (b *Box) part(p []byte)                     { b.buf = p[1:] }
+func (b *Box) add(p []byte)                      { b.list = append(b.list, p) }
+func (b *Box) global(p []byte)                   { global = p }
+func (b *Box) even(n int, p []byte)              { if n > 0 { b.odd(n-1, p) } else { store(b, p) } }
+func (b *Box) odd(n int, p []byte)               { if n > 0 { b.even(n-1, p) } }
+func (b *Box) same(p []byte) []byte              { return p }
+func (b *Box) other(p []byte, to *Box)           { to.buf = p }
+func (b Box) copied(p []byte) Box                { b.buf = p; return b }
+func (b *Box) send(c chan []byte, p []byte)      { c <- p }
+func (b *Box) key(m map[string][]byte, p []byte) { m["k"] = p }
+func (b *Box) address(q **[]byte, p *[]byte)     { *q = p }
+func (b *Box) closure(p []byte) func() int       { return func() int { return int(p[7]) } }
+func (b *Box) last(ps ...[]byte)                 { b.buf = ps[len(ps)-1] }
+func (b *Box) boxed(x any)                       { hold = x }
+func (b *Box) swap(p []byte) (r []byte)          { r, b.buf = b.buf, p; return }
+func (b *Box) spawn(p []byte, d chan int)        { go func() { churn(); d <- int(p[7]) }() }
+
+func store(b *Box, p []byte) { b.buf = p }
+
+type Outer struct {
+	Box
+	n int
+}
+
+type fielder interface{ field(p []byte) }
+
+func mk(k int) []byte {
+	b := make([]byte, 64)
+	for i := range b {
+		b[i] = byte(k)
+	}
+	return b
+}
+
+func churn() {
+	for i := 0; i < 50; i++ {
+		c := make([]byte, 64)
+		c[7] = 99
+	}
+}
+
+func inField() *Box    { b := &Box{}; p := mk(1); b.field(p); return b }
+func inPart() *Box     { b := &Box{}; p := mk(2); b.part(p); return b }
+func inList() *Box     { b := &Box{}; p := mk(3); b.add(p); return b }
+func inGlobal()        { b := &Box{}; p := mk(4); b.global(p) }
+func inCallee() *Box   { b := &Box{}; p := mk(5); b.even(4, p); return b }
+func inResult() []byte { b := &Box{}; p := mk(6); r := b.same(p); return r }
+func inOther() *Box    { b := &Box{}; t := &Box{}; p := mk(7); b.other(p, t); return t }
+func inCopy() Box      { b := Box{}; p := mk(8); r := b.copied(p); return r }
+func inChan(c chan []byte)           { b := &Box{}; p := mk(9); b.send(c, p) }
+func inMap(m map[string][]byte)      { b := &Box{}; p := mk(10); b.key(m, p) }
+func inPointer() *[]byte             { b := &Box{}; var q *[]byte; p := mk(11); b.address(&q, &p); return q }
+func inClosure() func() int          { b := &Box{}; p := mk(12); return b.closure(p) }
+func inVariadic() *Box               { b := &Box{}; o := mk(0); p := mk(13); b.last(o, p); return b }
+func inAny()                         { b := &Box{}; p := mk(14); b.boxed(p) }
+func inSwap() *Box                   { b := &Box{}; o := mk(0); p := mk(15); b.swap(o); b.swap(p); return b }
+func inGoroutine(d chan int)         { b := &Box{}; p := mk(16); b.spawn(p, d) }
+func inEmbedded() *Outer             { o := &Outer{}; p := mk(17); o.field(p); return o }
+func inInterface() *Box              { b := &Box{}; var f fielder = b; p := mk(18); f.field(p); return b }
+func inMethodValue() *Box            { b := &Box{}; f := b.field; p := mk(19); f(p); return b }
+func inDefer() *Box                  { b := &Box{}; p := mk(20); defer b.field(p); return b }
+func inAlias() []byte                { b := &Box{}; p := mk(21); q := p; b.same(p); return q }
+
+func main() {
+	b := inField()
+	churn()
+	fmt.Println("field", b.buf[7])
+	b = inPart()
+	churn()
+	fmt.Println("part", b.buf[7])
+	b = inList()
+	churn()
+	fmt.Println("list", b.list[0][7])
+	inGlobal()
+	churn()
+	fmt.Println("global", global[7])
+	b = inCallee()
+	churn()
+	fmt.Println("callee", b.buf[7])
+	r := inResult()
+	churn()
+	fmt.Println("result", r[7])
+	b = inOther()
+	churn()
+	fmt.Println("other", b.buf[7])
+	v := inCopy()
+	churn()
+	fmt.Println("copy", v.buf[7])
+	c := make(chan []byte, 1)
+	inChan(c)
+	churn()
+	r = <-c
+	fmt.Println("chan", r[7])
+	m := map[string][]byte{}
+	inMap(m)
+	churn()
+	fmt.Println("map", m["k"][7])
+	q := inPointer()
+	churn()
+	fmt.Println("pointer", (*q)[7])
+	f := inClosure()
+	churn()
+	fmt.Println("closure", f())
+	b = inVariadic()
+	churn()
+	fmt.Println("variadic", b.buf[7])
+	inAny()
+	churn()
+	h, _ := hold.([]byte)
+	fmt.Println("any", h[7])
+	b = inSwap()
+	churn()
+	fmt.Println("swap", b.buf[7])
+	d := make(chan int)
+	inGoroutine(d)
+	churn()
+	fmt.Println("goroutine", <-d)
+	o := inEmbedded()
+	churn()
+	fmt.Println("embedded", o.buf[7])
+	b = inInterface()
+	churn()
+	fmt.Println("interface", b.buf[7])
+	b = inMethodValue()
+	churn()
+	fmt.Println("method value", b.buf[7])
+	b = inDefer()
+	churn()
+	fmt.Println("defer", b.buf[7])
+	r = inAlias()
+	churn()
+	fmt.Println("alias", r[7])
+}

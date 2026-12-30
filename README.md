@@ -130,7 +130,7 @@ These limits come from `docs/reference/` and the open GitHub issues. They hold t
 - **A map with an interface key type (`map[any]V`) has no hash index.** Each lookup, store and delete reads the entries one by one, so its time grows with the size of the map. Each other map with more than 8 entries has an index.
 - **Map hashing is deterministic.** Go gives each map a random seed, and Goo has one fixed seed, so a program does the same work in each run. A person who chooses the keys can thus make them collide, and a lookup then reads the entries one by one. Do not fill a large map with keys from an untrusted source.
 - **`goo test` has no subtests (`t.Run`), no benchmarks, no `-run` filter, no `-v`, no example tests and no coverage.** `TestMain` is rejected. A `package foo_test` file is compiled as part of `foo`.
-- **A method of a shim type does not satisfy an interface.** `any(&mu).(Locker)` for a `sync.Mutex` gives `false`, and `var l Locker = &mu` does not compile. The exception is `os.File.Write`.
+- **A method of a shim type does not satisfy an interface.** `any(&mu).(Locker)` for a `sync.Mutex` gives `false`, and `var l Locker = &mu` does not compile. `os.File` is Goo source, so its methods work.
 - **Everyday Go that the compiler refuses today**, each with an error and not with a wrong result:
   - a type declaration in a function, a generic type (`type Box[T any]`), `init()` and `recover()`
   - `append` with more than one element (`append(xs, 2, 3)`) and a slice with three indexes (`s[0:2:3]`)

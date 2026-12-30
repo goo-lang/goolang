@@ -1,0 +1,21 @@
+field 1
+part 2
+list 3
+global 4
+callee 5
+result 6
+other 7
+copy 8
+chan 9
+map 10
+pointer 11
+closure 12
+variadic 13
+any 14
+swap 15
+goroutine 16
+embedded 17
+interface 18
+method value 19
+defer 20
+alias 21

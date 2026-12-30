@@ -1434,6 +1434,23 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "p", false, 0, true } }, 1
     },
+    {
+        // The method of the call answers for its argument. The reason says that the summary
+        // was read. x is the second argument, so the receiver and n must not shift it.
+        85, "t.take(1, x) reads x -> false, t.keep(1, x) stores it -> CALL_RETAIN",
+        "package main\n"
+        "type T struct { v int }\n"
+        "var kept []byte\n"
+        "func (t *T) take(n int, b []byte) int { return len(b) + n }\n"
+        "func (t *T) keep(n int, b []byte) { kept = b }\n"
+        "func f(t *T) {\n"
+        "    x := make([]byte, 8)\n"
+        "    y := make([]byte, 8)\n"
+        "    _ = t.take(1, x)\n"
+        "    t.keep(1, y)\n"
+        "}\n",
+        "f", { { "x", false, 0, true }, { "y", true, ESCAPE_REASON_CALL_RETAIN, true } }, 2
+    },
 };
 
 

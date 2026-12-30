@@ -78,6 +78,7 @@ conststr-probe	fixture probe (golden)	//tests/probes:conststr_probe	tools/teeth/
 consttrunc-reject-probe	fixture probe (example)	//tests/probes:consttrunc_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 constuint8-reject-probe	fixture probe (example)	//tests/probes:constuint8_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 container-list-heap-probe	memory-tool probe (valgrind)	//tests/probes:container_list_heap_probe	tools/teeth/memory-tool-probe-valgrind/container-list-heap-probe.patch
+os-file-heap-probe	memory-tool probe (valgrind)	//tests/probes:os_file_heap_probe	tools/teeth/memory-tool-probe-valgrind/os-file-heap-probe.patch
 continue-probe	fixture probe (golden)	//tests/probes:continue_probe	tools/teeth/fixture-probe-golden/continue-probe.patch
 conv-probe	fixture probe (golden)	//tests/probes:conv_probe	tools/teeth/fixture-probe-golden/conv-probe.patch
 conv-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:conv_reject_probe	tools/teeth/fixture-probe-generated-source/conv-reject-probe.patch
@@ -306,6 +307,8 @@ sim-deadlock-probe	script probe (sim deadlock)	//tests/probes:sim_deadlock_probe
 sim-entry-test	unit test binary	//tests/sim:sim_entry_test	tools/teeth/unit-test/sim-entry-test.patch
 sim-false-deadlock-probe	concurrency probe (deterministic sim)	//tests/sim:sim_false_deadlock_probe	tools/teeth/concurrency/sim-false-deadlock-probe.patch
 sim-false-deadlock-selftest	self-test	//tests/probes:sim_false_deadlock_selftest	tools/teeth/self-test/sim-false-deadlock-selftest.patch
+sim-disk-probe	script probe (sim disk)	//tests/probes:sim_disk_probe	tools/teeth/sim-disk/sim-disk-probe.patch
+sim-stop-probe	script probe (sim stop)	//tests/probes:sim_stop_probe	tools/teeth/sim-stop/sim-stop-probe.patch
 sim-far-probe	script probe (sim far)	//tests/probes:sim_far_probe	tools/teeth/sim-far/sim-far-probe.patch
 sim-fault-probe	script probe (sim fault)	//tests/probes:sim_fault_probe	tools/teeth/sim-fault/sim-fault-probe.patch
 sim-grid-demo-probe	script probe (sim grid demo)	//tests/probes:sim_grid_demo_probe	tools/teeth/sim-grid-demo/sim-grid-demo-probe.patch

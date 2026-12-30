@@ -1,0 +1,97 @@
+// The heap blocks that stay for each call of an os.File. heap_growth_probe.sh runs this
+// program. A store of data makes these calls all day, so a buffer that stays is a defect.
+package main
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+)
+
+const size = 4096
+
+func readAt(f *os.File, off int64) int {
+	b := make([]byte, size)
+	n, err := f.ReadAt(b, off)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+func writeAt(f *os.File, off int64) int {
+	b := make([]byte, size)
+	b[1] = 7
+	n, err := f.WriteAt(b, off)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+func write(f *os.File) int {
+	b := make([]byte, size)
+	n, err := f.Write(b)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// The end of the file is an error value that needs no memory.
+func readEnd(f *os.File) int {
+	b := make([]byte, size)
+	n, err := f.ReadAt(b, 0)
+	if err == nil {
+		return 0
+	}
+	return n + size
+}
+
+func openClose() int {
+	f, err := os.Open("/dev/null")
+	if err != nil {
+		return 0
+	}
+	if f.Close() != nil {
+		return 0
+	}
+	return size
+}
+
+func control(n int) int {
+	b := make([]byte, size)
+	b[0] = byte(n)
+	return len(b)
+}
+
+func main() {
+	kind := os.Args[1]
+	n, err := strconv.Atoi(os.Args[2])
+	if err != nil {
+		os.Exit(2)
+	}
+	zeros, err1 := os.Open("/dev/zero")
+	none, err2 := os.OpenFile("/dev/null", os.O_RDWR, 0)
+	if err1 != nil || err2 != nil {
+		os.Exit(3)
+	}
+	bytes := 0
+	for i := 0; i < n; i++ {
+		switch kind {
+		case "control":
+			bytes += control(i)
+		case "read_at":
+			bytes += readAt(zeros, int64(i))
+		case "read_end":
+			bytes += readEnd(none)
+		case "write_at":
+			bytes += writeAt(none, int64(i))
+		case "write":
+			bytes += write(none)
+		case "open_close":
+			bytes += openClose()
+		}
+	}
+	fmt.Println(bytes / size)
+}

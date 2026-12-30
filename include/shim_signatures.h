@@ -80,6 +80,7 @@ typedef enum {
     SHIM_RET_FLOAT32,
     SHIM_RET_UINT32,
     SHIM_RET_UINT64,
+    SHIM_RET_INT64_ERROR,    // two results: (int, error)
 } ShimRetKind;
 
 // Returns a fresh type_function() Type* for (package, name)'s call-site

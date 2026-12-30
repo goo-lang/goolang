@@ -105,6 +105,7 @@ goo_script_probe(
     script = "//:scripts/goo0_probe.sh",
     data = [
         "//:goo0_sources",
+        "//goostd:files",
         "//tools:goo0_subset.py",
         "@llvm_toolchain_llvm//:bin/clang",
     ],
@@ -145,6 +146,7 @@ goo_script_probe(
     data = [
         "//:goo0_sources",
         "//:goo0_stage1_files",
+        "//goostd:files",
         "//tools:goo0_subset.py",
     ],
 )
@@ -158,6 +160,7 @@ goo_script_probe(
     data = [
         "//:goo0_sources",
         "//:goo0_stage1_files",
+        "//goostd:files",
         "//tools:goo0_subset.py",
     ],
 )
@@ -172,6 +175,7 @@ goo_script_probe(
     data = [
         "//:goo0_sources",
         "//:goo0_stage1_files",
+        "//goostd:files",
         "//tools:goo0_subset.py",
     ],
 )
@@ -186,6 +190,7 @@ goo_script_probe(
     script = "//:scripts/goo0_emit_probe.sh",
     data = [
         "//:goo0_stage1_files",
+        "//goostd:files",
         "@llvm_toolchain_llvm//:bin/clang",
     ],
     env = {
@@ -206,7 +211,10 @@ goo_script_probe(
 goo_script_probe(
     name = "goo0_rss_probe",
     script = "//:scripts/goo0_rss_probe.sh",
-    data = ["//:goo0_stage1_files"],
+    data = [
+        "//:goo0_stage1_files",
+        "//goostd:files",
+    ],
 )
 
 goo_script_probe(
@@ -418,20 +426,24 @@ goo_script_probe(
 goo_script_probe(
     name = "run_exit_probe",
     script = "//:scripts/run_exit_probe.sh",
+    data = ["//goostd:files"],
 )
 goo_script_probe(
     name = "run_exit_selftest",
     script = "//:scripts/run_exit_probe.sh",
     args = ["--self-test"],
+    data = ["//goostd:files"],
 )
 goo_script_probe(
     name = "subcommand_probe",
     script = "//:scripts/subcommand_probe.sh",
+    data = ["//goostd:files"],
 )
 goo_script_probe(
     name = "subcommand_selftest",
     script = "//:scripts/subcommand_probe.sh",
     args = ["--self-test"],
+    data = ["//goostd:files"],
 )
 goo_script_probe(
     name = "gpu_kernel_reject_probe",
@@ -559,6 +571,25 @@ goo_valgrind_probe(
     data = ["//:scripts/prebuilt_fixture.sh"],
     fixtures = {
         "heap": ("container_list_heap.goo", "on", []),
+    },
+)
+
+# A program that reads and writes a file all day must not grow. Open leaves the File,
+# because ARC does not free a local whose type has methods.
+goo_valgrind_probe(
+    name = "os_file_heap_probe",
+    script = "//:scripts/heap_growth_probe.sh",
+    args = [
+        "tests/probes/os_file_heap.goo",
+        "read_at=0",
+        "read_end=0",
+        "write_at=0",
+        "write=0",
+        "open_close=1",
+    ],
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "heap": ("os_file_heap.goo", "on", []),
     },
 )
 
@@ -1599,6 +1630,7 @@ _PARK_GATES = [
     ], False, 4),
     ("park_handoff", [
         "//:scripts/park_readline_sticky_eof.py",
+        "//goostd:files",
         "//tests/concurrency:park_handoff_stress.c",
     ], True, 2),
     ("far_world", [
@@ -5833,6 +5865,7 @@ goo_script_probe(
     script = "//:scripts/env_probes.sh",
     size = "small",
     args = ["readline-probe"],
+    data = ["//goostd:files"],
 )
 
 # The runbook gate needs no compiler. Its comment in the Makefile: helgrind is
@@ -6005,6 +6038,7 @@ goo_script_probe(
     size = "medium",
     script = "//:scripts/sim_deadlock_probe.sh",
     data = [
+        "//goostd:files",
         "//src/runtime:goo_runtime_sim_archive",
         "//tests/sim_cli:fixtures",
     ],
@@ -6084,7 +6118,9 @@ goo_script_probe(
     # notsan: the reference program links the NNG objects, as stencil_parallel_probe.
     tags = ["notsan"],
     data = [
+        "//:scripts/sim_probe_lib.sh",
         "//:scripts/strip_asan_notice.sh",
+        "//goostd:files",
         "//src/runtime:goo_runtime_sim_archive",
         "//tests/sim_cli:fixtures",
     ],
@@ -6100,6 +6136,7 @@ goo_script_probe(
     script = "//:scripts/sim_far_probe.sh",
     args = ["world"],
     data = [
+        "//:scripts/sim_probe_lib.sh",
         "//:scripts/strip_asan_notice.sh",
         "//goostd:files",
         "//src/runtime:goo_runtime_sim_archive",
@@ -6115,6 +6152,7 @@ goo_script_probe(
     script = "//:scripts/sim_far_probe.sh",
     args = ["report"],
     data = [
+        "//:scripts/sim_probe_lib.sh",
         "//:scripts/strip_asan_notice.sh",
         "//src/runtime:goo_runtime_sim_archive",
         "//tests/sim_cli:fixtures",
@@ -6127,7 +6165,10 @@ goo_script_probe(
     size = "small",
     script = "//:scripts/sim_far_probe.sh",
     args = ["--self-test"],
-    data = ["//:scripts/strip_asan_notice.sh"],
+    data = [
+        "//:scripts/sim_probe_lib.sh",
+        "//:scripts/strip_asan_notice.sh",
+    ],
     needs_compiler = False,
 )
 
@@ -6138,6 +6179,92 @@ test_suite(
         ":sim_far_report",
         ":sim_far_selftest",
         ":sim_far_world",
+    ],
+)
+
+# The files of a program under --sim. The contract compares the simulated disk with the
+# real one, so it also builds a program for the real disk. The control of the gate lets a
+# new part of a file keep old bytes.
+goo_script_probe(
+    name = "sim_disk_contract",
+    size = "small",
+    script = "//:scripts/sim_disk_probe.sh",
+    # notsan: the reference program links the NNG objects, as sim_far_contract.
+    tags = ["notsan"],
+    data = [
+        "//:scripts/sim_probe_lib.sh",
+        "//:scripts/strip_asan_notice.sh",
+        "//goostd:files",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/sim_cli:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "sim_disk_selftest",
+    size = "small",
+    script = "//:scripts/sim_disk_probe.sh",
+    args = ["--self-test"],
+    data = [
+        "//:scripts/sim_probe_lib.sh",
+        "//:scripts/strip_asan_notice.sh",
+    ],
+    needs_compiler = False,
+)
+
+# The comparisons that both probes of the simulated computer use.
+goo_script_probe(
+    name = "sim_probe_lib_selftest",
+    size = "small",
+    script = "//:scripts/sim_probe_lib.sh",
+    args = ["--self-test"],
+    data = ["//:scripts/strip_asan_notice.sh"],
+    needs_compiler = False,
+)
+
+test_suite(
+    name = "sim_disk_probe",
+    tests = [
+        ":sim_disk_contract",
+        ":sim_disk_selftest",
+        ":sim_probe_lib_selftest",
+    ],
+)
+
+# A test that a power cut or a kill stops, and that starts again on its disk. The control of
+# the gate lets a power cut keep all data.
+goo_script_probe(
+    name = "sim_stop_store",
+    size = "small",
+    script = "//:scripts/sim_stop_probe.sh",
+    data = [
+        "//:scripts/sim_probe_lib.sh",
+        "//:scripts/strip_asan_notice.sh",
+        "//goostd:files",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/sim_cli:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "sim_stop_selftest",
+    size = "small",
+    script = "//:scripts/sim_stop_probe.sh",
+    args = ["--self-test"],
+    data = [
+        "//:scripts/sim_probe_lib.sh",
+        "//:scripts/strip_asan_notice.sh",
+    ],
+    needs_compiler = False,
+)
+
+test_suite(
+    name = "sim_stop_probe",
+    tests = [
+        ":sim_stop_selftest",
+        ":sim_stop_store",
     ],
 )
 
@@ -6179,6 +6306,7 @@ goo_script_probe(
     args = ["report"],
     data = [
         "//:scripts/strip_asan_notice.sh",
+        "//goostd:files",
         "//src/runtime:goo_runtime_sim_archive",
         "//tests/sim_cli:fixtures",
     ],

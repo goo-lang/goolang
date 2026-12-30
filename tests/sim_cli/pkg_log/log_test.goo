@@ -1,0 +1,22 @@
+package log
+
+import (
+	"testing"
+	"testing/crash"
+)
+
+// The record n has the amount n, so the total shows a wrong record.
+func TestAppend(t *testing.T) {
+	l := Open("log")
+	promised, _ := crash.Confirmed("records")
+	if l.Records < promised {
+		t.Fatalf("the log has %d records, and %d are confirmed", l.Records, promised)
+	}
+	for l.Records < 12 {
+		l.Append(l.Records + 1)
+		crash.Confirm("records", l.Records)
+	}
+	if again := Open("log"); again.Records != 12 || again.Total != 78 {
+		t.Fatalf("the log has %d records with the total %d", again.Records, again.Total)
+	}
+}
