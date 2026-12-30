@@ -28,6 +28,22 @@ goo_cc_library(
     deps = ["//include:ast_h"],
 )
 
+# The //goo: comments. A header beside the code, because only the driver and its test use it.
+goo_cc_library(
+    name = "directives",
+    srcs = ["directives.c"],
+    hdrs = ["directives.h"],
+    visibility = [
+        "//src/compiler:__pkg__",
+        "//tests/unit/ast:__pkg__",
+    ],
+    deps = [
+        "//include:ast_h",
+        "//include:diagnostic_h",
+        "//src/errors:diagnostic",
+    ],
+)
+
 # The name the rest of the tree already uses.
 cc_library(
     name = "ast",

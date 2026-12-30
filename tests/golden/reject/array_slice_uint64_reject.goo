@@ -1,0 +1,9 @@
+package main
+
+import "fmt"
+
+// This bound is above the largest int, and it is not negative.
+func main() {
+	a := [3]int{1, 2, 3}
+	fmt.Println(a[1<<63:])
+}

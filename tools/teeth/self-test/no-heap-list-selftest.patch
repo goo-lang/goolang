@@ -1,0 +1,13 @@
+diff --git a/tools/no_heap_list.py b/tools/no_heap_list.py
+index d1eecc1b..973cb909 100755
+--- a/tools/no_heap_list.py
++++ b/tools/no_heap_list.py
+@@ -51,7 +51,7 @@ def parse_calls(text):
+             continue
+         operand = branch.group(2)
+         if operand.startswith("*"):
+-            current.add("*")
++            pass  # RED CONTROL of no-heap-list-selftest: a computed address is lost.
+             continue
+         target = TARGET.search(operand)
+         waiting = True

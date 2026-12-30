@@ -1,6 +1,7 @@
 #include "src/codegen/local_slots.h"
 #include "src/codegen/alloc.h"
 #include "src/codegen/escape_prepass.h"
+#include "src/codegen/no_heap.h"
 
 // Allocate storage for a named local: heap (goo_alloc, leaked) if the local
 // is EITHER address-escape-promoted (escape_prepass_promotes, name-based,
@@ -38,7 +39,9 @@ LLVMValueRef codegen_alloc_local_promoted(CodeGenerator* codegen, LLVMTypeRef ty
     // lexically precedes every use of its name, so the call instruction
     // dominates all uses the same way the decl's zero-init/initializer store
     // (emitted at this same position by every caller) always has.
-    return codegen_emit_alloc(codegen, LLVMSizeOf(type), ALLOC_KIND_DEFAULT, NULL);
+    LLVMValueRef slot = codegen_emit_alloc(codegen, LLVMSizeOf(type), ALLOC_KIND_DEFAULT, NULL);
+    no_heap_note_local(codegen, slot, name);
+    return slot;
 }
 
 LLVMValueRef codegen_alloc_local(CodeGenerator* codegen, LLVMTypeRef type, const char* name) {

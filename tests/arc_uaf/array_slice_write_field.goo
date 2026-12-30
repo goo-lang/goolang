@@ -1,0 +1,44 @@
+// An owned string goes into an array field through a slice of the field. The exit of
+// each function must not free it, because main reads it again.
+package main
+
+import "fmt"
+
+func churn() int {
+	x := 0
+	for i := 0; i < 50; i++ {
+		b := make([]int, 4)
+		b[i%4] = i
+		x += b[i%4]
+		s := fmt.Sprintf("churn%d", i)
+		x += len(s)
+	}
+	return x
+}
+
+type T struct {
+	pad int
+	arr [4]int
+}
+type Outer struct {
+	n  int
+	in T
+}
+type Names struct {
+	pad  int
+	list [3]string
+}
+
+func set(xs []string, v string) { xs[0] = v }
+func f(n int) *Names            { s := &Names{}; v := fmt.Sprintf("v%d", n); w := s.list[1:]; w[0] = v; return s }
+func g(n int) *Names            { s := &Names{}; v := fmt.Sprintf("w%d", n); w := s.list[:]; w[2] = v; return s }
+func h(n int) *Names            { s := &Names{}; v := fmt.Sprintf("x%d", n); set(s.list[:], v); return s }
+func k(n int) Names             { var s Names; v := fmt.Sprintf("y%d", n); w := s.list[1:]; w[0] = v; return s }
+func l(s *Names, n int)         { v := fmt.Sprintf("z%d", n); w := append(s.list[:0], v); fmt.Println(len(w)) }
+func main() {
+	a, b, c, d := f(1), g(2), h(3), k(4)
+	var e Names
+	l(&e, 5)
+	churn()
+	fmt.Println(a.list[1], b.list[2], c.list[0], d.list[1], e.list[0])
+}

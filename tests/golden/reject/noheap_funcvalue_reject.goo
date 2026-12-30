@@ -1,0 +1,8 @@
+package main
+
+//goo:noheap
+func twice(f func(int) int, x int) int { return f(f(x)) }
+
+func inc(x int) int { return x + 1 }
+
+func main() { println(twice(inc, 3)) }
