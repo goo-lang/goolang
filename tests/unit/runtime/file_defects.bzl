@@ -7,11 +7,6 @@ load("//tools:goo_defect.bzl", "defect")
 
 # src/runtime/file_posix.c against file_test.c.
 FILE_CALL_DEFECTS = {
-    "a_call_keeps_the_token": defect(
-        "Row 2",
-        ("    goo_sched_enter_blocking();\n", ""),
-        ("    goo_sched_exit_blocking();\n", ""),
-    ),
     "a_full_pipe_is_an_error": defect(
         "the write gives its four bytes and not EAGAIN",
         ("while (is_not_ready(n)) {", "while (n == INT64_MIN) {"),
@@ -56,7 +51,7 @@ FILE_CALL_DEFECTS = {
     "a_sync_keeps_the_token": defect(
         "Row 9",
         (
-            "    wait_begin(is_on_disk(file));\n    UNTIL_NOT_INTERRUPTED(code, fsync(descriptor(file)));\n    return wait_end(is_on_disk(file), code);",
+            "    goo_file_wait_begin(is_on_disk(file));\n    UNTIL_NOT_INTERRUPTED(code, fsync(descriptor(file)));\n    return wait_end(is_on_disk(file), code);",
             "    UNTIL_NOT_INTERRUPTED(code, fsync(descriptor(file)));\n    return code;",
         ),
     ),
@@ -67,7 +62,7 @@ FILE_CALL_DEFECTS = {
     "a_write_at_an_offset_keeps_the_token": defect(
         "Row 9",
         (
-            "    wait_begin(is_on_disk(file));\n    UNTIL_NOT_INTERRUPTED(n, pwrite(descriptor(file), data, size, (off_t)offset));\n    return wait_end(is_on_disk(file), n);",
+            "    goo_file_wait_begin(is_on_disk(file));\n    UNTIL_NOT_INTERRUPTED(n, pwrite(descriptor(file), data, size, (off_t)offset));\n    return wait_end(is_on_disk(file), n);",
             "    UNTIL_NOT_INTERRUPTED(n, pwrite(descriptor(file), data, size, (off_t)offset));\n    return n;",
         ),
     ),
@@ -87,13 +82,26 @@ FILE_CALL_DEFECTS = {
         "each reader waits in open",
         ("!is_disk_kind(&st)", "S_ISDIR(st.st_mode)"),
     ),
-    "a_place_is_given_two_times": defect(
-        "a read more than 256 waits",
-        ("    g_places.given--;\n", ""),
-    ),
     "a_signal_is_a_failure": defect(
         "os.WriteFile gives no error",
         ("code == -(int64_t)EINTR", "code == INT64_MIN"),
+    ),
+    "the_kind_is_never_asked": defect(
+        "each reader waits in open",
+        ("(GOO_FILE_CALLS_MAX / 2)", "INT32_MIN"),
+    ),
+}
+
+# src/runtime/file_wait.c against file_test.c.
+FILE_WAIT_DEFECTS = {
+    "a_call_keeps_the_token": defect(
+        "Row 2",
+        ("    goo_sched_enter_blocking();\n", ""),
+        ("    goo_sched_exit_blocking();\n", ""),
+    ),
+    "a_place_is_given_two_times": defect(
+        "a read more than 256 waits",
+        ("    g_places.given--;\n", ""),
     ),
     "no_limit_of_the_calls": defect(
         "a read more than 256 waits",
@@ -106,10 +114,6 @@ FILE_CALL_DEFECTS = {
     "one_place_too_few": defect(
         "256 reads are in progress",
         ("(atomic_fetch_sub(&g_places.free, 1) > 0)", "(atomic_fetch_sub(&g_places.free, 1) > 1)"),
-    ),
-    "the_kind_is_never_asked": defect(
-        "each reader waits in open",
-        ("(GOO_FILE_CALLS_MAX / 2)", "INT32_MIN"),
     ),
     "the_place_is_not_given": defect(
         "256 reads are in progress",

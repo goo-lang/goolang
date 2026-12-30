@@ -1,4 +1,4 @@
-load("//tests/unit/runtime:file_defects.bzl", "FILE_CALL_DEFECTS", "FILE_ERROR_DEFECTS", "FILE_TABLE_DEFECTS", "LAST_GENERATION_DEFECTS", "OLD_KERNEL_DEFECTS", "OS_ERROR_DEFECTS", "OS_FILE_DEFECTS", "SCHEDULER_DEFECTS")
+load("//tests/unit/runtime:file_defects.bzl", "FILE_CALL_DEFECTS", "FILE_ERROR_DEFECTS", "FILE_TABLE_DEFECTS", "FILE_WAIT_DEFECTS", "LAST_GENERATION_DEFECTS", "OLD_KERNEL_DEFECTS", "OS_ERROR_DEFECTS", "OS_FILE_DEFECTS", "SCHEDULER_DEFECTS")
 load("//tools:defs.bzl", "goo_cc_test")
 load("//tools:goo_defect.bzl", "goo_defect_tests")
 load("//tools/san:goo_san.bzl", "PARKING_TEST_COPTS", "RUNTIME_COPTS")
@@ -197,6 +197,7 @@ _FILE_TABLE_DEPS = [
     )
     for name, src, defects in [
         ("file_call_defect", "file_posix.c", FILE_CALL_DEFECTS),
+        ("file_wait_defect", "file_wait.c", FILE_WAIT_DEFECTS),
         ("scheduler_defect", "concurrency.c", SCHEDULER_DEFECTS),
     ]
 ]

@@ -48,6 +48,7 @@ RUNTIME_UNITS = [
 FILE_UNITS = [
     ":file_posix",
     ":file_table",
+    ":file_wait",
     ":io",
     ":os_error",
     ":os_file",
@@ -59,6 +60,7 @@ exports_files(
         "concurrency.c",
         "file_posix.c",
         "file_table.c",
+        "file_wait.c",
         "io.c",
         "os_error.c",
         "os_file.c",
@@ -340,6 +342,25 @@ goo_cc_library(
     name = "file_posix",
     srcs = ["file_posix.c"],
     copts = RUNTIME_COPTS,
+    deps = [
+        ":core",
+        ":file_wait",
+        "//include:goo_file_h",
+        "//include:goo_os_h",
+        "//include:runtime_h",
+    ],
+)
+
+# The wait of a call on a file, for file_posix and for the simulated disk.
+goo_cc_library(
+    name = "file_wait",
+    srcs = ["file_wait.c"],
+    hdrs = ["file_wait.h"],
+    copts = RUNTIME_COPTS,
+    visibility = [
+        "//src/runtime/sim:__pkg__",
+        "//tests/unit/runtime:__pkg__",
+    ],
     deps = [
         ":core",
         "//include:goo_file_h",

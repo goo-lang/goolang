@@ -1,5 +1,7 @@
 // The body of goo_file.h on a real computer.
 
+#include "src/runtime/file_wait.h"
+
 #include "goo_file.h"
 #include "goo_os.h"
 #include "runtime.h"
@@ -29,48 +31,6 @@ static bool is_on_disk(int64_t file) {
     return (file & k_on_disk) != 0;
 }
 
-// The places for calls on a disk. Without a limit, many goroutines on a slow disk
-// would take each thread that the scheduler can make, and that ends the process. A
-// call that can wait for another goroutine takes no place: that goroutine can need
-// one to go on.
-static struct {
-    _Atomic int free;   // below 0, it is the number of goroutines that wait
-    _Atomic(goo_mutex_t*) lock;
-    int given;          // places that a call left to a goroutine that waits
-    goo_waitq_t waiters;
-} g_places = { .free = GOO_FILE_CALLS_MAX };
-
-static void place_take(void) {
-    if (atomic_fetch_sub(&g_places.free, 1) > 0) {
-        return;
-    }
-    goo_mutex_t* const lock = goo_mutex_once(&g_places.lock);
-    goo_mutex_lock(lock);
-    while (g_places.given == 0) {
-        goo_sched_wait_on(&g_places.waiters, lock);
-    }
-    g_places.given--;
-    goo_mutex_unlock(lock);
-}
-
-static void place_leave(void) {
-    if (atomic_fetch_add(&g_places.free, 1) >= 0) {
-        return;
-    }
-    goo_mutex_t* const lock = goo_mutex_once(&g_places.lock);
-    goo_mutex_lock(lock);
-    g_places.given++;
-    (void)goo_sched_wake_one(&g_places.waiters);
-    goo_mutex_unlock(lock);
-}
-
-static void wait_begin(bool on_disk) {
-    if (on_disk) {
-        place_take();
-    }
-    goo_sched_enter_blocking();
-}
-
 // The result of a system call, or -errno.
 static int64_t code_of(int64_t result) {
     return (result < 0) ? -(int64_t)errno : result;
@@ -88,14 +48,9 @@ static bool is_not_ready(int64_t code) {
 #define UNTIL_NOT_INTERRUPTED(code, call) \
     do { (code) = code_of(call); } while (is_interrupted(code))
 
-// Gives the code of a system call. The caller reads errno before the token comes back,
-// because the goroutine can continue on another thread. The place is free last, because
-// until then the call still uses its thread.
+// Ends the wait of a system call that gave `code`.
 static int64_t wait_end(bool on_disk, int64_t code) {
-    goo_sched_exit_blocking();
-    if (on_disk) {
-        place_leave();
-    }
+    goo_file_wait_end(on_disk);
     return code;
 }
 
@@ -121,12 +76,11 @@ int64_t goo_file_open(const char* path, int flags, uint32_t perm) {
     // each disk call still gets one.
     struct stat st;
     bool has_place = true;
-    wait_begin(has_place);
-    const int free_places = atomic_load(&g_places.free);
-    if ((free_places < (GOO_FILE_CALLS_MAX / 2)) && (stat(path, &st) == 0) && !is_disk_kind(&st)) {
+    goo_file_wait_begin(has_place);
+    if ((goo_file_places_free() < (GOO_FILE_CALLS_MAX / 2)) && (stat(path, &st) == 0) && !is_disk_kind(&st)) {
         (void)wait_end(has_place, 0);
         has_place = false;
-        wait_begin(has_place);
+        goo_file_wait_begin(has_place);
     }
     int64_t fd = -1;
     UNTIL_NOT_INTERRUPTED(fd, open(path, flags | O_CLOEXEC, (mode_t)perm));
@@ -188,7 +142,7 @@ int64_t goo_file_read(int64_t file, void* data, size_t size) {
     if (n >= 0) {
         return n;
     }
-    wait_begin(is_on_disk(file));
+    goo_file_wait_begin(is_on_disk(file));
     UNTIL_NOT_INTERRUPTED(n, read(descriptor(file), data, size));
     return wait_end(is_on_disk(file), n);
 }
@@ -207,7 +161,7 @@ static int64_t write_when_ready(int fd, const void* data, size_t size) {
 }
 
 int64_t goo_file_write(int64_t file, const void* data, size_t size) {
-    wait_begin(is_on_disk(file));
+    goo_file_wait_begin(is_on_disk(file));
     return wait_end(is_on_disk(file), write_when_ready(descriptor(file), data, size));
 }
 
@@ -217,28 +171,28 @@ int64_t goo_file_pread(int64_t file, void* data, size_t size, int64_t offset) {
     if (n >= 0) {
         return n;
     }
-    wait_begin(is_on_disk(file));
+    goo_file_wait_begin(is_on_disk(file));
     UNTIL_NOT_INTERRUPTED(n, pread(descriptor(file), data, size, (off_t)offset));
     return wait_end(is_on_disk(file), n);
 }
 
 int64_t goo_file_pwrite(int64_t file, const void* data, size_t size, int64_t offset) {
     int64_t n = 0;
-    wait_begin(is_on_disk(file));
+    goo_file_wait_begin(is_on_disk(file));
     UNTIL_NOT_INTERRUPTED(n, pwrite(descriptor(file), data, size, (off_t)offset));
     return wait_end(is_on_disk(file), n);
 }
 
 int64_t goo_file_truncate(int64_t file, int64_t size) {
     int64_t code = 0;
-    wait_begin(is_on_disk(file));
+    goo_file_wait_begin(is_on_disk(file));
     UNTIL_NOT_INTERRUPTED(code, ftruncate(descriptor(file), (off_t)size));
     return wait_end(is_on_disk(file), code);
 }
 
 int64_t goo_file_sync(int64_t file) {
     int64_t code = 0;
-    wait_begin(is_on_disk(file));
+    goo_file_wait_begin(is_on_disk(file));
     UNTIL_NOT_INTERRUPTED(code, fsync(descriptor(file)));
     return wait_end(is_on_disk(file), code);
 }
@@ -259,7 +213,7 @@ static int64_t refuse_directory(const char* from, const char* to) {
 }
 
 int64_t goo_file_rename(const char* from, const char* to) {
-    wait_begin(true);
+    goo_file_wait_begin(true);
     int64_t code = refuse_directory(from, to);
     if (code == 0) {
         UNTIL_NOT_INTERRUPTED(code, rename(from, to));
@@ -269,7 +223,7 @@ int64_t goo_file_rename(const char* from, const char* to) {
 
 int64_t goo_file_path_size(const char* path) {
     struct stat st;
-    wait_begin(true);
+    goo_file_wait_begin(true);
     const int64_t code = wait_end(true, code_of(stat(path, &st)));
     return (code < 0) ? code : (int64_t)st.st_size;
 }
