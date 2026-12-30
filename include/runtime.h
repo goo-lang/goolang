@@ -881,6 +881,10 @@ void goo_sched_sleep_ns(uint64_t ns);
 void goo_sched_enter_blocking(void);
 // The same goroutine calls this immediately after that call returns.
 void goo_sched_exit_blocking(void);
+// A goroutine calls this in place of the two functions above, after a call that could
+// block and did not, for example a read of a file that is in memory. A loop of such calls
+// would never let another goroutine run, so each 64th call gives the token away.
+void goo_sched_kept_token(void);
 // Any thread calls this before a wait that goo_os_quiet_waits counts. Only the
 // simulated network has such a wait, so production never calls it.
 void goo_sched_foreign_wait_begin(void);
@@ -973,6 +977,8 @@ struct goo_goroutine {
     // thread, because a parked goroutine can resume on another thread. The
     // worker that reaps the goroutine frees it.
     void* qir_state;
+    // The calls of goo_sched_kept_token since that function last gave the token away.
+    uint32_t kept_token_calls;
     uint64_t id;
     uint64_t creation_time;
     

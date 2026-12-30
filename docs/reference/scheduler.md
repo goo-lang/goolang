@@ -32,6 +32,12 @@ node on the wait queue of the object, and the worker runs the next goroutine. So
   no place: it can wait for a goroutine that needs one. So `goo_file_open` asks
   `stat` for the kind first when more than half of the places are in use. Gated by
   `//tests/unit/runtime:file_test`.
+- **Reads from memory.** A read of a file on a disk first asks for data that is in
+  memory now (`preadv2` with `RWF_NOWAIT`, at most 64 KiB). Then nothing waits, so the
+  goroutine keeps its token and takes no place. Without this, 8 goroutines that read
+  from memory spend most of their time on the scheduler lock. A loop of such reads
+  never waits, so each 64th one gives the token away (`goo_sched_kept_token`). On Linux
+  5.9 and 5.10 an answer of 0 bytes is not proof of the end of the file.
 - **Order.** The ready queue and each wait queue are first in, first out.
 - **A goroutine can resume on another OS thread.** Do not keep the state of a
   goroutine in a `_Thread_local` variable, and do not hold a pthread mutex across a
