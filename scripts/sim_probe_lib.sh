@@ -11,6 +11,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
 	[ "${1:-}" = "--self-test" ] || { echo "usage: $0 --self-test"; exit 2; }
 	PROBE="sim-probe-lib"
 	ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+	[ -z "${TEST_SRCDIR:-}" ] || ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
 	CONTRACT_SEEDS=40
 	W="$(mktemp -d)" || exit 2
 	trap 'rm -rf "$W"' EXIT

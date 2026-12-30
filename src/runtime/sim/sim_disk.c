@@ -93,9 +93,7 @@ static void set_room(disk_file_t* file, size_t room) {
         free(file->bytes);
         file->bytes = nullptr;
     } else {
-        unsigned char* const bytes = realloc(file->bytes, room);
-        if (bytes == nullptr) sim_exit_with(SIM_LIMIT, "limit-memory");
-        file->bytes = bytes;
+        file->bytes = xrealloc(file->bytes, room);
     }
     file->room = room;
 }
@@ -200,8 +198,9 @@ static void drop_if_unused(disk_file_t* file) {
 }
 
 static void set_name(disk_file_t* file, const place_t* place) {
-    char* const name = strndup(place->name, place->length);
-    if (name == nullptr) sim_exit_with(SIM_LIMIT, "limit-memory");
+    char* const name = xmalloc(place->length + 1);
+    memcpy(name, place->name, place->length);
+    name[place->length] = '\0';
     free(file->name);
     file->name = name;
     file->dir = place->dir;
