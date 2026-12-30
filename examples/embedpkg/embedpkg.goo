@@ -1,0 +1,24 @@
+// Package embedpkg holds an interface with the form of hash.Hash of Go.
+// examples/embed_pkg_iface_probe.goo imports it.
+package embedpkg
+
+import "io"
+
+type Hash interface {
+	io.Writer
+	Sum() int
+}
+
+type adler struct{ a, b int }
+
+func New() Hash { return &adler{a: 1} }
+
+func (h *adler) Write(p []byte) (int, error) {
+	for _, c := range p {
+		h.a = (h.a + int(c)) % 65521
+		h.b = (h.b + h.a) % 65521
+	}
+	return len(p), nil
+}
+
+func (h *adler) Sum() int { return h.b*65536 + h.a }

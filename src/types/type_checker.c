@@ -6047,28 +6047,36 @@ static void free_interface_methods(InterfaceMethod* head) {
     }
 }
 
-// Embedded interface `Reader`: resolve the name to a
-// TYPE_INTERFACE and union its methods into this set.
+// The type of an embedded `Reader` or `io.Reader`, or NULL after a message.
 // Resolution uses the same named-type lookup as a normal
 // type reference, so the embedded interface can be
-// declared after this one. Duplicate method names are
-// caught by method_names_are_unique; the shared function
-// Type is reused, as add_interface_method also does.
-static bool add_embedded_interface(TypeChecker* checker, const ASTNode* m,
-                                   InterfaceMethodList* list) {
-    const IdentifierNode* emb = (const IdentifierNode*)m;
+// declared after this one.
+static const Type* embedded_type(TypeChecker* checker, ASTNode* m) {
+    if (m->type == AST_BASIC_TYPE) {
+        return type_from_ast(checker, m);
+    }
+    const char* name = ((const IdentifierNode*)m)->name;
     bool failed = false;
-    const Type* et = find_declared_type(checker, emb->name, &failed);
+    const Type* declared = find_declared_type(checker, name, &failed);
+    if (!declared && !failed) {
+        type_error(checker, m->pos, "undeclared embedded interface '%s'", name);
+    }
+    return declared;
+}
+
+// Unions the methods of the embedded interface into this set. Duplicate method names
+// are caught by method_names_are_unique; the shared function
+// Type is reused, as add_interface_method also does.
+static bool add_embedded_interface(TypeChecker* checker, ASTNode* m,
+                                   InterfaceMethodList* list) {
+    const Type* et = embedded_type(checker, m);
     if (!et) {
-        if (!failed) {
-            type_error(checker, m->pos,
-                       "undeclared embedded interface '%s'", emb->name);
-        }
         return false;
     }
     if (et->kind != TYPE_INTERFACE) {
-        type_error(checker, m->pos,
-                   "embedded type '%s' is not an interface", emb->name);
+        const char* name = (m->type == AST_BASIC_TYPE) ? ((const BasicTypeNode*)m)->name
+                                                       : ((const IdentifierNode*)m)->name;
+        type_error(checker, m->pos, "embedded type '%s' is not an interface", name);
         return false;
     }
     for (const InterfaceMethod* sm = et->data.interface.methods; sm; sm = sm->next) {
@@ -6278,7 +6286,7 @@ static Type* interface_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
     InterfaceMethodList list = {0};
 
     for (ASTNode* m = it->methods; m; m = m->next) {
-        if (m->type == AST_IDENTIFIER) {
+        if ((m->type == AST_IDENTIFIER) || (m->type == AST_BASIC_TYPE)) {
             if (!add_embedded_interface(checker, m, &list)) {
                 return NULL;
             }
