@@ -6236,7 +6236,8 @@ test_suite(
 # the gate lets a power cut keep all data.
 goo_script_probe(
     name = "sim_stop_store",
-    size = "small",
+    # medium: more than 60 s under asan in CI, where #811 was red.
+    size = "medium",
     script = "//:scripts/sim_stop_probe.sh",
     data = [
         "//:scripts/sim_probe_lib.sh",
