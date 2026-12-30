@@ -1,0 +1,9 @@
+package main
+
+import "fmt"
+
+// The low 64 bits of the bound are zero, and must not pass as a[0:].
+func main() {
+	a := [3]int{1, 2, 3}
+	fmt.Println(a[1<<64:])
+}

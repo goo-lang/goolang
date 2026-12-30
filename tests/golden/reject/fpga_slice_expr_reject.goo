@@ -1,0 +1,7 @@
+package main
+
+import "fmt"
+
+func fpga_size(h [4]int) int { return len(h[1:3]) }
+
+func main() { fmt.Println(fpga_size([4]int{1, 2, 3, 4})) }

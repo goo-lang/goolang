@@ -1,0 +1,47 @@
+// The slice of a local array goes into a map, a struct, a list, a loop and an interface.
+package main
+
+import "fmt"
+
+func churn() int {
+	x := 0
+	for i := 0; i < 50; i++ {
+		b := make([]int, 4)
+		b[i%4] = i
+		x += b[i%4]
+		s := fmt.Sprintf("churn%d", i)
+		x += len(s)
+	}
+	return x
+}
+
+type H struct{ s []int }
+
+func put(m map[string][]int) { a := [2]int{1, 2}; m["k"] = a[:] }
+func lit() H                 { a := [2]int{3, 4}; return H{s: a[1:]} }
+func field(h *H)             { a := [2]int{5, 6}; h.s = a[:] }
+func list() [][]int          { a := [2]int{7, 8}; return [][]int{a[:1], a[1:]} }
+func app() [][]int {
+	var out [][]int
+	for i := 0; i < 3; i++ {
+		a := [2]int{i, i * 10}
+		out = append(out, a[:])
+	}
+	return out
+}
+func box() any { a := [2]int{9, 10}; return a[:] }
+func main() {
+	m := map[string][]int{}
+	put(m)
+	h := lit()
+	var h2 H
+	field(&h2)
+	l := list()
+	o := app()
+	b := box()
+	churn()
+	fmt.Println(m["k"][1], h.s[0], h2.s[1], l[0][0], l[1][0], o[0][1], o[1][1], o[2][1])
+	if v, ok := b.([]int); ok {
+		fmt.Println(v[0], v[1])
+	}
+}

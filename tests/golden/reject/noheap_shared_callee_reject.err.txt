@@ -1,0 +1,1 @@
+noheap_shared_callee_reject.goo:9:29: error: 'second' is marked //goo:noheap, but it calls shared, where append can allocate

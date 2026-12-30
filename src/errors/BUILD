@@ -20,10 +20,12 @@ goo_cc_library(
     name = "diagnostic",
     srcs = ["diagnostic.c"],
     visibility = [
+        "//src/ast:__pkg__",
         "//src/codegen:__pkg__",
         "//src/compiler:__pkg__",
         "//src/parser:__pkg__",
         "//src/types:__pkg__",
+        "//tests/unit/ast:__pkg__",
         "//tests/unit/error:__pkg__",
     ],
     deps = [

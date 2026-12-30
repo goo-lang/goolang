@@ -16,3 +16,16 @@ goo_cc_test(
         "//tests/unit:goo_check",
     ],
 )
+
+goo_cc_test(
+    name = "directives_test",
+    size = "small",
+    srcs = ["directives_test.c"],
+    deps = [
+        "//include:ast_h",
+        "//include:diagnostic_h",
+        "//src/ast:directives",
+        "//src/errors:diagnostic",
+        "//tests/unit:goo_check",
+    ],
+)

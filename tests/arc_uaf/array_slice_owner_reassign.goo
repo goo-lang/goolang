@@ -1,0 +1,51 @@
+// The struct that holds the array loses its last name while a slice of the array is in
+// use.
+package main
+
+import "fmt"
+
+func churn() int {
+	x := 0
+	for i := 0; i < 50; i++ {
+		b := make([]int, 4)
+		b[i%4] = i
+		x += b[i%4]
+		s := fmt.Sprintf("churn%d", i)
+		x += len(s)
+	}
+	return x
+}
+
+type T struct {
+	pad int
+	arr [4]int
+}
+
+func f() int {
+	s := &T{arr: [4]int{1, 2, 3, 4}}
+	v := s.arr[1:]
+	s = &T{arr: [4]int{5, 6, 7, 8}}
+	churn()
+	return v[0]*10 + s.arr[0]
+}
+func g() int {
+	s := &T{arr: [4]int{1, 2, 3, 4}}
+	v := s.arr[:]
+	for i := 0; i < 5; i++ {
+		s = &T{arr: [4]int{i, i, i, i}}
+		churn()
+	}
+	return v[3]*10 + s.arr[0]
+}
+func h() int {
+	s := &T{arr: [4]int{1, 2, 3, 4}}
+	v := s.arr[1:2]
+	w := v[:3]
+	s = nil
+	churn()
+	if s == nil {
+		return w[2]
+	}
+	return 0
+}
+func main() { fmt.Println(f(), g(), h()) }

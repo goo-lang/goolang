@@ -1,0 +1,10 @@
+package main
+
+//goo:noheap
+func both(xs []int) int {
+	println(len(xs))
+	xs = append(xs, 1)
+	return len(xs)
+}
+
+func main() { println(both(nil)) }
