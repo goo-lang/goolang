@@ -4011,6 +4011,156 @@ static LLVMValueRef add_constant_global(CodeGenerator* codegen, TypeChecker* che
     return global;
 }
 
+// One name of a constant declaration, and the type of its global.
+typedef struct {
+    const char* name;
+    Position pos;
+    Type* type;
+    LLVMTypeRef llvm_type;
+} NamedConst;
+
+// The type of one name of a folded integer constant.
+static Type* folded_int_const_type(TypeChecker* checker, ConstDeclNode* decl, const Variable* known,
+                                   const GooConstInt* folded) {
+    Type* ct = known ? known->type : NULL;
+    // Arc 11 (q): honor the DECLARED type before falling back
+    // to the untyped default — a LOCAL typed const's checker
+    // Variable is torn down by codegen time (known == NULL), so
+    // `const k int8 = 5` would be mirrored into the checker scope
+    // as int64 and every codegen-phase re-check (call args,
+    // returns) saw the wrong kind. Package consts never hit this
+    // (their Variable survives, ct != NULL).
+    if (!ct && decl->type) {
+        ct = type_from_ast(checker, decl->type);
+    }
+    if (!ct) {
+        // Untyped int const default type is `int` (int64 here);
+        // a value past int64's signed range takes uint64.
+        // Mirrors type_check_const_decl.
+        ct = goo_const_int_needs_uint64(folded, decl->values)
+                 ? type_checker_get_builtin(checker, TYPE_UINT64)
+                 : type_checker_get_builtin(checker, TYPE_INT64);
+    }
+    return ct;
+}
+
+// The LLVM constant of a folded integer in the type of `named`, or NULL after an
+// error.
+static LLVMValueRef folded_int_constant(CodeGenerator* codegen, const NamedConst* named,
+                                        const GooConstInt* folded) {
+    // The checker-aware fold may resolve a const identifier, so
+    // the folded type must always be a lowered, non-null type.
+    GOO_ASSERT(named->type != NULL && named->llvm_type != NULL);
+    if (!type_is_float(named->type)) {
+        return LLVMConstInt(named->llvm_type, (unsigned long long)folded->bits,
+                            type_is_signed(named->type));
+    }
+    // A float-typed const folds through the INTEGER folder when its
+    // RHS is a pure integer expression (`const n float64 = 3 / 2`:
+    // Go divides as untyped ints, then converts, so n is 1.0).
+    // LLVMConstInt on a float type builds an invalid `i0` value,
+    // so convert the folded integer to a real constant instead.
+    // The folded sign says how to read the bits. An UNKNOWN sign
+    // means the value left [-2^63, 2^64): refuse it loudly, never
+    // convert a wrapped pattern.
+    GOO_ASSERT(LLVMGetTypeKind(named->llvm_type) == LLVMFloatTypeKind ||
+               LLVMGetTypeKind(named->llvm_type) == LLVMDoubleTypeKind);
+    if (folded->sign == GOO_CONST_SIGN_UNKNOWN) {
+        codegen_error(codegen, named->pos,
+                      "float constant '%s' is outside the supported "
+                      "integer constant range", named->name);
+        return NULL;
+    }
+    double rv = folded->sign == GOO_CONST_NEG
+                    ? (double)(int64_t)folded->bits : (double)folded->bits;
+    return LLVMConstReal(named->llvm_type, rv);
+}
+
+// The global of a folded integer constant and its entry in the codegen scope.
+static bool add_folded_int_value(CodeGenerator* codegen, TypeChecker* checker, const NamedConst* named,
+                                 LLVMValueRef value) {
+    LLVMValueRef g = add_constant_global(codegen, checker, named->llvm_type, named->name, value);
+    ValueInfo* vi = value_info_new(named->name, g, named->type);
+    if (!vi) {
+        codegen_error(codegen, named->pos, "value info alloc failed");
+        return false;
+    }
+    vi->is_lvalue = 0;
+    vi->is_initialized = 1;
+    if (!vscope_add(codegen, vi)) {
+        codegen_error(codegen, named->pos,
+                      "Failed to add constant '%s' to symbol table", named->name);
+        value_info_free(vi);
+        return false;
+    }
+    return true;
+}
+
+// Registers a folded integer constant in the scope of the checker.
+static void mirror_folded_int_const(TypeChecker* checker, const NamedConst* named,
+                                    const GooConstInt* folded) {
+    Variable* tcv = variable_new(named->name, named->type, named->pos);
+    if (!tcv) {
+        return;
+    }
+    tcv->is_initialized = 1;
+    // Arc 11 (q): cache the folded value on the
+    // re-registered Variable, exactly as
+    // type_check_const_decl does on the original — the
+    // codegen-phase re-checks' const gates (call args,
+    // returns, multi-assign) resolve identifiers through
+    // this Variable via goo_fold_const_int_ctx, and an
+    // uncached one made every such fold fail (fit == 0,
+    // false-rejecting a representable local const).
+    tcv->has_const_int_value = 1;
+    tcv->const_int_value = folded->bits;
+    tcv->const_int_sign = folded->sign;
+    scope_add_variable(checker->current_scope, tcv);
+}
+
+static bool emit_folded_int_name(CodeGenerator* codegen, TypeChecker* checker, ConstDeclNode* decl,
+                                 const char* name, const GooConstInt* folded) {
+    const Variable* known = const_decl_own_variable(codegen, checker, name);
+    NamedConst named = { .name = name, .pos = decl->base.pos };
+    named.type = folded_int_const_type(checker, decl, known, folded);
+    named.llvm_type = codegen_type_to_llvm(codegen, named.type);
+    if (!named.llvm_type) {
+        codegen_error(codegen, named.pos,
+                      "Failed to convert type for constant '%s'", name);
+        return false;
+    }
+    LLVMValueRef value = folded_int_constant(codegen, &named, folded);
+    if (!value || !add_folded_int_value(codegen, checker, &named, value)) {
+        return false;
+    }
+    if (!known) {
+        mirror_folded_int_const(checker, &named, folded);
+    }
+    return true;
+}
+
+// Compile-time integer constant folding (128-bit): a mask like `1<<32 - 1`
+// must evaluate to its true value (4294967295), but codegen_generate_
+// expression would emit a width-truncated `shl i32 1, 32` and get it
+// wrong. Fold pure integer constant expressions here and emit the value
+// directly. Works for both package and local consts (no type-checker
+// Variable required — a local const's is already torn down by codegen time).
+static bool check_folded_int_const(CodeGenerator* codegen, TypeChecker* checker, ConstDeclNode* decl,
+                                   int* result) {
+    GooConstInt folded;
+    if (!goo_fold_const_int_signed(checker, decl->values, &folded)) {
+        return false;
+    }
+    *result = 0;
+    for (size_t i = 0; i < decl->name_count; i++) {
+        if (!emit_folded_int_name(codegen, checker, decl, decl->names[i], &folded)) {
+            return true;
+        }
+    }
+    *result = 1;
+    return true;
+}
+
 static int generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl) {
     if (!codegen || !checker || !decl || decl->type != AST_CONST_DECL) return 0;
 
@@ -4022,104 +4172,9 @@ static int generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AST
         return 0;
     }
 
-    // Compile-time integer constant folding (128-bit): a mask like `1<<32 - 1`
-    // must evaluate to its true value (4294967295), but codegen_generate_
-    // expression below would emit a width-truncated `shl i32 1, 32` and get it
-    // wrong. Fold pure integer constant expressions here and emit the value
-    // directly. Works for both package and local consts (no type-checker
-    // Variable required — a local const's is already torn down by codegen time).
-    {
-        GooConstInt folded_ci;
-        if (goo_fold_const_int_signed(checker, const_decl->values, &folded_ci)) {
-            const uint64_t folded = folded_ci.bits;
-            for (size_t i = 0; i < const_decl->name_count; i++) {
-                const char* const_name = const_decl->names[i];
-                Variable* known = const_decl_own_variable(codegen, checker, const_name);
-                Type* ct = known ? known->type : NULL;
-                // Arc 11 (q): honor the DECLARED type before falling back
-                // to the untyped default — a LOCAL typed const's checker
-                // Variable is torn down by codegen time (known == NULL), so
-                // `const k int8 = 5` re-registered below as int64 and every
-                // codegen-phase re-check (call args, returns) saw the wrong
-                // kind. Package consts never hit this (their Variable
-                // survives, ct != NULL).
-                if (!ct && const_decl->type) {
-                    ct = type_from_ast(checker, const_decl->type);
-                }
-                if (!ct) {
-                    // Untyped int const default type is `int` (int64 here);
-                    // a value past int64's signed range takes uint64.
-                    // Mirrors type_check_const_decl.
-                    ct = goo_const_int_needs_uint64(&folded_ci, const_decl->values)
-                             ? type_checker_get_builtin(checker, TYPE_UINT64)
-                             : type_checker_get_builtin(checker, TYPE_INT64);
-                }
-                LLVMTypeRef lt = codegen_type_to_llvm(codegen, ct);
-                if (!lt) {
-                    codegen_error(codegen, decl->pos,
-                                  "Failed to convert type for constant '%s'", const_name);
-                    return 0;
-                }
-                // A float-typed const folds through the INTEGER folder when its
-                // RHS is a pure integer expression (`const n float64 = 3 / 2`:
-                // Go divides as untyped ints, then converts, so n is 1.0).
-                // LLVMConstInt on a float type builds an invalid `i0` value,
-                // so convert the folded integer to a real constant instead.
-                // The folded sign says how to read the bits. An UNKNOWN sign
-                // means the value left [-2^63, 2^64): refuse it loudly, never
-                // convert a wrapped pattern.
-                LLVMValueRef cv;
-                // The checker-aware fold may resolve a const identifier, so
-                // the folded type must always be a lowered, non-null type.
-                GOO_ASSERT(ct != NULL && lt != NULL);
-                if (type_is_float(ct)) {
-                    GOO_ASSERT(LLVMGetTypeKind(lt) == LLVMFloatTypeKind ||
-                               LLVMGetTypeKind(lt) == LLVMDoubleTypeKind);
-                    if (folded_ci.sign == GOO_CONST_SIGN_UNKNOWN) {
-                        codegen_error(codegen, decl->pos,
-                                      "float constant '%s' is outside the supported "
-                                      "integer constant range", const_name);
-                        return 0;
-                    }
-                    double rv = folded_ci.sign == GOO_CONST_NEG
-                                    ? (double)(int64_t)folded : (double)folded;
-                    cv = LLVMConstReal(lt, rv);
-                } else {
-                    cv = LLVMConstInt(lt, (unsigned long long)(uint64_t)folded,
-                                      type_is_signed(ct));
-                }
-                LLVMValueRef g = add_constant_global(codegen, checker, lt, const_name, cv);
-                ValueInfo* vi = value_info_new(const_name, g, ct);
-                if (!vi) { codegen_error(codegen, decl->pos, "value info alloc failed"); return 0; }
-                vi->is_lvalue = 0;
-                vi->is_initialized = 1;
-                if (!vscope_add(codegen, vi)) {
-                    codegen_error(codegen, decl->pos,
-                                  "Failed to add constant '%s' to symbol table", const_name);
-                    value_info_free(vi);
-                    return 0;
-                }
-                if (!known) {
-                    Variable* tcv = variable_new(const_name, ct, decl->pos);
-                    if (tcv) {
-                        tcv->is_initialized = 1;
-                        // Arc 11 (q): cache the folded value on the
-                        // re-registered Variable, exactly as
-                        // type_check_const_decl does on the original — the
-                        // codegen-phase re-checks' const gates (call args,
-                        // returns, multi-assign) resolve identifiers through
-                        // this Variable via goo_fold_const_int_ctx, and an
-                        // uncached one made every such fold fail (fit == 0,
-                        // false-rejecting a representable local const).
-                        tcv->has_const_int_value = 1;
-                        tcv->const_int_value = folded;
-                        tcv->const_int_sign = folded_ci.sign;
-                        scope_add_variable(checker->current_scope, tcv);
-                    }
-                }
-            }
-            return 1;
-        }
+    int result = 0;
+    if (check_folded_int_const(codegen, checker, const_decl, &result)) {
+        return result;
     }
 
     // Compile-time string constant folding: a const initialised by string-
