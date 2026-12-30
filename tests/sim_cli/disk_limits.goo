@@ -11,11 +11,18 @@ func main() {
 	switch os.Args[1] {
 	case "bytes":
 		f, _ := os.OpenFile("large", os.O_RDWR|os.O_CREATE, 0644)
-		for size := int64(1); size > 0; size = size * 2 {
+		// The limit is 256 MiB. Without it, this must not take all memory of the computer.
+		for size := int64(1); size <= 512<<20; size = size * 2 {
 			if err := f.Truncate(size); err != nil {
 				fmt.Println("truncate:", err)
 				return
 			}
+		}
+	case "replaced files":
+		data := make([]byte, 1<<20)
+		for i := 0; i < 400; i++ {
+			os.WriteFile("new", data, 0644)
+			os.Rename("new", "kept")
 		}
 	case "files":
 		for i := 0; i < 10000; i++ {
