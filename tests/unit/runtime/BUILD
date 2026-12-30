@@ -184,7 +184,11 @@ goo_defect_tests(
     copts = RUNTIME_COPTS,
     defects = READY_ORDER_DEFECTS,
     program = "ready_order_test.c",
-    deps = _READY_ORDER_DEPS,
+    # These two are for concurrency.c, which the target compiles too.
+    deps = _READY_ORDER_DEPS + [
+        "//include:goo_file_h",
+        "//src/runtime:platform_h",
+    ],
 )
 
 [
