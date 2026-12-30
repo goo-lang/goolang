@@ -441,6 +441,16 @@ void goo_panic_n(const char* message, int64_t len) {
     goo_panic_finish();
 }
 
+const struct goo_fixed_error goo_io_eof = {
+    .header = {GOO_RC_IMMORTAL, 0},
+    .error = {.message = goo_io_eof.text, .code = -1, .cause = NULL},
+    .text_header = {GOO_RC_IMMORTAL, 0},
+    .text = "EOF",
+};
+
+// The error and the text each come directly after their header, as in goo_alloc.
+static_assert(sizeof goo_io_eof.header == GOO_OBJ_HEADER_SIZE, "the header has the size of an object header");
+
 goo_error_t* goo_new_error(const char* message) {
     return goo_new_error_with_code(message, -1);
 }

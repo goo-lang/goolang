@@ -2,6 +2,7 @@
 #include "value_scope.h"
 #include "goo_assert.h"
 #include "runtime.h"   // GOO_RC_IMMORTAL / GOO_OBJ_HEADER_SIZE, for the headered slice backing
+#include "shim_signatures.h"
 #include "src/codegen/alloc.h"
 #include "src/codegen/call_arguments.h"
 #include "src/codegen/coerce.h"
@@ -617,6 +618,31 @@ static ValueInfo* codegen_generate_method_value(CodeGenerator* codegen, TypeChec
     return value_info_new(NULL, pair, stripped_fn_type);
 }
 
+#if LLVM_AVAILABLE
+// The address of an object that the runtime owns. The module declares it as an
+// opaque byte, because only the address is used.
+static LLVMValueRef runtime_object(CodeGenerator* codegen, const char* symbol) {
+    LLVMValueRef object = LLVMGetNamedGlobal(codegen->module, symbol);
+    if (!object) {
+        object = LLVMAddGlobal(codegen->module, LLVMInt8TypeInContext(codegen->context), symbol);
+        LLVMSetLinkage(object, LLVMExternalLinkage);
+    }
+    return object;
+}
+
+// A struct goo_fixed_error as a value of type `error`. The error begins after the
+// header of the object, as it does for each error that goo_alloc gives.
+static ValueInfo* fixed_error_value(CodeGenerator* codegen, const char* symbol, Type* error_type) {
+    LLVMValueRef offset = LLVMConstInt(LLVMInt64TypeInContext(codegen->context), GOO_OBJ_HEADER_SIZE, 0);
+    LLVMValueRef fields[2] = {
+        codegen_nullable_flag_const(codegen, 0),
+        LLVMConstInBoundsGEP2(LLVMInt8TypeInContext(codegen->context), runtime_object(codegen, symbol),
+                              &offset, 1),
+    };
+    return value_info_new(NULL, LLVMConstStructInContext(codegen->context, fields, 2, 0), error_type);
+}
+#endif
+
 ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, expr->pos, "LLVM support not available");
@@ -685,15 +711,11 @@ ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* c
              strcmp(selector->selector, "Stderr") == 0)) {
             const char* sym = (strcmp(selector->selector, "Stdout") == 0)
                                   ? "goo_os_stdout_file" : "goo_os_stderr_file";
-            LLVMTypeRef i8 = LLVMInt8TypeInContext(codegen->context);
-            LLVMValueRef g = LLVMGetNamedGlobal(codegen->module, sym);
-            if (!g) {
-                // Declare it as an opaque byte; only its ADDRESS is ever used
-                // here, and the runtime owns the layout.
-                g = LLVMAddGlobal(codegen->module, i8, sym);
-                LLVMSetLinkage(g, LLVMExternalLinkage);
-            }
-            return value_info_new(NULL, g, expr->node_type);
+            return value_info_new(NULL, runtime_object(codegen, sym), expr->node_type);
+        }
+        const char* fixed_error = shim_error_value_symbol(dispatch_pkg, selector->selector);
+        if (fixed_error) {
+            return fixed_error_value(codegen, fixed_error, expr->node_type);
         }
         // P4.6 (packages-C, C1): time.{Nanosecond,Microsecond,Millisecond,
         // Second} — Duration-typed constants, same math.Pi-style intercept

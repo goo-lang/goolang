@@ -4965,6 +4965,10 @@ static Type* stdlib_package_lookup(TypeChecker* checker,
         return type_checker_get_builtin(checker, TYPE_FLOAT64);
     }
 
+    if (shim_error_value_symbol(package, name)) {
+        return type_checker_error_type(checker);
+    }
+
     return shim_signature_lookup(checker, package, name);
 }
 
