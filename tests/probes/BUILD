@@ -6049,6 +6049,7 @@ goo_script_probe(
     size = "small",
     script = "//:scripts/sim_extern_probe.sh",
     data = [
+        "//goostd:files",
         "//src/runtime:goo_runtime_sim_archive",
         "//tests/sim_cli:fixtures",
     ],
