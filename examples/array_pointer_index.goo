@@ -1,0 +1,69 @@
+// `p[i]` and `p[low:high]` for a pointer to an array mean `(*p)[i]` and
+// `(*p)[low:high]`. Go runs this file with the same output.
+package main
+
+import "fmt"
+
+type T struct {
+	p *[3]int
+}
+
+func fill(p *[3]int, v int) {
+	for i := range p {
+		p[i] = v + i
+	}
+}
+
+func first(p *[3]int) int { return p[0] }
+
+func get(n *int, p *[3]int) *[3]int {
+	*n += 1
+	return p
+}
+
+func main() {
+	a := [3]int{1, 2, 3}
+	p := &a
+	fmt.Println(p[0], p[2])
+	p[1] = 20
+	p[2] += 4
+	p[0]++
+	fmt.Println(a[0], a[1], a[2])
+	q := &p[1]
+	*q = 21
+	fmt.Println(a[1])
+	p[0], p[1] = p[1], p[0]
+	fmt.Println(a[0], a[1])
+
+	fill(&a, 5)
+	fmt.Println(first(&a), a[2])
+	s := p[1:3]
+	s[0] = 60
+	fmt.Println(a[1], len(s), cap(s), len(p[:]), len(p[3:]))
+	d := (*p)[:2]
+	d[0] = 50
+	fmt.Println(a[0])
+
+	t := T{p: &a}
+	t.p[2] = 9
+	fmt.Println(t.p[2], t.p[1:][1])
+	var names [2]string
+	n := &names
+	n[1] = "new"
+	fmt.Println(n[1], len(n[0]))
+	ps := []*[3]int{&a, &a}
+	ps[1][0] = 4
+	fmt.Println(ps[0][0])
+
+	calls := 0
+	get(&calls, p)[1] = 3
+	get(&calls, p)[1] += 3
+	fmt.Println(calls, a[1], get(&calls, p)[2:][0], calls)
+
+	var g [2][2]int
+	gp := &g
+	gp[1][0] = 8
+	row := gp[1][:]
+	row[1] = 9
+	fmt.Println(g[1][0], g[1][1])
+}

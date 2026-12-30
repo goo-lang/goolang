@@ -1,0 +1,1 @@
+noheap_append_reject.goo:5:2: error: 'grow' is marked //goo:noheap, but append can allocate

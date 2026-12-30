@@ -1,0 +1,10 @@
+6 EOF true false
+true false true true
+no error end other: EOF
+false true true
+read ledger: EOF false true true
+500 odd
+3 true true
+true odd
+EOF EOF!EOF 3
+true true
