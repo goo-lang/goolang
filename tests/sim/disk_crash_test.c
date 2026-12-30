@@ -10,7 +10,8 @@
  * (docs/reference/disk-crash-check.md):
  *
  *   disk_crash_test model            print the states of each step
- *   disk_crash_test run CASE DIR     do the steps in DIR, and print each step that is done
+ *   disk_crash_test run CASE DIR     do the steps in DIR, print each step that is done, and
+ *                                    wait for a line of input (not after its end)
  *   disk_crash_test look CASE DIR    print the state of DIR
  *
  * One letter is 256 bytes, half a sector. `.` is zeros and `?` is a mix. A file that is
@@ -457,6 +458,8 @@ int main(int argc, char** argv) {
         real_step(&c->steps[done - 1]);
         printf("%s %d\n", c->name, done);
         fflush(stdout);
+        int letter = getchar();
+        while (letter != '\n' && letter != EOF) letter = getchar();
     }
     return 0;
 }

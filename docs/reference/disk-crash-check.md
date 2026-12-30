@@ -37,7 +37,7 @@ the same table.
 - `disk_crash_test model` prints a line for each step: `replace 6: a=AA, a=AA b=BB, a=BB`.
   These are the states that a cut after step 6 can leave.
 - `disk_crash_test run CASE DIR` does the steps with system calls. It prints `replace 6`
-  when step 6 is done.
+  when step 6 is done, and waits for a line of input. With `</dev/null` it does not wait.
 - `disk_crash_test look CASE DIR` prints the state of the directory in the same form.
 
 One letter is 256 bytes, half a sector. `.` is zeros and `?` is a mix. The directory needs a
