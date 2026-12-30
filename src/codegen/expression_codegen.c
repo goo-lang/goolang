@@ -5,7 +5,10 @@
 #include "src/codegen/arc_locals.h"
 #include "src/codegen/binary_ops.h"
 #include "src/codegen/coerce.h"
+#include "src/codegen/constant_strings.h"
+#include "src/codegen/element_access.h"
 #include "src/codegen/equality.h"
+#include "src/codegen/evaluation_order.h"
 #include "src/codegen/function_values.h"
 #include "src/codegen/interfaces.h"
 #include "src/codegen/map_key.h"
@@ -694,32 +697,6 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
     }
 }
 
-// Resolve a bare identifier to its module-level (non-local) function global,
-// if any. A function is emitted under the symbol of codegen_symbol_name
-// (goo_pkg__<path>__<name>, or goo_main.<name>), so a reference must resolve that
-// symbol FIRST; the bare name is the fallback for main itself, for an object of
-// --target and for runtime/shim symbols.
-// (Without this, any package whose functions call each other — every real
-// stdlib leaf — fails codegen with "Undefined identifier".)
-//
-// Shared by codegen_generate_identifier's value-position fallback below
-// (which wraps a TYPE_FUNCTION result into the universal fat-pointer VALUE)
-// and codegen_resolve_callee's direct-call bypass (call_codegen.c), which
-// need the identical lookup but return it BARE, unwrapped.
-LLVMValueRef codegen_lookup_global_function(CodeGenerator* codegen, TypeChecker* checker,
-                                            const char* name) {
-    LLVMValueRef func_val = NULL;
-    char* pkg_sym = codegen_symbol_name(codegen, checker, name);
-    if (pkg_sym) {
-        func_val = LLVMGetNamedFunction(codegen->module, pkg_sym);
-        free(pkg_sym);
-    }
-    if (!func_val) {
-        func_val = LLVMGetNamedFunction(codegen->module, name);
-    }
-    return func_val;
-}
-
 ValueInfo* codegen_generate_identifier(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, expr->pos, "LLVM support not available");
@@ -822,61 +799,6 @@ ValueInfo* codegen_generate_identifier(CodeGenerator* codegen, TypeChecker* chec
 }
 
 #if LLVM_AVAILABLE
-LLVMValueRef codegen_const_string_value(CodeGenerator* codegen, const char* bytes, size_t len) {
-    // Emit an ARC OBJECT — { header, bytes } — as a private global constant,
-    // then build a constant { i8* data, i64 len } struct pointing `data` at the
-    // bytes. Builder-free (no LLVMBuild*), so it is valid at global scope where
-    // there is no basic block. The explicit length keeps embedded NULs (e.g.
-    // the math/bits tables that start with "\x00").
-    //
-    // THE HEADER IS WHY THIS IS NOT JUST A BYTE ARRAY. Every goo_alloc'd object
-    // carries GOO_OBJ_HEADER_SIZE bytes before its payload, and goo_release
-    // reads them at `ptr - 16`. A literal used to be a bare byte array, so a
-    // release on one would have handed a .rodata address to free(). NULL and
-    // goo_zerobase are checked for at runtime and an arena pointer is excluded
-    // by static proof, but a literal was excluded by nothing at all — and
-    // `last := ""` is an ordinary shape. Giving it a real header with an
-    // IMMORTAL count makes the pointer kind self-describing, so retain, release
-    // and free are all no-ops on it with no further proof obligation.
-    LLVMTypeRef i64_type = LLVMInt64TypeInContext(codegen->context);
-    LLVMTypeRef hdr_type = LLVMArrayType(i64_type, 2);   // matches GooObjHeader
-    LLVMValueRef hdr_words[2] = {
-        LLVMConstInt(i64_type, GOO_RC_IMMORTAL, 0),      // rc
-        LLVMConstInt(i64_type, 0, 0),                    // reserved
-    };
-    LLVMValueRef hdr = LLVMConstArray(i64_type, hdr_words, 2);
-
-    LLVMValueRef arr = LLVMConstStringInContext(codegen->context, bytes,
-                                                (unsigned)len, /*DontNullTerminate=*/0);
-    LLVMTypeRef arr_type = LLVMTypeOf(arr); // [len+1 x i8]
-
-    LLVMTypeRef obj_fields[2] = { hdr_type, arr_type };
-    LLVMTypeRef obj_type = LLVMStructTypeInContext(codegen->context, obj_fields, 2,
-                                                   /*packed=*/0);
-    LLVMValueRef obj_init_fields[2] = { hdr, arr };
-    LLVMValueRef obj_init = LLVMConstStructInContext(codegen->context, obj_init_fields,
-                                                      2, /*packed=*/0);
-
-    LLVMValueRef global = LLVMAddGlobal(codegen->module, obj_type, "str");
-    LLVMSetInitializer(global, obj_init);
-    LLVMSetGlobalConstant(global, 1);
-    LLVMSetLinkage(global, LLVMPrivateLinkage);
-    LLVMSetUnnamedAddr(global, 1);
-    // The payload must keep max_align_t, exactly as goo_alloc's does, and
-    // `data - 16` must be an aligned 8-byte read for the atomic load of rc.
-    LLVMSetAlignment(global, (unsigned)GOO_OBJ_HEADER_SIZE);
-
-    // data points at FIELD 1 (the bytes), so the header sits at data - 16 —
-    // the same relationship goo_alloc gives every heap object.
-    LLVMValueRef zero = LLVMConstInt(LLVMInt32TypeInContext(codegen->context), 0, 0);
-    LLVMValueRef one  = LLVMConstInt(LLVMInt32TypeInContext(codegen->context), 1, 0);
-    LLVMValueRef idx[2] = { zero, one };
-    LLVMValueRef data_ptr = LLVMConstInBoundsGEP2(obj_type, global, idx, 2);
-
-    LLVMValueRef len_val = LLVMConstInt(LLVMInt64TypeInContext(codegen->context), len, 0);
-    LLVMValueRef fields[2] = { data_ptr, len_val };
-    return LLVMConstStructInContext(codegen->context, fields, 2, /*packed=*/0);
-}
 #endif
 
 ValueInfo* codegen_generate_literal(CodeGenerator* codegen, const TypeChecker* checker, ASTNode* expr) {

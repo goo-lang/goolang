@@ -1941,7 +1941,7 @@ void goo_slice_append_bulk(goo_slice_t* dst, const void* src,
 // the `index >= length` (resp. the three slice-bound comparisons) as an
 // inline icmp + cond-br directly in the caller's IR and only calls into the
 // runtime on the (cold, noreturn) failure edge — see
-// codegen_emit_bounds_check in src/codegen/composite_codegen.c for why: the
+// codegen_emit_bounds_check in src/codegen/element_access.c for why: the
 // runtime is a prebuilt archive (no LTO), so no attribute set on a
 // conditionally-invoked opaque call can let LLVM treat the common case as
 // branch-free or hoist/eliminate provably-safe checks. Message formats are

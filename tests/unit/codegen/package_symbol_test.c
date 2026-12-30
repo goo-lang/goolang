@@ -7,7 +7,9 @@
 
 #include "codegen.h"
 #include "goo_check.h"
+#include "src/codegen/generator.h"
 #include "src/codegen/symbols.h"
+#include <llvm-c/Core.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -43,8 +45,34 @@ static const ExactRow exact[] = {
     {9, "x_", "F", "goo_pkg__x%5f__F"},
 };
 
+// A use of the name `f` finds the function of its own package, and then the bare symbol.
+static void check_lookup(void) {
+    CodeGenerator* cg = codegen_new("package_symbol_test");
+    TypeChecker* checker = type_checker_new();
+    LLVMTypeRef type = LLVMFunctionType(LLVMVoidTypeInContext(cg->context), NULL, 0, 0);
+    char path[] = "a/util";
+    char name[] = "util";
+    Package util = {.import_path = path, .name = name};
+
+    goo_check_row(11, "no function");
+    goo_check(codegen_lookup_global_function(cg, checker, "f") == NULL, "NULL");
+    goo_check_row(12, "the bare symbol, for a function of the runtime");
+    LLVMValueRef bare = LLVMAddFunction(cg->module, "f", type);
+    goo_check(codegen_lookup_global_function(cg, checker, "f") == bare, "f");
+    goo_check_row(13, "a function of the package comes before it");
+    LLVMValueRef in_main = LLVMAddFunction(cg->module, "goo_main.f", type);
+    LLVMValueRef in_util = LLVMAddFunction(cg->module, "goo_pkg__a/util__f", type);
+    goo_check(codegen_lookup_global_function(cg, checker, "f") == in_main, "in main");
+    checker->current_package = &util;
+    goo_check(codegen_lookup_global_function(cg, checker, "f") == in_util, "in a/util");
+    checker->current_package = NULL;
+
+    type_checker_free(checker);
+    codegen_free(cg);
+}
+
 int main(void) {
-    goo_check_expect(10);
+    goo_check_expect(13);
     for (size_t i = 0; i < sizeof(different) / sizeof(different[0]); i++) {
         const DifferentRow* row = &different[i];
         goo_check_row(row->row, row->label);
@@ -63,5 +91,6 @@ int main(void) {
     }
     goo_check_row(10, "main has no path, so its names stay bare");
     goo_check(codegen_pkg_mangled_symbol(NULL, "main") == NULL, "no path gives no symbol");
+    check_lookup();
     return goo_check_done("package_symbol");
 }

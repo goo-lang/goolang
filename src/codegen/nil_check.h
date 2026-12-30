@@ -6,7 +6,7 @@
 
 // ADR 0001: emit an INLINE `ptr == null` compare + conditional branch to a
 // cold fail block calling the noreturn goo_nil_deref_fail(file, line) — the
-// shape of codegen_emit_bounds_check (codegen.h), applied to nil. The cond variant exists
+// shape of codegen_emit_bounds_check (element_access.h), applied to nil. The cond variant exists
 // because some sites start from an extracted value or an existing i1 rather
 // than a raw pointer. Both split the current block; the builder is left in
 // the continue block.

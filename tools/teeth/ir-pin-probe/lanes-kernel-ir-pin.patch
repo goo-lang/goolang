@@ -1,8 +1,8 @@
-diff --git a/src/codegen/composite_codegen.c b/src/codegen/composite_codegen.c
+diff --git a/src/codegen/element_access.c b/src/codegen/element_access.c
 index d063139e..93399690 100644
---- a/src/codegen/composite_codegen.c
-+++ b/src/codegen/composite_codegen.c
-@@ -44,6 +44,16 @@ void codegen_emit_bounds_check(CodeGenerator* codegen, LLVMValueRef index,
+--- a/src/codegen/element_access.c
++++ b/src/codegen/element_access.c
+@@ -34,6 +34,16 @@ void codegen_emit_bounds_check(CodeGenerator* codegen, LLVMValueRef index,
      if (iw < 64)      idx64 = LLVMBuildSExt(codegen->builder, index, i64, "bc_idx");
      else if (iw > 64) idx64 = LLVMBuildTrunc(codegen->builder, index, i64, "bc_idx");
  

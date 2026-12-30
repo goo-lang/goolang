@@ -113,6 +113,12 @@ This is the last step of a package, because each earlier step makes it smaller.
 | `:defer_frame` | the frame that holds the deferred calls of a function, from `function_codegen.c` | 280 | done |
 | `:function_values` | the thunks behind a function value, from `function_codegen.c` | 180 | done |
 | `:generator` | `codegen_new` and `codegen_free`, from `codegen.c` | 240 | done |
+| `:call_arguments` | what a call does with an argument: a conversion, a box, or the type of the parameter, from `call_codegen.c` | 195 | done |
+| `:evaluation_order` | which parts of an expression Go evaluates in the order of the source, from `held_calls.c`. It emits no code | 170 | done |
+| `:extern_decl` | the declaration of an `extern "C"` function, from `extern_codegen.c` | 105 | done |
+| `:constant_strings` | a string that is known when the program is compiled, from `expression_codegen.c` | 60 | done |
+| `:error_unions` | the value of a `!T`, from `error_union_codegen.c` | 120 | done |
+| `:element_access` | the index of an element, its bounds check, and the store of a whole array, from `composite_codegen.c` | 95 | done |
 | `:codegen` | the program driver, then the lowering | 700 | stays |
 
 The three largest functions (`codegen_generate_call_expr`, `type_check_call_expr`,

@@ -1,4 +1,5 @@
 #include "codegen.h"
+#include "src/codegen/call_arguments.h"
 #include "src/codegen/coerce.h"
 #include "src/codegen/values.h"
 #include <stdlib.h>

@@ -70,3 +70,17 @@ char* codegen_symbol_name(const CodeGenerator* codegen, TypeChecker* checker, co
     snprintf(symbol, size, "%s%s", prefix, name);
     return symbol;
 }
+
+LLVMValueRef codegen_lookup_global_function(CodeGenerator* codegen, TypeChecker* checker,
+                                            const char* name) {
+    LLVMValueRef func_val = NULL;
+    char* pkg_sym = codegen_symbol_name(codegen, checker, name);
+    if (pkg_sym) {
+        func_val = LLVMGetNamedFunction(codegen->module, pkg_sym);
+        free(pkg_sym);
+    }
+    if (!func_val) {
+        func_val = LLVMGetNamedFunction(codegen->module, name);
+    }
+    return func_val;
+}
