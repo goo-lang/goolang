@@ -223,6 +223,7 @@ goo_defect_tests(
     goo_defect_tests(
         name = name,
         src = "//src/runtime:" + src,
+        copts = RUNTIME_COPTS,
         defects = defects,
         program = "os_file_test.c",
         deps = _OS_FILE_DEPS,
