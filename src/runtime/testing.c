@@ -158,10 +158,12 @@ void goo_testing_log(void* handle, goo_string_t file, int64_t line, goo_string_t
 // `goo test --sim --fault=power-cut` gives each test its own disk, so it runs this binary
 // once for each test: GOO_SIM_TEST is the number of the test, from 1.
 static bool goo_testing_next_is_selected(void) {
-    static unsigned long number = 0;
+    static int number = 0;
     number++;
+    char own[16];
+    (void)snprintf(own, sizeof own, "%d", number);
     const char* selected = getenv("GOO_SIM_TEST");
-    return selected == NULL || strtoul(selected, NULL, 10) == number;
+    return (selected == NULL) || (strcmp(selected, own) == 0);
 }
 
 // `fn`/`env` are the two halves of a Goo function VALUE — the universal fat
@@ -169,7 +171,9 @@ static bool goo_testing_next_is_selected(void) {
 // both and passes them separately; taking only fn and calling fn(&t) would hand
 // the test pointer to the thunk's env parameter instead of its argument.
 void goo_testing_run(goo_string_t name, void (*fn)(void*, void*), void* env) {
-    if (!goo_testing_next_is_selected()) return;
+    if (!goo_testing_next_is_selected()) {
+        return;
+    }
     // Not before the first test of a process: after a stop, the simulator gives that test the
     // values of its earlier starts.
     static bool one_ran = false;

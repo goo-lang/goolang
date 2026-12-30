@@ -144,7 +144,7 @@ struct transfer {
 // Moves bytes until all of them moved, or a call gives 0 or an error. Gives the last
 // answer of a call.
 static int64_t move_all(bool is_write, int64_t file, const goo_slice_t* data, int64_t offset, int64_t* moved) {
-    char* const bytes = (char*)data->data;
+    char* const bytes = data->data;
     const int64_t size = (int64_t)data->length;
     int64_t n = 1;
     *moved = 0;
