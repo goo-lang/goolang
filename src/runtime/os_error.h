@@ -20,4 +20,10 @@ goo_error_t* goo_os_error(const char* op, struct file_name name, int err);
 // The same for a file that the program closed.
 goo_error_t* goo_os_closed_error(const char* op, struct file_name name);
 
+// The same for a negative offset. errors.Is finds no value behind it.
+goo_error_t* goo_os_offset_error(const char* op, struct file_name name);
+
+// "rename <from> <to>: <reason>", as the LinkError of Go.
+goo_error_t* goo_os_rename_error(struct file_name from, struct file_name to, int err);
+
 #endif // OS_ERROR_H

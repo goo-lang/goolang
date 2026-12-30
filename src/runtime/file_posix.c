@@ -9,6 +9,8 @@
 #include <poll.h>
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <sys/uio.h>
 #include <sys/utsname.h>
@@ -101,6 +103,17 @@ static bool is_disk_kind(const struct stat* st) {
     return S_ISREG(st->st_mode) || S_ISDIR(st->st_mode) || S_ISBLK(st->st_mode);
 }
 
+// A program can close its standard output. The next file must not get that number, or
+// fmt.Println would write into the file.
+static int64_t above_standard_files(int64_t fd) {
+    if ((fd < 0) || (fd > STDERR_FILENO)) {
+        return fd;
+    }
+    const int64_t moved = code_of(fcntl((int)fd, F_DUPFD_CLOEXEC, STDERR_FILENO + 1));
+    (void)close((int)fd);
+    return moved;
+}
+
 int64_t goo_file_open(const char* path, int flags, uint32_t perm) {
     // An open of a FIFO waits for the other side, so it must not keep a place that the
     // other side needs. To ask for the kind walks the path a second time, which costs
@@ -116,8 +129,8 @@ int64_t goo_file_open(const char* path, int flags, uint32_t perm) {
         wait_begin(has_place);
     }
     int64_t fd = -1;
-    UNTIL_NOT_INTERRUPTED(fd, open(path, flags, (mode_t)perm));
-    fd = wait_end(has_place, fd);
+    UNTIL_NOT_INTERRUPTED(fd, open(path, flags | O_CLOEXEC, (mode_t)perm));
+    fd = wait_end(has_place, above_standard_files(fd));
     const bool on_disk = (fd >= 0) && (fstat((int)fd, &st) == 0) && is_disk_kind(&st);
     return on_disk ? (fd | k_on_disk) : fd;
 }
@@ -207,6 +220,51 @@ int64_t goo_file_pread(int64_t file, void* data, size_t size, int64_t offset) {
     wait_begin(is_on_disk(file));
     UNTIL_NOT_INTERRUPTED(n, pread(descriptor(file), data, size, (off_t)offset));
     return wait_end(is_on_disk(file), n);
+}
+
+int64_t goo_file_pwrite(int64_t file, const void* data, size_t size, int64_t offset) {
+    int64_t n = 0;
+    wait_begin(is_on_disk(file));
+    UNTIL_NOT_INTERRUPTED(n, pwrite(descriptor(file), data, size, (off_t)offset));
+    return wait_end(is_on_disk(file), n);
+}
+
+int64_t goo_file_truncate(int64_t file, int64_t size) {
+    int64_t code = 0;
+    wait_begin(is_on_disk(file));
+    UNTIL_NOT_INTERRUPTED(code, ftruncate(descriptor(file), (off_t)size));
+    return wait_end(is_on_disk(file), code);
+}
+
+int64_t goo_file_sync(int64_t file) {
+    int64_t code = 0;
+    wait_begin(is_on_disk(file));
+    UNTIL_NOT_INTERRUPTED(code, fsync(descriptor(file)));
+    return wait_end(is_on_disk(file), code);
+}
+
+// rename(2) replaces an empty directory, and Go does not. As in Go, a missing `from` is
+// the first reason, and two names of one directory go to the system.
+static int64_t refuse_directory(const char* from, const char* to) {
+    struct stat old;
+    struct stat new;
+    if ((lstat(to, &new) != 0) || !S_ISDIR(new.st_mode)) {
+        return 0;
+    }
+    if (lstat(from, &old) != 0) {
+        return -(int64_t)errno;
+    }
+    const bool is_same = (old.st_dev == new.st_dev) && (old.st_ino == new.st_ino);
+    return (is_same && (strcmp(from, to) != 0)) ? 0 : -(int64_t)EEXIST;
+}
+
+int64_t goo_file_rename(const char* from, const char* to) {
+    wait_begin(true);
+    int64_t code = refuse_directory(from, to);
+    if (code == 0) {
+        UNTIL_NOT_INTERRUPTED(code, rename(from, to));
+    }
+    return wait_end(true, code);
 }
 
 int64_t goo_file_path_size(const char* path) {

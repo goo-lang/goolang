@@ -69,8 +69,10 @@ goo_cc_test(
 )
 
 _FILE_TEST_LINKOPTS = [
+    "-Wl,--wrap=fsync",
     "-Wl,--wrap=open",
     "-Wl,--wrap=preadv2",
+    "-Wl,--wrap=pwrite",
     "-Wl,--wrap=read",
     "-Wl,--wrap=uname",
     "-Wl,--wrap=write",

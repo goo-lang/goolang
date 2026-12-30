@@ -574,6 +574,25 @@ goo_valgrind_probe(
     },
 )
 
+# A program that reads and writes a file all day must not grow. Open leaves the File,
+# because ARC does not free a local whose type has methods.
+goo_valgrind_probe(
+    name = "os_file_heap_probe",
+    script = "//:scripts/heap_growth_probe.sh",
+    args = [
+        "tests/probes/os_file_heap.goo",
+        "read_at=0",
+        "read_end=0",
+        "write_at=0",
+        "write=0",
+        "open_close=1",
+    ],
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "heap": ("os_file_heap.goo", "on", []),
+    },
+)
+
 # The text below came from the Make recipe of this gate, deleted in Task 7.
 # A MULTI-ASSIGN TARGET GETS NO STORE RELEASE — closed 2026-08-02.
 #

@@ -68,12 +68,22 @@ its methods. A method calls a shim function whose name begins with a small lette
   `Write` on one file do not mix. `fmt.Println` does not use that lock, so its text can go
   between the parts of a large `Write` to `os.Stdout`.
 - A `Write` waits while a non-blocking pipe is full, as in Go.
+- `ReadAt`, `WriteAt`, `Truncate`, `Sync`, `Close`, `Open`, `OpenFile` and `Rename` have
+  the results and the texts of Go. `ReadAt` gives `io.EOF` when the file ends before the
+  buffer is full. `Sync` of a directory keeps the names in it.
+- ARC frees a buffer after a call of `ReadAt`, `WriteAt` or `Write`, because the methods
+  only read or fill it (gate `os_file_heap_probe`). The `File` itself stays, as each local
+  whose type has methods, and it has no finalizer. A program must call `Close`.
+- `Close` does not wait for a call that is in progress. That call ends, and then the file
+  closes. The descriptors 0, 1 and 2 never belong to a file that a program opens, so
+  `fmt.Println` cannot write into a file after `os.Stdout.Close()`.
 - `os.ErrInvalid`, `ErrPermission`, `ErrExist`, `ErrNotExist` and `ErrClosed` are fixed
   objects, as `io.EOF` is. `errors.Is` finds them behind an error of `os.WriteFile` and
   of `Write`. It does not find them behind an error of `os.ReadFile`: a `![]byte` holds a
   text and no error object.
-- Two differences from Go: there is no type `PathError`, and a write to `&os.File{}` gives
-  `os.ErrInvalid`, where Go panics.
+- Differences from Go: there are no types `PathError` and `LinkError`, a call on
+  `&os.File{}` gives `os.ErrInvalid`, where Go panics, and the permissions of
+  `os.WriteFile` are an `int` and not an `os.FileMode`.
 
 `math.Float64bits`, `Float64frombits`, `Float32bits` and `Float32frombits` have
 no runtime function. Codegen emits one LLVM `bitcast`, so the bits are exact,

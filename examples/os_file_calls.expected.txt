@@ -1,0 +1,45 @@
+open DIR/goo_os_file_calls.a/none: no such file or directory true
+true ok
+WriteAt 12 ok false
+WriteAt 1 ok false
+WriteAt behind the end 3 ok false
+WriteAt nil 0 ok false
+WriteAt -1 0 writeat DIR/goo_os_file_calls.a: negative offset false
+ReadAt Jello, w 8 ok false
+[0 0 0 0 101 110 100 119]
+ReadAt near the end 7 EOF true
+ReadAt at the end 0 EOF true
+ReadAt to the end 7 ok false
+ReadAt -5 0 readat DIR/goo_os_file_calls.a: negative offset false
+ReadAt nil 0 ok false
+ok truncate DIR/goo_os_file_calls.a: invalid argument
+ReadAt Jello 5 EOF true
+Write 2 ok false
+ReadAt 12llo 5 EOF true
+ok
+true open DIR/goo_os_file_calls.a: file exists true
+ok
+Write at the end 5 ok false
+WriteAt with O_APPEND 0 os: invalid use of WriteAt on file opened with O_APPEND false
+ReadAt of a file for writing 0 read DIR/goo_os_file_calls.a: bad file descriptor false
+ok
+ok
+rename DIR/goo_os_file_calls.a DIR/goo_os_file_calls.b: no such file or directory true
+rename DIR/goo_os_file_calls.b DIR: file exists
+ReadAt after the rename o+more 6 EOF true
+ok ok
+ReadAt of a directory 0 read DIR: is a directory false
+ok
+ok
+close DIR/goo_os_file_calls.a: file already closed true
+ReadAt after Close 0 read DIR/goo_os_file_calls.a: file already closed false
+WriteAt after Close 0 write DIR/goo_os_file_calls.a: file already closed false
+Write after Close 0 write DIR/goo_os_file_calls.a: file already closed false
+sync DIR/goo_os_file_calls.a: file already closed truncate DIR/goo_os_file_calls.a: file already closed
+nil 0 invalid argument false
+nil 0 invalid argument false
+invalid argument invalid argument invalid argument
+open : no such file or directory | rename  b: no such file or directory | rename b : no such file or directory
+rename / /: file exists | rename /none /: no such file or directory
+<nil>
+WriteAt of a full disk 0 write /dev/full: no space left on device false

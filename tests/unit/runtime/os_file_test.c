@@ -10,13 +10,14 @@
 #include <fcntl.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 enum { ALL = INT32_MAX, FILE_NUMBER = 7 };
 
-// The answers of the next writes: a maximum of bytes, or -errno. The last one repeats.
+// The answers of the next reads and writes: a maximum of bytes, or -errno. ALL repeats.
 static const int64_t* g_answers;
-static int g_writes;
+static int g_writes;   // calls that move bytes
 static char g_disk[4096];
 static size_t g_disk_size;
 static int64_t g_open_result = FILE_NUMBER;
@@ -25,17 +26,60 @@ static uint32_t g_perm;
 static int g_flags;
 static int g_closes;
 
-int64_t goo_file_write(int64_t file, const void* data, size_t size) {
-    goo_check(file == FILE_NUMBER, "the write names the file");
+// How many of `size` bytes the next call moves, or -errno.
+static int64_t next_answer(int64_t file, size_t size) {
+    goo_check(file == FILE_NUMBER, "the call names the file");
     const int64_t answer = *g_answers;
     if (answer != ALL) { g_answers++; }
     g_writes++;
-    if (answer < 0) { return answer; }
-    const size_t n = (size < (size_t)answer) ? size : (size_t)answer;
-    memcpy(&g_disk[g_disk_size], data, n);
-    g_disk_size += n;
-    goo_yield();   // a real write gives the token away
-    return (int64_t)n;
+    return (answer < (int64_t)size) ? answer : (int64_t)size;
+}
+
+int64_t goo_file_pwrite(int64_t file, const void* data, size_t size, int64_t offset) {
+    const int64_t n = next_answer(file, size);
+    if (n > 0) {
+        memcpy(&g_disk[offset], data, (size_t)n);
+        const size_t end = (size_t)(offset + n);
+        g_disk_size = (end > g_disk_size) ? end : g_disk_size;
+    }
+    return n;
+}
+
+int64_t goo_file_write(int64_t file, const void* data, size_t size) {
+    const int64_t n = goo_file_pwrite(file, data, size, (int64_t)g_disk_size);
+    if (n > 0) { goo_yield(); }   // a real write gives the token away
+    return n;
+}
+
+int64_t goo_file_pread(int64_t file, void* data, size_t size, int64_t offset) {
+    const size_t rest = ((size_t)offset < g_disk_size) ? (g_disk_size - (size_t)offset) : 0U;
+    const int64_t n = next_answer(file, (size < rest) ? size : rest);
+    if (n > 0) { memcpy(data, &g_disk[offset], (size_t)n); }
+    return n;
+}
+
+// The calls that move no bytes give this result.
+static int64_t g_result;
+static int64_t g_new_size;
+static int g_syncs;
+static char g_names[2][16];
+
+int64_t goo_file_truncate(int64_t file, int64_t size) {
+    goo_check(file == FILE_NUMBER, "the truncate names the file");
+    g_new_size = size;
+    return g_result;
+}
+
+int64_t goo_file_sync(int64_t file) {
+    goo_check(file == FILE_NUMBER, "the sync names the file");
+    g_syncs++;
+    return g_result;
+}
+
+int64_t goo_file_rename(const char* from, const char* to) {
+    (void)snprintf(g_names[0], sizeof g_names[0], "%s", from);
+    (void)snprintf(g_names[1], sizeof g_names[1], "%s", to);
+    return g_result;
 }
 
 int64_t goo_file_open(const char* path, int flags, uint32_t perm) {
@@ -82,6 +126,30 @@ static goo_error_t* write_file(const char* path) {
     return goo_os_write_file(path, (int64_t)strlen(path), &data, 0100640);
 }
 
+// Frees the error of the last call, and tells if it had this text.
+static bool said(goo_error_t* error, const char* text) {
+    const bool same = says(error, text);
+    goo_error_free(error);
+    return same;
+}
+
+static char g_buffer[8];
+
+static int64_t read_at(size_t size, int64_t offset, goo_error_t** error) {
+    memset(g_buffer, '-', sizeof g_buffer);
+    const goo_slice_t data = { .data = g_buffer, .length = size, .capacity = sizeof g_buffer };
+    return goo_os_file_read_at(g_log, "log", 3, &data, offset, error);
+}
+
+static int64_t write_at(const char* text, int64_t offset, goo_error_t** error) {
+    const goo_slice_t data = bytes_of(text);
+    return goo_os_file_write_at(g_log, "log", 3, &data, offset, error);
+}
+
+static int64_t open_file(const char* name, int64_t length, goo_error_t** error) {
+    return goo_os_file_open(name, length, O_RDWR | O_CREAT, 0600, error);
+}
+
 static int g_ready;   // goroutines at the start of write_line. One worker, so no lock.
 
 static void write_line(void* text) {
@@ -93,7 +161,7 @@ static void write_line(void* text) {
 }
 
 int main(void) {
-    goo_check_expect(7);
+    goo_check_expect(12);
     goo_error_t* error = NULL;
     static const int64_t all[] = { ALL };
     goo_scheduler_init(1);
@@ -187,5 +255,88 @@ int main(void) {
     goo_release(goo_os_stdout.file.name.data);
     goo_check((goo_os_stdout.header[0] == GOO_RC_IMMORTAL) && (goo_os_stdout.name_header[0] == GOO_RC_IMMORTAL),
               "ARC does not change their headers");
+
+    goo_check_row(7, "os.OpenFile gives a handle, or the error of Go");
+    answer(all);
+    g_log = open_file("log", 3, &error);
+    goo_check((g_log > 0) && (error == NULL), "the handle");
+    goo_check((g_flags == (O_RDWR | O_CREAT)) && (g_perm == 0600U), "the flags and the permissions");
+    g_open_result = -ENOENT;
+    goo_check(open_file("log", 3, &error) == 0, "no handle");
+    goo_check(goo_error_is(error, &goo_os_err_not_exist.error) == 1, "errors.Is finds os.ErrNotExist");
+    goo_check(said(error, "open log: no such file or directory"), "the text of an open");
+    g_open_result = FILE_NUMBER;
+    (void)open_file("a\0b", 3, &error);
+    goo_check((error != NULL) && (error->cause == NULL), "a name with a NUL byte is refused");
+    goo_error_free(error);
+    goo_check((open_file(NULL, 0, &error) > 0) && (error == NULL), "the system answers for an empty name");
+
+    goo_check_row(8, "ReadAt fills the buffer, and only the end of the file or an error stops it");
+    memcpy(g_disk, "abcdef", 6);
+    static const int64_t short_reads[] = { 2, 1, ALL };
+    answer(short_reads);
+    g_disk_size = 6;
+    goo_check((read_at(5, 1, &error) == 5) && (error == NULL), "three calls fill the buffer");
+    goo_check((memcmp(g_buffer, "bcdef---", 8) == 0) && (g_writes == 3), "each byte has its place");
+    answer(all);
+    g_disk_size = 6;
+    goo_check((read_at(8, 4, &error) == 2) && (error == NULL), "fewer bytes with no error are the end of the file");
+    goo_check(read_at(8, 9, &error) == 0, "there is nothing behind the end");
+    static const int64_t bad_disk[] = { 2, -EIO };
+    answer(bad_disk);
+    g_disk_size = 6;
+    goo_check(read_at(6, 0, &error) == 2, "two bytes came before the error");
+    goo_check(said(error, "read log: input/output error"), "the text of a read");
+
+    goo_check_row(9, "WriteAt writes each byte at its offset");
+    answer(short_writes);
+    memcpy(g_disk, "......", 6);
+    goo_check((write_at("abcd", 2, &error) == 4) && (error == NULL), "three calls write the text");
+    goo_check(disk_holds("..abcd") && (g_writes == 3), "the bytes before the offset stay");
+    answer(full);
+    goo_check(write_at("abcdef", 0, &error) == 4, "four bytes arrived");
+    goo_check(said(error, "write log: no space left on device"), "the text of a write");
+    answer(stopped);
+    goo_check((write_at("abcdef", 0, &error) == 4) && (error != NULL), "WriteAt with no progress is an error");
+    goo_error_free(error);
+
+    goo_check_row(10, "a negative offset and an empty buffer make no call");
+    answer(all);
+    goo_check((read_at(4, -1, &error) == 0) && said(error, "readat log: negative offset"), "the text of ReadAt");
+    goo_check((write_at("x", -1, &error) == 0) && said(error, "writeat log: negative offset"), "the text of WriteAt");
+    goo_check((read_at(0, 0, &error) == 0) && (error == NULL), "an empty ReadAt has no error");
+    goo_check((write_at("", 0, &error) == 0) && (error == NULL), "an empty WriteAt has no error");
+    goo_check(g_writes == 0, "no call reached the system");
+
+    goo_check_row(11, "Truncate, Sync, Rename and Close give the error of the system");
+    goo_check((goo_os_file_truncate(g_log, "log", 3, 5) == NULL) && (g_new_size == 5), "the new size");
+    goo_check((goo_os_file_sync(g_log, "log", 3) == NULL) && (g_syncs == 1), "one sync");
+    goo_check(goo_os_rename("a-", 1, "bc-", 2) == NULL, "a rename");
+    goo_check((strcmp(g_names[0], "a") == 0) && (strcmp(g_names[1], "bc") == 0), "the two names have a length");
+    g_result = -EIO;
+    goo_check(said(goo_os_file_truncate(g_log, "log", 3, 5), "truncate log: input/output error"), "a truncate that failed");
+    goo_check(said(goo_os_file_sync(g_log, "log", 3), "sync log: input/output error"), "a sync that failed");
+    g_result = -EEXIST;
+    error = goo_os_rename("a", 1, "bc", 2);
+    goo_check(goo_error_is(error, &goo_os_err_exist.error) == 1, "errors.Is finds os.ErrExist");
+    goo_check(said(error, "rename a bc: file exists"), "a rename that failed");
+    goo_check(said(goo_os_rename("a", 1, "b\0c", 3), "rename a b: invalid argument"), "a second name with a NUL byte is refused");
+    g_close_result = -EIO;
+    goo_check(said(goo_os_file_close(g_log, "log", 3), "close log: input/output error"), "a close that failed");
+    goo_check(said(goo_os_file_close(g_log, "log", 3), "close log: file already closed"), "a second close");
+    goo_check(said(goo_os_file_truncate(g_log, "log", 3, 5), "truncate log: file already closed"), "a truncate after the close");
+    goo_check(said(goo_os_file_sync(g_log, "log", 3), "sync log: file already closed"), "a sync after the close");
+    goo_check((read_at(1, 0, &error) == 0) && said(error, "read log: file already closed"), "a read after the close");
+    goo_check((write_at("x", 0, &error) == 0) && said(error, "write log: file already closed"), "a write after the close");
+    goo_check((read_at(0, 0, &error) == 0) && (error == NULL), "an empty ReadAt after the close has no error");
+    goo_check(goo_os_file_close(0, "", 0) == &goo_os_err_invalid.error, "the zero File gives os.ErrInvalid");
+    goo_check(goo_os_file_sync(0, "", 0) == &goo_os_err_invalid.error, "for each call");
+
+    // The table is full, so the file must not stay open with no handle.
+    int64_t handle = 1;
+    while (handle > 0) { handle = goo_file_table_add(FILE_NUMBER); }
+    g_closes = 0;
+    goo_check(open_file("log", 3, &error) == 0, "no handle is left");
+    goo_check(said(error, "open log: too many open files") && (g_closes == 1), "the file closes again");
     return goo_check_done("os_file");
 }

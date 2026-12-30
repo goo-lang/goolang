@@ -1995,6 +1995,23 @@ static bool lower_testing_call(CodeGenerator* codegen, TypeChecker* checker, AST
     return false;
 }
 
+// The functions of os whose last result is an error (src/runtime/os_file.c).
+static const struct {
+    const char* name;
+    const char* symbol;
+    ValueInfo* (*generate)(CodeGenerator*, TypeChecker*, const ASTNode*, const char*);
+} OS_ERROR_CALLS[] = {
+    { "WriteFile", "goo_os_write_file", generate_error_call },
+    { "Rename", "goo_os_rename", generate_error_call },
+    { "fileOpen", "goo_os_file_open", generate_int_error_call },
+    { "fileWrite", "goo_os_file_write_all", generate_int_error_call },
+    { "fileReadAt", "goo_os_file_read_at", generate_int_error_call },
+    { "fileWriteAt", "goo_os_file_write_at", generate_int_error_call },
+    { "fileTruncate", "goo_os_file_truncate", generate_error_call },
+    { "fileSync", "goo_os_file_sync", generate_error_call },
+    { "fileClose", "goo_os_file_close", generate_error_call },
+};
+
 static bool lower_os_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
                           CallExprNode* call, const SelectorExprNode* sel, const char* dispatch_pkg,
                           ValueInfo** result) {
@@ -2008,13 +2025,13 @@ static bool lower_os_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode*
                                             "goo_os_getenv", TYPE_STRING, 0);
         return true;
     }
-    if (strcmp(dispatch_pkg, "os") == 0 && strcmp(sel->selector, "WriteFile") == 0) {
-        *result = generate_error_call(codegen, checker, expr, "goo_os_write_file");
-        return true;
-    }
-    if (strcmp(dispatch_pkg, "os") == 0 && strcmp(sel->selector, "fileWrite") == 0) {
-        *result = generate_int_error_call(codegen, checker, expr, "goo_os_file_write_all");
-        return true;
+    if (strcmp(dispatch_pkg, "os") == 0) {
+        for (size_t i = 0; i < sizeof OS_ERROR_CALLS / sizeof OS_ERROR_CALLS[0]; i++) {
+            if (strcmp(sel->selector, OS_ERROR_CALLS[i].name) == 0) {
+                *result = OS_ERROR_CALLS[i].generate(codegen, checker, expr, OS_ERROR_CALLS[i].symbol);
+                return true;
+            }
+        }
     }
     if (strcmp(dispatch_pkg, "os") == 0 && strcmp(sel->selector, "ReadByte") == 0) {
         *result = codegen_generate_stdlib_call(codegen, checker, expr,

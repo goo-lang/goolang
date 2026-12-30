@@ -63,6 +63,10 @@ static const ShimParamKind PARAMS_STRING_STRING[]        = { SHIM_PARAM_STRING, 
 static const ShimParamKind PARAMS_STRING_BYTES_INT64[]   = { SHIM_PARAM_STRING, SHIM_PARAM_BYTE_SLICE, SHIM_PARAM_INT64 };
 static const ShimParamKind PARAMS_INT64_STRING_BYTES[]   = { SHIM_PARAM_INT64, SHIM_PARAM_STRING, SHIM_PARAM_BYTE_SLICE };
 static const ShimParamKind PARAMS_STRING_INT64[]         = { SHIM_PARAM_STRING, SHIM_PARAM_INT64 };
+static const ShimParamKind PARAMS_STRING_INT64_INT64[]   = { SHIM_PARAM_STRING, SHIM_PARAM_INT64, SHIM_PARAM_INT64 };
+static const ShimParamKind PARAMS_INT64_STRING[]         = { SHIM_PARAM_INT64, SHIM_PARAM_STRING };
+static const ShimParamKind PARAMS_INT64_STRING_INT64[]   = { SHIM_PARAM_INT64, SHIM_PARAM_STRING, SHIM_PARAM_INT64 };
+static const ShimParamKind PARAMS_INT64_STRING_BYTES_INT64[] = { SHIM_PARAM_INT64, SHIM_PARAM_STRING, SHIM_PARAM_BYTE_SLICE, SHIM_PARAM_INT64 };
 static const ShimParamKind PARAMS_STRING_SLICE_STRING[]  = { SHIM_PARAM_STRING_SLICE, SHIM_PARAM_STRING };
 static const ShimParamKind PARAMS_INT64[]                = { SHIM_PARAM_INT64 };
 static const ShimParamKind PARAMS_FLOAT64[]              = { SHIM_PARAM_FLOAT64 };
@@ -125,7 +129,7 @@ static const ShimSignature SHIM_TABLE[] = {
     //
     // NON-RETAINING: Exit, WriteFile and ReadFile (ReadFile audited below).
     // Exit takes an int64 and does not return, so no pointer argument exists
-    // to retain. WriteFile is audited against goo_os_write_file (io.c): it
+    // to retain. WriteFile is audited against goo_os_write_file (os_file.c): it
     // copies the path (goo_os_name_copy) and frees the copy before it
     // returns, reads the slice's bytes and keeps no pointer to either,
     // and its error is a fresh goo_error. Every
@@ -133,12 +137,21 @@ static const ShimSignature SHIM_TABLE[] = {
     // retention, and 0 is the safe answer.
     { "os", "Exit",      SHIM_RET_VOID,  PARAMS_INT64,        NPARAMS(PARAMS_INT64), 0, 1, 0 },
     { "os", "Getenv",    SHIM_RET_STRING, PARAMS_STRING,      NPARAMS(PARAMS_STRING), 0, 0, 0 },
-    // WriteFile(name string, data []byte, perm int) error: Go's signature,
-    // with perm an int until Goo has os.FileMode, so `0644` ports unchanged.
+    // WriteFile(name string, data []byte, perm int) error. perm is an os.FileMode in Go.
+    // It stays an int here: as a function of goostd/os/file.go, WriteFile would keep the
+    // bytes for ARC, because a call of a package function does not ask for its summary.
     { "os", "WriteFile", SHIM_RET_ERROR, PARAMS_STRING_BYTES_INT64, NPARAMS(PARAMS_STRING_BYTES_INT64), 0, 1, 0 },
-    // A name with a small letter is for goostd/os only. fileWrite keeps no pointer to the
-    // name or to the bytes (goo_os_file_write_all).
-    { "os", "fileWrite", SHIM_RET_INT64_ERROR, PARAMS_INT64_STRING_BYTES, NPARAMS(PARAMS_INT64_STRING_BYTES), 0, 1, 0 },
+    // A name with a small letter is for goostd/os only. No function of
+    // src/runtime/os_file.c keeps a pointer to a name or to the bytes: an error has a
+    // copy of the name.
+    { "os", "fileOpen",     SHIM_RET_INT64_ERROR, PARAMS_STRING_INT64_INT64, NPARAMS(PARAMS_STRING_INT64_INT64), 0, 1, 0 },
+    { "os", "fileWrite",    SHIM_RET_INT64_ERROR, PARAMS_INT64_STRING_BYTES, NPARAMS(PARAMS_INT64_STRING_BYTES), 0, 1, 0 },
+    { "os", "fileReadAt",   SHIM_RET_INT64_ERROR, PARAMS_INT64_STRING_BYTES_INT64, NPARAMS(PARAMS_INT64_STRING_BYTES_INT64), 0, 1, 0 },
+    { "os", "fileWriteAt",  SHIM_RET_INT64_ERROR, PARAMS_INT64_STRING_BYTES_INT64, NPARAMS(PARAMS_INT64_STRING_BYTES_INT64), 0, 1, 0 },
+    { "os", "fileTruncate", SHIM_RET_ERROR, PARAMS_INT64_STRING_INT64, NPARAMS(PARAMS_INT64_STRING_INT64), 0, 1, 0 },
+    { "os", "fileSync",     SHIM_RET_ERROR, PARAMS_INT64_STRING, NPARAMS(PARAMS_INT64_STRING), 0, 1, 0 },
+    { "os", "fileClose",    SHIM_RET_ERROR, PARAMS_INT64_STRING, NPARAMS(PARAMS_INT64_STRING), 0, 1, 0 },
+    { "os", "Rename",       SHIM_RET_ERROR, PARAMS_STRING_STRING, NPARAMS(PARAMS_STRING_STRING), 0, 1, 0 },
     { "os", "ReadByte",  SHIM_RET_INT32, PARAMS_STRING_INT64, NPARAMS(PARAMS_STRING_INT64), 0, 0, 0 },
     { "os", "FileSize",  SHIM_RET_INT64, PARAMS_STRING,       NPARAMS(PARAMS_STRING), 0, 0, 0 },
     // P4.8: os.ReadFile(string) ![]byte, os.ReadLine() !string — see the

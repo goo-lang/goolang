@@ -16,6 +16,22 @@ FILE_CALL_DEFECTS = {
         "the write gives its four bytes and not EAGAIN",
         ("while (is_not_ready(n)) {", "while (n == INT64_MIN) {"),
     ),
+    "a_child_inherits_a_file": defect(
+        "each file closes in a child",
+        ("flags | O_CLOEXEC", "flags"),
+    ),
+    "a_child_inherits_a_moved_file": defect(
+        "the moved file closes in a child",
+        ("F_DUPFD_CLOEXEC", "F_DUPFD"),
+    ),
+    "a_directory_replaces_itself": defect(
+        "a directory over its own name",
+        (" && (strcmp(from, to) != 0)", ""),
+    ),
+    "a_file_gets_the_number_of_the_input": defect(
+        "the number 0 was free, and the file has another one",
+        ("(fd > STDERR_FILENO)", "(fd >= STDIN_FILENO)"),
+    ),
     "a_first_try_ends_the_file": defect(
         "each byte after a first try with no data",
         ("((n < 0) || ((n == 0) && !zero_is_the_end()))", "((n == 0) && !zero_is_the_end())"),
@@ -24,6 +40,40 @@ FILE_CALL_DEFECTS = {
     "each_kernel_is_old": defect(
         "only an old kernel needs a normal read for the end",
         ("(major == 5) && (minor >= 11)", "(major == 5) && (minor >= 12)"),
+    ),
+    "a_missing_file_is_the_second_reason": defect(
+        "a missing file is the first reason",
+        ("        return -(int64_t)errno;\n", "        return -(int64_t)EEXIST;\n"),
+    ),
+    "a_moved_file_keeps_its_first_number": defect(
+        "the number 0 is free again",
+        ("    (void)close((int)fd);\n", ""),
+    ),
+    "a_rename_replaces_a_directory": defect(
+        "a directory is not replaced",
+        ("|| !S_ISDIR(new.st_mode)", "|| S_ISDIR(new.st_mode)"),
+    ),
+    "a_sync_keeps_the_token": defect(
+        "Row 9",
+        (
+            "    wait_begin(is_on_disk(file));\n    UNTIL_NOT_INTERRUPTED(code, fsync(descriptor(file)));\n    return wait_end(is_on_disk(file), code);",
+            "    UNTIL_NOT_INTERRUPTED(code, fsync(descriptor(file)));\n    return code;",
+        ),
+    ),
+    "a_sync_stops_after_a_signal": defect(
+        "one sync after the signal",
+        ("UNTIL_NOT_INTERRUPTED(code, fsync(descriptor(file)));", "code = code_of(fsync(descriptor(file)));"),
+    ),
+    "a_write_at_an_offset_keeps_the_token": defect(
+        "Row 9",
+        (
+            "    wait_begin(is_on_disk(file));\n    UNTIL_NOT_INTERRUPTED(n, pwrite(descriptor(file), data, size, (off_t)offset));\n    return wait_end(is_on_disk(file), n);",
+            "    UNTIL_NOT_INTERRUPTED(n, pwrite(descriptor(file), data, size, (off_t)offset));\n    return n;",
+        ),
+    ),
+    "two_names_of_a_directory_are_refused": defect(
+        "the system answers for another name of it",
+        ("(is_same && ", "(!is_same && "),
     ),
     "a_large_read_keeps_the_token": defect(
         "no first try",
@@ -89,6 +139,62 @@ FILE_ERROR_DEFECTS = {
 
 # src/runtime/os_file.c against os_file_test.c.
 OS_FILE_DEFECTS = {
+    "a_bad_open_is_no_error": defect(
+        "the file closes again",
+        ("            (void)goo_file_close(file);\n", ""),
+    ),
+    "a_bad_read_is_the_end": defect(
+        "the text of a read",
+        ("is_stuck ? -(int64_t)EIO : last", "is_stuck ? -(int64_t)EIO : 0"),
+    ),
+    "a_negative_offset_reaches_the_system": defect(
+        "the text of ReadAt",
+        ("(handle != 0) && (offset < 0)", "(handle != 0) && (offset == INT64_MIN)"),
+    ),
+    "a_read_at_an_offset_never_ends_its_call": defect(
+        "a close that failed",
+        ("offset, &moved);\n    goo_file_table_release(handle);\n", "offset, &moved);\n"),
+    ),
+    "a_second_name_is_cut_at_its_nul_byte": defect(
+        "a second name with a NUL byte is refused",
+        (" && (new != NULL)) ?", ") ?"),
+    ),
+    "a_short_read_at_an_offset_ends": defect(
+        "three calls fill the buffer",
+        ("while ((*moved < size) && (n > 0))", "while ((*moved == 0) && (n > 0))"),
+    ),
+    "a_stuck_write_at_an_offset_is_no_error": defect(
+        "WriteAt with no progress is an error",
+        ("kind->is_write && (last == 0)", "kind->is_write && (last == INT64_MIN)"),
+    ),
+    "a_sync_never_ends_its_call": defect(
+        "a close that failed",
+        ("goo_file_sync(file);\n        goo_file_table_release(handle);\n", "goo_file_sync(file);\n"),
+    ),
+    "a_truncate_never_ends_its_call": defect(
+        "a close that failed",
+        ("goo_file_truncate(file, size);\n        goo_file_table_release(handle);\n", "goo_file_truncate(file, size);\n"),
+    ),
+    "an_empty_name_has_no_address": defect(
+        "the system answers for an empty name",
+        ("(text != NULL) ? text : \"\"", "text"),
+    ),
+    "an_empty_read_of_a_closed_file_is_an_error": defect(
+        "an empty ReadAt after the close has no error",
+        ("(handle != 0) && (data->length == 0U)", "false"),
+    ),
+    "each_part_goes_to_the_first_offset": defect(
+        "the bytes before the offset stay",
+        ("goo_file_pwrite(file, &bytes[*moved], left, offset + *moved)", "goo_file_pwrite(file, &bytes[*moved], left, offset)"),
+    ),
+    "each_part_comes_from_the_first_offset": defect(
+        "each byte has its place",
+        ("goo_file_pread(file, &bytes[*moved], left, offset + *moved)", "goo_file_pread(file, &bytes[*moved], left, offset)"),
+    ),
+    "the_end_of_the_file_is_an_error": defect(
+        "fewer bytes with no error are the end of the file",
+        ("kind->is_write && (last == 0)", "(last == 0)"),
+    ),
     "a_short_write_ends": defect(
         "the count is that of all bytes",
         ("while (*written < size)", "while (false)"),
@@ -99,7 +205,7 @@ OS_FILE_DEFECTS = {
     ),
     "a_write_never_ends_its_call": defect(
         "so no Write holds it",
-        ("    goo_file_table_release(handle);\n", ""),
+        ("    goo_gmutex_unlock(lock);\n    goo_file_table_release(handle);\n", "    goo_gmutex_unlock(lock);\n"),
     ),
     "no_bytes_are_no_call": defect(
         "the call gives its error",
@@ -115,8 +221,7 @@ OS_FILE_DEFECTS = {
     ),
     "the_file_stays_open_after_an_error": defect(
         "the file closes after an error too",
-        ("    const int64_t closed = goo_file_close(file);\n    if (err != 0) {", "    if (err != 0) {"),
-        ("    return (closed < 0) ?", "    const int64_t closed = goo_file_close(file);\n    return (closed < 0) ?"),
+        ("closed = goo_file_close(file);", "closed = (err == 0) ? goo_file_close(file) : 0;"),
     ),
     "the_zero_file_is_a_closed_file": defect(
         "the zero File gives os.ErrInvalid",

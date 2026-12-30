@@ -70,3 +70,18 @@ goo_error_t* goo_os_closed_error(const char* op, struct file_name name) {
     const char* const reason = goo_os_err_closed.text;
     return path_error(op, name, reason[0], &reason[1], &goo_os_err_closed.error);
 }
+
+goo_error_t* goo_os_offset_error(const char* op, struct file_name name) {
+    return path_error(op, name, 'n', "egative offset", NULL);
+}
+
+goo_error_t* goo_os_rename_error(struct file_name from, struct file_name to, int err) {
+    const size_t length = from.length + 1U + to.length;
+    char* const text = goo_alloc(length);
+    memcpy(text, from.text, from.length);
+    text[from.length] = ' ';
+    memcpy(&text[from.length + 1U], to.text, to.length);
+    goo_error_t* const error = goo_os_error("rename", (struct file_name){ .text = text, .length = length }, err);
+    goo_free(text);
+    return error;
+}

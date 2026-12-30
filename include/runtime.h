@@ -424,6 +424,7 @@ struct goo_fixed_file {
     struct {
         int64_t handle;
         goo_string_t name;
+        uint8_t append_mode;   // a bool of Goo
     } file;
     uint64_t name_header[2];
     char name[16];
@@ -431,10 +432,24 @@ struct goo_fixed_file {
 extern struct goo_fixed_file goo_os_stdout;
 extern struct goo_fixed_file goo_os_stderr;
 
-// (*os.File).Write. Gives the count of the bytes that arrived. *error is NULL, or an
-// error that the caller owns.
+// The calls of goostd/os/file.go. `name` is for the text of an error only. An error is
+// NULL, or the caller owns it, and *error is that of a call with another result.
+//
+// Gives a handle, or 0 with an error.
+int64_t goo_os_file_open(const char* name, int64_t name_len, int64_t flags, int64_t perm,
+                         goo_error_t** error);
+// Give the count of the bytes that arrived. A write of fewer bytes has an error. A read
+// of fewer bytes with no error reached the end of the file.
 int64_t goo_os_file_write_all(int64_t handle, const char* name, int64_t name_len,
                               const goo_slice_t* data, goo_error_t** error);
+int64_t goo_os_file_read_at(int64_t handle, const char* name, int64_t name_len,
+                            const goo_slice_t* data, int64_t offset, goo_error_t** error);
+int64_t goo_os_file_write_at(int64_t handle, const char* name, int64_t name_len,
+                             const goo_slice_t* data, int64_t offset, goo_error_t** error);
+goo_error_t* goo_os_file_truncate(int64_t handle, const char* name, int64_t name_len, int64_t size);
+goo_error_t* goo_os_file_sync(int64_t handle, const char* name, int64_t name_len);
+goo_error_t* goo_os_file_close(int64_t handle, const char* name, int64_t name_len);
+goo_error_t* goo_os_rename(const char* from, int64_t from_len, const char* to, int64_t to_len);
 
 // The same for the programs of the stage 1 compiler (src/runtime/io.c).
 struct goo_os_file;
