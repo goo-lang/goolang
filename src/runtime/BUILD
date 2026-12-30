@@ -43,12 +43,24 @@ RUNTIME_UNITS = [
     ":time_shim",
 ]
 
+# The files that //tests/unit/runtime plants defects in (tools/goo_defect.bzl).
+exports_files(
+    [
+        "concurrency.c",
+        "file_posix.c",
+        "file_table.c",
+        "io.c",
+    ],
+    visibility = ["//tests/unit/runtime:__pkg__"],
+)
+
 # Private sibling header. In Make this is invisible: #include "platform.h"
 # resolves relative to the including file, so it is never declared anywhere.
 # Bazel stages only declared inputs, so it is a target -- six files include it.
 cc_library(
     name = "platform_h",
     hdrs = ["platform.h"],
+    visibility = ["//tests/unit/runtime:__pkg__"],
     deps = ["//include:goo_os_h"],
 )
 
