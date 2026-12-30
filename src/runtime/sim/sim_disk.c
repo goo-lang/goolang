@@ -196,7 +196,7 @@ static int64_t walk(const char* path, place_t* place) {
         *place = step((uint32_t)place->file, &path[i], length);
         i += length;
         const size_t slashes = strspn(&path[i], "/");
-        place->slash = slashes > 0 && place->length > 0;
+        place->slash = slashes > 0;
         i += slashes;
     }
     return 0;
