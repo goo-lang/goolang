@@ -31,7 +31,6 @@ generate_const_decl	210
 goo_chan_send	120
 map_token_to_bison	200
 qasm3_handle_call	190
-qasm3_walk_stmt	210
 qir_check_expr	190
 release_plan_analyze	120
 scan_expr	130
