@@ -4161,6 +4161,91 @@ static bool check_folded_int_const(CodeGenerator* codegen, TypeChecker* checker,
     return true;
 }
 
+// The global of a folded string constant and its entry in the codegen scope.
+static bool add_string_const_value(CodeGenerator* codegen, TypeChecker* checker, const NamedConst* named,
+                                   LLVMValueRef value) {
+    LLVMValueRef g = add_constant_global(codegen, checker, named->llvm_type, named->name, value);
+    ValueInfo* vi = value_info_new(named->name, g, named->type);
+    if (!vi) {
+        codegen_error(codegen, named->pos, "value info alloc failed");
+        return false;
+    }
+    vi->is_lvalue = 0;
+    vi->is_initialized = 1;
+    if (!vscope_add(codegen, vi)) {
+        codegen_error(codegen, named->pos,
+                      "Failed to add constant '%s' to symbol table", named->name);
+        value_info_free(vi);
+        return false;
+    }
+    return true;
+}
+
+// Registers a folded string constant in the scope of the checker.
+static bool mirror_string_const(CodeGenerator* codegen, TypeChecker* checker, const NamedConst* named,
+                                const char* bytes, size_t len) {
+    Variable* tcv = variable_new(named->name, named->type, named->pos);
+    // The cache is what lets a later const name this one. A
+    // Variable with no cache would shadow the outer const and
+    // then refuse the fold, so register both or neither.
+    if (tcv && !variable_set_const_string(tcv, bytes, len)) {
+        variable_free(tcv);
+        tcv = NULL;
+    }
+    if (!tcv) {
+        codegen_error(codegen, named->pos,
+                      "out of memory recording string constant '%s'", named->name);
+        return false;
+    }
+    tcv->is_initialized = 1;
+    scope_add_variable(checker->current_scope, tcv);
+    return true;
+}
+
+// Emits each name of a constant declaration with the folded string `bytes`.
+static bool emit_string_const(CodeGenerator* codegen, TypeChecker* checker, const ConstDeclNode* decl,
+                              const char* bytes, size_t len) {
+    LLVMValueRef value = codegen_const_string_value(codegen, bytes, len);
+    Type* st = type_checker_get_builtin(checker, TYPE_STRING);
+    LLVMTypeRef lt = codegen_type_to_llvm(codegen, st);
+    for (size_t i = 0; i < decl->name_count; i++) {
+        const NamedConst named = { .name = decl->names[i], .pos = decl->base.pos,
+                                   .type = st, .llvm_type = lt };
+        if (!add_string_const_value(codegen, checker, &named, value)) {
+            return false;
+        }
+        if (!const_decl_own_variable(codegen, checker, named.name) &&
+            !mirror_string_const(codegen, checker, &named, bytes, len)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Compile-time string constant folding: a const initialised by string-
+// literal concatenation ("" + "\x00..." + ...) — the math/bits table shape.
+// Fold it to one byte buffer and emit a constant goo_string global, so the
+// const is compile-time. The `+` otherwise lowers to a runtime
+// goo_string_concat call, which is not an LLVM constant (constant_value
+// rejects it with "must be compile-time constant"). Works at both
+// package and local scope.
+static bool check_folded_string_const(CodeGenerator* codegen, TypeChecker* checker,
+                                      ConstDeclNode* decl, int* result) {
+    char* sbuf = NULL;
+    size_t slen = 0;
+    // A const NAME as an operand resolves through the checker's scope
+    // chain. In a function body that chain is the one codegen rebuilt.
+    // The paths for a folded integer, a folded string and a value each
+    // register their local const in it, so a local that shadows a package
+    // const is found first.
+    if (!goo_fold_const_string_ctx(checker, decl->values, &sbuf, &slen)) {
+        return false;
+    }
+    *result = emit_string_const(codegen, checker, decl, sbuf, slen) ? 1 : 0;
+    free(sbuf);
+    return true;
+}
+
 static int generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl) {
     if (!codegen || !checker || !decl || decl->type != AST_CONST_DECL) return 0;
 
@@ -4177,62 +4262,10 @@ static int generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AST
         return result;
     }
 
-    // Compile-time string constant folding: a const initialised by string-
-    // literal concatenation ("" + "\x00..." + ...) — the math/bits table shape.
-    // Fold it to one byte buffer and emit a constant goo_string global, so the
-    // const is compile-time. The `+` otherwise lowers to a runtime
-    // goo_string_concat call, which is not an LLVM constant (the const-decl
-    // rejects it below with "must be compile-time constant"). Works at both
-    // package and local scope. Placed after the integer fold so int constants
-    // (which never fold as strings) keep their existing path.
-    {
-        char* sbuf = NULL;
-        size_t slen = 0;
-        // A const NAME as an operand resolves through the checker's scope
-        // chain. In a function body that chain is the one codegen rebuilt,
-        // and every local const is registered in it (below, and on the two
-        // other paths of this function), so a local that shadows a package
-        // const is found first.
-        if (goo_fold_const_string_ctx(checker, const_decl->values, &sbuf, &slen)) {
-            LLVMValueRef sval = codegen_const_string_value(codegen, sbuf, slen);
-            Type* st = type_checker_get_builtin(checker, TYPE_STRING);
-            LLVMTypeRef lt = codegen_type_to_llvm(codegen, st);
-            for (size_t i = 0; i < const_decl->name_count; i++) {
-                const char* const_name = const_decl->names[i];
-                LLVMValueRef g = add_constant_global(codegen, checker, lt, const_name, sval);
-                ValueInfo* vi = value_info_new(const_name, g, st);
-                if (!vi) { codegen_error(codegen, decl->pos, "value info alloc failed"); free(sbuf); return 0; }
-                vi->is_lvalue = 0;
-                vi->is_initialized = 1;
-                if (!vscope_add(codegen, vi)) {
-                    codegen_error(codegen, decl->pos,
-                                  "Failed to add constant '%s' to symbol table", const_name);
-                    value_info_free(vi);
-                    free(sbuf);
-                    return 0;
-                }
-                if (!const_decl_own_variable(codegen, checker, const_name)) {
-                    Variable* tcv = variable_new(const_name, st, decl->pos);
-                    // The cache is what lets a later const name this one. A
-                    // Variable with no cache would shadow the outer const and
-                    // then refuse the fold, so register both or neither.
-                    if (tcv && !variable_set_const_string(tcv, sbuf, slen)) {
-                        variable_free(tcv);
-                        tcv = NULL;
-                    }
-                    if (!tcv) {
-                        codegen_error(codegen, decl->pos,
-                                      "out of memory recording string constant '%s'", const_name);
-                        free(sbuf);
-                        return 0;
-                    }
-                    tcv->is_initialized = 1;
-                    scope_add_variable(checker->current_scope, tcv);
-                }
-            }
-            free(sbuf);
-            return 1;
-        }
+    // This check comes after the integer fold, so int constants (which never
+    // fold as strings) keep their own path.
+    if (check_folded_string_const(codegen, checker, const_decl, &result)) {
+        return result;
     }
 
     // M11-codegen-const: comptime fast path. If type_check_const_decl
