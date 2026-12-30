@@ -119,7 +119,7 @@ build:layering --features=layering_check
 # pinned clang. tools/san/goo_san.bzl holds both halves. To see if the runtime
 # instrumentation is the cause of a red test, add --//tools/san:runtime=none.
 #
-# THE COPTS ARE ON EACH TARGET (RUNTIME_SANITIZE_COPTS), not here.
+# THE COPTS ARE ON EACH TARGET (RUNTIME_COPTS), not here.
 # --per_file_copt was tried first and abandoned: its regex is matched against a
 # string this build does not document, and three plausible patterns silently
 # instrumented src/runtime anyway while a fourth over-matched

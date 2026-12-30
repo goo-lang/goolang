@@ -577,6 +577,13 @@ goo_goroutine_t* goo_current_goroutine(void) {
 // Lock order: wait-list lock, then the timer lock, then the scheduler mutex.
 // ---------------------------------------------------------------------------
 
+// The node is a local of the waiter, and the queue keeps its address. That is safe: the
+// waiter returns only after a waker removed the node. gcc sees the store at -O2 when it
+// puts this function into its caller, and it cannot see the waker.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdangling-pointer"
+#endif
 // Tail append, so that a wake of the head node (goo_sched_wake_one) is FIFO.
 // The caller holds the lock of *q.
 static void waitq_link(goo_waitq_t* q, goo_waiter_t* node) {
@@ -592,6 +599,9 @@ static void waitq_link(goo_waitq_t* q, goo_waiter_t* node) {
     }
     q->tail = node;
 }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 // Removes the head node and clears its link, or returns NULL if *q is empty.
 // The caller holds the lock of *q.

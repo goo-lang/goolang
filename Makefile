@@ -240,6 +240,11 @@ $(NNG_LIB): $(NNG_TARBALL) Makefile
 	cmake --build $(NNG_BUILD)/cm -j$(shell nproc) >/dev/null
 	cmake --install $(NNG_BUILD)/cm >/dev/null
 
+# RUNTIME_COPTS of tools/san/goo_san.bzl gives the same flags to the Bazel build, and
+# flag-parity-probe compares the two. `make debug` keeps its -O0.
+ifneq ($(GOO_DEBUG_BUILD),1)
+$(BUILDDIR)/runtime/%.o $(BUILDDIR)/sim/%.o: CFLAGS += -O2 -fno-strict-aliasing
+endif
 $(BUILDDIR)/runtime/far_transport.o: CFLAGS += -I$(NNG_BUILD)/include
 $(BUILDDIR)/runtime/far_transport.o: $(NNG_LIB)
 
