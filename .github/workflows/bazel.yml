@@ -238,6 +238,18 @@ jobs:
           BAZEL_EXTRA: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
         run: ${{ matrix.command }}
 
+      # A gate of the Makefile must have a Bazel test of the same name, or an entry
+      # with a reason in tools/parity-allowlist.txt. It takes seconds, so it has no job of
+      # its own: each job takes one of the 20 places that all runs share.
+      - name: Each Make gate has a Bazel test or a reason
+        if: always() && matrix.proof == 'missing tool'
+        run: |
+          rc=0
+          ./tools/parity.sh > parity.txt || rc=$?
+          cat parity.txt
+          { echo '### Gate parity'; echo '```'; cat parity.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+
   # THE REQUIRED CHECK `bazel test //...`. The ruleset of main names this job, so it
   # must be red when a test or a proof is not green. Without it, the two proofs would
   # block no merge. `if: always()` is necessary: a skipped job counts as passed for a
@@ -262,7 +274,7 @@ jobs:
 
   # THE RED CONTROLS OF EVERY FAMILY of tools/families.tsv (tools/family_ci.py,
   # which runs tools/family_parity.sh --bazel-only for each one). The families
-  # are divided into 4 parts by their time (tools/family_times.tsv). A part goes
+  # are divided into 5 parts by their time (tools/family_times.tsv). A part goes
   # on after a failed family. The job `family parity` below judges all parts.
   # The setup steps copy the job `bazel tests`.
   #
@@ -272,7 +284,7 @@ jobs:
   family-parity-part:
     if: github.event_name == 'merge_group'
     runs-on: ubuntu-24.04
-    name: family parity (${{ matrix.part }} of 4)
+    name: family parity (${{ matrix.part }} of 5)
     permissions:
       contents: read
     # A part takes about 15 minutes. A failed family runs a second time on the
@@ -282,7 +294,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -322,7 +334,7 @@ jobs:
           FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
         run: |
           base="$(git rev-parse --verify HEAD^1)"
-          python3 -I tools/family_ci.py run --part ${{ matrix.part }} --parts 4 \
+          python3 -I tools/family_ci.py run --part ${{ matrix.part }} --parts 5 \
             --out "$RUNNER_TEMP/family-parity" --base "$base"
 
       - name: Upload the result of the part
@@ -365,7 +377,7 @@ jobs:
         if: always()
         run: |
           base="$(git rev-parse --verify HEAD^1)"
-          python3 -I tools/family_ci.py report "$RUNNER_TEMP/family-parity" --parts 4 \
+          python3 -I tools/family_ci.py report "$RUNNER_TEMP/family-parity" --parts 5 \
             --base "$base"
 
       - name: Fail unless each part passed
@@ -377,28 +389,6 @@ jobs:
             echo "::error::the family parity parts ended with '$PARTS_RESULT', not 'success'"
             exit 1
           fi
-
-  parity:
-    runs-on: ubuntu-24.04
-    name: gate parity
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
-      - uses: ./.github/actions/setup-bazel-cached
-        with:
-          disk-cache: bazel
-          cache-save: false
-
-      # A gate of the Makefile must have a Bazel test of the same name, or an entry
-      # with a reason in tools/parity-allowlist.txt.
-      - name: Each Make gate has a Bazel test or a reason
-        run: |
-          rc=0
-          ./tools/parity.sh > parity.txt || rc=$?
-          cat parity.txt
-          { echo '### Gate parity'; echo '```'; cat parity.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          exit "$rc"
 
   boundaries:
     runs-on: ubuntu-24.04
@@ -451,14 +441,48 @@ jobs:
         run: |
           bazel build //... --config=ci --config=layering --build_tag_filters=-analysis
 
+  # A LAYERING ERROR STOPS THE OTHER JOBS. All jobs start at the same time, so a green
+  # run waits for nothing. A layering error is known after 3 minutes, and the change
+  # needs a new push then, so the jobs that still run would only hold places. This is a
+  # job and not a step of the job above: a step that cancels its own run would show that
+  # job as cancelled and not as red. The token of a pull request from a fork cannot
+  # cancel. The jobs go on then, and this job is red, which blocks nothing.
+  stop-after-layering-error:
+    runs-on: ubuntu-24.04
+    name: stop after a layering error
+    needs: boundaries
+    if: failure()
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the runs of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          echo "::error::'header layering and visibility' is red. Repair it first: the other jobs of this commit are cancelled."
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$SHA&event=$GITHUB_EVENT_NAME&per_page=100" \
+            --jq '.workflow_runs[] | select(.status != "completed") | .id')"
+          # This run is the last one, because the command can stop this job.
+          for run in $(grep -vx "$GITHUB_RUN_ID" <<<"$runs") "$GITHUB_RUN_ID"; do
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$run/cancel"
+          done
+
   sanitizers:
     runs-on: ubuntu-24.04
-    name: sanitizers (${{ matrix.config }})
+    name: ${{ matrix.name }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        config: [asan, ubsan, tsan]
+        # asan takes much longer than the others, so two jobs divide it
+        # (tools/ci_shard.py). The job `sanitizers (asan)` below judges them.
+        include:
+          - {name: asan (1 of 2), config: asan, shard: 1}
+          - {name: asan (2 of 2), config: asan, shard: 2}
+          - {name: sanitizers (ubsan), config: ubsan}
+          - {name: sanitizers (tsan), config: tsan}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -489,12 +513,78 @@ jobs:
       # nothing. Asserts each deliberate defect turns its OWN config red and
       # leaves the build green without it. Exit 1 = a config lost its teeth,
       # exit 2 = bazel itself failed.
+      # One call checks all three configs, so only the shortest job of the matrix makes it.
       - name: Verify every sanitizer can report a failure
+        if: matrix.config == 'tsan'
         run: ./tools/verify_sanitizers.sh
 
       - name: bazel test //... --config=${{ matrix.config }}
+        if: "!matrix.shard"
         run: |
           bazel test //... --config=ci --config=${{ matrix.config }} --build_tag_filters=-analysis
+
+      - name: Select the targets of this shard
+        if: matrix.shard
+        run: |
+          python3 -I tools/ci_shard.py plan ${{ matrix.config }} --shard ${{ matrix.shard }} \
+            --weights 1,1 --out "$RUNNER_TEMP/shard"
+
+      - name: bazel test --config=${{ matrix.config }}, one shard of //...
+        if: matrix.shard
+        run: |
+          bazel test --target_pattern_file="$RUNNER_TEMP/shard/targets-${{ matrix.shard }}.txt" \
+            --config=ci --config=${{ matrix.config }} --build_tag_filters=-analysis \
+            --build_event_json_file="$RUNNER_TEMP/events.json"
+
+      - name: Record which tests ran
+        if: always() && matrix.shard
+        run: |
+          python3 -I tools/ci_shard.py record --shard ${{ matrix.shard }} \
+            --out "$RUNNER_TEMP/shard" --events "$RUNNER_TEMP/events.json"
+
+      - name: Upload the result of the shard
+        if: always() && matrix.shard
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.config }}-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard/shard-*.json
+          overwrite: true
+          retention-days: 14
+
+  # THE REQUIRED CHECK `sanitizers (asan)`. The ruleset of main names this job, so it
+  # must be red when a shard is not green and when a test ran in no shard.
+  # `if: always()` is necessary: a skipped job counts as passed for a required check.
+  # The check needs the results of the whole matrix, so it also waits for ubsan and tsan,
+  # which are faster and are required too.
+  asan:
+    runs-on: ubuntu-24.04
+    name: sanitizers (asan)
+    needs: sanitizers
+    if: always()
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download the results of the shards
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: asan-shard-*
+          path: shards
+          merge-multiple: true
+
+      - name: Prove that the shards ran each test once
+        if: always()
+        run: python3 -I tools/ci_shard.py check shards
+
+      - name: Fail unless each shard passed
+        if: always()
+        env:
+          SHARDS_RESULT: ${{ needs.sanitizers.result }}
+        run: |
+          if [ "$SHARDS_RESULT" != success ]; then
+            echo "::error::the sanitizer jobs ended with '$SHARDS_RESULT', not 'success'"
+            exit 1
+          fi
 
   differential:
     runs-on: ubuntu-24.04

@@ -53,6 +53,7 @@ chan-probe	fixture probe (golden)	//tests/probes:chan_probe	tools/teeth/fixture-
 chan-uint-probe	fixture probe (golden)	//tests/probes:chan_uint_probe	tools/teeth/fixture-probe-golden/chan-uint-probe.patch
 charlit-probe	fixture probe (golden)	//tests/probes:charlit_probe	tools/teeth/fixture-probe-golden/charlit-probe.patch
 charlit-reject-probe	fixture probe (bespoke)	//tests/probes:charlit_reject_probe	tools/teeth/fixture-probe-bespoke/charlit-reject-probe.patch
+ci-shard-test	meta-gate	//tools:ci_shard_test	tools/teeth/meta-gate/ci-shard-test.patch
 commaok-probe	fixture probe (golden)	//tests/probes:commaok_probe	tools/teeth/fixture-probe-golden/commaok-probe.patch
 comment-lines-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:comment_lines_probe	tools/teeth/fixture-probe-generated-source/comment-lines-probe.patch
 compile-commands-current-probe	meta-gate	//tests/probes:compile_commands_current_probe	tools/teeth/meta-gate/compile-commands-current-probe.patch

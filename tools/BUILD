@@ -139,6 +139,15 @@ sh_test(
     ],
 )
 
+# Unit test of tools/ci_shard.py, which divides a test suite over CI jobs and finds a
+# test that no job ran. A stub stands in for bazel.
+sh_test(
+    name = "ci_shard_test",
+    size = "small",
+    srcs = ["ci_shard_test.py"],
+    data = ["ci_shard.py"],
+)
+
 # Unit test of tools/family_ci.py, the CI runner of the control families. A stub
 # stands in for family_parity.sh, so no Bazel runs. It reads the real tables too:
 # the parts must hold each family, and the quarantine file must be valid. It
