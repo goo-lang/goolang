@@ -52,6 +52,11 @@ static const char* codegen_map_setter_name(CodeGenerator* codegen, ASTNode* key_
     if (!owned) {
         return "goo_map_set_sv";
     }
+    // The owning setter releases the key, so an excluded release is the borrowing one.
+    const ReleaseNote note = { .kind = RELEASE_MAP_KEY, .pos = &key_expr->pos };
+    if (!codegen_number_release(codegen, note)) {
+        return "goo_map_set_sv";
+    }
     if (getenv("GOO_ARC_DEBUG")) {
         fprintf(stderr, "[arc] %s: map takes ownership of a key (kind=%d)\n",
                 fi->name, kind);
@@ -110,7 +115,8 @@ static void codegen_release_temp_concat_operand(CodeGenerator* codegen,
     // header, so the empty-operand result needs no guard here.
     LLVMValueRef data = LLVMBuildExtractValue(codegen->builder, operand_val, 0,
                                               "arc.concat.tmp");
-    (void)codegen_call_release(codegen, data, NULL);
+    (void)codegen_call_release(codegen, data, NULL,
+                               (ReleaseNote){ .kind = RELEASE_STRING_OPERAND, .pos = &operand->pos });
 
     if (getenv("GOO_ARC_DEBUG")) {
         FunctionInfo* fi = codegen->current_function_info;

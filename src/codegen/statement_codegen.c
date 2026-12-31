@@ -521,6 +521,9 @@ int codegen_generate_statement(CodeGenerator* codegen, TypeChecker* checker, AST
     // own expressions still have calls to run. What it holds is for its own code only.
     const struct HeldValue* outer = codegen->held;
     codegen->calls_held = false;
+    if (codegen->current_function_info) {
+        codegen->current_function_info->statement_pos = stmt->pos;
+    }
     const int ok = generate_statement(codegen, checker, stmt);
     codegen_drop_held(codegen, outer);
     no_heap_note_position(codegen, stmt->pos);
@@ -2936,6 +2939,7 @@ int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, A
 typedef struct {
     LLVMValueRef value;
     const char*  dtor;       // of a held object: its destructor, or NULL
+    const char*  local;      // of a held object: the local that owns it; borrowed
 } GoBoxItem;
 
 // The heap block that carries a `go` call to its goroutine: the evaluated
@@ -2946,10 +2950,11 @@ typedef struct {
     size_t     arg_count;    // items[arg_count..count) are the held objects
 } GoBox;
 
-static void go_box_push(GoBox* box, LLVMValueRef value, const char* dtor) {
+static void go_box_push(GoBox* box, LLVMValueRef value, const char* dtor, const char* local) {
     box->items = xrealloc(box->items, (box->count + 1U) * sizeof(GoBoxItem));
     box->items[box->count].value = value;
     box->items[box->count].dtor = dtor;
+    box->items[box->count].local = local;
     box->count++;
 }
 
@@ -2999,7 +3004,7 @@ static bool go_box_retain_held(CodeGenerator* codegen, const ASTNode* call, GoBo
         }
         LLVMValueRef obj = LLVMBuildLoad2(codegen->builder, ptr_ty, addr, "go.held.obj");
         LLVMBuildCall2(codegen->builder, retain_ty, retain, &obj, 1, "");
-        go_box_push(box, obj, site->dtor);
+        go_box_push(box, obj, site->dtor, site->name);
         if (getenv("GOO_ARC_DEBUG")) {
             fprintf(stderr, "[arc] %s: a go call holds %s\n", fi->name, site->name);
         }
@@ -3231,7 +3236,7 @@ static bool go_collect_box(CodeGenerator* codegen, TypeChecker* checker, const A
         return false;
     }
     for (size_t i = 0; i < argc; i++) {
-        go_box_push(box, args[i], NULL);
+        go_box_push(box, args[i], NULL, NULL);
     }
     free(args);
     box->arg_count = box->count;
@@ -3302,7 +3307,9 @@ static void go_thunk_cleanup(CodeGenerator* codegen, LLVMValueRef box_param, con
     // The function kept nothing (ESCAPE_REASON_GO_SHARED), so the goroutine's
     // references end here. A failed release is a leak, never a free too many.
     for (size_t i = box->arg_count; i < box->count; i++) {
-        (void)codegen_call_release(codegen, box->items[i].value, box->items[i].dtor);
+        (void)codegen_call_release(
+            codegen, box->items[i].value, box->items[i].dtor,
+            (ReleaseNote){ .kind = RELEASE_GOROUTINE_BOX, .local = box->items[i].local });
     }
 
     if (box->count > 0) {

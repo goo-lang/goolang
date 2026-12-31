@@ -156,6 +156,8 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   way, `<grammar>_<seed>.small.goo`. `--grammar slices` makes programs whose slices
   share elements, which find memory that is freed too early. After the repair of a
   defect, `python3 tools/go_compare.py add <seed>` stores its program.
+  `python3 tools/go_compare.py releases <program>` names the release of an object that
+  makes a program fail (`docs/reference/memory-model.md`).
 - `nightly.yml` runs both searches with new seeds each night, and it runs the tests
   that depend on time 20 times each under the address sanitizer. To run one of these
   jobs on a branch: `gh workflow run nightly.yml --ref <branch> -f jobs=random-programs`

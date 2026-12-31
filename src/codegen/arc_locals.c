@@ -62,8 +62,8 @@ LLVMValueRef codegen_arc_site_object_addr(CodeGenerator* codegen, const ArcRelea
 // pointer already freed.
 #if LLVM_AVAILABLE
 // Defined below, next to the store-path caller it is shared with.
-static void emit_site_release(CodeGenerator* codegen, ArcReleaseSite* site,
-                              bool clear_after);
+static void emit_site_release(CodeGenerator* codegen, const ArcReleaseSite* site,
+                              bool clear_after, ReleaseKind kind);
 #endif
 
 void codegen_arc_release_scope(CodeGenerator* codegen, int min_loop_depth) {
@@ -78,14 +78,15 @@ void codegen_arc_release_scope(CodeGenerator* codegen, int min_loop_depth) {
     if (!here || LLVMGetBasicBlockTerminator(here)) return;
 
     for (size_t i = 0; i < fi->arc_release_count; i++) {
-        ArcReleaseSite* site = &fi->arc_release_slots[i];
+        const ArcReleaseSite* site = &fi->arc_release_slots[i];
         if (!site->slot) continue;
         if (site->loop_depth < min_loop_depth) continue;
         // Clear the slot after a release ONLY for a loop-scoped site: a
         // function-scope slot is visited exactly once here, so the store would
         // be dead, and emitting it anyway would churn the IR of every golden
         // that releases anything.
-        emit_site_release(codegen, site, site->loop_depth > 0);
+        emit_site_release(codegen, site, site->loop_depth > 0,
+                          (min_loop_depth > 0) ? RELEASE_ITERATION_END : RELEASE_SCOPE_EXIT);
     }
 #else
     (void)codegen;
@@ -99,8 +100,8 @@ void codegen_arc_release_scope(CodeGenerator* codegen, int min_loop_depth) {
 // BYTE-IDENTICAL code to the scope-exit path -- a second copy of this would be
 // a second place for the elem-then-buffer ordering and the fail-closed rules to
 // drift, and both of those are use-after-free rules rather than style.
-static void emit_site_release(CodeGenerator* codegen, ArcReleaseSite* site,
-                              bool clear_after) {
+static void emit_site_release(CodeGenerator* codegen, const ArcReleaseSite* site,
+                              bool clear_after, ReleaseKind kind) {
     LLVMContextRef ctx = codegen->context;
     LLVMTypeRef ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
     {
@@ -125,7 +126,9 @@ static void emit_site_release(CodeGenerator* codegen, ArcReleaseSite* site,
                                                   len_addr, "arc.elems.len");
                 // A missing symbol leaves the elements alone and still releases the
                 // buffer below: a leak, never a walk through a freed pointer.
-                (void)codegen_call_release_elements(codegen, obj, len, site->elem_stride);
+                (void)codegen_call_release_elements(
+                    codegen, obj, len, site->elem_stride,
+                    (ReleaseNote){ .kind = RELEASE_SLICE_ELEMENTS, .local = site->name });
             }
         }
 
@@ -134,7 +137,8 @@ static void emit_site_release(CodeGenerator* codegen, ArcReleaseSite* site,
         // the loop-scoped rule, and the store path for why it does NOT clear.
         // A slot whose release could not be built is never cleared: that would
         // turn a missing free into an unreachable object.
-        if (codegen_call_release(codegen, obj, site->dtor) && clear_after) {
+        const ReleaseNote note = { .kind = kind, .local = site->name };
+        if (codegen_call_release(codegen, obj, site->dtor, note) && clear_after) {
             LLVMBuildStore(codegen->builder, LLVMConstPointerNull(ptr_ty), addr);
         }
     }
@@ -187,12 +191,12 @@ static ArcReleaseSite* arc_approved_site(CodeGenerator* codegen, LLVMValueRef sl
 }
 
 void codegen_arc_release_before_store(CodeGenerator* codegen, LLVMValueRef slot) {
-    ArcReleaseSite* site = arc_approved_site(codegen, slot);
+    const ArcReleaseSite* site = arc_approved_site(codegen, slot);
     if (!site) {
         return;
     }
 
-    emit_site_release(codegen, site, false);
+    emit_site_release(codegen, site, false, RELEASE_BEFORE_STORE);
 }
 
 // Release the array a SELF-APPEND replaced, `L = append(L, ...)`, immediately
@@ -266,7 +270,8 @@ static void emit_replaced_buffer_release(CodeGenerator* codegen, const ArcReleas
     LLVMBuildCondBr(codegen->builder, moved, rel_bb, cont_bb);
 
     LLVMPositionBuilderAtEnd(codegen->builder, rel_bb);
-    (void)codegen_call_release(codegen, old_data, NULL);
+    (void)codegen_call_release(codegen, old_data, NULL,
+                               (ReleaseNote){ .kind = RELEASE_REPLACED_BUFFER, .local = local });
     LLVMBuildBr(codegen->builder, cont_bb);
 
     LLVMPositionBuilderAtEnd(codegen->builder, cont_bb);
@@ -320,7 +325,7 @@ void codegen_arc_release_replaced(CodeGenerator* codegen, ArcReplaced* taken) {
     if (taken->appended) {
         emit_replaced_buffer_release(codegen, &taken->site, taken->appended, taken->local);
     } else {
-        emit_site_release(codegen, &taken->site, false);
+        emit_site_release(codegen, &taken->site, false, RELEASE_BEFORE_STORE);
     }
 }
 #else
@@ -658,7 +663,7 @@ void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info) {
     int64_t elem_stride = 0;
     if (info->goo_type && info->goo_type->kind == TYPE_SLICE && field == 0 &&
         release_plan_slice_owns_elems(codegen->release_plan, codegen_plan_key(codegen), info->name)) {
-        Type* et = info->goo_type->data.slice.element_type;
+        const Type* et = info->goo_type->data.slice.element_type;
         LLVMTypeRef ellvm = et ? codegen_type_to_llvm(codegen, et) : NULL;
         if (ellvm && et) {
             bool releasable =

@@ -1,0 +1,13 @@
+diff --git a/src/codegen/expression_codegen.c b/src/codegen/expression_codegen.c
+index 27eaae53..40727c77 100644
+--- a/src/codegen/expression_codegen.c
++++ b/src/codegen/expression_codegen.c
+@@ -54,7 +54,7 @@ static const char* codegen_map_setter_name(CodeGenerator* codegen, ASTNode* key_
+     }
+     // The owning setter releases the key, so an excluded release is the borrowing one.
+     const ReleaseNote note = { .kind = RELEASE_MAP_KEY, .pos = &key_expr->pos };
+-    if (!codegen_number_release(codegen, note)) {
++    if (!codegen_number_release(codegen, note) && false) {  /* CONTROL: an excluded map key keeps its release */
+         return "goo_map_set_sv";
+     }
+     if (getenv("GOO_ARC_DEBUG")) {

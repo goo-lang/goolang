@@ -1581,7 +1581,8 @@ static void release_boxed_message(CodeGenerator* codegen, const VarDeclSite* sit
     // shape that default_arm promised; anything else is a bug here.
     GOO_ASSERT(LLVMGetTypeKind(LLVMTypeOf(arm)) == LLVMStructTypeKind);
     LLVMValueRef msg_data = LLVMBuildExtractValue(codegen->builder, arm, 0, "err.msg.data");
-    (void)codegen_call_release(codegen, msg_data, NULL);
+    (void)codegen_call_release(codegen, msg_data, NULL,
+                               (ReleaseNote){ .kind = RELEASE_ERROR_MESSAGE, .pos = &site->decl->pos });
 }
 
 // Returns the i8* handle of the error arm of the union, or NULL after a
