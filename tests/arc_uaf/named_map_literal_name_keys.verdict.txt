@@ -1,5 +1,6 @@
 [arc?] text: s -> RELEASE_NO_NO_BINDING
 [arc?] text: n -> RELEASE_NO_NO_BINDING
+[arc] text: released a nested concat operand
 [arc?] total: n -> RELEASE_NO_NO_BINDING
 [arc?] total: k -> RELEASE_NO_ESCAPES
 [arc?] total: t -> RELEASE_NO_ESCAPES

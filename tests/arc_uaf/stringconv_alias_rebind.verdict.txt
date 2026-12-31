@@ -1,0 +1,8 @@
+[arc?] whole: b -> RELEASE_NO_NO_BINDING
+[arc?] whole: t -> RELEASE_NO_ALIASED
+[arc?] whole: c -> RELEASE_NO_NOT_OWNED
+[arc?] part: b -> RELEASE_NO_NO_BINDING
+[arc?] part: u -> RELEASE_NO_ALIASED
+[arc?] part: d -> RELEASE_NO_NOT_OWNED
+[arc?] main: b -> RELEASE_OK
+[arc] main: will release b at function exit (field=0, dtor=none)

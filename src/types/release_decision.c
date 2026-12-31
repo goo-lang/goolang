@@ -29,6 +29,7 @@
 #include "param_escape.h"
 #include "local_escape.h"
 #include "returns_fresh.h"
+#include "nonretaining.h"
 #include "shim_signatures.h"
 #include "types.h"
 #include <stdlib.h>
@@ -1496,6 +1497,16 @@ static bool is_owned_make(Collected* c, ASTNode* expr) {
     return kind == AST_SLICE_TYPE || kind == AST_MAP_TYPE;
 }
 
+// `string(b)` and `string(r)`. As with `[]byte(s)`, the result is new memory, and it
+// aliases nothing even when b is borrowed.
+static bool is_string_conversion(Collected* c, const ASTNode* expr) {
+    if (!expr || expr->type != AST_CALL_EXPR) {
+        return false;
+    }
+    const CallExprNode* call = (const CallExprNode*)expr;
+    return call_is_named(c, call, NULL, "string") && goo_call_makes_string(call);
+}
+
 // A METHOD VALUE (`g := t.get`) is a fresh allocation: codegen builds a
 // goo_alloc'd environment cell holding the receiver (composite_codegen.c,
 // codegen_generate_method_value), and nothing else points at it. A
@@ -1555,6 +1566,9 @@ static bool binding_is_owned(Collected* c, const ParamEscapeResult* pe, ASTNode*
     if (is_method_value(value)) {
         return true;
     }
+    if (is_string_conversion(c, value)) {
+        return true;
+    }
 
     switch (value->type) {
         // `var xs []T`, see LocalRecord.values. The local owns the nil slice as
@@ -1590,9 +1604,9 @@ static bool binding_is_owned(Collected* c, const ParamEscapeResult* pe, ASTNode*
         // one. That is the whole difference from borrowView's `s[1:]`, which
         // returns a view and stays refused by AST_SLICE_INDEX_EXPR below.
         //
-        // WITHOUT THIS ARM THE STRING RELEASE IS WORTH NOTHING: the only owned
-        // string bindings left are a Goo call and a non-retaining shim, and
-        // concatenation is how ordinary Goo code builds a string.
+        // WITHOUT THIS ARM THE STRING RELEASE IS WORTH LITTLE: the only owned
+        // string bindings left are a Goo call, a non-retaining shim and a
+        // conversion, and concatenation is how ordinary Goo code builds a string.
         //
         // AN INTEGER `+` REACHES HERE TOO, and that is deliberate. This module is
         // pure AST and holds no type information, so it cannot tell the two
