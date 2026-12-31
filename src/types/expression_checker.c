@@ -405,6 +405,7 @@ static Type* type_check_slice_conversion(TypeChecker* checker, ASTNode* expr) {
     }
     if (target->kind == TYPE_SLICE && is_nil_literal(conv->operand)) {
         expr->node_type = target;
+        conv->operand->node_type = target;
         return target;
     }
     if (target->kind != TYPE_SLICE ||
@@ -3018,6 +3019,7 @@ static Type* check_named_operand(TypeChecker* checker, CallExprNode* call, ASTNo
     if ((named->kind == TYPE_SLICE || named->kind == TYPE_MAP) && is_nil_literal(call->args)) {
         call->converts_nil = true;
         expr->node_type = named;
+        call->args->node_type = named;
         return named;
     }
     Type* src = type_check_expression(checker, call->args);
@@ -4608,8 +4610,9 @@ static bool record_comptime_call(TypeChecker* checker, const CallExprNode* call,
     return true;
 }
 
-// The type that an expression names, or NULL when it names no type.
-static Type* named_type_of(const TypeChecker* checker, const ASTNode* e) {
+// The type that an expression names, or NULL when it names no type. The nodes of a type
+// name get their types here, because no other check visits them.
+static Type* named_type_of(const TypeChecker* checker, ASTNode* e) {
     Scope* scope = checker->current_scope;
     const char* name = NULL;
     if (e->type == AST_IDENTIFIER) {
@@ -4621,24 +4624,31 @@ static Type* named_type_of(const TypeChecker* checker, const ASTNode* e) {
         if (!package || !package->package) {
             return NULL;
         }
+        selector->expr->node_type = package->type;
         scope = package->package->exports;
         name = selector->selector;
     } else {
         return NULL;
     }
     const Variable* named = scope_lookup_variable(scope, name);
-    if (!named) {
-        return (scope == checker->current_scope) ? builtin_conversion_target(checker, name) : NULL;
+    Type* type = NULL;
+    if (named) {
+        const bool is_type = named->is_builtin && named->type && !named->package &&
+                             (named->type->kind != TYPE_FUNCTION);
+        type = is_type ? named->type : NULL;
+    } else if (scope == checker->current_scope) {
+        type = builtin_conversion_target(checker, name);
+    } else {
+        // The package does not export the name, and the check of the callee reports it.
     }
-    const bool is_type = named->is_builtin && named->type && !named->package &&
-                         (named->type->kind != TYPE_FUNCTION);
-    return is_type ? named->type : NULL;
+    e->node_type = type;
+    return type;
 }
 
 // `(*T)(nil)`. False when the call has another form, for example a call through a
 // pointer to a function.
 static bool check_nil_pointer_conversion(const TypeChecker* checker, CallExprNode* call, ASTNode* expr) {
-    const ASTNode* callee = call->function;
+    ASTNode* callee = call->function;
     if (callee->type != AST_UNARY_EXPR || ((const UnaryExprNode*)callee)->operator != TOKEN_MULTIPLY ||
         !is_nil_literal(call->args) || call->args->next) {
         return false;
@@ -4649,6 +4659,8 @@ static bool check_nil_pointer_conversion(const TypeChecker* checker, CallExprNod
     }
     call->converts_nil = true;
     expr->node_type = type_pointer(pointee);
+    callee->node_type = expr->node_type;
+    call->args->node_type = expr->node_type;
     return true;
 }
 
