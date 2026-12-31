@@ -19,6 +19,6 @@ Type* type_check_comparison_op(TypeChecker* checker, Type* left_type, Type* righ
 // && and ||.
 Type* type_check_logical_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos);
 // & | ^ &^ << >>. A shift has the type of its left operand.
-Type* type_check_bitwise_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos);
+Type* type_check_bitwise_op(TypeChecker* checker, Type* left_type, Type* right_type, Position pos);
 
 #endif // GOO_TYPES_OPERATOR_TYPES_H

@@ -1,27 +1,5 @@
 #include "src/types/operator_types.h"
 
-// Result type of an integer binary operation. Go requires both operands to
-// share a type (untyped constants adapt to the other operand); Goo approximates
-// that adaptation and — crucially — preserves the operand's WIDTH and SIGNEDNESS
-// rather than collapsing everything that isn't int64 to int32, which silently
-// turned uint64/uint arithmetic into int32 and broke every unsigned stdlib
-// function. For a shift, Go fixes the result type to the LEFT operand's type
-// regardless of the (count) right operand.
-static Type* integer_binop_result_type(Type* left, Type* right, int is_shift) {
-    if (is_shift) return left;                    // Go: shift result = left type
-    if (left->kind == right->kind) return left;
-    // One side is int64 — the default type of an untyped integer constant (Go's
-    // `int`). Adopt the other, sized operand, the common `uint64 op 1` /
-    // `1 op uint64` case. (The shape-based literal adaptation in
-    // type_check_binary_expr handles most of these earlier; this is the
-    // fallback for a constant that reached here still int64-typed.)
-    if (left->kind == TYPE_INT64) return right;
-    if (right->kind == TYPE_INT64) return left;
-    // Two distinct sized integer types (rare without an explicit conversion in
-    // well-typed Go): widen to the larger; on a tie keep the left operand.
-    return (type_size(right) > type_size(left)) ? right : left;
-}
-
 Type* type_check_arithmetic_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos) {
     if (!checker || !left_type || !right_type) return NULL;
 
@@ -83,9 +61,8 @@ Type* type_check_arithmetic_op(TypeChecker* checker, Type* left_type, Type* righ
             return type_checker_get_builtin(checker, TYPE_FLOAT32);
         }
     } else {
-        // Integer arithmetic — preserve operand width AND signedness (uint64
-        // arithmetic stays uint64, not collapsed to int32).
-        return integer_binop_result_type(left_type, right_type, 0);
+        // The operands have one type: agree_on_integer_type refused the other pairs.
+        return left_type;
     }
 }
 
@@ -360,7 +337,7 @@ Type* type_check_logical_op(TypeChecker* checker, Type* left_type, Type* right_t
     return type_checker_get_builtin(checker, TYPE_BOOL);
 }
 
-Type* type_check_bitwise_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos) {
+Type* type_check_bitwise_op(TypeChecker* checker, Type* left_type, Type* right_type, Position pos) {
     if (!checker || !left_type || !right_type) return NULL;
 
     // Bitwise operations require integer operands
@@ -370,9 +347,7 @@ Type* type_check_bitwise_op(TypeChecker* checker, Type* left_type, Type* right_t
     }
 
     // A shift keeps the LEFT operand's type (Go: the count operand does not
-    // affect the result type); other bitwise ops take the common integer type.
-    // Both preserve unsigned width — `uint64 & uint64` is uint64, and
-    // `x << s` for a uint64 x stays uint64 rather than collapsing to int32.
-    int is_shift = (op == TOKEN_LSHIFT || op == TOKEN_RSHIFT);
-    return integer_binop_result_type(left_type, right_type, is_shift);
+    // affect the result type). The operands of the others have one type:
+    // agree_on_integer_type refused the other pairs.
+    return left_type;
 }

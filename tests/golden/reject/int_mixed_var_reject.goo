@@ -1,0 +1,10 @@
+// The declaration cut the value.
+package main
+
+import "fmt"
+
+func main() {
+	b := 1000
+	var a int8 = b
+	fmt.Println(a)
+}

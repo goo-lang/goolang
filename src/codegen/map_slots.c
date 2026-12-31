@@ -289,11 +289,10 @@ LLVMValueRef codegen_map_key_to_slot(CodeGenerator* codegen, TypeChecker* checke
         return LLVMBuildPtrToInt(codegen->builder, mem, i64, "ikey_slot");
     }
     // Arc 9 (i) rider: truncate an integer key into the DECLARED key
-    // domain before packing. The checker deliberately admits a wider
-    // plain variable as a key (the v1 narrowing-laxness wall), and lax
-    // narrowing means truncation everywhere else — so `m[k]` with k
-    // int64 = 261 on a map[int8]int must hit key 5, not store a raw 261
-    // that coexists with 5 (a silent map[int64]). Trunc-then-widen: the
+    // domain before packing. The checker refuses a key of another integer
+    // type (#646), but an untyped constant with a name comes here with the
+    // width of an int. A raw key of another width would coexist with the
+    // equal key of the declared type. Trunc-then-widen: the
     // coerce narrows raw to kt's width (no-op when already exact), and
     // the slot packer below re-widens to i64 by kt's signedness. This is
     // the single key funnel, so set/get/comma-ok/literal-init/delete all

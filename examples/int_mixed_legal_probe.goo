@@ -1,0 +1,73 @@
+// The legal side of #646: two integers of different types need a conversion, and an
+// untyped constant does not. The expected output is from Go 1.27.5. The refused side is
+// tests/golden/reject/int_mixed_*.
+package main
+
+import "fmt"
+
+const K = 5
+
+const Mask = 1<<3 | 1
+
+const (
+	A = iota + 1
+	B
+)
+
+type S struct {
+	n uint8
+	w int64
+}
+
+func small(v int8) int8 { return v + K }
+
+func pair() (uint8, int16) { return K, -B }
+
+func main() {
+	var a int8 = 3
+	var u uint8 = 200
+	var w int64 = 1 << 40
+	var q uint64 = 1 << 63
+	fmt.Println(a+K, K+a, a*B, K-a, a&Mask, Mask^a, -K+a, a%B)
+	fmt.Println(u+Mask, u|1, u&^Mask, u/B, q+K, q>>K, w+K, w-Mask)
+	fmt.Println(a == K, K > a, u == 200, 'a' > u, q > 1<<62)
+	a += K
+	a -= Mask
+	u ^= Mask
+	q |= K
+	fmt.Println(a, u, q)
+
+	// The count of a shift has a type of its own.
+	var n uint = 3
+	var count int8 = 2
+	fmt.Println(a<<n, w>>u, u<<count, 1<<n+w)
+	w <<= n
+	u >>= a - a + 1
+	fmt.Println(w, u)
+
+	s := S{K, Mask}
+	s.n = B
+	s.w = K
+	xs := []int8{K, B, a}
+	xs = append(xs, Mask)
+	ys := [3]uint8{2: K}
+	m := map[int8]uint16{K: Mask, a: K}
+	m[B] = Mask
+	delete(m, K)
+	c := make(chan int16, 2)
+	c <- K
+	c <- int16(u)
+	var x int16
+	x = <-c
+	fmt.Println(s, xs, ys, len(m), m[B], x, <-c)
+
+	var b uint8
+	b, x = pair()
+	fmt.Println(b, x, small(K), small(a), int64(a)+w, uint8(a)+u)
+	const typed int8 = K + 1
+	fmt.Println(typed+a, int(typed)+len(xs))
+
+	// Goo has one type for int and int64, and one for uint and uint64.
+	i := len(xs)
+	fmt.Println(i*2+K, xs[a-a], xs[u-u+1])
+}

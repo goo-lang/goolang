@@ -5,13 +5,13 @@ import "fmt"
 func main() {
 	s := []int64{1}
 	y := int8(0 - 5)
-	s = append(s, y)
+	s = append(s, int64(y))
 	fmt.Println(int(s[1]))
 	u := uint8(200)
-	s = append(s, u)
+	s = append(s, int64(u))
 	fmt.Println(int(s[2]))
 	w := uint16(40000)
-	s = append(s, w)
+	s = append(s, int64(w))
 	fmt.Println(int(s[3]))
 	fmt.Println(int(s[0]))
 	fmt.Println(len(s))

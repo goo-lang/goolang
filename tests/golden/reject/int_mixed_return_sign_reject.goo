@@ -1,0 +1,12 @@
+// A result refused another width, and took the other sign.
+package main
+
+import "fmt"
+
+func flip(i int32) uint32 {
+	return i
+}
+
+func main() {
+	fmt.Println(flip(-1))
+}

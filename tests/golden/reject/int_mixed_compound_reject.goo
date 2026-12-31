@@ -1,0 +1,11 @@
+// The compiler cut b to int8 first.
+package main
+
+import "fmt"
+
+func main() {
+	var a int8 = 1
+	var b int64 = 1000
+	a += b
+	fmt.Println(a)
+}

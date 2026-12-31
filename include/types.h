@@ -1354,13 +1354,17 @@ typedef struct {
 
 // The type of an untyped constant is in src/types/untyped_const.h.
 
-// Whether `value`, of type `type`, is an integer of another width than `target`
-// (or than the base type of a `?T` target) and is not a constant that fits.
-// The `?T` rule serves the map value and map store checks. A `?T` struct field
-// does not call this function, because its value keeps its own sign there.
+// Whether `value`, of type `type`, is an integer of another type than `target`
+// (or than the base type of a `?T` target) and is not an untyped constant that fits.
 // Returns 0 = no, 1 = yes (the caller reports), -1 = a constant that does not
 // fit (reported here).
-int int_width_mismatch(TypeChecker* checker, ASTNode* value, const Type* type, Type* target);
+int int_type_mismatch(TypeChecker* checker, ASTNode* value, const Type* type, Type* target);
+// Whether `value`, of type `type`, can go into a place of type `target`. type_compatible
+// sees the types only, so it cannot refuse an int8 for an int64: a constant has a type too.
+// `value` can be NULL if there is no expression, as for a received element.
+// Returns 1 = yes, 0 = no (the caller reports), -1 = a constant that does not fit
+// (reported here).
+int value_assignable(TypeChecker* checker, ASTNode* value, const Type* type, Type* target);
 
 // The type node of the `type name ...` declaration of the unit that is checked now,
 // or NULL.

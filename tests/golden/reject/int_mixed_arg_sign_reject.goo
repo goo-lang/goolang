@@ -1,0 +1,14 @@
+// An argument refused another width, and took the other sign: -1 became
+// 4294967295.
+package main
+
+import "fmt"
+
+func show(n uint32) {
+	fmt.Println(n)
+}
+
+func main() {
+	var i int32 = -1
+	show(i)
+}

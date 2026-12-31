@@ -1,0 +1,11 @@
+// The store cut the value.
+package main
+
+import "fmt"
+
+func main() {
+	var a int8
+	for _, a = range []int{1000} {
+		fmt.Println(a)
+	}
+}

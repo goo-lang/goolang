@@ -182,6 +182,10 @@ static unsigned untyped_int_shape(TypeChecker* checker, ASTNode* n, int for_floa
     return 0U;
 }
 
+bool untyped_const_is_int(TypeChecker* checker, ASTNode* n) {
+    return untyped_int_shape(checker, n, 0) != 0U;
+}
+
 int untyped_const_is_int_rooted(TypeChecker* checker, ASTNode* n, int for_float_context) {
     const unsigned shape = untyped_int_shape(checker, n, for_float_context);
     const bool constant_bits = (shape & INT_SHAPE_BITWISE) != 0U && (shape & INT_SHAPE_VARIABLE) == 0U;
@@ -588,8 +592,8 @@ int untyped_const_adapt_initializer(TypeChecker* checker, ASTNode* value, Type* 
         // `100 + 100`-into-int8 per-leaf deviation with the whole-fold
         // wrapper) — only shapes the
         // adapter never handled gain a check. Not-applicable (0) — plain
-        // variables, calls, comptime-param-tainted — stays accepted
-        // unchanged (the v1 any-int laxness for non-constants).
+        // variables, calls, comptime-param-tainted — is for the caller,
+        // which refuses another integer type (value_assignable).
         if (untyped_const_check_int_fits(checker, value, target) < 0) {
             return 0;
         }

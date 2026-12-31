@@ -1,0 +1,10 @@
+// Two types of one width: the sum had the type of one of them.
+package main
+
+import "fmt"
+
+func main() {
+	var a int32 = -1
+	var b uint32 = 1
+	fmt.Println(a + b)
+}
