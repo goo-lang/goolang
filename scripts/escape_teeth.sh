@@ -118,7 +118,7 @@ PARAM_MUTATIONS=(
 "defer-precision	    .defer_is_like_go = false,	    .defer_is_like_go = true,"
 # THE ARGUMENTS OF A METHOD CALL. The receiver is parameter 0 of the summary and no argument
 # of the call. With the shift lost, each argument takes the answer of its left neighbour.
-"method-receiver-shift	    const size_t first = is_method ? 1U : 0U;	    const size_t first = 0U; (void)is_method;"
+"method-receiver-shift	    const size_t first = is_method ? (size_t)1 : (size_t)0;	    const size_t first = 0U; (void)is_method;"
 # A slot number means nothing without the declaration: here the caller itself has the slot of
 # the method of another file, and its own unfinished summary then answered.
 "method-decl-compared	    if (slot < own->reg->count && &own->reg->items[slot].decl->base == decl) {	    if (slot < own->reg->count) {"
