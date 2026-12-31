@@ -1,0 +1,36 @@
+package store
+
+import (
+	"errors"
+	"os"
+	"testing"
+	"testing/crash"
+)
+
+// Each start goes on from the number that it finds. That is the last number that Save
+// confirmed, or the one after it when the stop came before Confirm.
+func TestCount(t *testing.T) {
+	promised, _ := crash.Confirmed("count")
+	if n := Load("count"); n != promised && n != promised+1 {
+		t.Fatalf("the file has %d, and %d is confirmed", n, promised)
+	}
+	for n := Load("count"); n < 8; n++ {
+		Save("count", n+1)
+		crash.Confirm("count", n+1)
+		if Load("count") != n+1 {
+			t.Fatalf("have %d, want %d", Load("count"), n+1)
+		}
+	}
+}
+
+// A test has its own disk, so it never sees the file of the test before it.
+func TestOwnDisk(t *testing.T) {
+	_, err := os.Open("count")
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the file of another test is on the disk")
+	}
+	if _, ok := crash.Confirmed("count"); ok {
+		t.Fatalf("a value of another test is confirmed")
+	}
+	Save("other", 1)
+}

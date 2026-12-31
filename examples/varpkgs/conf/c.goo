@@ -1,0 +1,52 @@
+package conf
+
+import (
+	"errors"
+	"fmt"
+)
+
+const base = 5
+
+type point struct {
+	x, y int
+	tag  string
+}
+
+type shape interface{ area() int }
+
+func (p point) area() int { return p.x * p.y }
+
+var limit = base*2 + 1
+var name = fmt.Sprintf("conf-%d", limit)
+var grid = [3]int{limit, limit * 2, base}
+var list = []int{limit, 4, fold(grid)}
+var origin = &point{x: limit, y: 2, tag: name}
+var s shape = point{x: 3, y: limit}
+var greet = func(who string) string { return name + " " + who }
+var errLimit = errors.New("limit " + name)
+var p = tens(17)
+var q = 17 - p*10
+var ch = make(chan int, 2)
+var flag = limit > 10 && name != ""
+var ratio = float64(limit) / 2
+
+func fold(a [3]int) int { return a[0] + a[1] + a[2] }
+
+func tens(n int) int { return n / 10 }
+
+func init() { ch <- limit }
+
+func Limit() int             { return limit }
+func Name() string           { return name }
+func Greet(w string) string  { return greet(w) }
+func Shape() int             { return s.area() }
+func Pointer() string        { return fmt.Sprintf("%d %s", origin.x, origin.tag) }
+func Pair() string           { return fmt.Sprintf("%d %d %v %v", p, q, flag, ratio) }
+func Opt() string            { return errLimit.Error() }
+func Sum() int {
+	t := 0
+	for _, v := range list {
+		t += v
+	}
+	return t + <-ch
+}

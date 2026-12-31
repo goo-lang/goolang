@@ -1,0 +1,14 @@
+// os.Exit in an init function ends the program before main.
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func init() {
+	fmt.Println("init")
+	os.Exit(3)
+}
+
+func main() { fmt.Println("not reached") }

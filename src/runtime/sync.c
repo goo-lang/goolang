@@ -51,6 +51,21 @@ void goo_gmutex_free(goo_gmutex_t* m) {
     goo_free(m);
 }
 
+goo_gmutex_t* goo_gmutex_once(goo_gmutex_t* _Atomic* place) {
+    goo_gmutex_t* current = atomic_load_explicit(place, memory_order_acquire);
+    if (current != NULL) {
+        return current;
+    }
+    goo_gmutex_t* const fresh = goo_gmutex_new();
+    // Outside the condition for the cppcheck of CI (2.13), as in goo_mutex_once.
+    const bool installed = atomic_compare_exchange_strong(place, &current, fresh);
+    if (installed) {
+        return fresh;
+    }
+    goo_gmutex_free(fresh);   // another thread was first
+    return current;
+}
+
 void goo_gmutex_lock(goo_gmutex_t* m) {
     GOO_ASSERT(m != NULL);
     GOO_ASSERT(m->lk != NULL);

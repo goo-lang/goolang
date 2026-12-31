@@ -24,7 +24,7 @@ func seed() []int {
 	return []int{3, 5, 7}
 }
 
-var inputs = seed() // P3.7: non-constant global via goo.global_init
+var inputs = seed() // P3.7: non-constant global via goo.start
 
 func produce(ch chan int) {
 	for _, v := range inputs {

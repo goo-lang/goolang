@@ -402,6 +402,7 @@ goo_cc_library(
     srcs = [
         "expression_checker.c",
         "extern_check.c",
+        "init_functions.c",
         "init_order.c",
         "lane_ownership.c",
         "ownership_checker.c",
@@ -441,6 +442,7 @@ goo_cc_library(
         "//include:diagnostic_h",
         "//include:embedding_h",
         "//include:extern_check_h",
+        "//include:init_functions_h",
         "//include:init_order_h",
         "//include:lane_ownership_h",
         "//include:nonretaining_h",

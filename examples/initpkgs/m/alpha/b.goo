@@ -1,0 +1,8 @@
+package alpha
+
+import "fmt"
+
+func init() { fmt.Println("alpha init b", v) }
+func init() { fmt.Println("alpha init c", helper()) }
+
+func helper() int { return v * 10 }

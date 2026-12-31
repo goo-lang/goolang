@@ -16,7 +16,7 @@ production runtime. The design is
   `tests/cli/cli_test.sh` in `make test`, which is not part of `make verify-core` or CI):
   `--seed=<n>` (default 1), `--trace-dir=<dir>` (default `./goo-sim-traces`,
   the trace is `<dir>/<seed>.trace`), `--sim-workers=<n>` (1..16, default 8),
-  `--fault=<list>` and `--expect=deadlock` (see below).
+  `--fault=<list>`, `--expect=deadlock` and `--sim-allow-extern` (see below).
   `goo test --sim` adds `--seeds=<n>` (1..1,000,000) and `--first-seed=<n>`.
   `goo build --sim` refuses `--seed`, `--trace-dir`, `--sim-workers`, `--fault` and `--expect` (a
   `--sim` binary reads its seed from `GOO_SIM_SEED`, and so on). Tested by
@@ -57,6 +57,60 @@ production runtime. The design is
   `//tests/probes:sim_far_world` runs `lanes.RunFar` with 1, 2 and 4 ranks
   against the serial result. The teardown of issue #621 deadlocks on 40 % of the
   seeds with 2 ranks. On real processes that was 1 run in about 6,000.
+- **Files are on a simulated disk** (`src/runtime/sim/sim_disk.c`). The disk is empty
+  at the start of each run, and no call of `os.File` reaches a file of the computer.
+  So a program cannot read a file of the host under `--sim`: it must write the file
+  first. The directories are `/`, `/tmp` and the working directory. The seed selects
+  the time of each call, and if the bytes of a read are in memory. The rules are
+  those of Linux, and `//tests/probes:sim_disk_contract` compares the two: one
+  program (`tests/sim_cli/disk_contract.goo`) gives the same output on a real disk
+  and on 40 seeds. The standard output and error are the real ones.
+- **`--fault=power-cut` and `--fault=kill` stop a test and start it again** on the disk
+  that is left. Only `goo test` has them. The seed selects the disk operation before which
+  the test stops: Create, Write, Truncate, Sync or Rename, or the end of the program.
+  `--power-cut-at=<n>` selects it by its number, for the first start only.
+
+  | Fault | The disk of the next start |
+  |---|---|
+  | `kill` | each change is there. A later power cut can still lose the changes that no `Sync` confirmed |
+  | `power-cut` | what a `Sync` confirmed is there. The seed selects which other changes are there, by the rules of `docs/reference/disk-crash-check.md` |
+
+  Each test function has its own process and its own disk, which is empty at its first
+  start. A test starts 4 times at most, and the last start has no stop. So a test must be
+  able to go on from what it finds: `tests/sim_cli/pkg_store` is an example. A seed passes
+  when the last start ends with code 0. The report of a failed seed has a line for each
+  stop:
+
+  ```
+  sim: seed 2 program-exit in TestCount at start 2
+        power cut before disk operation 7 (Rename to count), lost: 1 of 1 sectors of count
+  ```
+
+  The last lines of the run count the stops, the power cuts that lost a change, and the
+  power cuts after a `crash.Confirm`. Read them: with no such cut, the run proves nothing
+  about lost data. The traces are `<seed>.test<n>.start<n>.trace`. Gated by
+  `//tests/probes:sim_stop_probe`.
+- **Two more disk faults.** The seed selects each occurrence.
+
+  | Fault | Effect |
+  |---|---|
+  | `sync-error` | 1 `Sync` of a file in 64 gives the error `input/output error`. The disk then has a state that a power cut could leave. A second `Sync` succeeds and repairs nothing, as on Linux: the program must write the bytes again. A read gives the new bytes or those of the disk |
+  | `torn-block` | it needs `power-cut`. A cut can fill one block of 4 KiB with other bytes, when the program wrote in that block since the last `Sync`. Confirmed bytes in the same block are lost too |
+
+  `sync-error` works alone, also with `goo run`. The `Sync` of a directory does not fail. A
+  file that is written in full and gets its name after the `Sync` needs no checksum. A file
+  that grows does: `tests/sim_cli/pkg_log` gives each record its own block with a checksum.
+  The gate above changes one line of it at a time, and each wrong log fails under its own
+  fault only.
+- **`testing/crash` holds what a program promised.** After a cut, the disk can have an old
+  state that is correct in itself. Only the client knows that the program confirmed a newer
+  one. So the test calls `crash.Confirm(name, value)` at the point where the program gives
+  its answer, and the next start compares the disk with `crash.Confirmed(name)`. The values
+  are outside the disk, and no stop loses them. Each test starts with none. A value is an
+  `int`, and a later one replaces the earlier one. Without `--sim`, the values stay in the
+  process, and the files of an earlier run are still on the disk. So such a test is for
+  `--sim` only. A program that confirms before the last `Sync` fails under `power-cut`, and
+  the gate above has such a store.
 - **`--fault=<list>` adds network faults** that the seed selects, for example
   `--fault=loss,late`. The names and the parser are in `include/sim_faults.h`. Each
   fault in the list occurs at 1 departure of a message in 64. `split` occurs only at
@@ -85,6 +139,12 @@ production runtime. The design is
   `at the end: socket 0 waits for a message from socket 1, which closed at step 137`.
   Gated by `//tests/probes:sim_far_report` and the `*_far_*` shapes of
   `//tests/probes:sim_deadlock_probe`.
+- **`--sim` refuses a call of a C function** (`extern "C"`), in `goo build`, `goo run`
+  and `goo test`. The simulator cannot control C code: a C function can read the clock,
+  block the thread or change a file, and then one seed does not always give one run.
+  The error names the call. `--sim-allow-extern` accepts such calls, for a C function
+  that only calculates, and the replay line keeps the option. A declaration that no
+  code calls is accepted. Gated by `//tests/probes:sim_extern_probe`.
 - **`--expect=deadlock`** turns the verdict round, for a scenario that shows a
   deadlock. `goo run --sim` then exits 0 on a deadlock and 1 on a pass, and it keeps
   the exit code of any other verdict. `goo test --sim` needs a deadlock on EVERY
@@ -150,14 +210,17 @@ production runtime. The design is
 binary prints no `ok` or `FAIL` line of its own (the driver prints one summary
 line for all seeds). `GOO_SEED` is the seed of the quantum sampling in a
 PRODUCTION run (see above). The program's own environment (`os.Getenv`) and
-its files are input that the host decides: a replay is exact only with the
-same environment and files.
+its standard input are input that the host decides: a replay is exact only with
+the same environment and input.
 
 **Not explored, on purpose.** No data race on plain memory is explored (only
 seam calls are scheduling points). The simulated network has no faults yet: no
 message is lost, repeated or changed, except by a close, and no rank stops. It
 connects sockets of one process only. A URL is a name, so a bad address, a
-socket file that exists and a permission error do not occur. There is no QPU, no wall
+socket file that exists and a permission error do not occur. The simulated disk has no
+power cut and no write error yet. It has no permissions and no links, and a write is
+never short. The bytes of one call move in one step, so a read never sees half of a
+write that is in progress, which can occur on Linux. There is no QPU, no wall
 time and no speed claim. The Qiskit comparison is absent: not measured, needs
 the owner's approval to install Qiskit.
 

@@ -62,6 +62,7 @@
 enum sim_verdict {
     SIM_PASS = 0, SIM_DEADLOCK = 10, SIM_INVARIANT = 11,
     SIM_STEP_LIMIT = 12, SIM_TIME_LIMIT = 13, SIM_REPLAY_MISMATCH = 14, SIM_LIMIT = 15,
+    SIM_STOPPED = SIM_STOPPED_CODE,   /* disk_stop.h: the driver starts the program again */
 };
 /* The detail of a SIM_DEADLOCK that the runtime reported (goo_deadlock_abort).
  * A deadlock that the simulator found has the name of the last decision. */
@@ -122,9 +123,16 @@ uint32_t  sim_block_until(enum sim_state why, const void* on, uint64_t deadline_
 void      sim_sleep_until(uint64_t wake_at_ns);
 uint64_t  sim_now_ns(void);
 uint32_t  sim_random_below(uint32_t n);          /* seeded; n > 0 */
+/* Log-uniform, from 2^exponent_min to 2^(exponent_max + 1): two draws. Short times and
+ * long ones are both common. */
+uint64_t  sim_random_ns(uint32_t exponent_min, uint32_t exponent_max);
 /* The same xorshift64* stream as sim_random_below: one draw is one step in
  * the scheduling sequence, so a seed fixes the program's randomness too. */
 uint64_t  sim_random_u64(void);
+/* `start` counts the starts of the program for one seed, from 0. Each start has its own
+ * random numbers. `name` is a part of the name of the trace file, or nullptr:
+ * <trace_dir>/<seed>.<name>.trace. Once per process, before sim_init. */
+void      sim_set_start(uint32_t start, const char* name);
 /* The faults of the run, one bit for each sim_fault_t (sim_faults.h). Once per
  * process, before sim_init. The trace header names them. */
 void      sim_set_faults(uint32_t set);
@@ -146,6 +154,9 @@ uint64_t  sim_trace_hash(void);
  * trace. A model says there what its threads wait for: the notes of the waits
  * themselves can be gone from the ring. One hook per process. */
 void      sim_at_verdict(void (*hook)(void));
+/* `hook` runs when the program ended with status 0, on a coroutine, before the trace. It can
+ * end the run with another verdict. One hook per process. */
+void      sim_at_success(void (*hook)(void));
 /* Flushes stdio, writes the trace, then _exit: a verdict never runs the
  * atexit handlers, but the program's output survives it. */
 [[noreturn]] void sim_exit_with(enum sim_verdict verdict, const char* detail);
@@ -164,4 +175,8 @@ void      sim_os_set_faults(bool spurious_wake, bool thread_create_eagain);
  * GOMAXPROCS, so a seed means the same on every machine). sim_main.c sets it
  * from GOO_SIM_WORKERS before the first seam call. */
 void      sim_os_set_workers(int workers);
+
+/* src/runtime/sim/sim_disk.c: the program can stop, for the faults SIM_STOP_FAULTS. See
+ * disk_stop_begin in disk_stop.h. Once per process, after sim_init. */
+void      sim_disk_begin(const char* image, uint32_t start, uint64_t stop_at);
 #endif

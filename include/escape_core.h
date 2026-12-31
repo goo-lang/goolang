@@ -327,6 +327,13 @@ typedef struct EscapeHooks {
                              const bool** out_escapes, size_t* out_count,
                              bool* out_return_escapes);
 
+    // The same for the method that `decl` declares. out_escapes[0] is the first argument and
+    // not the receiver, which every method call marks. NULL means that this pass asks no
+    // method, and each argument is then kept.
+    bool (*method_retention)(const EscapeCtx* ctx, const ASTNode* decl,
+                             const bool** out_escapes, size_t* out_count,
+                             bool* out_return_escapes);
+
     // Is it proven that the method that `decl` declares neither keeps nor returns its
     // receiver, nor a pointer in it? NULL means "never proven".
     // param_escape leaves it NULL: a method value on a parameter is rare, and the

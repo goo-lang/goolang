@@ -1,3 +1,4 @@
+#include "init_functions.h"
 #include "init_order.h"
 #include "types.h"
 #include "shim_signatures.h"
@@ -63,6 +64,7 @@ TypeChecker* type_checker_new(void) {
     checker->current_file = NULL;
     checker->error_count = 0;
     checker->warning_count = 0;
+    checker->refuse_extern_calls = false;
     checker->type_cache = NULL;
     checker->type_cache_size = 0;
     checker->type_cache_capacity = 0;
@@ -1186,6 +1188,8 @@ static int check_entry_files(TypeChecker* checker, ASTNode** programs, size_t pr
     // next pass starts, so a declaration in one file of the entry package is
     // visible to every other file regardless of filename order.
 
+    if (!init_functions_name(checker, programs, program_count)) { return 0; }
+
     // Pre-pass: register every top-level function in the comptime engine
     // context so an `is_comptime` const RHS like `fib(10)` can resolve user-
     // defined calls regardless of decl ordering. Mirrors the type checker's
@@ -1254,10 +1258,10 @@ static int check_entry_files(TypeChecker* checker, ASTNode** programs, size_t pr
     return checker->error_count == 0;
 }
 
-// `strings` and `math` are not in the list: goostd has source for them, and the shim
-// keeps only a part of their functions.
+// `strings`, `math` and `os` are not in the list: goostd has source for them, and the
+// shim keeps only a part of their functions.
 bool type_checker_is_shim_import(const char* path) {
-    static const char* const shim[] = {"fmt", "os", "errors", "sync", "time", "far", "testing", "qir", "qsim"};
+    static const char* const shim[] = {"fmt", "errors", "sync", "time", "far", "testing", "qir", "qsim"};
     for (size_t i = 0; i < sizeof(shim) / sizeof(shim[0]); i++) {
         if (strcmp(path, shim[i]) == 0) return true;
     }
@@ -1282,8 +1286,6 @@ static Package* imported_package(TypeChecker* checker, const ImportSpecNode* spe
         seed_sync_package_exports(checker, package);
     } else if (strcmp(spec->path, "time") == 0) {
         seed_time_package_exports(checker, package);
-    } else if (strcmp(spec->path, "os") == 0) {
-        seed_os_package_exports(checker, package);
     } else if (strcmp(spec->path, "testing") == 0) {
         seed_testing_package_exports(checker, package);
     } else if (strcmp(spec->path, "qir") == 0) {
@@ -1403,6 +1405,8 @@ int type_check_package(TypeChecker* checker, Package* pkg,
             return 0;
         }
     }
+
+    if (!init_functions_name(checker, programs, program_count)) { return 0; }
 
     // EVERY pass below runs over ALL FILES before the next pass begins. That is
     // the whole content of "the package is the compilation unit": a signature in
@@ -1597,20 +1601,6 @@ void type_checker_evict_builtin(TypeChecker* checker, const char* name) {
 }
 
 static int declare_function_signature(TypeChecker* checker, FuncDeclNode* func) {
-    // v1: package-level `func init()` is a HARD REJECT with a clear message.
-    // Before this guard the declaration compiled but the initializer was
-    // SILENTLY never executed (Go runs it before main) — the worst
-    // divergence class. Methods named init (func (t T) init()) stay legal,
-    // as in Go. Real init support (declaration order, multiple inits,
-    // imports-first) is post-v1; spec fixture pkg_init_func pins the reject.
-    if (!func->receiver && func->name && strcmp(func->name, "init") == 0) {
-        type_error(checker, func->base.pos,
-                   "init functions are not supported in v1 (the body would "
-                   "silently never run); initialize package-level vars in "
-                   "their declarations or call a setup function from main");
-        return 0;
-    }
-
     size_t param_count = 0;
     for (ASTNode* p = func->params; p; p = p->next) {
         if (p->type == AST_VAR_DECL) param_count++;
@@ -6047,28 +6037,36 @@ static void free_interface_methods(InterfaceMethod* head) {
     }
 }
 
-// Embedded interface `Reader`: resolve the name to a
-// TYPE_INTERFACE and union its methods into this set.
+// The type of an embedded `Reader` or `io.Reader`, or NULL after a message.
 // Resolution uses the same named-type lookup as a normal
 // type reference, so the embedded interface can be
-// declared after this one. Duplicate method names are
-// caught by method_names_are_unique; the shared function
-// Type is reused, as add_interface_method also does.
-static bool add_embedded_interface(TypeChecker* checker, const ASTNode* m,
-                                   InterfaceMethodList* list) {
-    const IdentifierNode* emb = (const IdentifierNode*)m;
+// declared after this one.
+static const Type* embedded_type(TypeChecker* checker, ASTNode* m) {
+    if (m->type == AST_BASIC_TYPE) {
+        return type_from_ast(checker, m);
+    }
+    const char* name = ((const IdentifierNode*)m)->name;
     bool failed = false;
-    const Type* et = find_declared_type(checker, emb->name, &failed);
+    const Type* declared = find_declared_type(checker, name, &failed);
+    if (!declared && !failed) {
+        type_error(checker, m->pos, "undeclared embedded interface '%s'", name);
+    }
+    return declared;
+}
+
+// Unions the methods of the embedded interface into this set. Duplicate method names
+// are caught by method_names_are_unique; the shared function
+// Type is reused, as add_interface_method also does.
+static bool add_embedded_interface(TypeChecker* checker, ASTNode* m,
+                                   InterfaceMethodList* list) {
+    const Type* et = embedded_type(checker, m);
     if (!et) {
-        if (!failed) {
-            type_error(checker, m->pos,
-                       "undeclared embedded interface '%s'", emb->name);
-        }
         return false;
     }
     if (et->kind != TYPE_INTERFACE) {
-        type_error(checker, m->pos,
-                   "embedded type '%s' is not an interface", emb->name);
+        const char* name = (m->type == AST_BASIC_TYPE) ? ((const BasicTypeNode*)m)->name
+                                                       : ((const IdentifierNode*)m)->name;
+        type_error(checker, m->pos, "embedded type '%s' is not an interface", name);
         return false;
     }
     for (const InterfaceMethod* sm = et->data.interface.methods; sm; sm = sm->next) {
@@ -6278,7 +6276,7 @@ static Type* interface_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
     InterfaceMethodList list = {0};
 
     for (ASTNode* m = it->methods; m; m = m->next) {
-        if (m->type == AST_IDENTIFIER) {
+        if ((m->type == AST_IDENTIFIER) || (m->type == AST_BASIC_TYPE)) {
             if (!add_embedded_interface(checker, m, &list)) {
                 return NULL;
             }

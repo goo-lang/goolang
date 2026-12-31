@@ -70,6 +70,9 @@ _REJECT_PKG_DIRS = {
     "pkg_const_var_overflow_reject": ["rejconstpkg"],
     "pkg_var_in_const_int_reject": ["rejvarpkg"],
     "pkg_var_in_const_reject": ["rejvarpkg"],
+    "pkg_var_small_letter_reject": ["varpkg"],
+    "pkg_var_write_const_reject": ["varpkg"],
+    "pkg_var_write_func_reject": ["varpkg"],
 }
 
 [

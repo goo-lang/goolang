@@ -359,6 +359,8 @@ than an earlier draft of this ADR claimed.
    *Note, 2026-12-28: nine names. `math` left the list, because `goostd/math`
    has source now. The GOOROOT tier resolves before a local directory, so a
    fetched package still cannot shadow it.*
+   *Note, 2026-12-30: eight names. `os` left the list for the same reason, with
+   `goostd/os`. The shims keep the C functions that this source calls.*
 
 ## Why not the alternatives
 

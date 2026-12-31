@@ -62,6 +62,48 @@ goo_cc_library(
     ],
 )
 
+# The crash model: the bytes and the names of the simulated disk, and each state that a
+# power cut can leave of them. //tests/sim:disk_crash_test lists the states. The simulated
+# disk uses the bytes now, and `--fault=power-cut` will use the rest.
+[
+    goo_cc_library(
+        name = name,
+        srcs = [name + ".c"],
+        hdrs = [name + ".h"],
+        copts = RUNTIME_COPTS,
+        visibility = [
+            "//src/runtime:__pkg__",
+            "//tests/sim:__pkg__",
+        ],
+        deps = [":sim_sched"] + deps,
+    )
+    for name, deps in [
+        ("disk_data", []),
+        ("disk_names", [":disk_data"]),
+        ("disk_stop", [":disk_data", ":disk_names", "//src/runtime:confirmed", "//src/runtime:confirmed_h"]),
+    ]
+]
+
+# The files of a program: a simulated disk in place of //src/runtime:file_posix.
+goo_cc_library(
+    name = "sim_disk",
+    srcs = ["sim_disk.c"],
+    copts = RUNTIME_COPTS,
+    visibility = [
+        "//src/runtime:__pkg__",
+        "//tests/sim:__pkg__",
+    ],
+    deps = [
+        ":disk_data",
+        ":disk_stop",
+        ":sim_sched",
+        "//include:goo_file_h",
+        "//include:goo_os_h",
+        "//src/runtime:file_wait",
+        "//src/runtime:file_wait_h",
+    ],
+)
+
 # main of every simulated program. Its own main runs the program under test as
 # coroutine 0; the program's main is renamed with -Dmain=goo_sim_program_main.
 goo_cc_library(
@@ -72,7 +114,10 @@ goo_cc_library(
         "//src/runtime:__pkg__",
         "//tests/sim:__pkg__",
     ],
-    deps = [":sim_sched"],
+    deps = [
+        ":sim_disk",
+        ":sim_sched",
+    ],
 )
 
 # The simulator sources as files, for sim-false-deadlock-selftest, which runs
@@ -83,4 +128,4 @@ filegroup(
     visibility = ["//tests/probes:__pkg__"],
 )
 
-exports_files(["sim.h", "sim_sched.c", "sim_os.c", "sim_far.c", "sim_main.c"])
+exports_files(["sim.h", "sim_sched.c", "sim_os.c", "sim_far.c", "sim_disk.c", "disk_data.c", "disk_names.c", "disk_stop.c", "sim_main.c"])

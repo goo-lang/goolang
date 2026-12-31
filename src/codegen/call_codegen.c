@@ -44,7 +44,12 @@ static ValueInfo* codegen_generate_sprintf_call(CodeGenerator* codegen, TypeChec
 static ValueInfo* codegen_generate_fmt_sprint_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 static ValueInfo* codegen_generate_fmt_sprintln_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 static ValueInfo* codegen_generate_errorf_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
-static ValueInfo* codegen_generate_os_write_file(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr);
+#if LLVM_AVAILABLE
+static ValueInfo* generate_error_call(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
+                                      const char* runtime_symbol);
+static ValueInfo* generate_int_error_call(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
+                                          const char* runtime_symbol);
+#endif
 static ValueInfo* codegen_generate_atoi_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 static ValueInfo* codegen_generate_string_result_call(CodeGenerator* codegen, TypeChecker* checker,
                                                        ASTNode* expr, const char* runtime_symbol,
@@ -1672,23 +1677,6 @@ static bool lower_method_call(CodeGenerator* codegen, TypeChecker* checker, ASTN
         }
     }
 
-    // A SEEDED SHIM method (os.Stdout.Write) has no compiled function: the
-    // checker exports it, and no Goo source implements it. Emit its adapter
-    // under the very symbol just looked for, so from here on it behaves
-    // exactly like an ordinary package method — receiver handling,
-    // argument coercion and all. Same helper the interface thunk builder
-    // uses, so the two paths cannot drift.
-    if (!fn && mangled && recv_type) {
-        Package* sowner = type_receiver_owner_package(recv_type);
-        const char* stn = type_receiver_name(recv_type);
-        Variable* smv = type_checker_lookup_method(checker, recv_type,
-                                                   msel->selector, mangled);
-        if (sowner && sowner->import_path && stn && smv && smv->type) {
-            fn = codegen_get_or_emit_shim_method_adapter(
-                codegen, sowner->import_path, stn, msel->selector, smv->type);
-        }
-    }
-
     // Function generics Tier B: a bound method PROMOTED through an
     // embedded field (e.g. `Wrap` embeds `Base`, which declares
     // `Label`) has no direct `Wrap__Label` symbol — methods are only
@@ -1869,7 +1857,6 @@ static ValueInfo* lower_fmt_fprint(CodeGenerator* codegen, TypeChecker* checker,
         const char* wtn = wbase ? type_receiver_name(wbase) : NULL;
         char* wmangled = wtn ? type_method_mangled_name(wtn, "Write") : NULL;
         LLVMValueRef wfn = NULL;
-        Variable* wmv = NULL;
         if (wmangled) {
             Package* wowner = type_receiver_owner_package(wbase);
             if (wowner) {
@@ -1877,16 +1864,6 @@ static ValueInfo* lower_fmt_fprint(CodeGenerator* codegen, TypeChecker* checker,
                 if (wsym) { wfn = LLVMGetNamedFunction(codegen->module, wsym); free(wsym); }
             } else {
                 wfn = LLVMGetNamedFunction(codegen->module, wmangled);
-            }
-            wmv = type_checker_lookup_method(checker, wbase, "Write", wmangled);
-            // Seeded shim method (os.File.Write): no compiled
-            // function exists, so emit its adapter — the same
-            // helper the interface thunk builder uses.
-            if (!wfn && wmv && wmv->type) {
-                Package* wowner2 = type_receiver_owner_package(wbase);
-                if (wowner2 && wowner2->import_path)
-                    wfn = codegen_get_or_emit_shim_method_adapter(
-                        codegen, wowner2->import_path, wtn, "Write", wmv->type);
             }
             free(wmangled);
         }
@@ -2015,8 +1992,36 @@ static bool lower_testing_call(CodeGenerator* codegen, TypeChecker* checker, AST
         *result = lower_testing_run(codegen, checker, expr, call);
         return true;
     }
+    static const struct { const char* name; const char* symbol; TypeKind result; } OF_CRASH[] = {
+        { "confirm", "goo_crash_confirm", TYPE_VOID },
+        { "confirmed", "goo_crash_confirmed", TYPE_INT64 },
+        { "isConfirmed", "goo_crash_is_confirmed", TYPE_BOOL },
+    };
+    for (size_t i = 0; strcmp(dispatch_pkg, "testing/crash") == 0 && i < sizeof OF_CRASH / sizeof OF_CRASH[0]; i++) {
+        if (strcmp(sel->selector, OF_CRASH[i].name) == 0) {
+            *result = codegen_generate_stdlib_call(codegen, checker, expr, OF_CRASH[i].symbol, OF_CRASH[i].result, 0);
+            return true;
+        }
+    }
     return false;
 }
+
+// The functions of os whose last result is an error (src/runtime/os_file.c).
+static const struct {
+    const char* name;
+    const char* symbol;
+    ValueInfo* (*generate)(CodeGenerator*, TypeChecker*, const ASTNode*, const char*);
+} OS_ERROR_CALLS[] = {
+    { "WriteFile", "goo_os_write_file", generate_error_call },
+    { "Rename", "goo_os_rename", generate_error_call },
+    { "fileOpen", "goo_os_file_open", generate_int_error_call },
+    { "fileWrite", "goo_os_file_write_all", generate_int_error_call },
+    { "fileReadAt", "goo_os_file_read_at", generate_int_error_call },
+    { "fileWriteAt", "goo_os_file_write_at", generate_int_error_call },
+    { "fileTruncate", "goo_os_file_truncate", generate_error_call },
+    { "fileSync", "goo_os_file_sync", generate_error_call },
+    { "fileClose", "goo_os_file_close", generate_error_call },
+};
 
 static bool lower_os_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
                           CallExprNode* call, const SelectorExprNode* sel, const char* dispatch_pkg,
@@ -2031,9 +2036,13 @@ static bool lower_os_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode*
                                             "goo_os_getenv", TYPE_STRING, 0);
         return true;
     }
-    if (strcmp(dispatch_pkg, "os") == 0 && strcmp(sel->selector, "WriteFile") == 0) {
-        *result = codegen_generate_os_write_file(codegen, checker, expr);
-        return true;
+    if (strcmp(dispatch_pkg, "os") == 0) {
+        for (size_t i = 0; i < sizeof OS_ERROR_CALLS / sizeof OS_ERROR_CALLS[0]; i++) {
+            if (strcmp(sel->selector, OS_ERROR_CALLS[i].name) == 0) {
+                *result = OS_ERROR_CALLS[i].generate(codegen, checker, expr, OS_ERROR_CALLS[i].symbol);
+                return true;
+            }
+        }
     }
     if (strcmp(dispatch_pkg, "os") == 0 && strcmp(sel->selector, "ReadByte") == 0) {
         *result = codegen_generate_stdlib_call(codegen, checker, expr,
@@ -4292,30 +4301,18 @@ static ValueInfo* codegen_generate_far_result_call(CodeGenerator* codegen, TypeC
 }
 
 // Built-in function implementations
-// codegen_generate_stdlib_call lowers a stdlib package call (e.g.
-// os.Exit, math.Sqrt) to a direct LLVM call against a pre-declared
-// runtime function. unused_extra exists so future stub flags fit
-// into the signature without a refactor; pass 0 for now.
-//
-// Behaviour notes:
-//   - A TYPE_STRING argument is passed as TWO values, its pointer and its
-//     length (goo_strings_contains, goo_os_getenv, ...). See issue #529.
-//   - The return-type kind drives the LLVM result. Callers that want a
-//     non-primitive return (e.g. a string-builder) need their own path.
-static ValueInfo* codegen_generate_stdlib_call(CodeGenerator* codegen, TypeChecker* checker,
-                                               ASTNode* expr, const char* runtime_symbol,
-                                               TypeKind return_kind, int unused_extra) {
-#if !LLVM_AVAILABLE
-    codegen_error(codegen, expr->pos, "LLVM support not available");
-    return NULL;
-#else
-    (void)unused_extra;
-    if (!codegen || !checker || !expr || expr->type != AST_CALL_EXPR) return NULL;
+#if LLVM_AVAILABLE
+// Calls a function of the runtime library with the arguments of `expr`, and then with
+// `last` if it is not NULL. A string becomes two values, its pointer and its length. A
+// slice becomes the address of a copy, because a struct of 24 bytes does not cross the C
+// ABI by value from hand-emitted IR.
+static LLVMValueRef emit_runtime_call(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
+                                      const char* runtime_symbol, LLVMValueRef last) {
     // Every arm names its runtime function with a literal; LLVM would read a
     // NULL name as a C string.
     GOO_ASSERT(runtime_symbol != NULL);
 
-    CallExprNode* call = (CallExprNode*)expr;
+    const CallExprNode* call = (const CallExprNode*)expr;
     LLVMValueRef func = LLVMGetNamedFunction(codegen->module, runtime_symbol);
     if (!func) {
         codegen_error(codegen, expr->pos, "%s not found in module", runtime_symbol);
@@ -4337,11 +4334,26 @@ static ValueInfo* codegen_generate_stdlib_call(CodeGenerator* codegen, TypeCheck
     if (param_count > 8) param_count = 8;
     if (param_count) LLVMGetParamTypes(fn_type, param_types);
 
-    // A string argument adds one value, so the vector holds up to 2x.
-    LLVMValueRef* args = arg_count ? malloc(sizeof(LLVMValueRef) * arg_count * 2U) : NULL;
+    // A string argument adds one value, and `last` is one more.
+    LLVMValueRef* args = xmalloc(sizeof(LLVMValueRef) * ((arg_count * 2U) + 1U));
     size_t argc = 0;
     ASTNode* a = call->args;
+    const Type* callee = call->function->node_type;
     for (size_t i = 0; i < arg_count; i++, a = a->next) {
+        Type* param = (callee && (callee->kind == TYPE_FUNCTION) && (i < callee->data.function.param_count))
+                          ? callee->data.function.param_types[i]
+                          : NULL;
+        if (param && (param->kind == TYPE_SLICE)) {
+            LLVMValueRef slice = NULL;
+            if (!codegen_emit_fixed_call_arg(codegen, checker, a, param, NULL, &slice)) {
+                free(args);
+                return NULL;
+            }
+            args[argc] = codegen_create_entry_alloca(codegen, LLVMTypeOf(slice), "slice_arg");
+            LLVMBuildStore(codegen->builder, slice, args[argc]);
+            argc++;
+            continue;
+        }
         ValueInfo* v = codegen_generate_expression(codegen, checker, a);
         if (!v) {
             free(args);
@@ -4392,11 +4404,69 @@ static ValueInfo* codegen_generate_stdlib_call(CodeGenerator* codegen, TypeCheck
         value_info_free(v);
     }
 
-    LLVMValueRef result = LLVMBuildCall2(codegen->builder,
-                                         LLVMGlobalGetValueType(func),
-                                         func, args, (unsigned)argc,
-                                         return_kind == TYPE_VOID ? "" : "stdlib_ret");
+    if (last) {
+        args[argc++] = last;
+    }
+    const bool is_void = LLVMGetTypeKind(LLVMGetReturnType(fn_type)) == LLVMVoidTypeKind;
+    LLVMValueRef result = LLVMBuildCall2(codegen->builder, fn_type, func, args, (unsigned)argc,
+                                         is_void ? "" : "stdlib_ret");
     free(args);
+    return result;
+}
+
+// A goo_error_t* of the runtime as a value of type `error`. NULL is nil.
+static LLVMValueRef error_of_runtime(CodeGenerator* codegen, TypeChecker* checker, LLVMValueRef error) {
+    LLVMTypeRef type = codegen_type_to_llvm(codegen, type_checker_error_type(checker));
+    LLVMValueRef has_value = LLVMBuildIsNotNull(codegen->builder, error, "err.has_value");
+    LLVMValueRef value = LLVMBuildInsertValue(codegen->builder, LLVMGetUndef(type), has_value, 0, "err.flag");
+    return LLVMBuildInsertValue(codegen->builder, value, error, 1, "err");
+}
+
+// A function of the runtime library that gives an error: NULL, or one for the caller.
+static ValueInfo* generate_error_call(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
+                                      const char* runtime_symbol) {
+    LLVMValueRef error = emit_runtime_call(codegen, checker, expr, runtime_symbol, NULL);
+    return error ? value_info_new(NULL, error_of_runtime(codegen, checker, error), type_checker_error_type(checker))
+                 : NULL;
+}
+
+// A function of the runtime library with the results (int, error). C gives the error
+// through its last parameter.
+static ValueInfo* generate_int_error_call(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
+                                          const char* runtime_symbol) {
+    LLVMTypeRef pointer = LLVMPointerTypeInContext(codegen->context, 0);
+    LLVMValueRef slot = codegen_create_entry_alloca(codegen, pointer, "err_slot");
+    LLVMValueRef number = emit_runtime_call(codegen, checker, expr, runtime_symbol, slot);
+    if (!number) {
+        return NULL;
+    }
+    LLVMValueRef error = LLVMBuildLoad2(codegen->builder, pointer, slot, "err_ptr");
+    LLVMTypeRef results = codegen_type_to_llvm(codegen, expr->node_type);
+    LLVMValueRef value = LLVMBuildInsertValue(codegen->builder, LLVMGetUndef(results), number, 0, "res.n");
+    value = LLVMBuildInsertValue(codegen->builder, value, error_of_runtime(codegen, checker, error), 1, "res.err");
+    return value_info_new(NULL, value, expr->node_type);
+}
+#endif
+
+// codegen_generate_stdlib_call lowers a stdlib package call (e.g.
+// os.Exit, math.Sqrt) to a direct LLVM call against a pre-declared
+// runtime function. unused_extra exists so future stub flags fit
+// into the signature without a refactor; pass 0 for now.
+//
+// Behaviour notes:
+//   - The return-type kind drives the LLVM result. Callers that want a
+//     non-primitive return (e.g. a string-builder) need their own path.
+static ValueInfo* codegen_generate_stdlib_call(CodeGenerator* codegen, TypeChecker* checker,
+                                               ASTNode* expr, const char* runtime_symbol,
+                                               TypeKind return_kind, int unused_extra) {
+#if !LLVM_AVAILABLE
+    codegen_error(codegen, expr->pos, "LLVM support not available");
+    return NULL;
+#else
+    (void)unused_extra;
+    if (!codegen || !checker || !expr || expr->type != AST_CALL_EXPR) return NULL;
+    LLVMValueRef result = emit_runtime_call(codegen, checker, expr, runtime_symbol, NULL);
+    if (!result) return NULL;
 
     // Bool-returning shims (e.g. goo_strings_contains) return an i32 0/1 from
     // the C runtime, but TYPE_BOOL is i1 — so the raw result can't drive a
@@ -5688,92 +5758,6 @@ static ValueInfo* codegen_generate_fmt_sprintln_call(CodeGenerator* codegen, Typ
     LLVMValueRef ca[] = { acc, nl };
     acc = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn), concat_fn, ca, 2, "sprintln_nl");
     return value_info_new(NULL, acc, type_checker_get_builtin(checker, TYPE_STRING));
-#endif
-}
-
-// os.WriteFile(name string, data []byte, perm int) error. The []byte is
-// spilled to a slot and passed by address, as strings.Join passes its
-// []string: a 3-field slice does not cross the C ABI by value from
-// hand-emitted IR. goo_os_write_file returns NULL or a fresh goo_error, which
-// becomes the nullable error {has_value = handle != NULL, handle}, as
-// errors.Unwrap builds it.
-static ValueInfo* codegen_generate_os_write_file(CodeGenerator* codegen,
-                                                 TypeChecker* checker,
-                                                 const ASTNode* expr) {
-#if !LLVM_AVAILABLE
-    (void)checker;
-    codegen_error(codegen, expr->pos, "LLVM support not available");
-    return NULL;
-#else
-    const CallExprNode* call = (const CallExprNode*)expr;
-    ASTNode* path_arg = call->args;
-    ASTNode* data_arg = path_arg ? path_arg->next : NULL;
-    ASTNode* perm_arg = data_arg ? data_arg->next : NULL;
-    if (!perm_arg) {
-        codegen_error(codegen, expr->pos, "os.WriteFile: expected (string, []byte, int) -> error");
-        return NULL;
-    }
-    LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_os_write_file");
-    if (!fn) {
-        codegen_error(codegen, expr->pos, "goo_os_write_file not found in module");
-        return NULL;
-    }
-
-    LLVMValueRef path_ptr = NULL;
-    LLVMValueRef path_len = NULL;
-    if (!codegen_arg_as_ptr_len(codegen, checker, path_arg, &path_ptr, &path_len)) {
-        return NULL;
-    }
-
-    ValueInfo* data = codegen_generate_expression(codegen, checker, data_arg);
-    if (!data) {
-        return NULL;
-    }
-    // The checker admits only []byte here (shim_signatures.c), and the
-    // runtime reads the slot as one; any other type would be a checker bug.
-    GOO_ASSERT((data->goo_type != NULL) && (data->goo_type->kind == TYPE_SLICE) &&
-               (data->goo_type->data.slice.element_type != NULL) &&
-               (data->goo_type->data.slice.element_type->kind == TYPE_UINT8));
-    LLVMTypeRef slice_llvm = data->goo_type ? codegen_type_to_llvm(codegen, data->goo_type) : NULL;
-    if (!slice_llvm) {
-        value_info_free(data);
-        codegen_error(codegen, expr->pos, "os.WriteFile: cannot lower the []byte argument");
-        return NULL;
-    }
-    LLVMValueRef data_val = data->llvm_value;
-    if (data->is_lvalue) {
-        data_val = LLVMBuildLoad2(codegen->builder, slice_llvm, data_val, "wf_data");
-    }
-    value_info_free(data);
-    LLVMValueRef slot = codegen_create_entry_alloca(codegen, slice_llvm, "wf_data_slot");
-    LLVMBuildStore(codegen->builder, data_val, slot);
-
-    ValueInfo* perm = codegen_generate_expression(codegen, checker, perm_arg);
-    if (!perm) {
-        return NULL;
-    }
-    LLVMTypeRef i64 = LLVMInt64TypeInContext(codegen->context);
-    LLVMValueRef perm_val = perm->llvm_value;
-    if (perm->is_lvalue) {
-        perm_val = LLVMBuildLoad2(codegen->builder, i64, perm_val, "wf_perm");
-    }
-    value_info_free(perm);
-    if (LLVMTypeOf(perm_val) != i64) {
-        perm_val = LLVMBuildIntCast2(codegen->builder, perm_val, i64, 1, "wf_perm64");
-    }
-
-    LLVMValueRef args[] = { path_ptr, path_len, slot, perm_val };
-    LLVMValueRef handle = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn,
-                                         args, 4, "wf_err");
-    LLVMTypeRef i8pt = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
-    LLVMValueRef has_value = LLVMBuildICmp(codegen->builder, LLVMIntNE, handle,
-                                           LLVMConstNull(i8pt), "wf_err.has_value");
-    Type* err_type = type_checker_error_type(checker);
-    LLVMTypeRef err_llvm = codegen_type_to_llvm(codegen, err_type);
-    LLVMValueRef err_val = LLVMGetUndef(err_llvm);
-    err_val = LLVMBuildInsertValue(codegen->builder, err_val, has_value, 0, "wf.has_value");
-    err_val = LLVMBuildInsertValue(codegen->builder, err_val, handle, 1, "wf.ptr");
-    return value_info_new(NULL, err_val, err_type);
 #endif
 }
 

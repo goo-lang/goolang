@@ -101,15 +101,6 @@ static goo_string_t goo_os_io_error(const char* op, const char* path, int err) {
     return (goo_string_t){ .data = buf, .length = (n > 0) ? (size_t)n : 0 };
 }
 
-// Box a goo_os_io_error message as a goo_error. goo_error_from_string copies
-// the message, so the original is freed here rather than leaked.
-static goo_error_t* goo_os_path_error(const char* op, const char* path, int err) {
-    goo_string_t msg = goo_os_io_error(op, path, err);
-    goo_error_t* boxed = goo_error_from_string(msg);
-    goo_free(msg.data);
-    return boxed;
-}
-
 // Read at most cap bytes from fd into buf, retrying EINTR. Returns the count, 0
 // at end of file, or -errno on failure. Only os.ReadLine calls it: descriptor 0 has
 // no number of goo_file.h.
@@ -129,68 +120,6 @@ static int64_t goo_fd_read_some(int fd, void* buf, size_t cap) {
             return -(int64_t)e;
         }
     }
-}
-
-// Writes all of `size` bytes, and continues after a short write. Returns the count
-// that arrived, which is less than `size` only if a write made no progress, or -errno.
-static int64_t file_write_all(int64_t file, const char* data, size_t size) {
-    size_t written = 0;
-    while (written < size) {
-        const int64_t n = goo_file_write(file, data + written, size - written);
-        if (n < 0) {
-            return n;
-        }
-        if (n == 0) {
-            break;
-        }
-        GOO_ASSERT((size_t)n <= (size - written));
-        written += (size_t)n;
-    }
-    return (int64_t)written;
-}
-
-// os.WriteFile(name, data, perm) -> error, with Go's signature. The op names
-// in the message (open, write, close) are Go's; the reason after them is
-// strerror's text, the divergence goo_os_io_error documents. perm goes to
-// open(2), so the umask applies, as it does in Go. data's length is the
-// slice's, never strlen: a NUL byte is written like any other.
-static goo_error_t* os_write_file_cstr(const char* path, const goo_slice_t* data, int64_t perm) {
-    if (!data) {
-        return goo_os_path_error("open", path, EINVAL);
-    }
-    const int64_t file = goo_file_open(path, O_WRONLY | O_CREAT | O_TRUNC, (uint32_t)(perm & 07777));
-    if (file < 0) {
-        return goo_os_path_error("open", path, (int)-file);
-    }
-
-    // A slice with bytes has a backing array; only an empty one may be NULL.
-    GOO_ASSERT((data->length == 0U) || (data->data != NULL));
-    const int64_t got = file_write_all(file, (const char*)data->data, data->length);
-    if (got != (int64_t)data->length) {
-        (void)goo_file_close(file);
-        // A write that stopped making progress is reported as EIO. Go
-        // returns io.ErrShortWrite there, a divergence in the text only.
-        return goo_os_path_error("write", path, (got < 0) ? (int)-got : EIO);
-    }
-    const int64_t closed = goo_file_close(file);
-    if (closed < 0) {
-        return goo_os_path_error("close", path, (int)-closed);
-    }
-    return NULL;
-}
-
-goo_error_t* goo_os_write_file(const char* path, int64_t path_len, const goo_slice_t* data,
-                               int64_t perm) {
-    char* name = goo_os_name_copy(path, path_len);
-    if (!name) {
-        // The name holds a NUL byte, so no C string can carry it into the
-        // message: report the failure with an empty path, as the NULL-path
-        // case did.
-        return goo_os_path_error("open", "", EINVAL);
-    }
-    goo_error_t* err = os_write_file_cstr(name, data, perm);
-    goo_free(name);
-    return err;
 }
 
 // os.ReadFile(path) -> ![]byte: read the whole file into a fresh heap
@@ -313,29 +242,11 @@ int goo_os_read_file(const char* path, int64_t path_len, goo_string_t* out) {
 // stdio, and as Go's bufio.Reader does. A read error is NOT sticky.
 #define GOO_STDIN_BUFSZ 65536u
 
-// Made on first use, by a compare-and-swap, because a gmutex has no static
-// initializer. A thread that loses the race frees its copy.
 static _Atomic(goo_gmutex_t*) g_stdin_lock;
 static unsigned char g_stdin_buf[GOO_STDIN_BUFSZ];
 static size_t g_stdin_pos;     // next unread byte of g_stdin_buf
 static size_t g_stdin_end;     // end of the valid bytes of g_stdin_buf
 static int g_stdin_eof;        // set once read(2) returned 0, never cleared
-
-static goo_gmutex_t* stdin_lock(void) {
-    goo_gmutex_t* cur = atomic_load_explicit(&g_stdin_lock, memory_order_acquire);
-    if (cur != NULL) {
-        return cur;
-    }
-    goo_gmutex_t* fresh = goo_gmutex_new();
-    goo_gmutex_t* expected = NULL;
-    // Outside the condition for the cppcheck of CI (2.13), as in qsim_lock.
-    const bool installed = atomic_compare_exchange_strong(&g_stdin_lock, &expected, fresh);
-    if (installed) {
-        return fresh;
-    }
-    goo_gmutex_free(fresh);
-    return expected;
-}
 
 // Fills the empty buffer. The caller holds the stdin lock. Returns 1 when the
 // buffer has data, 0 at end of file, -1 on a read error (*err holds errno).
@@ -376,7 +287,7 @@ int goo_os_read_line(goo_string_t* out) {
     int line_done = 0;
     int failed = 0;
     int read_errno = 0;
-    goo_gmutex_t* const lock = stdin_lock();
+    goo_gmutex_t* const lock = goo_gmutex_once(&g_stdin_lock);
     GOO_ASSERT(lock != NULL);
     goo_gmutex_lock(lock);
     goo_sched_enter_blocking();
@@ -443,35 +354,14 @@ int goo_os_read_line(goo_string_t* out) {
 }
 
 // ---------------------------------------------------------------------------
-// os.File — the write side (io arc).
-//
-// An os.File value is one opaque machine word holding the file descriptor.
-// The compiler seeds a matching one-field struct for the TYPE (see
-// seed_os_package_exports in src/types/package_exports.c), so the two agree on
-// exactly one thing: the fd sits at offset 0. Nothing else about the layout is
-// shared, and no Goo program can name the field.
-//
-// os.Stdout and os.Stderr are *os.File, so they need real storage with a
-// stable address. The runtime owns it: codegen emits a reference to these two
-// globals rather than materializing a file object per use, which is what makes
-// pointer identity work (`os.Stdout == os.Stdout` is true, and boxing one into
-// an io.Writer carries the same address).
+// The output of the programs that the stage 1 compiler makes: stage1/emitter.goo emits
+// these names. Every other program uses goo_os_stdout and goo_os_stderr.
 struct goo_os_file { int64_t fd; };
 
 struct goo_os_file goo_os_stdout_file = { 1 };
 struct goo_os_file goo_os_stderr_file = { 2 };
 
-// Write `n` bytes from `buf` to `file`'s descriptor.
-//
-// SCALAR IN, SCALAR OUT, deliberately — this file's stated convention (see the
-// header comment). Go's `Write(p []byte) (int, error)` returns a 24-byte tuple
-// that would have to be ABI-matched by hand here. Instead the compiler emits a
-// small adapter carrying the Goo method ABI, and that adapter calls this. The
-// C side therefore never has to know what a Goo tuple looks like.
-//
-// Returns the byte count on success, or -errno on failure. A short write is
-// retried, because write(2) may return early on a signal and Go's os.File.Write
-// reports a short write as an error rather than silently losing bytes.
+// Gives the count of the bytes, or -errno.
 int64_t goo_os_file_write(void* file, const void* buf, int64_t n) {
     if (!file || (n > 0 && !buf)) return -EINVAL;
     struct goo_os_file* f = (struct goo_os_file*)file;

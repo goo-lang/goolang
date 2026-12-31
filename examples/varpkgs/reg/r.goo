@@ -1,0 +1,22 @@
+package reg
+
+import "varpkgs/conf"
+
+var table = make(map[string]int)
+var size = len(names)
+var names = []string{first, "two"}
+var first = conf.Name()[:0] + "one"
+
+func init() {
+	for i, n := range names {
+		table[n] = i + 1
+	}
+	size = len(table)
+}
+
+func Lookup(n string) int { return table[n] }
+func Size() int           { return size }
+func Add(n string, v int) {
+	table[n] = v
+	size++
+}

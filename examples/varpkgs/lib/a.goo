@@ -1,0 +1,33 @@
+package lib
+
+import (
+	"varpkgs/dep"
+	"strings"
+)
+
+const width = 3
+
+type item struct {
+	id   int
+	name string
+	tags []string
+}
+
+type embedded struct {
+	item
+	extra string
+}
+
+var upper = strings.ToUpper(dep.Tag("upper"))
+var parts = strings.Split("a,b,"+dep.Tag("c"), ",")
+var node = dep.New("node")
+var namer dep.Namer = dep.New("namer")
+var chain = &dep.Node{Name: upper, Next: node}
+var items = []item{{1, upper, parts}, {id: 2, name: dep.Tag("two")}, {id: width}}
+var byName = map[string]item{"x": {id: 7, name: dep.Tag("x")}, upper: {id: 8}}
+var nested = [][]string{parts, dep.Pair("p"), {later}}
+var emb = embedded{item: item{id: 5, name: dep.Tag("emb")}, extra: upper}
+var matrix = [2][width]int{[width]int{1, dep.Num(), 3}, [width]int{len(upper), 5, 6}}
+var maybe = maybeOf(4)
+
+func maybeOf(n int) *int { return &n }

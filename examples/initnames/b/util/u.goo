@@ -1,0 +1,14 @@
+package util
+
+import "fmt"
+
+var v = first(2)
+
+func first(n int) int {
+	fmt.Println("b/util var")
+	return n
+}
+
+func init() { fmt.Println("b/util init", v) }
+
+func Get() int { return v }

@@ -1,0 +1,66 @@
+// An init function stores its values in package variables. A release of one of them at
+// the end of init would leave a dangling pointer for main.
+package main
+
+import "fmt"
+
+type Node struct {
+	name string
+	next *Node
+}
+
+var head *Node
+var words []string
+var index = map[string]*Node{}
+var view []int
+var any1 interface{}
+var fn func() string
+
+func add(name string) {
+	n := &Node{name: name + "!", next: head}
+	head = n
+	index[name] = n
+}
+
+func init() {
+	for i := 0; i < 5; i++ {
+		s := fmt.Sprintf("w%d", i)
+		add(s)
+		words = append(words, s+"?")
+	}
+	local := []int{1, 2, 3}
+	view = local[1:]
+	any1 = fmt.Sprintf("boxed%d", 7)
+	text := fmt.Sprintf("closure%d", 8)
+	fn = func() string { return text }
+}
+
+func init() {
+	old := words
+	words = nil
+	for _, w := range old {
+		words = append(words, w+w)
+	}
+	last := head
+	head = head.next
+	delete(index, last.name[:2])
+}
+
+func churn() int {
+	x := 0
+	for i := 0; i < 200; i++ {
+		s := fmt.Sprintf("churn%d", i)
+		b := make([]int, 4)
+		b[i%4] = len(s)
+		x += b[i%4]
+	}
+	return x
+}
+
+func main() {
+	churn()
+	for n := head; n != nil; n = n.next {
+		fmt.Println(n.name)
+	}
+	fmt.Println(words, view, any1, fn(), len(index), index["w0"].name)
+}

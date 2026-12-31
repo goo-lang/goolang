@@ -1,0 +1,6 @@
+// Nothing can call an init function, as in Go.
+package main
+
+func init() {}
+
+func main() { init() }

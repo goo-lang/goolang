@@ -40,7 +40,7 @@ exports_files(["no_heap.c"])
 #   :backend                                           module -> IR, object, executable
 #   :freestanding                                      --target
 #   :qasm3                                             --emit-qasm3, --emit-mlir, --emit-sv
-#   :codegen                                           the lowering, 11 files
+#   :codegen                                           the lowering, 12 files
 #
 # C has no namespaces, so a function that a module exports has the prefix of the module.
 #
@@ -646,6 +646,7 @@ goo_cc_library(
         "held_calls.c",
         "lowlevel_codegen.c",
         "monomorphize.c",
+        "start_codegen.c",
         "statement_codegen.c",
     ],
     visibility = [
@@ -692,6 +693,7 @@ goo_cc_library(
         "//include:embedding_h",
         "//include:extern_codegen_h",
         "//include:freestanding_h",
+        "//include:init_functions_h",
         "//include:local_escape_h",
         "//include:param_escape_h",
         "//include:release_decision_h",

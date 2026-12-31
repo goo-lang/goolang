@@ -446,10 +446,11 @@ typedef struct Variable {
     // The copy has no decl_node, so this flag is the only way a reader of
     // `pkg.Name` can tell a variable from a constant (#517).
     int is_package_var;
-    // Set on the EXPORT COPY of a constant when its package is generated: the
-    // LLVMValueRef that the package itself uses for the constant. An importer has
-    // no other source for the value of `pkg.K`. The LLVM context owns it.
-    void* emitted_constant;
+    // Set on the EXPORT COPY when its package is generated, because an importer has
+    // no other source for `pkg.Name`. For a constant it is the LLVMValueRef that the
+    // package itself uses, and for a variable (is_package_var) it is the global of
+    // the package. The LLVM context owns it.
+    void* emitted_value;
 } Variable;
 
 // Closures Task 2: cap on simultaneously-open func-literal nesting tracked by
@@ -817,6 +818,10 @@ struct TypeChecker {
     char* current_file;
     int error_count;
     int warning_count;
+
+    // --sim: a call of an extern "C" function is an error, because the simulator cannot
+    // control C code. False in type_checker_new.
+    bool refuse_extern_calls;
     
     // Type cache for performance
     Type** type_cache;

@@ -80,7 +80,7 @@ chapter_constructs() {
         Statements) printf '%s' 'if-init, for (3 forms), for with init/condition/post OMITTED (all seven combinations), range (slices, string→**runes**, channels), range that assigns with `=`, switch-init + type switch, case lists (`case a, b:`), fallthrough, labels/goto, defer-in-loop, a deferred change of a named result, go+select, empty case/default bodies (switch/type-switch/select); **divergent:** a panic in a deferred call during a panic' ;;
         Builtins) printf '%s' 'len/cap/make/new/append/delete, copy, panic (exit 2), min/max (Go 1.21, NaN-propagating), clear (Go 1.21, map+slice); **rejected:** recover (clean v1 diagnostic)' ;;
         Generics) printf '%s' '`[T any]` inference-only funcs; explicit instantiation `f[T](...)` (single type param — Task C); **absent:** union constraints (P2.10), generic types' ;;
-        Packages) printf '%s' 'shim-package alias imports (`import f "fmt"`, Task B); `io.Writer` with two implementations (`*os.File`, `bytes.Buffer`); multi-file packages (a package is the union of its files); `goo test` (discovers `TestXxx` in `_test` files, synthesizes the entry point, runs them); **rejected:** `init()` — clean diagnostic since the post-v1.0.0 fix (previously compiled but silently never ran)' ;;
+        Packages) printf '%s' 'shim-package alias imports (`import f "fmt"`, Task B); `io.Writer` with two implementations (`*os.File`, `bytes.Buffer`); multi-file packages (a package is the union of its files); `goo test` (discovers `TestXxx` in `_test` files, synthesizes the entry point, runs them); `init()` functions' ;;
         Errors) printf '%s' '(T, error) ↔ !T bridging, e.Error()' ;;
         System) printf '%s' '**rejected:** unsafe (v1 Non-goal)' ;;
         *) printf '' ;;
@@ -261,11 +261,13 @@ self_test() {
     # The aggregate mode of the Bazel test. A tiny tree with a fake compiler:
     # the action and the aggregator are proved against each other, and the
     # real compiler is not needed. The doc is built from the tiny manifest.
-    local ag="$tmp/ag" fake="$tmp/fakegoo" i out
+    # The folder has "bad" in its name, as a random name of mktemp had once: only
+    # the name of a file decides what the fake compiler does.
+    local ag="$tmp/bad" fake="$tmp/fakegoo" i out
     mkdir -p "$ag/spec" "$ag/res"
     printf '%s\n' '#!/bin/sh' 'out=; src=' \
         'while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift;; *) src=$1;; esac; shift; done' \
-        'case "$src" in *bad*) echo "$src:1:1: error: fake" >&2; exit 1;; esac' \
+        'case "${src##*/}" in *bad*) echo "$src:1:1: error: fake" >&2; exit 1;; esac' \
         'printf "#!/bin/sh\ncat \"%s\"\n" "${src%.goo}.expected.txt" > "$out"; chmod +x "$out"' > "$fake"
     chmod +x "$fake"
     for i in a b c_bad; do : > "$ag/spec/$i.goo"; done

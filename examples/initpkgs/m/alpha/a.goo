@@ -1,0 +1,12 @@
+package alpha
+
+import "fmt"
+
+var v = 1
+
+func init() {
+	v = v + 1
+	fmt.Println("alpha init a")
+}
+
+func Get() int { return v }

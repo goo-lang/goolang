@@ -117,13 +117,7 @@ static void queue_pop(far_queue_t* q) {
 static uint64_t max_ns(uint64_t a, uint64_t b) { return a > b ? a : b; }
 static uint64_t min_ns(uint64_t a, uint64_t b) { return a < b ? a : b; }
 
-/* Log-uniform, from 2^min to 2^(max + 1). */
-static uint64_t random_ns(uint32_t exponent_min, uint32_t exponent_max) {
-    const uint32_t base_ns = 1u << (exponent_min + sim_random_below(exponent_max - exponent_min + 1u));
-    return (uint64_t)base_ns + sim_random_below(base_ns);
-}
-
-static uint64_t delay_ns(void) { return random_ns(FAR_DELAY_EXPONENT_MIN, FAR_DELAY_EXPONENT_MAX); }
+static uint64_t delay_ns(void) { return sim_random_ns(FAR_DELAY_EXPONENT_MIN, FAR_DELAY_EXPONENT_MAX); }
 
 /* ---- handles, as in far_transport.c ---- */
 
@@ -395,7 +389,7 @@ static void break_connection(far_socket_t* s) {
 /* Starts a split between the ranks of `s` and its peer. */
 static void split_ranks(const far_socket_t* s) {
     const far_socket_t* p = peer_of(s);
-    const uint64_t duration_ns = random_ns(FAR_SPLIT_EXPONENT_MIN, FAR_SPLIT_EXPONENT_MAX);
+    const uint64_t duration_ns = sim_random_ns(FAR_SPLIT_EXPONENT_MIN, FAR_SPLIT_EXPONENT_MAX);
     g_split.end_ns = sim_now_ns() + duration_ns;
     g_split.left = s->rank;
     g_split.right = p->rank;

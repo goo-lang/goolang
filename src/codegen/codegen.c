@@ -131,7 +131,7 @@ int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNo
         block_escape_result_free(codegen->block_escape);
         codegen->block_escape = NULL;
     }
-    ParamEscapeResult* pe = param_escape_analyze(program);
+    ParamEscapeResult* pe = param_escape_analyze_after(program, codegen->param_escape);
     codegen->block_escape = block_escape_analyze(program, pe); // does NOT retain pe
 
     // C1: which locals may outlive their function. The address-of promotion
@@ -144,9 +144,10 @@ int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     }
     codegen->local_escape = local_escape_analyze(program, pe); // does NOT retain pe
     codegen->local_escape_program = program;
-    // Kept, not freed: the pointer-receiver rule reads it during emission.
-    if (codegen->param_escape) { param_escape_result_free(codegen->param_escape); }
-    codegen->param_escape = pe;
+    // Kept, not freed: the pointer-receiver rule reads it during emission, and a later
+    // file asks it which arguments a method of this one keeps.
+    ParamEscapeResult* earlier = codegen->param_escape;
+    if (pe) { codegen->param_escape = pe; }
 
     // T4: the release plan, from the SAME `program`, for the same reason the two
     // analyses above run here -- a verdict is looked up by (function name, local
@@ -165,7 +166,7 @@ int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     {
         const char* arc_off = getenv("GOO_ARC_RELEASE");
         if (!(arc_off && strcmp(arc_off, "0") == 0)) {
-            codegen->release_plan = release_plan_analyze(program);
+            codegen->release_plan = release_plan_analyze_after(program, earlier);
         }
     }
 
@@ -188,13 +189,8 @@ int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNo
         return 0;
     }
 
-    // goo.global_init belongs to the MAIN package only (Task 2b):
-    // codegen_generate_program also runs once per imported package into this
-    // same module, and a package can never defer (codegen_generate_var_decl
-    // rejects package-scope deferral cleanly). The prototype is created by
-    // the first deferral (codegen_defer_global_init), which happens while
-    // the const and var declarations are generated, before any function
-    // body, so main's prologue finds it whatever file or line holds the var.
+    // This function also runs once for each file of each imported package,
+    // into this same module.
     int is_main_pass = (checker->current_package == NULL);
 
     // Function-generics Task 9: stamp every recorded generic instantiation's
@@ -214,7 +210,7 @@ int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     // packages, goo.c) — by the time main's codegen_generate_program call
     // reaches here, every package has already been type-checked (and
     // codegen'd), so the full instantiation list is already present. Gating
-    // on is_main_pass, as the goo.global_init fill below is, runs the worklist exactly once instead of once per package (the
+    // on is_main_pass runs the worklist exactly once instead of once per package (the
     // LLVMGetNamedFunction dedup inside codegen_monomorphize would make a
     // repeat harmless, but there is no reason to redo the work).
     if (is_main_pass && !codegen_monomorphize(codegen, checker)) {
@@ -237,12 +233,10 @@ int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNo
         }
     }
 
-    // Fill in goo.global_init's body from whatever was deferred while
-    // generating the declarations above. Must run after the loop: every
-    // global and every function this initializer might call (e.g. `var w =
-    // double(x)`) needs to already exist in the module. Main pass only —
-    // see is_main_pass above.
-    if (is_main_pass && !codegen_generate_global_init_function(codegen, checker)) {
+    // Must run after the loop: each global and each function that the start
+    // code uses must exist in the module. The driver does the same for a
+    // package, after the last of its files.
+    if (is_main_pass && !codegen_finish_program_start(codegen, checker)) {
         return 0;
     }
 

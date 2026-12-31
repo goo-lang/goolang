@@ -644,27 +644,41 @@ static ValueInfo* codegen_generate_method_value(CodeGenerator* codegen, TypeChec
 }
 
 #if LLVM_AVAILABLE
-// The address of an object that the runtime owns. The module declares it as an
-// opaque byte, because only the address is used.
-static LLVMValueRef runtime_object(CodeGenerator* codegen, const char* symbol) {
+// The address of the value in a goo_fixed_error or a goo_fixed_file of the runtime. The
+// value begins after the header of the object, as it does in memory of goo_alloc.
+static LLVMValueRef fixed_value_address(CodeGenerator* codegen, const char* symbol) {
+    LLVMTypeRef byte = LLVMInt8TypeInContext(codegen->context);
     LLVMValueRef object = LLVMGetNamedGlobal(codegen->module, symbol);
     if (!object) {
-        object = LLVMAddGlobal(codegen->module, LLVMInt8TypeInContext(codegen->context), symbol);
+        object = LLVMAddGlobal(codegen->module, byte, symbol);
         LLVMSetLinkage(object, LLVMExternalLinkage);
     }
-    return object;
+    LLVMValueRef offset = LLVMConstInt(LLVMInt64TypeInContext(codegen->context), GOO_OBJ_HEADER_SIZE, 0);
+    return LLVMConstInBoundsGEP2(byte, object, &offset, 1);
 }
 
-// A struct goo_fixed_error as a value of type `error`. The error begins after the
-// header of the object, as it does for each error that goo_alloc gives.
+// An error of the runtime as a value of type `error`.
 static ValueInfo* fixed_error_value(CodeGenerator* codegen, const char* symbol, Type* error_type) {
-    LLVMValueRef offset = LLVMConstInt(LLVMInt64TypeInContext(codegen->context), GOO_OBJ_HEADER_SIZE, 0);
-    LLVMValueRef fields[2] = {
-        codegen_nullable_flag_const(codegen, 0),
-        LLVMConstInBoundsGEP2(LLVMInt8TypeInContext(codegen->context), runtime_object(codegen, symbol),
-                              &offset, 1),
-    };
+    LLVMValueRef fields[2] = {codegen_nullable_flag_const(codegen, 0), fixed_value_address(codegen, symbol)};
     return value_info_new(NULL, LLVMConstStructInContext(codegen->context, fields, 2, 0), error_type);
+}
+#endif
+
+#if LLVM_AVAILABLE
+// Reads the storage of `pkg.Name`, as codegen_generate_identifier reads a variable of the
+// package in hand.
+static ValueInfo* load_package_variable(CodeGenerator* codegen, const SelectorExprNode* selector,
+                                        ValueInfo* storage) {
+    if (codegen->in_package_constant) {
+        codegen_error(codegen, selector->base.pos,
+                      "Cannot read variable '%s' in a constant expression", selector->selector);
+        value_info_free(storage);
+        return NULL;
+    }
+    LLVMTypeRef type = codegen_type_to_llvm(codegen, storage->goo_type);
+    storage->llvm_value = LLVMBuildLoad2(codegen->builder, type, storage->llvm_value, selector->selector);
+    storage->is_lvalue = 0;
+    return storage;
 }
 #endif
 
@@ -682,12 +696,16 @@ ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* c
     // before the general base-expression path.
     if (selector->package_path) {
         const char* dispatch_pkg = selector->package_path;
-        // Arc 12 (p) rider: the GENERAL exports-backed const leg runs
-        // FIRST. No code is generated for a genuine shim package, so its
-        // exports have no emitted constant, and the intercepts behave as before.
+        // Arc 12 (p) rider: the GENERAL exports-backed leg runs FIRST. No code
+        // is generated for a genuine shim package, so its exports have no emitted
+        // value, and the intercepts behave as before.
+        ValueInfo* variable = codegen_package_variable(checker, expr);
+        if (variable) {
+            return load_package_variable(codegen, selector, variable);
+        }
         const Variable* exported = goo_lookup_pkg_const(checker, expr);
-        if (exported && exported->emitted_constant) {
-            return value_info_new(NULL, exported->emitted_constant, exported->type);
+        if (exported && exported->emitted_value) {
+            return value_info_new(NULL, exported->emitted_value, exported->type);
         }
         double math_value = 0.0;
         if (strcmp(dispatch_pkg, "math") == 0 &&
@@ -723,20 +741,13 @@ ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* c
         // os.Stdout / os.Stderr (*os.File): a reference to a RUNTIME-owned
         // global, not a fresh object.
         //
-        // These used to lower to a constant file descriptor, which needed no
-        // runtime representation at all. They are now *os.File, so they need
-        // storage with a stable address — otherwise `os.Stdout == os.Stdout`
-        // would be false and two io.Writer boxes of the same stream would
-        // carry different pointers. goo_os_stdout_file / goo_os_stderr_file
-        // (src/runtime/io.c) provide exactly one object each, and the
-        // descriptor lives at offset 0 by agreement with the seeded File
-        // struct (seed_os_package_exports).
+        // So `os.Stdout == os.Stdout` is true.
         if (strcmp(dispatch_pkg, "os") == 0 &&
             (strcmp(selector->selector, "Stdout") == 0 ||
              strcmp(selector->selector, "Stderr") == 0)) {
             const char* sym = (strcmp(selector->selector, "Stdout") == 0)
-                                  ? "goo_os_stdout_file" : "goo_os_stderr_file";
-            return value_info_new(NULL, runtime_object(codegen, sym), expr->node_type);
+                                  ? "goo_os_stdout" : "goo_os_stderr";
+            return value_info_new(NULL, fixed_value_address(codegen, sym), expr->node_type);
         }
         const char* fixed_error = shim_error_value_symbol(dispatch_pkg, selector->selector);
         if (fixed_error) {
@@ -744,8 +755,8 @@ ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* c
         }
         // P4.6 (packages-C, C1): time.{Nanosecond,Microsecond,Millisecond,
         // Second} — Duration-typed constants, same math.Pi-style intercept
-        // (there is no general codegen path for an arbitrary package-level
-        // exported VALUE member; see that comment above). Unlike math.Pi,
+        // (a shim package has no Goo source, so its exports have no emitted
+        // value). Unlike math.Pi,
         // reuse expr->node_type instead of re-deriving a builtin type: the
         // checker's generic package-export lookup (expression_checker.c)
         // already stamped the real Duration Type here (goo.c's

@@ -1,8 +1,8 @@
 diff --git a/src/lexer/lexer.c b/src/lexer/lexer.c
-index 2a8d69e1..41c59f0c 100644
+index a1f7d0fd..cca89a6e 100644
 --- a/src/lexer/lexer.c
 +++ b/src/lexer/lexer.c
-@@ -689,6 +689,17 @@ Token* lexer_next_token(Lexer* lexer) {
+@@ -722,6 +722,17 @@ Token* lexer_next_token(Lexer* lexer) {
              if (semicolon) {
                  return semicolon;
              }
@@ -19,4 +19,4 @@ index 2a8d69e1..41c59f0c 100644
 +            }
              continue;
          }
-         // Go ends the last statement at the end of the input as at a newline, so
+         if (lexer->ch == '}' && lexer_member_ends(lexer)) {

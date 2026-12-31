@@ -215,6 +215,14 @@ cc_library(
 )
 
 cc_library(
+    name = "sim_seed_run_h",
+    hdrs = ["sim_seed_run.h"],
+    includes = ["."],
+    visibility = ["//visibility:public"],
+    deps = [":sim_driver_h"],
+)
+
+cc_library(
     name = "sim_driver_h",
     hdrs = ["sim_driver.h"],
     includes = ["."],
@@ -263,6 +271,14 @@ cc_library(
 cc_library(
     name = "ownership_checker_h",
     hdrs = ["ownership_checker.h"],
+    includes = ["."],
+    visibility = ["//visibility:public"],
+    deps = [":types_h"],
+)
+
+cc_library(
+    name = "init_functions_h",
+    hdrs = ["init_functions.h"],
     includes = ["."],
     visibility = ["//visibility:public"],
     deps = [":types_h"],

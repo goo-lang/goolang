@@ -1,0 +1,9 @@
+late init
+alpha init a
+alpha init b 2
+alpha init c 20
+zeta init
+early init 7
+mid init 14
+main init 14 7 2
+main a variable of main

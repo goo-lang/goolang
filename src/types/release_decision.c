@@ -723,18 +723,13 @@ static bool call_reads_slices_only(Collected* c, const CallExprNode* call) {
         || call_is_named(c, call, "strings", "Join");
 }
 
-// A slice argument hands the callee its array. A bare local or a slice of one
-// is that local's own array, a direct site with a value nobody can name. Any
-// other path is a holders-only site, see Collected.elem_sites.
-//
 // THE ONE PLACE THIS MODULE READS A TYPE, and only to skip. A bool, number or
 // string argument reaches no array, so passing one (`strings.ToUpper(w)` with
 // w ranging over xs) must not read as handing the callee xs's array, which is
 // what local_escape's "w may hold xs" would otherwise say. A missing type, or
 // any other kind, keeps the site: the check can only lose a refusal for a value
 // whose type proves it holds no array.
-static bool arg_holds_no_array(const ASTNode* arg) {
-    const Type* t = arg->node_type;
+static bool type_holds_no_array(const Type* t) {
     if (!t) {
         return false;
     }
@@ -758,15 +753,27 @@ static bool arg_holds_no_array(const ASTNode* arg) {
     }
 }
 
+// A callee can write each array that it can reach through an argument. For a bare
+// local or a slice of one, that is the local's own array, a direct site with a
+// value nobody can name. It is also each array that the local HOLDS: with
+// `w := W{parts: x}`, `lend(w)` can store into x. Only a slice whose elements hold
+// no array excludes that. Any other path is a holders-only site, see
+// Collected.elem_sites.
 static void note_call_arg(Collected* c, ASTNode* arg) {
-    if (arg_holds_no_array(arg)) {
+    const Type* t = arg->node_type;
+    if (type_holds_no_array(t)) {
         return;
     }
     const char* owner = array_owner_name(arg);
-    if (owner) {
-        push_elem_site(c, owner, NULL, NULL, false);
-    } else {
+    if (!owner) {
         push_elem_site(c, NULL, NULL, arg, true);
+        return;
+    }
+    push_elem_site(c, owner, NULL, NULL, false);
+    const bool holds_none = t && t->kind == TYPE_SLICE && type_holds_no_array(t->data.slice.element_type);
+    LocalRecord* record = find_record(c, owner);
+    if (record && !holds_none) {
+        record->written_through_path = true;
     }
 }
 
@@ -2289,17 +2296,37 @@ static void copy_go_calls(ReleasePlanFunction* pf, const LocalEscapeSummary* les
     }
 }
 
+// The sites that are fresh temporaries, in a new array of the caller. The plan needs the
+// answers now, because binding_is_owned reads `pe`, which the plan does not keep.
+static size_t owned_sites(Collected* c, const ParamEscapeResult* pe,
+                          ASTNode* const* sites, size_t count, ASTNode*** owned) {
+    if (count == 0U) { return 0; }
+    *owned = calloc(count, sizeof(ASTNode*));
+    if (!*owned) { return 0; }   // no site is owned, which is the safe answer
+    size_t owned_count = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (binding_is_owned(c, pe, sites[i])) {
+            (*owned)[owned_count++] = sites[i];
+        }
+    }
+    return owned_count;
+}
+
 static const char* func_decl_name(ASTNode* decl) {
     if (!decl || decl->type != AST_FUNC_DECL) return NULL;
     return ((FuncDeclNode*)decl)->name;
 }
 
 ReleasePlan* release_plan_analyze(ASTNode* program) {
+    return release_plan_analyze_after(program, NULL);
+}
+
+ReleasePlan* release_plan_analyze_after(ASTNode* program, ParamEscapeResult* earlier) {
     ReleasePlan* plan = calloc(1, sizeof(ReleasePlan));
     if (!plan) return NULL;
     if (!program || program->type != AST_PROGRAM) return plan;
 
-    ParamEscapeResult* pe = param_escape_analyze(program);
+    ParamEscapeResult* pe = param_escape_analyze_after(program, earlier);
     LocalEscapeResult* le = local_escape_analyze(program, pe);
     if (!le) { param_escape_result_free(pe); return plan; }
     // Condition 2 reads returns_fresh, and only this pass fills it.
@@ -2427,37 +2454,12 @@ ReleasePlan* release_plan_analyze(ASTNode* program) {
                                           && all_owned && (any || from_binding);
         }
 
-        // Classify the key sites NOW, because binding_is_owned needs `pe` and
-        // release_plan_analyze frees it below.
-        if (c.key_count) {
-            pf->owned_keys = calloc(c.key_count, sizeof(ASTNode*));
-            if (pf->owned_keys) {
-                for (size_t i = 0; i < c.key_count; i++) {
-                    // Only a key EXPRESSION that is a fresh temporary. A name
-                    // is never handed over: its own release frees it, and the
-                    // program can read it after the store (issue #602).
-                    if (binding_is_owned(&c, pe, c.key_sites[i])) {
-                        pf->owned_keys[pf->owned_key_count++] = c.key_sites[i];
-                    }
-                }
-            }
-            // A NULL array means no key is owned, which is the safe answer.
-        }
-
-        // Same timing, same reason: binding_is_owned needs `pe`, which
-        // release_plan_analyze frees below.
-        if (c.concat_count) {
-            pf->owned_concat_operands = calloc(c.concat_count, sizeof(ASTNode*));
-            if (pf->owned_concat_operands) {
-                for (size_t i = 0; i < c.concat_count; i++) {
-                    if (binding_is_owned(&c, pe, c.concat_sites[i])) {
-                        pf->owned_concat_operands[pf->owned_concat_count++] =
-                            c.concat_sites[i];
-                    }
-                }
-            }
-            // A NULL array means no operand is owned, which is the safe answer.
-        }
+        // Only a key EXPRESSION that is a fresh temporary. A name is never handed
+        // over: its own release frees it, and the program can read it after the
+        // store (issue #602).
+        pf->owned_key_count = owned_sites(&c, pe, c.key_sites, c.key_count, &pf->owned_keys);
+        pf->owned_concat_count = owned_sites(&c, pe, c.concat_sites, c.concat_count,
+                                             &pf->owned_concat_operands);
 
         copy_go_calls(pf, les);
 

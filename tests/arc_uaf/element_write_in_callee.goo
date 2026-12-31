@@ -1,0 +1,92 @@
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+type H struct{ s string }
+
+type W struct{ parts []string }
+
+type R struct{ w W }
+
+// Each callee stores a string of h in an element of the slice that its argument
+// holds. The caller must not free that string together with the elements that
+// Split made.
+func inStruct(h *H, w W)                { w.parts[0] = h.s }
+func inSlice(h *H, q [][]string)        { q[0][0] = h.s }
+func inPointer(h *H, w *W)              { w.parts[0] = h.s }
+func inMap(h *H, m map[string][]string) { m["a"][0] = h.s }
+func inStructs(h *H, q []W)             { q[0].parts[0] = h.s }
+func inDeep(h *H, r R)                  { r.w.parts[0] = h.s }
+
+func (h *H) inStruct(w W)                { w.parts[0] = h.s }
+func (h *H) inSlice(q [][]string)        { q[0][0] = h.s }
+func (h *H) inPointer(w *W)              { w.parts[0] = h.s }
+func (h *H) inMap(m map[string][]string) { m["a"][0] = h.s }
+func (h *H) inStructs(q []W)             { q[0].parts[0] = h.s }
+func (h *H) inDeep(r R)                  { r.w.parts[0] = h.s }
+
+func functions(h *H) {
+	a := strings.Split("a,b", ",")
+	wa := W{parts: a}
+	inStruct(h, wa)
+	b := strings.Split("a,b", ",")
+	wb := [][]string{b}
+	inSlice(h, wb)
+	c := strings.Split("a,b", ",")
+	wc := &W{parts: c}
+	inPointer(h, wc)
+	d := strings.Split("a,b", ",")
+	wd := map[string][]string{"a": d}
+	inMap(h, wd)
+	e := strings.Split("a,b", ",")
+	we := []W{W{parts: e}}
+	inStructs(h, we)
+	f := strings.Split("a,b", ",")
+	wf := R{w: W{parts: f}}
+	inDeep(h, wf)
+	fmt.Println(a[0], b[0], c[0], d[0], e[0], f[0])
+}
+
+func methods(h *H) {
+	a := strings.Split("a,b", ",")
+	wa := W{parts: a}
+	h.inStruct(wa)
+	b := strings.Split("a,b", ",")
+	wb := [][]string{b}
+	h.inSlice(wb)
+	c := strings.Split("a,b", ",")
+	wc := &W{parts: c}
+	h.inPointer(wc)
+	d := strings.Split("a,b", ",")
+	wd := map[string][]string{"a": d}
+	h.inMap(wd)
+	e := strings.Split("a,b", ",")
+	we := []W{W{parts: e}}
+	h.inStructs(we)
+	f := strings.Split("a,b", ",")
+	wf := R{w: W{parts: f}}
+	h.inDeep(wf)
+	fmt.Println(a[0], b[0], c[0], d[0], e[0], f[0])
+}
+
+func fill() {
+	for i := 0; i < 50; i++ {
+		t := "zzz-" + strconv.Itoa(87654321)
+		_ = t
+	}
+}
+
+func main() {
+	h := &H{s: "key-" + strconv.Itoa(12345678)}
+	functions(h)
+	fill()
+	fmt.Println(h.s)
+	k := &H{s: "key-" + strconv.Itoa(87654321)}
+	methods(k)
+	fill()
+	fmt.Println(k.s)
+}

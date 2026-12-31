@@ -8,7 +8,10 @@ set -u
 
 fail() { echo "FAIL: $1"; exit 1; }
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Under Bazel $0 is the test wrapper, so the root of the runfiles comes from TEST_SRCDIR.
+if [ -n "${TEST_SRCDIR:-}" ]; then ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"; else ROOT="$(cd "$(dirname "$0")/.." && pwd)"; fi
+# The programs import os, which has Goo source.
+export GOOROOT="${GOOROOT:-$ROOT}"
 # COMPILER is the contract a Bazel sh_test uses to point this probe at the
 # compiler it built: bin/goo does not exist inside the sandbox. Unset, this
 # behaves as it did under make.

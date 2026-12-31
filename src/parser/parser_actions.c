@@ -860,6 +860,24 @@ ASTNode* slice_lit_new(ASTNode* elements, ASTNode* elem_type) {
     return (ASTNode*)lit;
 }
 
+// The type name `package.name`. The checker finds the package.
+ASTNode* qualified_type_new(ASTNode* package, ASTNode* name, Position pos) {
+    char* const package_name = xstrdup(((const IdentifierNode*)package)->name);
+    char* const type_name = xstrdup(((const IdentifierNode*)name)->name);
+    ast_node_free(package);
+    ast_node_free(name);
+    BasicTypeNode* type = (BasicTypeNode*)xmalloc(sizeof(BasicTypeNode));
+    type->base.type = AST_BASIC_TYPE;
+    type->base.pos = pos;
+    type->base.node_type = NULL;
+    type->base.next = NULL;
+    type->base.tail = NULL;
+    type->package = package_name;
+    type->package_path = NULL;
+    type->name = type_name;
+    return (ASTNode*)type;
+}
+
 ASTNode* array_type_new(ASTNode* length, ASTNode* element_type, Position pos) {
     ArrayTypeNode* array = (ArrayTypeNode*)xmalloc(sizeof(ArrayTypeNode));
     array->base.type = AST_ARRAY_TYPE;

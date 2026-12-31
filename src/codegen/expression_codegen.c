@@ -1025,6 +1025,16 @@ static ValueInfo* codegen_emit_slice_elem_lvalue(CodeGenerator* codegen, Type* s
 // Resolve the storage address of an addressable expression (identifier,
 // selector, index, deref) without loading it. Shared with call_codegen.c so a
 // pointer-receiver method call can auto-take the receiver's address (P2-3).
+ValueInfo* codegen_package_variable(TypeChecker* checker, ASTNode* expr) {
+    const Variable* exported = goo_lookup_pkg_const(checker, expr);
+    if (!exported || !exported->is_package_var || !exported->emitted_value) {
+        return NULL;
+    }
+    ValueInfo* storage = value_info_new(NULL, exported->emitted_value, exported->type);
+    storage->is_lvalue = 1;
+    return storage;
+}
+
 ValueInfo* codegen_emit_lvalue_address(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
     if (!expr) return NULL;
 
@@ -1037,6 +1047,9 @@ ValueInfo* codegen_emit_lvalue_address(CodeGenerator* codegen, TypeChecker* chec
 
     if (expr->type == AST_SELECTOR_EXPR) {
         SelectorExprNode* sel = (SelectorExprNode*)expr;
+        if (sel->package_path) {
+            return codegen_package_variable(checker, expr);
+        }
 
         // Legal Go: m[k].F = v when the map's VALUE type is a POINTER (to a
         // struct) -- Go auto-derefs through the pointer, so no map-value

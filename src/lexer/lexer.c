@@ -387,8 +387,9 @@ static int lexer_newline_ends_statement(Lexer* lexer) {
 // spec (`Inc()`), or a result-less func-typed var spec (`f func(int)`) stops at
 // the line break instead of absorbing the next line's token (e.g. a following
 // method/spec name mistaken for a return type via func_result's
-// identifier-starting FIRST set).
-static int lexer_newline_ends_member(const Lexer* lexer) {
+// identifier-starting FIRST set). A '}' ends the last member in the same way, because Go
+// lets a program leave out the semicolon before it: `struct{ Base }`.
+static int lexer_member_ends(const Lexer* lexer) {
     return lexer->asi_depth > 0 &&
            lexer->asi_depth <= (int)sizeof(lexer->asi_ctx) &&
            lexer->asi_ctx[lexer->asi_depth - 1] &&
@@ -408,7 +409,7 @@ static Token* lexer_newline(Lexer* lexer) {
     }
     if (lexer_is_terminator_keyword(lexer->prev_token_type) ||
         lexer_newline_ends_statement(lexer) ||
-        lexer_newline_ends_member(lexer)) {
+        lexer_member_ends(lexer)) {
         return lexer_semicolon(lexer, pos);
     }
     return NULL;
@@ -722,6 +723,9 @@ Token* lexer_next_token(Lexer* lexer) {
                 return semicolon;
             }
             continue;
+        }
+        if (lexer->ch == '}' && lexer_member_ends(lexer)) {
+            return lexer_semicolon(lexer, current_pos);
         }
         // Go ends the last statement at the end of the input as at a newline, so
         // a file needs no newline at its end.

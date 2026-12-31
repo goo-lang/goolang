@@ -43,6 +43,7 @@ static const Position kNoPos = {0};
 #include "test_discovery.h"
 #include "sim_driver.h"
 #include "sim_faults.h"
+#include "sim_seed_run.h"
 #include "qir_ownership.h"
 
 // Compiler version. Every build passes -DGOO_VERSION="x.y.z", and the value
@@ -127,7 +128,10 @@ typedef struct CompilerOptions {
     bool sim_first_seed_set;
     bool sim_workers_set;
     char* sim_faults;           // --fault: a list that sim_faults_parse accepts, or NULL
+    uint64_t sim_stop_at;       // --power-cut-at: an operation of the disk, or 0
+    TestList tests;             // `goo test`: the names of the tests
     bool sim_expect_deadlock;   // --expect=deadlock: the only value there is
+    bool sim_allow_extern;      // --sim-allow-extern: accept calls of C functions
     bool delete_output_after_run;  // P5.3: `goo run` temp binary cleanup
 } CompilerOptions;
 
@@ -220,6 +224,7 @@ int main(int argc, char* argv[]) {
     free(options->target_cpu);
     free(options->sim_faults);
     free(options->sim_trace_dir);
+    test_list_free(&options->tests);
     if (options->link_flags) {
         for (int i = 0; i < options->link_flag_count; i++) {
             free(options->link_flags[i]);
@@ -264,9 +269,13 @@ static void print_usage(FILE* out, const char* program_name) {
     fputs("  --first-seed <n>         With --sim, goo test: the first of those seeds (default 1)\n", out);
     fputs("  --trace-dir <dir>        With --sim: where traces go (default ./goo-sim-traces)\n", out);
     fputs("  --sim-workers <n>        With --sim: simulated workers, 1..16 (default 8)\n", out);
-    fputs("  --fault <list>           With --sim: network faults that the seed selects, a list of\n"
-          "                           " SIM_FAULT_NAMES "\n", out);
+    fputs("  --fault <list>           With --sim: faults that the seed selects, a list of\n"
+          "                           " SIM_FAULT_NAMES "\n"
+          "                           (kill and power-cut: goo test only)\n", out);
+    fputs("  --power-cut-at <n>       With --fault=power-cut or kill: stop before disk operation n\n", out);
     fputs("  --expect deadlock        With --sim: a run succeeds when it ends in a deadlock\n", out);
+    fputs("  --sim-allow-extern       With --sim: accept calls of C functions, which one seed\n"
+          "                           does not control\n", out);
     fputs("  --emit-llvm              Emit LLVM IR instead of executable\n", out);
     fputs("  --emit-qir               Emit QIR 1.0 Adaptive Profile LLVM IR\n", out);
     fputs("  --emit-qasm3             Emit OpenQASM 3.0 circuit\n", out);
@@ -373,7 +382,9 @@ static bool check_sim_flags(const CompilerOptions* options, GooMode mode) {
                        : options->sim_trace_dir ? "--trace-dir"
                        : options->sim_workers_set ? "--sim-workers"
                        : options->sim_faults ? "--fault"
-                       : options->sim_expect_deadlock ? "--expect" : NULL;
+                       : (options->sim_stop_at != 0U) ? "--power-cut-at"
+                       : options->sim_expect_deadlock ? "--expect"
+                       : options->sim_allow_extern ? "--sim-allow-extern" : NULL;
     if (!options->sim && (orphan != NULL)) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "%s needs --sim", orphan);
         return false;
@@ -382,6 +393,23 @@ static bool check_sim_flags(const CompilerOptions* options, GooMode mode) {
                           : options->sim_first_seed_set ? "--first-seed" : NULL;
     if ((test_only != NULL) && (mode != GOO_MODE_TEST)) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "%s is for 'goo test' only", test_only);
+        return false;
+    }
+    const bool stops = sim_faults_stop(options->sim_faults);
+    if (stops && (mode != GOO_MODE_TEST)) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
+                  "--fault: kill and power-cut are for 'goo test' only, because a test starts again after them");
+        return false;
+    }
+    uint32_t faults = 0;
+    const bool any = (options->sim_faults != NULL) && sim_faults_parse(options->sim_faults, &faults);
+    if (any && (((faults >> (uint32_t)SIM_FAULT_TORN_BLOCK) & 1U) != 0U) &&
+        (((faults >> (uint32_t)SIM_FAULT_POWER_CUT) & 1U) == 0U)) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--fault: torn-block needs power-cut");
+        return false;
+    }
+    if (!stops && (options->sim_stop_at != 0U)) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--power-cut-at needs --fault=power-cut or --fault=kill");
         return false;
     }
     // `goo build --sim` runs nothing. The binary reads GOO_SIM_SEED,
@@ -445,7 +473,9 @@ static const struct option kLongOptions[] = {
     {"trace-dir", required_argument, 0, 0},
     {"sim-workers", required_argument, 0, 0},
     {"fault", required_argument, 0, 0},
+    {"power-cut-at", required_argument, 0, 0},
     {"expect", required_argument, 0, 0},
+    {"sim-allow-extern", no_argument, 0, 0},
     {"emit-llvm", no_argument, 0, 0},
     {"emit-qir", no_argument, 0, 0},
     {"emit-qasm3", no_argument, 0, 0},
@@ -567,6 +597,8 @@ static bool take_sim_number_option(CompilerOptions* options, const char* name, c
     } else if (strcmp(name, "first-seed") == 0) {
         *ok = parse_sim_number("--first-seed", arg, 0, UINT64_MAX, &options->sim_first_seed);
         options->sim_first_seed_set = *ok;
+    } else if (strcmp(name, "power-cut-at") == 0) {
+        *ok = parse_sim_number("--power-cut-at", arg, 1, UINT64_MAX, &options->sim_stop_at);
     } else if (strcmp(name, "sim-workers") == 0) {
         uint64_t workers = 0;
         *ok = parse_sim_number("--sim-workers", arg, 1, SIM_MAX_WORKERS, &workers);
@@ -583,6 +615,8 @@ static bool take_sim_number_option(CompilerOptions* options, const char* name, c
 static bool take_sim_option(CompilerOptions* options, const char* name, const char* arg, bool* ok) {
     if (strcmp(name, "sim") == 0) {
         options->sim = true;
+    } else if (strcmp(name, "sim-allow-extern") == 0) {
+        options->sim_allow_extern = true;
     } else if (strcmp(name, "fault") == 0) {
         uint32_t set = 0;
         if (!sim_faults_parse(arg, &set)) {
@@ -1034,6 +1068,10 @@ typedef struct {
     // the Package together with them (see Package.owned_file_names, types.h).
     char** file_names;
     PkgState state;
+    bool started;           // placed in the start order (pkg_graph_start_order)
+#if LLVM_AVAILABLE
+    LLVMValueRef start;     // its start function, or NULL when it needs none
+#endif
 } PkgEntry;
 
 typedef struct {
@@ -1334,6 +1372,43 @@ static int walk_import(PkgGraph* g, const ImportSpecNode* spec) {
     return 0;
 }
 
+// True when each package that `e` imports has its place in the start order.
+static bool pkg_is_ready(PkgGraph* g, const PkgEntry* e) {
+    for (size_t fi = 0; fi < e->ast_count; fi++) {
+        for (const ASTNode* imp = ((const ProgramNode*)e->asts[fi])->imports; imp; imp = imp->next) {
+            if (imp->type != AST_IMPORT_SPEC) { continue; }
+            // A shim package has no path here, and no start code.
+            const char* path = ((const ImportSpecNode*)imp)->package_path;
+            const PkgEntry* used = path ? pkg_graph_find(g, path) : NULL;
+            if (used && !used->started) { return false; }
+        }
+    }
+    return true;
+}
+
+// The order in which the start code of the packages runs, as Go gives it: again and
+// again, the package with the smallest import path among those whose imports all come
+// earlier. `ordered` is also such an order, but its choice among the ready packages
+// follows the import lists. The caller frees the result, which has ordered_count
+// entries. It must run while the graph still owns the syntax trees.
+static PkgEntry** pkg_graph_start_order(PkgGraph* g) {
+    PkgEntry** order = xcalloc(g->ordered_count + 1U, sizeof(PkgEntry*));
+    for (size_t placed = 0; placed < g->ordered_count; placed++) {
+        PkgEntry* next = NULL;
+        for (size_t i = 0; i < g->ordered_count; i++) {
+            PkgEntry* e = g->ordered[i];
+            if (!e->started && (!next || (strcmp(e->import_path, next->import_path) < 0)) &&
+                pkg_is_ready(g, e)) {
+                next = e;
+            }
+        }
+        GOO_ASSERT(next != NULL);  // the walk refuses an import cycle
+        next->started = true;
+        order[placed] = next;
+    }
+    return order;
+}
+
 // Drive the import-graph walk from main's import list and, for --dump-packages,
 // print the resolved packages in topological order (leaves first) followed by
 // "main". Returns true on success. `source_dir` (P4.5) is the main .goo
@@ -1400,6 +1475,7 @@ static bool compile_resolved_packages(PkgGraph* g, TypeChecker* checker,
             ProgramNode* fprog = (ProgramNode*)e->asts[fi];
             ok = codegen_predeclare_functions(codegen, checker, fprog->decls);
         }
+        ok = ok && codegen_collect_init_functions(codegen, checker, e->asts, e->ast_count);
 
         // The same hoist for package-level const and var declarations: a
         // function in a.go may use a const that b.go declares, and the name
@@ -1416,6 +1492,7 @@ static bool compile_resolved_packages(PkgGraph* g, TypeChecker* checker,
         for (size_t fi = 0; ok && fi < e->ast_count; fi++) {
             ok = codegen_generate_program(codegen, checker, e->asts[fi]);
         }
+        ok = ok && codegen_finish_package_start(codegen, checker, &e->start);
         codegen_leave_package(codegen, checker, outer);
         if (!ok) {
             diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "failed to compile package \"%s\"",
@@ -1817,7 +1894,8 @@ static bool make_test_program(Compilation* c) {
     const char* pkg_name = ((ProgramNode*)c->asts[0])->package_name;
     char* testmain_src = test_discovery_build_main(pkg_name ? pkg_name : "main",
                                                    &tests);
-    test_list_free(&tests);
+    test_list_free(&options->tests);
+    options->tests = tests;
     if (!testmain_src) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "out of memory generating _testmain.goo");
         return false;
@@ -1908,8 +1986,16 @@ static bool compile_imported_packages(const Compilation* c) {
         pkgs_ok = (walk_program_imports(&pkg_graph,
                                         ((ProgramNode*)c->asts[fi])->imports) == 0);
     }
-    pkgs_ok = pkgs_ok
-        && compile_resolved_packages(&pkg_graph, c->checker, c->codegen);
+    if (pkgs_ok) {
+        PkgEntry** start_order = pkg_graph_start_order(&pkg_graph);
+        pkgs_ok = compile_resolved_packages(&pkg_graph, c->checker, c->codegen);
+        for (size_t i = 0; pkgs_ok && i < pkg_graph.ordered_count; i++) {
+            if (start_order[i]->start) {
+                codegen_run_at_start(c->codegen, start_order[i]->start);
+            }
+        }
+        free(start_order);
+    }
     pkg_graph_free(&pkg_graph);
     return pkgs_ok;
 }
@@ -1926,6 +2012,7 @@ static bool make_checker(Compilation* c) {
     if (!c->checker) {
         return false;
     }
+    c->checker->refuse_extern_calls = c->options->sim && !c->options->sim_allow_extern;
 
 #if LLVM_AVAILABLE
     // stdlib Phase 0 (Task 5): create the output module and compile the packages
@@ -1970,8 +2057,8 @@ static bool write_typed_dump(Compilation* c) {
     for (size_t fi = 0; fi < c->nfiles; fi++) {
         dump_names[fi] = fi < options->input_file_count ? options->input_files[fi] : kTestMainName;
     }
-    // Same plan codegen would build (codegen.c:378-384), built here so
-    // the dump needs no LLVM and no output file. GOO_ARC_RELEASE=0
+    // Same plan codegen would build (codegen_generate_program), built here so
+    // the dump needs no output file. GOO_ARC_RELEASE=0
     // yields NULL plans, emitted as null -- the kill switch is visible
     // in the dump.
     ReleasePlan** plans = calloc(c->nfiles, sizeof(ReleasePlan*));
@@ -1982,7 +2069,10 @@ static bool write_typed_dump(Compilation* c) {
     const char* arc_off = getenv("GOO_ARC_RELEASE");
     if (!(arc_off && strcmp(arc_off, "0") == 0)) {
         for (size_t fi = 0; fi < c->nfiles; fi++) {
-            plans[fi] = release_plan_analyze(c->asts[fi]);
+            plans[fi] = release_plan_analyze_after(c->asts[fi], c->codegen->param_escape);
+            ParamEscapeResult* escapes =
+                param_escape_analyze_after(c->asts[fi], c->codegen->param_escape);
+            if (escapes) { c->codegen->param_escape = escapes; }
         }
     }
     int dump_rc = program_dump_write(stdout, c->asts, dump_names, c->nfiles, plans, PROGRAM_DUMP_TYPED);
@@ -2014,6 +2104,7 @@ static bool generate_code(const Compilation* c) {
         main_cg_ok = codegen_predeclare_functions(codegen, type_checker,
                                                   ((ProgramNode*)c->asts[fi])->decls);
     }
+    main_cg_ok = main_cg_ok && codegen_collect_init_functions(codegen, type_checker, c->asts, c->nfiles);
     // Const and var declarations of every file before any function body, in
     // dependency order, for the reason that compile_resolved_packages gives.
     if (main_cg_ok) {
@@ -2243,6 +2334,9 @@ static void print_sim_replay_line(const CompilerOptions* options, const char* ve
     if (options->sim_expect_deadlock) {
         fputs(" --expect=deadlock", stderr);
     }
+    if (options->sim_allow_extern) {
+        fputs(" --sim-allow-extern", stderr);
+    }
     if (options->sim_trace_dir != NULL) {
         fputs(" --trace-dir=", stderr);
         sim_shell_quote(stderr, options->sim_trace_dir);
@@ -2321,7 +2415,9 @@ static int run_sim_program(const CompilerOptions* options) {
         return 0;
     }
     if (sim_verdict_is_hang(code) || ((code != 0) && (options->sim_faults != NULL))) {
-        sim_print_network_report(stderr, "goo: sim: ", trace_dir, options->sim_seed);
+        char trace[SIM_TRACE_DIR_MAX + 32U];
+        sim_trace_path(trace, sizeof(trace), trace_dir, options->sim_seed);
+        sim_print_network_report(stderr, "goo: sim: ", trace);
     }
     if ((code != 0) || options->sim_expect_deadlock) {
         char name_buf[32];
@@ -2340,6 +2436,10 @@ static int run_sim_tests(const CompilerOptions* options) {
         .replay_hint_dir = options->input_file,
         .faults = options->sim_faults,
         .expect_deadlock = options->sim_expect_deadlock,
+        .tests = (const char* const*)options->tests.names,
+        .test_count = options->tests.count,
+        .stop_at = options->sim_stop_at,
+        .allow_extern = options->sim_allow_extern,
     };
     return sim_driver_run_seeds(options->output_file, &driver);
 }
