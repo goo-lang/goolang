@@ -81,6 +81,10 @@ exports_files([
     "fixture_determinism_probe.sh",
     "gen_compile_commands.sh",
     "gen_probe_targets.py",
+    "go_compare.py",
+    "go_compare_releases.py",
+    "go_compare_shrink.py",
+    "go_compare_slices.py",
     "goo0_subset.py",
     "defect.py",
     "parity.sh",
@@ -121,6 +125,7 @@ sh_test(
     srcs = ["go_compare_test.py"],
     data = [
         "go_compare.py",
+        "go_compare_releases.py",
         "go_compare_shrink.py",
         "go_compare_slices.py",
     ],
@@ -134,9 +139,19 @@ sh_test(
     srcs = ["go_compare_shrink_test.py"],
     data = [
         "go_compare.py",
+        "go_compare_releases.py",
         "go_compare_shrink.py",
         "go_compare_slices.py",
     ],
+)
+
+# Unit test of the search in tools/go_compare_releases.py. A function stands in for the
+# compiler and valgrind. //tests/probes:release_search_probe runs the real ones.
+sh_test(
+    name = "go_compare_releases_test",
+    size = "small",
+    srcs = ["go_compare_releases_test.py"],
+    data = ["go_compare_releases.py"],
 )
 
 # Unit test of tools/cache_prune.py, which names the old disk caches that main.yml removes.

@@ -4,6 +4,7 @@
     python3 tools/go_compare.py search [--grammar NAME] [--first SEED] [--count N]
                                        [--goo-flag=-O2] [--valgrind] [--jobs N] [--out DIR]
     python3 tools/go_compare.py add [--grammar NAME] SEED...
+    python3 tools/go_compare.py releases [--goo-flag=-O2] [--sim-seed N] PROGRAM
 
 There are two grammars:
 
@@ -27,6 +28,10 @@ keeps a smaller program that differs in the same way (go_compare_shrink.py).
 repair. `add` refuses a program that still differs at -O0 or at -O2. nightly.yml runs
 `search` with new seeds each night.
 
+`releases` takes a program that fails, for example one that `search` stored, and names the
+release of a heap object that causes the failure (go_compare_releases.py). It needs valgrind
+and no Go.
+
 A seed gives the same program only while the tables of its grammar stay the same. That is
 why the set holds programs and not seeds.
 """
@@ -42,6 +47,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import go_compare_releases  # noqa: E402  pylint: disable=wrong-import-position
 import go_compare_shrink  # noqa: E402  pylint: disable=wrong-import-position
 import go_compare_slices  # noqa: E402  pylint: disable=wrong-import-position
 
@@ -493,6 +499,15 @@ def main():
     command.add_argument("--grammar", choices=GRAMMARS, default="state")
     command.add_argument("seed", type=int, nargs="+")
     command.set_defaults(run=add)
+    command = commands.add_parser("releases", help="name the release that makes a program fail",
+                                  epilog="exit status: 0 a release was found, 1 no answer, "
+                                         "3 the program does not fail")
+    command.add_argument("--goo", help="the compiler (default: bin/goo)")
+    command.add_argument("--goo-flag", action="append", default=[], help="for example -O2")
+    command.add_argument("--sim-seed", type=int,
+                         help="run in the simulator, for a program with goroutines")
+    command.add_argument("program", help="a .goo file or the directory of a package")
+    command.set_defaults(run=lambda options: go_compare_releases.releases(options, REPO))
     options = parser.parse_args()
     return options.run(options)
 

@@ -277,6 +277,75 @@ goo_script_probe(
     env = _TARGET_CPU_ENV,
 )
 
+# --arc-releases: each release has one number, and a range selects the ones that the compiler
+# emits. The program has each of the nine kinds of release.
+_RELEASE_RANGE_DATA = [
+    "//goostd:files",
+    "//tests/release_range:all_kinds.goo",
+    "//tests/release_range:all_kinds.list",
+]
+
+_RELEASE_RANGE_ENV = {
+    "RELEASE_RANGE_FIXTURE": "$(rootpath //tests/release_range:all_kinds.goo)",
+    "RELEASE_RANGE_LIST": "$(rootpath //tests/release_range:all_kinds.list)",
+}
+
+goo_script_probe(
+    name = "release_range_probe",
+    script = "//:scripts/release_range_probe.sh",
+    data = _RELEASE_RANGE_DATA,
+    env = _RELEASE_RANGE_ENV,
+)
+
+goo_script_probe(
+    name = "release_range_selftest",
+    script = "//:scripts/release_range_probe.sh",
+    args = ["--self-test"],
+    data = _RELEASE_RANGE_DATA,
+    env = _RELEASE_RANGE_ENV,
+)
+
+_RELEASE_SEARCH_DATA = [
+    "//goostd:files",
+    "//src/compiler:goo_wrong_release",
+    "//src/runtime:goo_runtime_sim_archive",
+    "//tests/release_range:all_kinds.goo",
+    "//tests/release_range:large_array.goo",
+    "//tests/release_range:one_release.goo",
+    "//tests/release_range:two_releases.goo",
+    "//tools:go_compare.py",
+    "//tools:go_compare_releases.py",
+    "//tools:go_compare_shrink.py",
+    "//tools:go_compare_slices.py",
+]
+
+_RELEASE_SEARCH_ENV = {
+    "GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)",
+    "RELEASE_SEARCH_DIR": "tests/release_range",
+    "RELEASE_SEARCH_TOOL": "$(rootpath //tools:go_compare.py)",
+    "WRONG_COMPILER": "$(rootpath //src/compiler:goo_wrong_release)",
+}
+
+# `go_compare.py releases` names the release, or the pair of releases, that makes a program
+# fail. The second compiler has one wrong rule. Ten searches run at the same time.
+goo_script_probe(
+    name = "release_search_probe",
+    script = "//:scripts/release_search_probe.sh",
+    data = _RELEASE_SEARCH_DATA,
+    env = _RELEASE_SEARCH_ENV,
+    # nosan: a sanitizer lane has no valgrind, and the search says nothing about the runtime.
+    tags = ["nosan", "cpu:4", "requires-valgrind"],
+)
+
+goo_script_probe(
+    name = "release_search_selftest",
+    script = "//:scripts/release_search_probe.sh",
+    args = ["--self-test"],
+    data = _RELEASE_SEARCH_DATA,
+    env = _RELEASE_SEARCH_ENV,
+    tags = ["nosan", "cpu:4", "requires-valgrind"],
+)
+
 # `goo build --target`: the object links with a C program that has no libc, the program runs,
 # and each program that needs a runtime is refused. The pinned clang and LLVM tools do
 # the C part. The ARM and riscv64 programs run in qemu-arm and qemu-riscv64 (package
