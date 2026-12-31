@@ -6,8 +6,9 @@
   ci_shard.py check DIR                                          judge all shards together
 
 `plan` writes DIR/targets-I.txt for `bazel test --target_pattern_file`. DIR/shard-I.json
-is the result that the job uploads. A weight is the share of a shard: 3,2 gives the
-second job 40 % of the targets, because it has other work too.
+is the result that the job uploads. A weight is the share of a shard: 1,4 gives the
+first job 20 % of the targets, because it has other work too. `--first TARGET` puts one
+target into the first job, next to the work that needs its results.
 
 `check` compares two independent sources: the query says which tests exist, and the
 build events of the shards say which tests ran. So a tag filter that changes in .bazelrc
@@ -57,11 +58,13 @@ def query(expression):
     return labels
 
 
-def divide(labels, weights, shard):
+def divide(labels, weights, shard, first=None):
     """The labels of one shard. In sorted order the shards take turns, so each package,
-    with its slow or fast tests, is in all of them."""
+    with its slow or fast tests, is in all of them. The label `first` is in shard 1."""
     turns = [i for i, weight in enumerate(weights, 1) for _ in range(weight)]
-    return [label for n, label in enumerate(sorted(labels)) if turns[n % len(turns)] == shard]
+    others = sorted(label for label in labels if label != first)
+    mine = [label for n, label in enumerate(others) if turns[n % len(turns)] == shard]
+    return [first] + mine if first is not None and shard == 1 else mine
 
 
 def result_path(out, shard):
@@ -95,7 +98,9 @@ def cmd_plan(args):
         tests += " except " + tagged(suite.skipped_tags, "//...")
     result = {"suite": args.suite, "weights": weights, "shard": args.shard,
               "all_targets": query(targets), "tests": query(tests)}
-    result["targets"] = divide(result["all_targets"], weights, args.shard)
+    if args.first is not None and args.first not in result["all_targets"]:
+        raise ToolError(f"--first {args.first} is not a target of {args.suite}")
+    result["targets"] = divide(result["all_targets"], weights, args.shard, args.first)
     os.makedirs(args.out, exist_ok=True)
     write_json(result_path(args.out, args.shard), result)
     with open(os.path.join(args.out, f"targets-{args.shard}.txt"), "w", encoding="utf-8") as f:
@@ -211,6 +216,7 @@ def main(argv):
     p.add_argument("suite", choices=sorted(SUITES))
     p.add_argument("--shard", type=int, required=True)
     p.add_argument("--weights", required=True)
+    p.add_argument("--first", metavar="TARGET")
     p.add_argument("--out", required=True)
     p.set_defaults(func=cmd_plan)
     p = sub.add_parser("record")

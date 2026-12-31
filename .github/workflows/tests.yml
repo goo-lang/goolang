@@ -78,8 +78,11 @@ jobs:
       matrix:
         shard: [1, 2]
     env:
-      # Shard 2 also runs the Make half, so it gets 2 of 5 tests.
-      WEIGHTS: "3,2"
+      # Shard 1 runs the analysers (findings_probe) and then the Make half, so it gets 1
+      # of 5 tests. The two belong together: lane-count-probe, a Make gate, builds the
+      # analyser lanes, and in the other shard it ran all of them again (320 s, 2026-12-31).
+      WEIGHTS: "1,4"
+      LANES: //tests/probes:findings_probe
     # verify-core runs 493 golden fixtures twice (-O0 and -O2) plus valgrind and
     # tsan gates. Generous, because a timeout that fires mid-suite is a red that
     # says nothing. A public repo's job limit is 6h.
@@ -195,7 +198,7 @@ jobs:
       - name: Select the tests of this job
         run: |
           python3 -I tools/ci_shard.py plan verify-core --shard ${{ matrix.shard }} \
-            --weights "$WEIGHTS" --out "$RUNNER_TEMP/shard"
+            --weights "$WEIGHTS" --first "$LANES" --out "$RUNNER_TEMP/shard"
 
       - name: make verify-core, shard ${{ matrix.shard }}
         id: verify
@@ -229,7 +232,7 @@ jobs:
           make CC=gcc-14 VERIFY_BAZEL_TARGETS="$select $events $profile" \
             verify-core-bazel 2>&1 | tee verify-core.log
           rc="${PIPESTATUS[0]}"
-          if [ "$rc" -eq 0 ] && [ "${{ matrix.shard }}" = 2 ]; then
+          if [ "$rc" -eq 0 ] && [ "${{ matrix.shard }}" = 1 ]; then
             make CC=gcc-14 GOLDEN_JOBS="$(nproc)" verify-core-make 2>&1 | tee -a verify-core.log
             rc="${PIPESTATUS[0]}"
           fi
@@ -297,7 +300,7 @@ jobs:
           if [ -d "$out" ]; then cp -rL "$out"/. build/; fi
           if [ -f "$out/outputs.zip" ]; then unzip -o -q "$out/outputs.zip" -d build; fi
           ls -l build/findings.sarif build/findings-baseline.*.tsv 2>/dev/null || true
-          if ! grep -qx //tests/probes:findings_probe "$RUNNER_TEMP/shard/targets-${{ matrix.shard }}.txt"; then
+          if ! grep -qx "$LANES" "$RUNNER_TEMP/shard/targets-${{ matrix.shard }}.txt"; then
             echo "findings_probe is in the other shard"
             exit 0
           fi

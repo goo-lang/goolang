@@ -46,8 +46,8 @@ class Shards:
         env["BAZEL"] = os.path.join(self.dir, "bazel")
         return subprocess.run([sys.executable, TOOL, *args], env=env, capture_output=True, text=True)
 
-    def plan(self, shard, suite="asan"):
-        return self.tool("plan", suite, "--shard", str(shard), "--weights", self.weights, "--out", self.dir)
+    def plan(self, shard, suite="asan", extra=()):
+        return self.tool("plan", suite, "--shard", str(shard), "--weights", self.weights, "--out", self.dir, *extra)
 
     def targets(self, shard):
         with open(os.path.join(self.dir, f"targets-{shard}.txt")) as f:
@@ -96,6 +96,14 @@ class Divide(unittest.TestCase):
 
     def test_the_order_of_the_input_does_not_matter(self):
         self.assertEqual(cs.divide(TARGETS, [1, 2], 2), cs.divide(TARGETS[::-1], [1, 2], 2))
+
+    def test_the_first_target_is_in_shard_1_for_each_weight(self):
+        for label in TARGETS:
+            for weights in ([1, 1], [1, 4], [3, 2], [1, 1, 1]):
+                with self.subTest(label=label, weights=weights):
+                    shards = [cs.divide(TARGETS, weights, i + 1, label) for i in range(len(weights))]
+                    self.assertIn(label, shards[0])
+                    self.assertEqual(sorted(sum(shards, [])), sorted(TARGETS))
 
 
 class PlanAndCheck(unittest.TestCase):
@@ -186,6 +194,19 @@ class PlanAndCheck(unittest.TestCase):
         for shard, weights in ((0, "1,1"), (3, "1,1"), (1, "0,1"), (1, "x")):
             with self.subTest(shard=shard, weights=weights):
                 self.assertEqual(Shards(self, weights).plan(shard).returncode, 2)
+
+    def test_the_first_target_from_the_command(self):
+        shards = Shards(self, "1,4")
+        for shard in (1, 2):
+            self.assertEqual(shards.plan(shard, extra=("--first", "//a:t7")).returncode, 0)
+        self.assertIn("//a:t7", shards.targets(1))
+        self.assertNotIn("//a:t7", shards.targets(2))
+
+    def test_a_first_target_that_the_suite_does_not_have(self):
+        # A renamed target must not lose its place with no message.
+        done = Shards(self).plan(1, extra=("--first", "//a:renamed"))
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("//a:renamed", done.stdout)
 
     def test_events_that_no_file_holds(self):
         shards = Shards(self)
