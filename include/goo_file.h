@@ -19,7 +19,14 @@ int64_t goo_file_open(const char* path, int flags, uint32_t perm);
 int64_t goo_file_read(int64_t file, void* data, size_t size);
 int64_t goo_file_write(int64_t file, const void* data, size_t size);
 int64_t goo_file_pread(int64_t file, void* data, size_t size, int64_t offset);
+int64_t goo_file_pwrite(int64_t file, const void* data, size_t size, int64_t offset);
 int64_t goo_file_size(int64_t file);
+int64_t goo_file_truncate(int64_t file, int64_t size);
+// After a 0, the bytes of the writes that ended before this call survive a power cut. A
+// directory is a file too, and its sync keeps the names in it.
+int64_t goo_file_sync(int64_t file);
+// Replaces a file `to`. A directory `to` gives -EEXIST, as in Go.
+int64_t goo_file_rename(const char* from, const char* to);
 int64_t goo_file_path_size(const char* path);
 // The number is free after this call, also when the result is an error.
 int64_t goo_file_close(int64_t file);

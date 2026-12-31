@@ -42,7 +42,7 @@ type_check_minmax_call	130
 type_check_multi_assign_body	110
 type_check_return_stmt	160
 type_check_select_stmt	110
-type_check_selector_expr	170
+type_check_selector_expr	160
 type_check_statement	140
 type_check_struct_literal	150
 type_check_switch_stmt	120

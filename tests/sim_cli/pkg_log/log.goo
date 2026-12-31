@@ -1,0 +1,75 @@
+// Package log appends records to a file. It is correct when the computer loses its power,
+// when a power cut damages a block, and when a Sync fails. scripts/sim_stop_probe.sh
+// changes one line of it at a time, to see that the test then fails.
+package log
+
+import "os"
+
+// A cut can damage the full block that the program writes, so no two records share one.
+const recordBytes = 4096
+
+type Log struct {
+	file    *os.File
+	Records int
+	Total   int // of the amounts
+}
+
+func put(b []byte, n int) {
+	for i := range b {
+		b[i] = byte(n >> (8 * i))
+	}
+}
+
+func get(b []byte) int {
+	n := 0
+	for i := range b {
+		n |= int(b[i]) << (8 * i)
+	}
+	return n
+}
+
+func checksum(place int, amount int) int {
+	return (amount+place+1)*1099511628211 + 1469598103934665603
+}
+
+// Open reads the records up to the first one that is not complete. The next one goes there.
+func Open(name string) *Log {
+	f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE, 0644)
+	if err != nil {
+		panic(err.Error())
+	}
+	dir, _ := os.Open(".")
+	dir.Sync() // the name of a new file
+	dir.Close()
+	l := &Log{file: f}
+	b := make([]byte, 16)
+	for {
+		if _, err := f.ReadAt(b, int64(l.Records*recordBytes)); err != nil {
+			break
+		}
+		amount := get(b[0:8])
+		if get(b[8:16]) != checksum(l.Records, amount) { break }
+		l.Records++
+		l.Total += amount
+	}
+	return l
+}
+
+func (l *Log) write(b []byte) {
+	if _, err := l.file.WriteAt(b, int64(l.Records*recordBytes)); err != nil {
+		panic(err.Error())
+	}
+}
+
+// Append returns when the record is safe.
+func (l *Log) Append(amount int) {
+	b := make([]byte, recordBytes)
+	put(b[0:8], amount)
+	put(b[8:16], checksum(l.Records, amount))
+	l.write(b)
+	for l.file.Sync() != nil {
+		l.write(b) // a failed Sync lost the record
+	}
+	l.Records++
+	l.Total += amount
+}

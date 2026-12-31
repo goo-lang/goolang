@@ -14,7 +14,6 @@
 #include "goo_assert.h"
 #include "sim_faults.h"
 
-#define PATH_BYTES 4096U
 #define LINE_BYTES 256U
 #define SOCKETS 64U          // FAR_SOCKETS of sim_far.c: a handle is generation * 64 + slot
 #define NS_PER_MS 1000000ULL
@@ -241,6 +240,8 @@ static void print_fault(FILE* out, const char* prefix, const Fault* f) {
     } else if (f->fault == SIM_FAULT_SPLIT) {
         fprintf(out, "the ranks are in two groups for %llu ms, and %llu connection%s broke\n", b / NS_PER_MS, a,
                 (a == 1U) ? "" : "s");
+    } else if (f->fault == SIM_FAULT_SYNC_ERROR) {
+        fprintf(out, "Sync %llu of a file failed, and its bytes are lost\n", b);
     } else {
         fprintf(out, "message %llu of socket %llu\n", b, a);
     }
@@ -264,12 +265,10 @@ static void print_wait(FILE* out, const char* prefix, const Network* net, const 
     fputc('\n', out);
 }
 
-void sim_print_network_report(FILE* out, const char* prefix, const char* trace_dir, uint64_t seed) {
+void sim_print_network_report(FILE* out, const char* prefix, const char* trace_path) {
     GOO_ASSERT(out != NULL);
     GOO_ASSERT(prefix != NULL);
-    char path[PATH_BYTES];
-    snprintf(path, sizeof(path), "%s/%llu.trace", trace_dir, (unsigned long long)seed);
-    FILE* f = fopen(path, "r");
+    FILE* f = fopen(trace_path, "r");
     if (f == NULL) { return; }   // a run that crashed early has no trace
 
     static Network net;

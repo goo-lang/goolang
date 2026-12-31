@@ -1,6 +1,9 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//tests/sim:disk_defects.bzl", "DISK_DATA_DEFECTS", "DISK_FAULT_DEFECTS", "DISK_NAME_DEFECTS")
 load("//tools:defs.bzl", "PRELUDE_COPTS", "PRELUDE_DEPS", "goo_cc_test")
+load("//tools:goo_defect.bzl", "goo_defect_tests")
+load("//tools/san:goo_san.bzl", "RUNTIME_COPTS")
 
 # The simulator's own sources and drivers, for sim-false-deadlock-selftest. The
 # self-test runs `make build/sim/<program>`, which compiles them with the runtime.
@@ -218,3 +221,55 @@ test_suite(
 )
 
 exports_files(["sim_entry_test.sh", "sim_false_deadlock_probe.sh"])
+
+# Each state that a power cut can leave on the simulated disk, and no other one.
+_DISK_CRASH_DEPS = [
+    ":sim_os",
+    ":sim_sched",
+    "//include:goo_os_h",
+    "//src/runtime",
+    "//src/runtime/sim:disk_data",
+    "//src/runtime/sim:disk_names",
+    "//tests/unit:goo_check",
+]
+
+goo_cc_test(
+    name = "disk_crash_test",
+    size = "small",
+    srcs = ["disk_crash_test.c"],
+    linkstatic = True,
+    deps = _DISK_CRASH_DEPS,
+)
+
+# A failed Sync and a damaged block.
+goo_cc_test(
+    name = "disk_fault_test",
+    size = "small",
+    srcs = ["disk_fault_test.c"],
+    linkstatic = True,
+    deps = _DISK_CRASH_DEPS,
+)
+
+goo_defect_tests(
+    name = "disk_fault_defect",
+    src = "//src/runtime/sim:disk_data.c",
+    copts = RUNTIME_COPTS,
+    defects = DISK_FAULT_DEFECTS,
+    program = "disk_fault_test.c",
+    deps = _DISK_CRASH_DEPS,
+)
+
+[
+    goo_defect_tests(
+        name = name + "_defect",
+        src = "//src/runtime/sim:" + name + ".c",
+        copts = RUNTIME_COPTS,
+        defects = defects,
+        program = "disk_crash_test.c",
+        deps = _DISK_CRASH_DEPS,
+    )
+    for name, defects in [
+        ("disk_data", DISK_DATA_DEFECTS),
+        ("disk_names", DISK_NAME_DEFECTS),
+    ]
+]

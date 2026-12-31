@@ -1258,10 +1258,10 @@ static int check_entry_files(TypeChecker* checker, ASTNode** programs, size_t pr
     return checker->error_count == 0;
 }
 
-// `strings` and `math` are not in the list: goostd has source for them, and the shim
-// keeps only a part of their functions.
+// `strings`, `math` and `os` are not in the list: goostd has source for them, and the
+// shim keeps only a part of their functions.
 bool type_checker_is_shim_import(const char* path) {
-    static const char* const shim[] = {"fmt", "os", "errors", "sync", "time", "far", "testing", "qir", "qsim"};
+    static const char* const shim[] = {"fmt", "errors", "sync", "time", "far", "testing", "qir", "qsim"};
     for (size_t i = 0; i < sizeof(shim) / sizeof(shim[0]); i++) {
         if (strcmp(path, shim[i]) == 0) return true;
     }
@@ -1286,8 +1286,6 @@ static Package* imported_package(TypeChecker* checker, const ImportSpecNode* spe
         seed_sync_package_exports(checker, package);
     } else if (strcmp(spec->path, "time") == 0) {
         seed_time_package_exports(checker, package);
-    } else if (strcmp(spec->path, "os") == 0) {
-        seed_os_package_exports(checker, package);
     } else if (strcmp(spec->path, "testing") == 0) {
         seed_testing_package_exports(checker, package);
     } else if (strcmp(spec->path, "qir") == 0) {

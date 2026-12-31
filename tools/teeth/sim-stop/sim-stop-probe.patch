@@ -1,0 +1,12 @@
+diff --git a/src/runtime/sim/disk_stop.c b/src/runtime/sim/disk_stop.c
+--- a/src/runtime/sim/disk_stop.c
++++ b/src/runtime/sim/disk_stop.c
+@@ -21,7 +21,7 @@
+ 
+ static uint32_t choose_from_seed(void* context, uint32_t bound) {
+     (void)context;
+-    return sim_random_below(bound);
++    return bound - 1;
+ }
+ 
+ /* ---- changes ---- */
