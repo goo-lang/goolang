@@ -46,6 +46,7 @@ goo_cppcheck_project(
         "//:cppcheck_lane_docs",
         "//:scripts/analyzer_lanes_probe.sh",
         "//tools:cppcheck_lane_check.py",
+        "//tools:cppcheck_parts.py",
         "//tools:cppcheck_xml_to_sarif.py",
     ],
     tags = ["analysis"],

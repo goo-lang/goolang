@@ -100,9 +100,9 @@ GENERATED_MAKE_PATHS = {
     "src/parser/gen/parser.tab.h": "src/parser/parser.tab.h",
 }
 
-# The cppcheck lane runs at -j1, as the Make lane does (CPPCHECK_JOBS): the
-# order of misra.py's CTU summaries then follows the database order.
-CPPCHECK_JOBS = 1
+# 4 jobs, one for each core of a GitHub runner. The number has no effect on the findings:
+# tools/cppcheck_parts.py says why, and proves for each run that nothing was lost.
+CPPCHECK_JOBS = 4
 
 GooAnalysisInfo = provider(
     doc = "What the analyser lanes made or need for a target and its deps.",
@@ -335,8 +335,7 @@ def _cppcheck_project_impl(ctx):
     infos = [t[GooAnalysisInfo] for t in ctx.attr.targets]
     entries = depset(transitive = [i.entries for i in infos]).to_list()
 
-    # Sorted by file, like tools/gen_compile_commands.sh (LC_ALL=C sort): at
-    # -j1 the database order is the order of misra.py's CTU summaries.
+    # Sorted by file, like tools/gen_compile_commands.sh (LC_ALL=C sort).
     entries = sorted(entries, key = lambda e: json.decode(e)["file"])
     files = [json.decode(e)["file"] for e in entries]
     for i in range(1, len(files)):

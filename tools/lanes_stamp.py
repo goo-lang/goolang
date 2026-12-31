@@ -116,7 +116,7 @@ def input_files(db_path):
     files.update(_walk_files(os.path.dirname(os.path.abspath(misra_json))))
     for extra in (misra_supp, "Makefile", "scripts/analyzer_lanes_probe.sh",
                   "tools/gen_compile_commands.sh", "tools/cppcheck_xml_to_sarif.py",
-                  "tools/cppcheck_lane_check.py",
+                  "tools/cppcheck_lane_check.py", "tools/cppcheck_parts.py",
                   "tools/lanes_stamp.py"):
         p = extra if os.path.isabs(extra) else os.path.join(REPO, extra)
         files.add(os.path.relpath(p, REPO))
