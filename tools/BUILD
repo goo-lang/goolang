@@ -148,6 +148,18 @@ sh_test(
     data = ["ci_shard.py"],
 )
 
+# Unit test of tools/cppcheck_parts.py, which starts the cppcheck lane and refuses a
+# run that lost a file or its planted finding. A stub stands in for scan.sh.
+sh_test(
+    name = "cppcheck_parts_test",
+    size = "small",
+    srcs = ["cppcheck_parts_test.py"],
+    data = [
+        "cppcheck_parts.py",
+        "cppcheck_xml_to_sarif.py",
+    ],
+)
+
 # Unit test of tools/family_ci.py, the CI runner of the control families. A stub
 # stands in for family_parity.sh, so no Bazel runs. It reads the real tables too:
 # the parts must hold each family, and the quarantine file must be valid. It
@@ -336,6 +348,7 @@ sh_test(
 exports_files([
     "clang_tidy_to_sarif.py",
     "cppcheck_lane_check.py",
+    "cppcheck_parts.py",
     "cppcheck_xml_to_sarif.py",
     "findings_gate.py",
     "goo_reserved.py",
