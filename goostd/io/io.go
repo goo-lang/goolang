@@ -49,6 +49,10 @@ var ErrUnexpectedEOF = errors.New("unexpected EOF")
 // usually the sign of a broken [Reader] implementation.
 var ErrNoProgress = errors.New("multiple Read calls return no data or error")
 
+// ErrClosedPipe is the error used for read or write operations on a closed pipe.
+// Go declares it in pipe.go, which is not here because Goo has no Pipe yet.
+var ErrClosedPipe = errors.New("io: read/write on closed pipe")
+
 // Reader is the interface that wraps the basic Read method.
 //
 // Read reads up to len(p) bytes into p. It returns the number of bytes

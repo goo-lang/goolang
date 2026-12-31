@@ -14,9 +14,9 @@
 //   - pipe_test.go: Goo has no io.Pipe.
 //
 // Lines that are different from the lines of Go:
-//   - Goo has no strings.NewReader, bytes.NewReader or strings.Builder, and its bytes.Buffer
-//     has no Read, ReadFrom or WriteTo. Buffer, bytesBuffer and testReader below have the
-//     behaviour of Go. A test that used one of those types of Go uses these types.
+//   - Goo has no strings.NewReader and no bytes.NewReader. Its strings.Builder has no Write,
+//     and its bytes.Buffer has no Read, ReadFrom or WriteTo. Buffer, bytesBuffer and
+//     testReader below have the behaviour of Go. A test that used one of those types of Go uses these types.
 //   - TestTeeReader has no closed pipe.
 //   - An anonymous struct type has a name here.
 //   - Goo refuses a conversion to an interface type, so Reader(nil) is a variable.
