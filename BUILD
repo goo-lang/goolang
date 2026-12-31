@@ -409,7 +409,6 @@ test_suite(
         "//tests/probes:probe_teeth_probe",
         "//tests/probes:program_dump_probe",
         "//tests/probes:program_dump_selftest",
-        "//tests/probes:proof_cache_shell_probe",
         "//tests/probes:pthread_return_probe",
         "//tests/probes:ptr_recv_nonaddr_probe",
         "//tests/probes:quantum_emit_probe",

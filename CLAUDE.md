@@ -50,9 +50,8 @@ This file holds what the code does not show. Details are in `docs/reference/`:
 
 ## Rules for the source
 
-- `src/` contains what ships, or what a gate exercises, and nothing else. Some files
-  there link into no binary and only a probe compiles them. `docs/reference/build.md`
-  names them. Move the probe before you remove one.
+- `src/` contains what ships, or what a gate exercises, and nothing else. A module
+  that leaves the product moves to `attic/`, with its headers and tests.
 - A runtime function releases its lock before it calls `goo_panic`. The panic runs
   deferred calls, and a deferred call that takes the same lock hangs.
 - User-facing diagnostics go through `diag_emit`. Keep `catalogue/diagnostics.tsv`

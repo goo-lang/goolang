@@ -280,7 +280,6 @@ println-badtype-probe	fixture probe (generated source: reject/abort/behaviour)	/
 probe-teeth-probe	meta-gate	//tests/probes:probe_teeth_probe	tools/teeth/meta-gate/probe-teeth-probe.patch
 program-dump-probe	whole-corpus run	//tests/probes:program_dump_probe	tools/teeth/whole-corpus-run/program-dump-probe.patch
 program-dump-selftest	self-test	//tests/probes:program_dump_selftest	tools/teeth/self-test/program-dump-selftest.patch
-proof-cache-shell-probe	analyser/lint	//tests/probes:proof_cache_shell_probe	tools/teeth/analyser/proof-cache-shell-probe.patch
 pthread-return-probe	analyser/lint	//tests/probes:pthread_return_probe	tools/teeth/analyser/pthread-return-probe.patch
 ptr-recv-nonaddr-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:ptr_recv_nonaddr_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 qsim-test	unit test binary	//tests/unit:qsim_test	tools/teeth/unit-test/qsim-test.patch

@@ -1186,14 +1186,14 @@ test_suite(
     ],
 )
 
-# Task 14, the five gates that read or compile src/**. Each of the ten
+# Task 14, the four gates that read or compile src/**. Each of the ten
 # src/*:probe_sources filegroups exports one package's own .c/.h files, since
 # a glob does not cross a package boundary and there is no single //:c_sources
 # the way //goostd:files covers the stdlib.
 #
-# tags = ["nosan"] on ast_free_leak_probe and proof_cache_shell_probe: both
-# compile C with the host CC_PROBE, so a sanitizer build of the Goo compiler
-# changes nothing they test. The other three either never touch a C compiler, or package
+# tags = ["nosan"] on ast_free_leak_probe: it compiles C with the host
+# CC_PROBE, so a sanitizer build of the Goo compiler changes nothing it
+# tests. The other three either never touch a C compiler, or package
 # the Goo compiler Bazel already built -- which the sanitizer legs exist to
 # exercise, not to re-package.
 SRC_PROBE_SOURCES = [
@@ -1375,22 +1375,6 @@ goo_script_probe(
         "//tests/stdlib:tables",
     ],
     needs_compiler = False,
-)
-
-# proof_cache_create() must not hand its argument to a shell. No self-test:
-# proof_cache_shell_probe.sh has no --self-test mode at all. The scratch
-# directory is under TEST_TMPDIR (R123); the C driver is built with the host
-# CC_PROBE like the other needs_cc probes, from the listed src/types sources.
-goo_script_probe(
-    name = "proof_cache_shell_probe",
-    script = "//:scripts/proof_cache_shell_probe.sh",
-    data = [
-        "//src/types:probe_sources",
-        "//include:probe_headers",
-    ],
-    needs_compiler = False,
-    needs_cc = True,
-    tags = ["nosan"],
 )
 
 # ast_node_free() must free the whole tree, not only the spine. Compiles a

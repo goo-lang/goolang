@@ -46,8 +46,6 @@ c-unsafe-string-api:src/comptime/comptime_intrinsics.c:629
 c-unsafe-string-api:src/comptime/comptime_intrinsics.c:630
 c-unsafe-string-api:src/comptime/comptime_intrinsics.c:634
 c-unsafe-string-api:src/comptime/comptime_intrinsics.c:635
-c-unsafe-string-api:src/errors/ergonomic_errors.c:398
-c-unsafe-string-api:src/errors/ergonomic_errors.c:407
 c-unsafe-string-api:src/errors/error.c:475
 c-unsafe-string-api:src/runtime/channels.c:48
 c-unsafe-string-api:src/runtime/runtime.c:162

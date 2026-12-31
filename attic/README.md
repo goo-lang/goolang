@@ -99,19 +99,31 @@ tested, or shipped**, and none of it is part of the v1 surface.
   exercises.** `src/` went from 147 `.c` files to 71. Of those, 58 link into
   `bin/goo`.
 
-  **Deliberately NOT moved**, though they meet the same "unlinked" test:
+  **Not moved in that pass**, though they met the same "unlinked" test:
   - `types/proof_smt.c`, `types/proof_obligations.c`, `types/proof_reporting.c`,
     `types/contracts.c`, `types/dependent_types.c`,
-    `types/symbolic_expression.c` — compiled by name in
-    `scripts/proof_cache_shell_probe.sh`, a `verify-core` gate that pins the
-    2026-08-14 shell-injection fix in `proof_cache_create`.
-  - `errors/ergonomic_errors.c` — compiled by name in
-    `scripts/ast_free_leak_probe.sh`, also in `verify-core`.
+    `types/symbolic_expression.c`, `errors/ergonomic_errors.c` and
+    `types/runtime_optimization_simple.c` — moved on 2026-12-29, see the entry
+    below.
   - `src/ide/lsp_enhanced.c` — kept then; moved to `attic/src/ide/` later, see
     the entry below.
   - `src/main_minimal.c` — builds `bin/goo-analyzer` via `make analyzer`.
   - `src/main_simple.c` — builds `make test-main`.
-  - `src/types/runtime_optimization_simple.c` — two live test targets.
+
+- The proof, contract and dependent-type drafts (8 `.c` files, 4,263 lines, and
+  6 headers, 2,647 lines, moved 2026-12-29) — `src/types/contracts.c`,
+  `dependent_types.c`, `proof_obligations.c`, `proof_reporting.c`,
+  `proof_smt.c`, `symbolic_expression.c`, `runtime_optimization_simple.c` and
+  `src/errors/ergonomic_errors.c`. None linked into `bin/goo` or into a runtime
+  archive. Nine test and demo sources moved with them, and no gate ran those.
+  `ergonomic_errors.h` stays in `include/`, because headers that tests still
+  include need it.
+
+  `proof_cache_create()` once ran a shell on its argument (fixed 2026-08-14 with
+  `mkdir(2)`). The gate `proof-cache-shell-probe` pinned that fix, and it was
+  removed here because it compiled only these files. Restore the script, its row
+  in `tools/families.tsv` and its control patch from git history before
+  `proof_obligations.c` returns to `src/`.
 
 - `src/ide/lsp_enhanced.c` (moved 2026-11-08, found by snare) — the enhanced
   LSP server. Its link was already broken (undefined `parser_cleanup`), and it

@@ -204,13 +204,11 @@ generics, HKT, flow analysis, reference manager, resource manager, proof
 generation, the macro system, the whole `src/ide` tree) are in `attic/src/`.
 
 **The invariant to hold: `src/` contains what SHIPS, or what a GATE
-exercises — nothing else.** Seven files sit in `src/` under the second half of
-that rule and link into no binary: `types/proof_smt.c`,
-`types/proof_obligations.c`, `types/proof_reporting.c`, `types/contracts.c`,
-`types/dependent_types.c`, `types/symbolic_expression.c` (compiled by name in
-`scripts/proof_cache_shell_probe.sh`) and `errors/ergonomic_errors.c`
-(`scripts/ast_free_leak_probe.sh`). Both probes are in `verify-core`. Do not
-remove those seven without moving the probes first.
+exercises — nothing else.** Today each `.c` file under `src/` ships, in
+`bin/goo` or in a runtime archive. The eight files that sat there only for a
+probe or a test (the proof, contract and dependent-type drafts,
+`runtime_optimization_simple.c` and `ergonomic_errors.c`) moved to `attic/src/`
+on 2026-12-29. `attic/README.md` names them.
 
 **Program dump (Phase 0 front-end migration).** `bin/goo --emit-ast-json
 <file>` emits the parsed program as JSON (parse stage, no type ids).
