@@ -80,6 +80,7 @@ _GOLDEN_ENV = glob(["*.env"])
 # compiler reads next to the source. A fixture missing here fails to compile,
 # which is a red test.
 _GOLDEN_PKG_DIRS = {
+    "arena_callee_is_variable": ["arenahook"],
     "builtin_name_two_files": ["builtinnames"],
     "comptime_package_scope": ["ctscope"],
     "package_value_names": ["ctscope"],
