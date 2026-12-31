@@ -13,6 +13,7 @@ frame_release
 frames_free
 frames_init
 is_even
+label_size
 large_local
 low_bit
 low_byte

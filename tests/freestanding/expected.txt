@@ -74,6 +74,8 @@ large size 1
 triple fffffffffffffff1
 same label 1
 other label 0
+label size 3
+other label size 5
 equal bytes 0
 other bytes 1
 large local 7

@@ -1725,6 +1725,19 @@ static bool all_values_release_safe(Collected* c, const ParamEscapeResult* pe,
     return true;
 }
 
+// Did only literals and nil slices ever reach the slot? A release of one does nothing, but
+// the call to goo_release is in the program, and a freestanding object and a
+// `//goo:noheap` function must not have one. A self-append puts an array in the slot that
+// no recorded value names.
+static bool holds_no_memory(const LocalRecord* r) {
+    if (r->self_appended) { return false; }
+    for (size_t i = 0; i < r->value_count; i++) {
+        const ASTNode* value = r->values[i];
+        if (!value || (value->type != AST_LITERAL && value->type != AST_VAR_DECL)) { return false; }
+    }
+    return true;
+}
+
 static bool address_taken(const Collected* c, const char* name);
 static bool expr_names_local(ASTNode* e, const char* target, bool* unknown);
 
@@ -2275,6 +2288,10 @@ static ReleaseVerdict decide(const Collected* c, const LocalRecord* r,
     // finish, and then every local of the function reads as address-taken.
     if (addr_taken) {
         return RELEASE_NO_ADDR_TAKEN;
+    }
+    // Last, because only here are the recorded values all that the slot can hold.
+    if (holds_no_memory(r)) {
+        return RELEASE_NO_NOT_OWNED;
     }
 
     // THE INVARIANT THIS WHOLE MODULE RESTS ON, and until now it lived only in
