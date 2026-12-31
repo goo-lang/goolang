@@ -2282,8 +2282,9 @@ static bool bind_untyped_arguments(TypeChecker* checker, const CallExprNode* cal
         const Type* param = NULL;
         size_t count = 0;
         size_t k = 0;
-        for (ASTNode* a = call->args; a; a = a->next, k++) {
+        for (ASTNode* a = call->args; a; a = a->next) {
             const Type* declared = signature->data.function.param_types[k];
+            k++;
             if (declared && declared->kind == TYPE_PARAM && (size_t)declared->data.type_param.index == t &&
                 untyped_const_is_int(checker, a)) {
                 param = declared;
