@@ -1,0 +1,13 @@
+package startpkg
+
+import "qir"
+
+var ready = apply()
+
+func apply() bool {
+	q := qir.Alloc()
+	qir.X(q)
+	qir.Reset(q)
+	qir.FreeZero(q)
+	return true
+}

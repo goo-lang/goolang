@@ -1,0 +1,18 @@
+// Variables and init functions together. The variables of reg use conf, so conf is
+// complete first, and the variable of main comes after both.
+package main
+
+import (
+	"fmt"
+	"varpkgs/conf"
+	"varpkgs/reg"
+)
+
+var local = reg.Lookup("two") + conf.Limit()
+
+func main() {
+	fmt.Println(local, reg.Lookup("one"), reg.Size(), conf.Name(), conf.Limit())
+	reg.Add("three", 3)
+	fmt.Println(reg.Size(), reg.Lookup("three"), conf.Sum(), conf.Greet("x"))
+	fmt.Println(conf.Shape(), conf.Pointer(), conf.Pair(), conf.Opt())
+}

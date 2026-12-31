@@ -158,6 +158,7 @@ TYPES_SRCS = \
 	$(SRCDIR)/types/eval_order.c \
 	$(SRCDIR)/types/expression_checker.c \
 	$(SRCDIR)/types/extern_check.c \
+	$(SRCDIR)/types/init_functions.c \
 	$(SRCDIR)/types/init_order.c \
 	$(SRCDIR)/types/lane_ownership.c \
 	$(SRCDIR)/types/local_escape.c \
@@ -227,6 +228,7 @@ CODEGEN_SRCS = \
 	$(SRCDIR)/codegen/qasm3_codegen.c \
 	$(SRCDIR)/codegen/runtime_functions.c \
 	$(SRCDIR)/codegen/scope_exit.c \
+	$(SRCDIR)/codegen/start_codegen.c \
 	$(SRCDIR)/codegen/statement_codegen.c \
 	$(SRCDIR)/codegen/symbols.c \
 	$(SRCDIR)/codegen/type_mapping.c \
@@ -310,6 +312,7 @@ GOO_TYPES_SRCS = \
 	$(SRCDIR)/types/eval_order.c \
 	$(SRCDIR)/types/expression_checker.c \
 	$(SRCDIR)/types/extern_check.c \
+	$(SRCDIR)/types/init_functions.c \
 	$(SRCDIR)/types/init_order.c \
 	$(SRCDIR)/types/lane_ownership.c \
 	$(SRCDIR)/types/local_escape.c \

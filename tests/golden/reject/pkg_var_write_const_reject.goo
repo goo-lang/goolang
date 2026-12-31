@@ -1,0 +1,8 @@
+package main
+
+import "./varpkg"
+
+func main() {
+	varpkg.N = 4
+	varpkg.C = 5
+}

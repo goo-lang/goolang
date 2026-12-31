@@ -1,0 +1,15 @@
+package mid
+
+import (
+	"fmt"
+	"initpkgs/zeta"
+)
+
+var v int
+
+func init() {
+	v = zeta.Get() * 2
+	fmt.Println("mid init", v)
+}
+
+func Get() int { return v }

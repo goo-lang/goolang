@@ -115,11 +115,16 @@ CodeGenerator* codegen_new(const char* module_name __attribute__((unused))) {
     codegen->link_flags = NULL;
     codegen->link_flag_count = 0;
 
-    // Deferred global initializers (Task 2 / var-init cluster) — empty
-    // until codegen_generate_var_decl's module-scope path defers one.
+    // The start code (start_codegen.c) is empty until a unit adds to it.
     codegen->deferred_global_inits = NULL;
     codegen->deferred_global_init_count = 0;
     codegen->deferred_global_init_capacity = 0;
+    codegen->init_functions = NULL;
+    codegen->init_function_count = 0;
+    codegen->package_starts = NULL;
+    codegen->package_start_count = 0;
+    codegen->has_hidden_start = false;
+    codegen->hidden_start_pos = (Position){0};
 
     // Function-generics Task 8: substitution environment — unset (NULL/0)
     // until Task 9/10 populate it around a monomorphized instantiation's
@@ -202,10 +207,12 @@ void codegen_free(CodeGenerator* codegen) {
     free(codegen->typeeq_cache_keys);
     free(codegen->typeeq_cache_vals);
 
-    // The deferred-init array holds borrowed pointers (globals owned by the
-    // module, expressions by the AST, types by the type system) — free only
-    // the array itself.
+    // The start code lists hold borrowed pointers (globals and functions owned
+    // by the module, expressions by the AST, types by the type system) — free
+    // only the arrays.
     free(codegen->deferred_global_inits);
+    free(codegen->init_functions);
+    free(codegen->package_starts);
     // Borrowed pointers into the AST: free only the array.
     free(codegen->value_decls_done);
     codegen_interface_rows_free(codegen->interface_rows);

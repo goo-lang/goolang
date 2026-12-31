@@ -1,0 +1,55 @@
+package lib
+
+import (
+	"fmt"
+	"varpkgs/dep"
+)
+
+var later = counter() + counter()
+var state = 0
+var counter = func() string {
+	state += 2
+	return fmt.Sprintf("s%d", state)
+}
+var twice = compose(add(3), add(10))
+var boxed interface{} = dep.Tag("boxed")
+var big = 1 << width
+var neg = -big
+var both = big > 3 && neg < 0
+var conv = float64(big) * 1.5
+var bytes = []byte("bytes" + upper)
+var runeOf = 'a' + rune(width)
+var last = items[len(items)-1].id + matrix[0][2]
+var picked = byName["x"].name
+var part = parts[1:]
+var ptr = &state
+var method = emb.name + node.Name + namer.Label()
+
+func add(n int) func(int) int { return func(x int) int { return x + n } }
+
+func compose(f func(int) int, g func(int) int) func(int) int {
+	return func(x int) int { return g(f(x)) }
+}
+
+func Report() {
+	fmt.Println(upper, parts, node.Name, namer.Label(), chain.Name, chain.Next.Name)
+	fmt.Println(items[0].name, items[0].tags, items[1].name, items[2].id, len(byName), byName["x"].name)
+	fmt.Println(nested[0][2], nested[1][1], nested[2][0], emb.name, emb.extra, matrix, *maybe)
+	fmt.Println(later, state, twice(1), boxed, big, neg, both, conv, string(bytes), runeOf, last, picked, part, *ptr, method)
+}
+
+func Change() {
+	parts = append(parts, dep.Tag("more"))
+	items[0].tags = parts
+	node.Next = &dep.Node{Name: dep.Tag("next")}
+	chain = node
+	nested[1] = dep.Pair("q")
+	byName["x"] = item{id: 1, name: dep.Tag("changed")}
+	*ptr = 50
+	boxed = counter()
+	namer = node
+	nested[2][0] = dep.Tag("deep")
+	chain.Next.Next = chain.Next
+	counter = func() string { return upper }
+	*maybe = 9
+}

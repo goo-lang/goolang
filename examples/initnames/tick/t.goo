@@ -1,0 +1,12 @@
+package tick
+
+import "fmt"
+
+var n = next(0)
+
+func next(v int) int {
+	fmt.Println("tick var")
+	return v + 1
+}
+
+func Get() int { return n }

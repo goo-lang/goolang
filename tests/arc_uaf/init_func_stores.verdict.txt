@@ -1,0 +1,18 @@
+[arc?] add: name -> RELEASE_NO_NO_BINDING
+[arc?] add: n -> RELEASE_NO_ESCAPES
+[arc?] init.0: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] init.0: s -> RELEASE_NO_ESCAPES
+[arc?] init.0: local -> RELEASE_NO_ESCAPES
+[arc?] init.0: text -> RELEASE_NO_ESCAPES
+[arc?] __goo_lit_0: text -> RELEASE_NO_NO_BINDING
+[arc?] init.1: old -> RELEASE_NO_ESCAPES
+[arc?] init.1: _ -> RELEASE_NO_NO_BINDING
+[arc?] init.1: w -> RELEASE_NO_ESCAPES
+[arc?] init.1: last -> RELEASE_NO_ESCAPES
+[arc?] churn: x -> RELEASE_NO_NOT_OWNED
+[arc?] churn: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] churn: s -> RELEASE_OK
+[arc] churn: will release s at scope exit (field=0, dtor=none)
+[arc?] churn: b -> RELEASE_OK
+[arc] churn: will release b at scope exit (field=0, dtor=none)
+[arc?] main: n -> RELEASE_NO_LOOP_SCOPE

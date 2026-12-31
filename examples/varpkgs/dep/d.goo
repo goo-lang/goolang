@@ -1,0 +1,25 @@
+package dep
+
+import "fmt"
+
+type Node struct {
+	Name string
+	Next *Node
+}
+
+type Namer interface{ Label() string }
+
+func (n *Node) Label() string { return "<" + n.Name + ">" }
+
+var count int
+
+func Tag(s string) string {
+	count++
+	return fmt.Sprintf("%s#%d", s, count)
+}
+
+func New(s string) *Node { return &Node{Name: Tag(s)} }
+
+func Pair(s string) []string { return []string{Tag(s), Tag(s)} }
+
+func Num() int { return count }

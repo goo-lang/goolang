@@ -63,8 +63,8 @@ static void return_at_end_of_body(CodeGenerator* codegen, LLVMTypeRef llvm_type,
 // function emission. Every piece of ambient CodeGenerator/TypeChecker state
 // that codegen_generate_function_decl normally owns for the FULL DURATION
 // of a function's emission must therefore be saved before entering the
-// literal and restored after, mirroring codegen_generate_global_init_
-// function's save/restore discipline (this file) with three ADDITIONS that
+// literal and restored after, mirroring the save/restore discipline of
+// fill_start_function (start_codegen.c) with three ADDITIONS that
 // only matter for a nested (not sequential) emission:
 //   - value_table_function_start: codegen_enter_function OVERWRITES this
 //     with the literal's own start offset; without saving/restoring it, the
@@ -820,24 +820,6 @@ static void call_os_args_init(CodeGenerator* codegen, const FunctionEmission* em
                    args_init_fn, init_args, 2, "");
 }
 
-// Task 2 / var-init cluster: evaluate deferred (non-constant) global
-// initializers before any user code runs — must run ahead of the escape
-// pre-pass (which emits no IR, so ordering against it doesn't
-// matter) and everything else user-authored. The symbol only exists if
-// a package-level var initializer was deferred (codegen_defer_global_init
-// creates the prototype at the first one, and every const and var
-// declaration is generated before this body) — main's
-// own prologue never creates it, only looks it up, so a program with no
-// such initializer emits no call and no goo.global_init at all. (goo_init
-// in runtime_functions.def is a separate, still-unrelated symbol: it is
-// declared but never called from codegen.)
-static void call_global_init(CodeGenerator* codegen) {
-    LLVMValueRef global_init_fn = LLVMGetNamedFunction(codegen->module, "goo.global_init");
-    if (!global_init_fn) { return; }
-    LLVMTypeRef void_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context), NULL, 0, 0);
-    LLVMBuildCall2(codegen->builder, void_ty, global_init_fn, NULL, 0, "");
-}
-
 // Creates the entry block, enters the function and generates all that must come
 // before the first statement of the body.
 static void open_function(CodeGenerator* codegen, TypeChecker* checker, const FunctionEmission* emission) {
@@ -853,7 +835,9 @@ static void open_function(CodeGenerator* codegen, TypeChecker* checker, const Fu
         if (!codegen->emit_qir) {
             call_os_args_init(codegen, emission);
         }
-        call_global_init(codegen);
+        // The variables that need code, and the init functions, run before each
+        // statement of main.
+        codegen_call_program_start(codegen);
     }
 
     // P3.4: decide (and, if needed, set up) this function's static/stack
@@ -1192,9 +1176,7 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
 // Everything else — var identifiers, calls (incl. conversions: deferral
 // evaluates them correctly, so no special exemption is needed), binary and
 // unary expressions, selectors, indexing — is NOT constant, so the
-// enclosing composite defers to goo.global_init (main package) or hits the
-// package-scope clean rejection (imported packages, where nothing needs it
-// today).
+// enclosing composite defers to the start code (start_codegen.c).
 //
 // An identifier is constant only when its const is ALREADY generated, so the
 // const and var declarations must be generated in dependency order
@@ -1249,8 +1231,8 @@ static int global_init_elem_is_const(CodeGenerator* codegen, ASTNode* e) {
 // fast path). Everything else — identifiers, calls, binary/unary
 // expressions, selectors, indexing, composites with any non-constant
 // element (Task 2b fix: `var t = []int{a}` used to SIGSEGV on this path) —
-// is deferred to goo.global_init(), which runs with a real positioned
-// builder before user main. This subsumes the old call-rejection guard: a
+// is deferred to the start code, which has a real positioned builder and
+// runs before user main. This subsumes the old call-rejection guard: a
 // call is now deferred rather than cleanly rejected — fixing the SIGSEGV
 // root cause (module-scope codegen_generate_expression touching an
 // unpositioned builder), since we never attempt generation for these
@@ -1278,62 +1260,21 @@ static int global_init_should_defer(CodeGenerator* codegen, ASTNode* expr, Type*
 
     if (expr->type == AST_ARRAY_LITERAL || expr->type == AST_SLICE_EXPR ||
         expr->type == AST_STRUCT_LITERAL) {
-        // All-constant composites MUST stay immediate: deferring them would
-        // break the imported goostd packages (bits/utf8 lookup tables),
-        // whose codegen_generate_program passes share this one module and
-        // cannot own a second goo.global_init — see the package-scope
-        // rejection in codegen_generate_var_decl below.
+        // All-constant composites stay immediate: a lookup table (bits, utf8)
+        // is then data in the object, with no work at start, and a
+        // freestanding object can have one.
         return !global_init_elem_is_const(codegen, expr);
     }
 
     return expr->type != AST_LITERAL;
 }
 
-// Append a module-scope initializer that global_init_should_defer flagged to
-// the deferred list, to be evaluated later by
-// codegen_generate_global_init_function. Growable array; mirrors
-// codegen_add_value's realloc pattern in values.c. Returns 0 on allocation
-// failure.
-//
-// The FIRST deferral creates the prototype of goo.global_init (issue #506).
-// main's prologue calls the function only if LLVMGetNamedFunction finds it,
-// so the prototype must exist before main's body is generated. It does:
-// every const and var declaration of every file is generated before any
-// function body, and this is the only place a deferral is recorded. An
-// earlier design predicted the need from one file's AST before generation.
-// The prediction read only the file in hand, so a var in a LATER file than
-// main got no prototype, and it had to over-approximate. Creating the
-// prototype here needs no prediction.
-static int codegen_defer_global_init(CodeGenerator* codegen, LLVMValueRef global,
-                                     ASTNode* expr, Type* declared_type, Position pos) {
-    if (!LLVMGetNamedFunction(codegen->module, "goo.global_init")) {
-        LLVMTypeRef fn_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context),
-                                             NULL, 0, 0);
-        LLVMAddFunction(codegen->module, "goo.global_init", fn_ty);
-    }
-    if (codegen->deferred_global_init_count >= codegen->deferred_global_init_capacity) {
-        size_t new_cap = codegen->deferred_global_init_capacity == 0
-                        ? 8 : codegen->deferred_global_init_capacity * 2;
-        DeferredGlobalInit* grown = realloc(codegen->deferred_global_inits,
-                                            sizeof(DeferredGlobalInit) * new_cap);
-        if (!grown) return 0;
-        codegen->deferred_global_inits = grown;
-        codegen->deferred_global_init_capacity = new_cap;
-    }
-    DeferredGlobalInit* entry = &codegen->deferred_global_inits[codegen->deferred_global_init_count++];
-    entry->global = global;
-    entry->expr = expr;
-    entry->declared_type = declared_type;
-    entry->pos = pos;
-    return 1;
-}
-
 // Shared local-scope initializer pipeline (DRY: previously inlined four
 // times — once per transform — at the bottom of codegen_generate_var_decl's
 // per-name loop; #101's reviews flagged the duplication risk of copying it
-// again for goo.global_init). Used by BOTH an ordinary function-body `var`
+// again for the start code). Used by BOTH an ordinary function-body `var`
 // declaration and each deferred global initializer evaluated inside the
-// synthesized goo.global_init() (codegen_generate_global_init_function).
+// start code of the unit (start_codegen.c).
 // Applies, in order: lvalue auto-load, nullable auto-wrap, interface box,
 // width-coerce. Pure code-motion extraction — behavior (including the
 // module-scope constant-rebuild arms of steps 2 and 4, reachable only via a
@@ -1343,9 +1284,9 @@ static int codegen_defer_global_init(CodeGenerator* codegen, LLVMValueRef global
 // inline code. On failure, init_value is freed and 0 is returned — callers
 // must not free it again. On success, returns 1 with init_value mutated in
 // place, ready to store.
-static int codegen_apply_local_init_pipeline(CodeGenerator* codegen, TypeChecker* checker,
-                                              Type* var_type, LLVMTypeRef llvm_type,
-                                              ValueInfo* init_value, Position pos) {
+int codegen_apply_local_init_pipeline(CodeGenerator* codegen, TypeChecker* checker,
+                                      Type* var_type, LLVMTypeRef llvm_type,
+                                      ValueInfo* init_value, Position pos) {
     // 1. Auto-load an lvalue initializer to its rvalue. An index/selector
     // initializer (e.g. `tmp := s[i]`, `x := p.field`) returns the element
     // ADDRESS with is_lvalue=1; the store later — and the nullable/
@@ -2291,42 +2232,20 @@ static LLVMValueRef create_global_var(CodeGenerator* codegen, TypeChecker* check
     return global;
 }
 
-// Queues a module-scope initializer for goo.global_init. Returns 0 after a
-// message.
+// Queues a module-scope initializer for the start code of the unit. Returns 0 after
+// a message.
 static int queue_global_initializer(CodeGenerator* codegen, const TypeChecker* checker,
                                     const VarDeclSite* site, const VarStorage* storage) {
-    if (checker->current_package) {
-        // Defensive boundary (see global_init_should_defer's
-        // header comment): deferral only works for a SINGLE
-        // program-wide goo.global_init, populated exclusively
-        // during main's codegen_generate_program pass. No
-        // current goostd package needs this (every package-
-        // level var is a constant composite literal, which is
-        // not deferred), but a future one might — fail
-        // cleanly here instead of silently colliding with (or
-        // reprocessing stale entries alongside) another
-        // package's goo.global_init.
-        codegen_error(codegen, site->decl->pos,
-            "Package-level variable '%s' in an imported package requires a "
-            "constant initializer (non-constant globals are supported in the "
-            "main package only; per-package init is not yet implemented)",
-            storage->name);
-        return 0;
-    }
     if (codegen->freestanding) {
-        // Nothing would call goo.global_init, and the variable would
-        // stay zero with no message.
+        // Nothing would call the start code, and the variable would stay zero
+        // with no message.
         codegen_error(codegen, site->decl->pos,
             "the initialiser of '%s' needs code at start, and a freestanding "
             "object has no start code", storage->name);
         return 0;
     }
-    if (!codegen_defer_global_init(codegen, storage->slot, site->node->values,
-                                   site->type, site->decl->pos)) {
-        codegen_error(codegen, site->decl->pos,
-            "Failed to queue deferred initializer for global '%s'", storage->name);
-        return 0;
-    }
+    codegen_defer_global_init(codegen, checker, storage->slot, site->node->values,
+                              site->type, site->decl->pos);
     return 1;
 }
 
@@ -2398,7 +2317,7 @@ static int store_initial_value(CodeGenerator* codegen, const VarDeclSite* site,
     return 1;
 }
 
-// Emits the initializer of one name now, or queues it for goo.global_init.
+// Emits the initializer of one name now, or queues it for the start code.
 // Returns 0 after a message.
 static int generate_var_initializer(CodeGenerator* codegen, TypeChecker* checker,
                                     const VarDeclSite* site, const VarStorage* storage) {
@@ -2407,13 +2326,10 @@ static int generate_var_initializer(CodeGenerator* codegen, TypeChecker* checker
     // literal/nil or an all-constant composite, plus any non-nil
     // nullable init) cannot be safely generated now — see that
     // function's header comment for the SIGSEGV root cause. Queue
-    // it and let codegen_generate_global_init_function evaluate it
-    // later, with a real positioned builder, in a synthesized
-    // goo.global_init() called before user main. The order in
-    // which the type checker finished the declarations becomes the
-    // evaluation order, so `var p = q` before `var q = f()` runs q
-    // first, as Go does. Deviation from Go: a dependency through a
-    // function BODY is not seen (examples/decl_order_probe.goo).
+    // it for the start code of the unit (start_codegen.c), which has
+    // a real positioned builder and runs before user main. The
+    // order of checker->value_decl_order becomes the evaluation
+    // order, and init_order.c made it the order of Go.
     if (!codegen->current_function &&
         global_init_should_defer(codegen, site->node->values, site->type)) {
         return queue_global_initializer(codegen, checker, site, storage);
@@ -2482,6 +2398,14 @@ static int declare_var_name(CodeGenerator* codegen, TypeChecker* checker,
     return 1;
 }
 
+// See Variable.emitted_value.
+static void publish_variable(const Package* package, const char* name, LLVMValueRef global) {
+    Variable* exported = scope_lookup_variable(package->exports, name);
+    if (exported) {   // NULL for a name that is not exported
+        exported->emitted_value = global;
+    }
+}
+
 // Emits one name of a normal declaration: its storage, its initial value and
 // its entries in the scopes. Returns 0 after a message.
 static int generate_named_var(CodeGenerator* codegen, TypeChecker* checker,
@@ -2499,6 +2423,9 @@ static int generate_named_var(CodeGenerator* codegen, TypeChecker* checker,
         codegen_error(codegen, site->decl->pos,
                       "Failed to create storage for variable '%s'", var_name);
         return 0;
+    }
+    if (!codegen->current_function && checker->current_package) {
+        publish_variable(checker->current_package, var_name, storage.slot);
     }
     if (site->node->values && !generate_var_initializer(codegen, checker, site, &storage)) {
         return 0;
@@ -2545,136 +2472,6 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
     }
 
     return 1;
-#endif
-}
-
-// Task 2 / var-init cluster: fill in goo.global_init()'s body from the
-// deferred global-initializer list (see global_init_should_defer /
-// codegen_defer_global_init). No-op if codegen_program_needs_global_init
-// found nothing to defer — the prototype was never pre-created by
-// codegen_generate_program, so LLVMGetNamedFunction finds nothing and there
-// is nothing to fill in. Each deferred entry runs the SAME local-scope
-// pipeline an ordinary function-body var-decl uses
-// (codegen_apply_local_init_pipeline), just against a fresh entry generated
-// here instead of one inlined in codegen_generate_var_decl. Entries run in
-// the order they were deferred, which is the order in which the type checker
-// finished the declarations: a var comes after each var its initializer
-// names. A dependency through a function body is not seen, where Go would
-// order by it (examples/decl_order_probe.goo's header).
-int codegen_generate_global_init_function(CodeGenerator* codegen, TypeChecker* checker) {
-#if !LLVM_AVAILABLE
-    (void)checker;
-    return codegen ? 1 : 0;
-#else
-    if (!codegen || !checker) return 0;
-
-    LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo.global_init");
-    if (!fn) {
-        // Nothing was deferred, so no prototype exists and there is nothing
-        // to fill in: codegen_defer_global_init creates the prototype with
-        // the first entry. Assert that anyway (Task 2b m6): silently
-        // returning with pending entries would DROP initializers.
-        if (codegen->deferred_global_init_count > 0) {
-            codegen_error(codegen, codegen->deferred_global_inits[0].pos,
-                "Internal error: %zu deferred global initializer(s) with no "
-                "goo.global_init prototype",
-                codegen->deferred_global_init_count);
-            return 0;
-        }
-        return 1;
-    }
-
-    // Double-fill guard (Task 2b m6): a body means a previous pass already
-    // filled this function. With nothing newly deferred that's a benign
-    // repeat call; with pending entries, appending a second entry block (or
-    // silently returning) would miscompile — refuse loudly instead.
-    if (LLVMCountBasicBlocks(fn) != 0) {
-        if (codegen->deferred_global_init_count == 0) return 1;
-        codegen_error(codegen, codegen->deferred_global_inits[0].pos,
-            "Internal error: goo.global_init already has a body; refusing to "
-            "drop %zu newly deferred global initializer(s)",
-            codegen->deferred_global_init_count);
-        return 0;
-    }
-
-    FunctionInfo* func_info = function_info_new("goo.global_init", fn, NULL);
-    if (!func_info) {
-        codegen_error(codegen, (Position){0, 0, 0, "codegen"},
-                     "Failed to create function info for goo.global_init");
-        return 0;
-    }
-    func_info->entry_block = LLVMAppendBasicBlockInContext(codegen->context, fn, "entry");
-
-    // Save the ambient codegen state so this synthesis — which runs after
-    // every ordinary declaration has already been generated — leaves it
-    // exactly as it found it. Defensive: codegen_generate_program calls
-    // this last today, but preserving the invariant costs nothing and
-    // avoids surprises for any future caller.
-    LLVMValueRef saved_function = codegen->current_function;
-    FunctionInfo* saved_function_info = codegen->current_function_info;
-    LLVMBasicBlockRef saved_block = LLVMGetInsertBlock(codegen->builder);
-
-    codegen_enter_function(codegen, func_info);
-    codegen_set_insert_point(codegen, func_info->entry_block);
-
-    int ok = 1;
-    for (size_t i = 0; i < codegen->deferred_global_init_count; i++) {
-        DeferredGlobalInit* d = &codegen->deferred_global_inits[i];
-        Type* var_type = d->declared_type;
-        LLVMTypeRef llvm_type = codegen_type_to_llvm(codegen, var_type);
-        if (!llvm_type) {
-            codegen_error(codegen, d->pos, "Failed to convert type for deferred global initializer");
-            ok = 0;
-            break;
-        }
-
-        ValueInfo* init_value;
-        if (var_type &&
-            (var_type->kind == TYPE_NULLABLE || type_is_nilable_ref_kind(var_type)) &&
-            d->expr->type == AST_LITERAL &&
-            ((LiteralNode*)d->expr)->literal_type == TOKEN_NIL) {
-            init_value = codegen_generate_null_literal(codegen, checker, var_type);
-        } else {
-            init_value = codegen_generate_expression(codegen, checker, d->expr);
-        }
-        if (!init_value) {
-            codegen_error(codegen, d->pos, "Failed to generate deferred global initializer");
-            ok = 0;
-            break;
-        }
-
-        if (!codegen_apply_local_init_pipeline(codegen, checker, var_type, llvm_type, init_value, d->pos)) {
-            ok = 0;
-            break;
-        }
-
-        LLVMBuildStore(codegen->builder, init_value->llvm_value, d->global);
-
-        // Nothing marks the value as "never free". Ownership is a proof about
-        // the local that a release belongs to (returns_fresh.c), and a value
-        // that comes from a package variable never has that proof. A mark is
-        // also not possible here: the value can be a view with no header.
-        value_info_free(init_value);
-    }
-
-    if (ok) {
-        LLVMBuildRetVoid(codegen->builder);
-        // Consume the queue (Task 2b m6): the entries are now compiled into
-        // the body, so a hypothetical later pass must see an empty list —
-        // paired with the double-fill guard above, re-processing (or
-        // silently dropping) them becomes impossible.
-        codegen->deferred_global_init_count = 0;
-    }
-
-    codegen_exit_function(codegen);
-
-    // Restore ambient state.
-    codegen->current_function = saved_function;
-    codegen->current_function_info = saved_function_info;
-    if (saved_block) LLVMPositionBuilderAtEnd(codegen->builder, saved_block);
-
-    function_info_free(func_info);
-    return ok;
 #endif
 }
 
@@ -3179,14 +2976,14 @@ static int generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AST
     return emit_value_const(codegen, checker, const_decl) ? 1 : 0;
 }
 
-// See Variable.emitted_constant.
+// See Variable.emitted_value.
 static void publish_constants(CodeGenerator* codegen, const Package* package, const ConstDeclNode* decl) {
     for (size_t i = 0; i < decl->name_count; i++) {
         Variable* exported = scope_lookup_variable(package->exports, decl->names[i]);
         if (!exported) { continue; }  // the name is not exported
         const ValueInfo* constant = codegen_lookup_value(codegen, decl->names[i]);
         GOO_ASSERT(constant != NULL && LLVMIsAGlobalVariable(constant->llvm_value));
-        exported->emitted_constant = LLVMGetInitializer(constant->llvm_value);
+        exported->emitted_value = LLVMGetInitializer(constant->llvm_value);
     }
 }
 #endif

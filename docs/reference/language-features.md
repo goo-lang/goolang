@@ -42,6 +42,14 @@ Moved verbatim from `CLAUDE.md` on 2026-12-22. Update this file, not `CLAUDE.md`
   `else if`, in the condition of a loop, in a package variable, in a map
   literal, and in a labelled statement. Gated by `multi_result_args_probe.goo`
   and `tests/golden/reject/multi_result_arg*`.
+- **Code before main**: a package can have many `init` functions. The start code
+  (`src/codegen/start_codegen.c`, function `goo.start`) gives the variables of a
+  package their values, in the order of `init_order.c`, and then runs its `init`
+  functions, files in name order, test files last. The packages follow Go's rule: again
+  and again, the package with the smallest import path among those whose imports are
+  complete. `import _ "p"` runs the code of `p` and binds no name. A freestanding
+  object and `--emit-qasm3` refuse an `init` function and the start code of a
+  package. Gated by the `init_func_*` and `pkg_var_init_*` golden fixtures.
 - **A slice of an array** (`a[1:3]`, `s.arr[1:3]`) shares the memory of the array, and
   `p[i]` and `p[1:3]` work for a pointer `p` to an array. The checker writes `a[1:3]`
   as a slice of `&a`, and `p[i]` as `(*p)[i]`, as the Go specification defines them. An
@@ -105,6 +113,12 @@ The name of a package is not unique in a program. Its import path is.
   name before a dot, or `Package.name`, takes one package for another (#654, #657, #659).
 - A symbol is `goo_pkg__<import path>__<name>` (`codegen_pkg_mangled_symbol`). A `_` in the
   path that could look like the separator is `%5f`, and `%` is `%25`.
+- `pkg.Name` is the storage of the package itself, as in Go: a program can read it, write
+  it and take its address (#593). When a package is generated, each exported name gets
+  its global or its constant (`Variable.emitted_value`), and `codegen_package_variable`
+  gives that global to the importer. A constant, a function and a name with a small
+  letter are refused. A shim package has no Goo source and no such storage, so
+  `os.Args = x` is refused, and Go accepts it.
 
 ## Order of evaluation
 

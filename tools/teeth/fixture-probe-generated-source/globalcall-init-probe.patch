@@ -1,16 +1,15 @@
 diff --git a/src/codegen/function_codegen.c b/src/codegen/function_codegen.c
-index 295befdd..7f7fe4db 100644
 --- a/src/codegen/function_codegen.c
 +++ b/src/codegen/function_codegen.c
-@@ -2092,7 +2092,10 @@ static void call_os_args_init(CodeGenerator* codegen, const FunctionEmission* em
- // declared but never called from codegen.)
- static void call_global_init(CodeGenerator* codegen) {
-     LLVMValueRef global_init_fn = LLVMGetNamedFunction(codegen->module, "goo.global_init");
--    if (!global_init_fn) { return; }
-+    /* RED CONTROL of globalcall-init-probe: main no longer calls
-+     * goo.global_init, so a deferred global initializer never runs and
-+     * `var g = append(...)` stays empty. */
-+    if (1 || !global_init_fn) { return; }
-     LLVMTypeRef void_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context), NULL, 0, 0);
-     LLVMBuildCall2(codegen->builder, void_ty, global_init_fn, NULL, 0, "");
- }
+@@ -833,7 +833,10 @@
+         }
+         // The variables that need code, and the init functions, run before each
+         // statement of main.
+-        codegen_call_program_start(codegen);
++        /* RED CONTROL of globalcall-init-probe: main no longer calls goo.start,
++         * so a deferred global initializer never runs and `var g = append(...)`
++         * stays empty. */
++        if (0) { codegen_call_program_start(codegen); }
+     }
+ 
+     // P3.4: decide (and, if needed, set up) this function's static/stack

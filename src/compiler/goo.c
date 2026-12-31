@@ -1041,6 +1041,10 @@ typedef struct {
     // the Package together with them (see Package.owned_file_names, types.h).
     char** file_names;
     PkgState state;
+    bool started;           // placed in the start order (pkg_graph_start_order)
+#if LLVM_AVAILABLE
+    LLVMValueRef start;     // its start function, or NULL when it needs none
+#endif
 } PkgEntry;
 
 typedef struct {
@@ -1341,6 +1345,43 @@ static int walk_import(PkgGraph* g, const ImportSpecNode* spec) {
     return 0;
 }
 
+// True when each package that `e` imports has its place in the start order.
+static bool pkg_is_ready(PkgGraph* g, const PkgEntry* e) {
+    for (size_t fi = 0; fi < e->ast_count; fi++) {
+        for (const ASTNode* imp = ((const ProgramNode*)e->asts[fi])->imports; imp; imp = imp->next) {
+            if (imp->type != AST_IMPORT_SPEC) { continue; }
+            // A shim package has no path here, and no start code.
+            const char* path = ((const ImportSpecNode*)imp)->package_path;
+            const PkgEntry* used = path ? pkg_graph_find(g, path) : NULL;
+            if (used && !used->started) { return false; }
+        }
+    }
+    return true;
+}
+
+// The order in which the start code of the packages runs, as Go gives it: again and
+// again, the package with the smallest import path among those whose imports all come
+// earlier. `ordered` is also such an order, but its choice among the ready packages
+// follows the import lists. The caller frees the result, which has ordered_count
+// entries. It must run while the graph still owns the syntax trees.
+static PkgEntry** pkg_graph_start_order(PkgGraph* g) {
+    PkgEntry** order = xcalloc(g->ordered_count + 1U, sizeof(PkgEntry*));
+    for (size_t placed = 0; placed < g->ordered_count; placed++) {
+        PkgEntry* next = NULL;
+        for (size_t i = 0; i < g->ordered_count; i++) {
+            PkgEntry* e = g->ordered[i];
+            if (!e->started && (!next || (strcmp(e->import_path, next->import_path) < 0)) &&
+                pkg_is_ready(g, e)) {
+                next = e;
+            }
+        }
+        GOO_ASSERT(next != NULL);  // the walk refuses an import cycle
+        next->started = true;
+        order[placed] = next;
+    }
+    return order;
+}
+
 // Drive the import-graph walk from main's import list and, for --dump-packages,
 // print the resolved packages in topological order (leaves first) followed by
 // "main". Returns true on success. `source_dir` (P4.5) is the main .goo
@@ -1407,6 +1448,7 @@ static bool compile_resolved_packages(PkgGraph* g, TypeChecker* checker,
             ProgramNode* fprog = (ProgramNode*)e->asts[fi];
             ok = codegen_predeclare_functions(codegen, checker, fprog->decls);
         }
+        ok = ok && codegen_collect_init_functions(codegen, checker, e->asts, e->ast_count);
 
         // The same hoist for package-level const and var declarations: a
         // function in a.go may use a const that b.go declares, and the name
@@ -1423,6 +1465,7 @@ static bool compile_resolved_packages(PkgGraph* g, TypeChecker* checker,
         for (size_t fi = 0; ok && fi < e->ast_count; fi++) {
             ok = codegen_generate_program(codegen, checker, e->asts[fi]);
         }
+        ok = ok && codegen_finish_package_start(codegen, checker, &e->start);
         codegen_leave_package(codegen, checker, outer);
         if (!ok) {
             diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "failed to compile package \"%s\"",
@@ -1915,8 +1958,16 @@ static bool compile_imported_packages(const Compilation* c) {
         pkgs_ok = (walk_program_imports(&pkg_graph,
                                         ((ProgramNode*)c->asts[fi])->imports) == 0);
     }
-    pkgs_ok = pkgs_ok
-        && compile_resolved_packages(&pkg_graph, c->checker, c->codegen);
+    if (pkgs_ok) {
+        PkgEntry** start_order = pkg_graph_start_order(&pkg_graph);
+        pkgs_ok = compile_resolved_packages(&pkg_graph, c->checker, c->codegen);
+        for (size_t i = 0; pkgs_ok && i < pkg_graph.ordered_count; i++) {
+            if (start_order[i]->start) {
+                codegen_run_at_start(c->codegen, start_order[i]->start);
+            }
+        }
+        free(start_order);
+    }
     pkg_graph_free(&pkg_graph);
     return pkgs_ok;
 }
@@ -2025,6 +2076,7 @@ static bool generate_code(const Compilation* c) {
         main_cg_ok = codegen_predeclare_functions(codegen, type_checker,
                                                   ((ProgramNode*)c->asts[fi])->decls);
     }
+    main_cg_ok = main_cg_ok && codegen_collect_init_functions(codegen, type_checker, c->asts, c->nfiles);
     // Const and var declarations of every file before any function body, in
     // dependency order, for the reason that compile_resolved_packages gives.
     if (main_cg_ok) {
