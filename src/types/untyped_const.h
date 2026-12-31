@@ -24,6 +24,9 @@ int untyped_const_take_int(TypeChecker* checker, ASTNode* n, Type* target);
 // and `int` if not. The count of a shift has no part in this. If a value does not fit a
 // rune, the result is `int`, so that codegen can compute with it.
 Type* untyped_const_common_int(TypeChecker* checker, ASTNode* const* nodes, size_t count);
+// The same for the two operands of an operation. Each operand takes the common type, because
+// codegen computes in the type of the operands.
+Type* untyped_const_pair_int(TypeChecker* checker, ASTNode* left, ASTNode* right);
 // The type of the operation `n`, which codegen computes in the type `type`. The result of a
 // rune constant can be above 32 bits with parts that are not, as in `var x int64 = L * L * L`,
 // or the opposite, as in `L * M / M`. Such a node gets the literal of its result, and the

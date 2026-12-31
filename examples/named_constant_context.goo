@@ -95,4 +95,13 @@ func main() {
 	fmt.Println(max(xs[0], L), xs[max(0, 1)], max(xs[1], 'a', N))
 	var e any = -(L + 2147483551)
 	fmt.Println(kind(e), e)
+	operands(4294967295, 7, 38)
+}
+
+// An operand that is a constant takes the type of the variable beside it. The comparison then
+// has the sign of that type, and a shift with a variable count has its width.
+func operands(u uint32, w int64, n uint) {
+	fmt.Println(L < u, u > L, L <= u, u == L, L&u, u%L, u/L, (L|1)*u)
+	fmt.Println(w+(L<<n), w|(-L<<n), (L<<n) > w, w-((L+1)<<n), uint64(w)*(Q<<n), w+(min(L, N)<<n))
+	fmt.Println(int8(w)+(L>>n), u>>n < L, L<<n == w)
 }

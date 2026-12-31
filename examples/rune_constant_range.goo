@@ -165,4 +165,39 @@ func main() {
 	var sh int64 = L << s
 	var sh2 int64 = 'a' << s << 30
 	fmt.Println(sh, sh2)
+	partAboveRune()
+}
+
+// Here a part of the constant does not fit a rune. Each part is then an int (or a uint64),
+// and the operation has 64 bits.
+type wide struct{ B int64 }
+
+var tableWide = []int64{L + 2147483648, 'a' | 9223372036854775807, -L - 2147483648}
+
+func giveWide() int64        { return L + 2147483648 }
+func keepWide(x int64) int64 { return x }
+
+func partAboveRune() {
+	fmt.Println(tableWide[0], tableWide[1], tableWide[2], giveWide(), keepWide('0'+2147483648))
+	a := []int64{L + 2147483648}
+	b := [2]int{L | 9223372036854775807, 9223372036854775807 &^ L}
+	c := wide{B: '0' + 2147483648}
+	m := map[string]int64{"k": 2147483648 - L}
+	m["n"] = (L + 1) + 2147483648
+	fmt.Println(a[0], b[0], b[1], c.B, m["k"], m["n"])
+	x := a[0]
+	x = x - (L + 2147483647)
+	fmt.Println(x, a[0] == L+2147483648, a[0] < L+2147483649, x*(2147483648/L), x+2147483648%L)
+	fmt.Println(1099511627776<<31-'a' != 'a', L < 2147483648, 2147483648 < L, L == 4294967296+97, -L < 2147483648, 4294967296+97 != 'a')
+	var u uint64 = L + 18446744073709551000
+	fmt.Println(u, uint64(18446744073709551615-L), L < 18446744073709551000, int64(L+2147483648), int64(max(-L, 3)+2147483648))
+	fmt.Println(uint64(18446744073709551615+-L), uint64(-L+18446744073709551615))
+	m["n"] = -'\n' / (L - 18446744073709551615)
+	fmt.Println(m["n"])
+	s := append(a, 2147483648+L)
+	fmt.Println(s[1], a[0]>>1 == (L+2147483648)>>1)
+	switch s[1] {
+	case L + 2147483648:
+		fmt.Println("wide case")
+	}
 }

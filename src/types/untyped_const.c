@@ -247,11 +247,29 @@ Type* untyped_const_common_int(TypeChecker* checker, ASTNode* const* nodes, size
             if (goo_const_int_needs_uint64(&value, nodes[i])) {
                 return type_checker_get_builtin(checker, TYPE_UINT64);
             }
-            fits_rune = fits_rune && constant_fits(&value, rune);
+            // A value that left the 64 bits of the folder does not fit.
+            fits_rune = fits_rune && value.sign != GOO_CONST_SIGN_UNKNOWN && constant_fits(&value, rune);
         }
         is_rune = is_rune || has_rune_kind(checker, nodes[i]);
     }
     return (is_rune && fits_rune) ? rune : type_checker_get_builtin(checker, TYPE_INT64);
+}
+
+Type* untyped_const_pair_int(TypeChecker* checker, ASTNode* left, ASTNode* right) {
+    ASTNode* const pair[] = {left, right};
+    Type* common = untyped_const_common_int(checker, pair, 2);
+    for (size_t i = 0; i < 2U; i++) {
+        const Type* own = pair[i]->node_type;
+        GooConstInt value;
+        if (own && own->kind != common->kind && goo_fold_const_int_signed(checker, pair[i], &value) &&
+            value.sign != GOO_CONST_SIGN_UNKNOWN) {
+            // A negative value does not fit a uint64, and an int64 has the same width.
+            const bool fits = constant_fits(&value, common);
+            (void)untyped_const_take_int(checker, pair[i],
+                                         fits ? common : type_checker_get_builtin(checker, TYPE_INT64));
+        }
+    }
+    return common;
 }
 
 Type* untyped_const_settle_rune(TypeChecker* checker, ASTNode* n, Type* type) {

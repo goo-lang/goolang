@@ -1463,26 +1463,25 @@ int value_assignable(TypeChecker* checker, ASTNode* value, const Type* type, Typ
 
 // The operands of `x op y` are two integers of different types, and no literal took the type
 // of the other operand. Go refuses that. An untyped constant with a name or with a bitwise
-// operator has no literal to retype: its value must fit, and codegen converts it. False
-// after a message.
+// operator is a constant too: its value must fit, and it takes the type of the other operand.
+// False after a message.
 static bool agree_on_integer_type(TypeChecker* checker, ASTNode* left, ASTNode* right,
                                   Type** left_type, Type** right_type, Position pos) {
     const bool is_right_untyped = untyped_const_is_int(checker, right);
     const bool is_left_untyped = untyped_const_is_int(checker, left);
     if (is_left_untyped && is_right_untyped) {
         // The pair is an untyped constant too: the place that takes it judges its value.
-        ASTNode* const pair[] = {left, right};
-        *left_type = untyped_const_common_int(checker, pair, 2);
+        *left_type = untyped_const_pair_int(checker, left, right);
         *right_type = *left_type;
         return true;
     }
     if (is_right_untyped) {
-        if (untyped_const_check_int_fits(checker, right, *left_type) < 0) { return false; }
+        if (untyped_const_take_int(checker, right, *left_type) < 0) { return false; }
         *right_type = *left_type;
         return true;
     }
     if (is_left_untyped) {
-        if (untyped_const_check_int_fits(checker, left, *right_type) < 0) { return false; }
+        if (untyped_const_take_int(checker, left, *right_type) < 0) { return false; }
         *left_type = *right_type;
         return true;
     }
