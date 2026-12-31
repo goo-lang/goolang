@@ -23,6 +23,40 @@ void backend_apply_sim_rename(CodeGenerator* codegen) {
 }
 #endif
 
+#if LLVM_AVAILABLE
+static void drop_empty_access(LLVMTargetDataRef layout, LLVMValueRef instruction) {
+    const bool load = LLVMIsALoadInst(instruction) != NULL;
+    if (!load && !LLVMIsAStoreInst(instruction)) {
+        return;
+    }
+    LLVMTypeRef type = LLVMTypeOf(load ? instruction : LLVMGetOperand(instruction, 0));
+    if (LLVMABISizeOfType(layout, type) != 0U) {
+        return;
+    }
+    if (load) {
+        LLVMReplaceAllUsesWith(instruction, LLVMConstNull(type));
+    }
+    LLVMInstructionEraseFromParent(instruction);
+}
+#endif
+
+void codegen_drop_empty_accesses(CodeGenerator* codegen) {
+#if LLVM_AVAILABLE
+    LLVMTargetDataRef layout = LLVMGetModuleDataLayout(codegen->module);
+    for (LLVMValueRef f = LLVMGetFirstFunction(codegen->module); f; f = LLVMGetNextFunction(f)) {
+        for (LLVMBasicBlockRef block = LLVMGetFirstBasicBlock(f); block; block = LLVMGetNextBasicBlock(block)) {
+            LLVMValueRef next = NULL;
+            for (LLVMValueRef i = LLVMGetFirstInstruction(block); i; i = next) {
+                next = LLVMGetNextInstruction(i);
+                drop_empty_access(layout, i);
+            }
+        }
+    }
+#else
+    (void)codegen;
+#endif
+}
+
 int codegen_emit_llvm_ir(CodeGenerator* codegen __attribute__((unused)), const char* filename __attribute__((unused))) {
 #if LLVM_AVAILABLE
     if (!codegen || !filename) return 0;

@@ -2156,6 +2156,8 @@ static bool write_output(const Compilation* c) {
     CodeGenerator* codegen = c->codegen;
     TypeChecker* type_checker = c->checker;
 
+    codegen_drop_empty_accesses(codegen);
+
     // P3.10: run the new-PM optimization pipeline (no-op at opt_level 0 —
     // byte-identical contract) BEFORE either emit path, so --emit-llvm shows
     // the optimized IR too — that's how the differential (-O0 vs -O2 IR)

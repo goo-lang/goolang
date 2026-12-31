@@ -16,6 +16,10 @@ int codegen_set_target(CodeGenerator* codegen, const char* triple, const char* c
 int codegen_set_target_cpu(CodeGenerator* codegen, const char* cpu);
 int codegen_initialize_target(CodeGenerator* codegen);
 
+// Remove each load and store of a value that has no size, for example a `struct{}`. They give
+// no machine code. But the address sanitizer reads the byte before the address of such an
+// access, and that byte can be outside the object. Call it before the optimizer.
+void codegen_drop_empty_accesses(CodeGenerator* codegen);
 int codegen_optimize(CodeGenerator* codegen, int level);
 int codegen_verify_module(CodeGenerator* codegen);
 
