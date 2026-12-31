@@ -134,6 +134,13 @@ for run in one two; do
 done
 cmp one/app two/app || fail "two builds of one program differ"
 
+# An output that cannot exist gives a message of the compiler, and none of the linker.
+"$COMPILER" build cleanup_probe.goo -o absent/app > absent.log 2>&1
+rc=$?
+[ "$rc" -eq 1 ] || fail "the output directory is absent: exit $rc, expected 1"
+[ "$(cat absent.log)" = "goo: error: cannot write absent/app: No such file or directory" ] \
+    || { cat absent.log; fail "the output directory is absent: another message"; }
+
 TMPDIR="$W/absent" "$COMPILER" build cleanup_probe.goo -o absent.out > absent.log 2>&1
 rc=$?
 [ "$rc" -eq 1 ] || fail "TMPDIR is absent: exit $rc, expected 1"

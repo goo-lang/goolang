@@ -492,9 +492,34 @@ static bool link_object(CodeGenerator* codegen, const char* filename, char* obje
 
 #endif
 
+#if LLVM_AVAILABLE
+// Can the linker create the output? Its own message comes with no "goo: error:", and only
+// after the code generation. A file that exists is left to the linker, for example /dev/null
+// in a directory that is not writable. False: a message was given.
+static bool link_output_can_exist(CodeGenerator* codegen, const char* filename) {
+    if (access(filename, F_OK) == 0) {
+        return true;
+    }
+    char* dir = xstrdup(filename);
+    char* slash = strrchr(dir, '/');
+    if (slash) {
+        slash[1] = '\0';
+    }
+    const bool writable = access(slash ? dir : ".", W_OK | X_OK) == 0;
+    if (!writable) {
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "cannot write %s: %s", filename, strerror(errno));
+    }
+    free(dir);
+    return writable;
+}
+#endif
+
 int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
 #if LLVM_AVAILABLE
     if (!codegen || !filename) {
+        return 0;
+    }
+    if (!link_output_can_exist(codegen, filename)) {
         return 0;
     }
     if (!link_prepare_module(codegen)) {

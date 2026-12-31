@@ -9,7 +9,7 @@
 # This gate holds two sets of fixtures under tests/diag_format:
 #
 #   format/  NAME.goo (or NAME.cmd: the `goo build` arguments, "@OUT@" is the
-#            output path) plus NAME.expect, the exact stderr. Covers a parse
+#            output path) plus NAME.expect, the exact stderr ("@OUT@" too). Covers a parse
 #            error, a type error, a codegen error, a no-position error, a tab
 #            line and a multi-byte line. Each stderr is also checked against
 #            the header grammar, so a stale NAME.expect cannot bless an old
@@ -59,7 +59,7 @@ check_stderr() {
 	fi
 	# Lines 1-3 were checked above, so a difference here is in the rest.
 	if [ "$FAILS" -eq "$before" ] && ! cmp -s "$got" "$expect"; then
-		fail stderr "$name: stderr differs from $(basename "$expect")"
+		fail stderr "$name: stderr differs from $name.expect"
 	fi
 }
 
@@ -83,7 +83,8 @@ run_format_dir() {
 			continue
 		fi
 		before=$FAILS
-		check_stderr "$name" "$f" "$tmp/err"
+		sed "s#@OUT@#$tmp/out#" "$f" > "$tmp/want"
+		check_stderr "$name" "$tmp/want" "$tmp/err"
 		[ "$FAILS" -eq "$before" ] || { echo "--- actual stderr of $name:"; cat "$tmp/err"; }
 	done
 	[ "$n" -gt 0 ] || fail no-fixtures "no *.expect fixtures in $dir"
