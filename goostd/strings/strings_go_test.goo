@@ -5,11 +5,21 @@
 // The test tables of Go 1.27.5 (src/strings/strings_test.go and compare_test.go)
 // for the functions of this package. A rune literal that is not ASCII is a
 // number here, because Goo refuses such a literal. The checks of iterators,
-// allocations and unsafe are not here. The helpers at the end stand for slices,
-// Join and unicode, and cover only the runes of these tables.
+// allocations and unsafe are not here.
+//
+// Two checks of Go are omitted:
+//
+//   - TestRepeatCatchesOverflow: it reads the panic with recover(), which Goo
+//     does not have.
+//   - "Split disagrees with SplitN" in TestSplit: Split is a function of the C
+//     runtime, and a test in this package cannot call it.
+//
+// The helpers at the end stand for slices, Join and unicode, and cover only the
+// runes of these tables.
 package strings
 
 import (
+	"math/rand"
 	"testing"
 	"unicode/utf8"
 )
@@ -228,6 +238,43 @@ func TestLastIndexByte(t *testing.T) {
 		actual := LastIndexByte(test.s, test.sep[0])
 		if actual != test.out {
 			t.Errorf("LastIndexByte(%s,%d) = %v; want %v", test.s, test.sep[0], actual, test.out)
+		}
+	}
+}
+
+func simpleIndex(s, sep string) int {
+	n := len(sep)
+	for i := n; i <= len(s); i++ {
+		if s[i-n:i] == sep {
+			return i - n
+		}
+	}
+	return -1
+}
+
+func TestIndexRandom(t *testing.T) {
+	const chars = "abcdefghijklmnopqrstuvwxyz0123456789"
+	for times := 0; times < 10; times++ {
+		for strLen := 5 + rand.Intn(5); strLen < 140; strLen += 10 { // Arbitrary
+			s1 := make([]byte, strLen)
+			for i := range s1 {
+				s1[i] = chars[rand.Intn(len(chars))]
+			}
+			s := string(s1)
+			for i := 0; i < 50; i++ {
+				begin := rand.Intn(len(s) + 1)
+				end := begin + rand.Intn(len(s)+1-begin)
+				sep := s[begin:end]
+				if i%4 == 0 {
+					pos := rand.Intn(len(sep) + 1)
+					sep = sep[:pos] + "A" + sep[pos:]
+				}
+				want := simpleIndex(s, sep)
+				res := Index(s, sep)
+				if res != want {
+					t.Errorf("Index(%s,%s) = %d; want %d", s, sep, res, want)
+				}
+			}
 		}
 	}
 }
@@ -967,6 +1014,30 @@ func TestClone(t *testing.T) {
 		if clone != input {
 			t.Errorf("Clone(%s) = %s; want %s", input, clone, input)
 		}
+	}
+}
+
+// The tests from here are not tests of Go.
+
+// A string has no observable address in Goo, so C compares the data pointers,
+// the first 8 bytes of each string.
+extern "C" func memcmp(a *string, b *string, n size_t) int32
+
+func TestCloneDoesNotShare(t *testing.T) {
+	s := "abc"
+	same := s
+	if memcmp(&s, &same, 8) != 0 {
+		t.Fatalf("two names of one string have different data pointers")
+	}
+	c := Clone(s)
+	if memcmp(&s, &c, 8) == 0 {
+		t.Errorf("Clone returned its input, not a copy")
+	}
+}
+
+func TestIndexFirstWindow(t *testing.T) {
+	if got := Index("abc", "ab"); got != 0 {
+		t.Errorf("Index(abc, ab) = %d, want 0", got)
 	}
 }
 

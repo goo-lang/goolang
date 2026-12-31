@@ -5,7 +5,15 @@
 // The test tables of Go 1.27.5 (src/bytes/bytes_test.go and compare_test.go)
 // for the functions of this package. A rune literal that is not ASCII is a
 // number here, because Goo refuses such a literal. The checks of allocations,
-// capacity and unsafe are not here. The helpers at the end stand for slices,
+// capacity and unsafe are not here, except "Replace didn't copy" in TestReplace.
+//
+// Two checks of Go are omitted:
+//
+//   - TestRepeatCatchesOverflow: it reads the panic with recover(), which Goo
+//     does not have.
+//   - string(Runes(b)) in TestRunes: Goo does not convert a []rune to a string.
+//
+// The helpers at the end stand for slices,
 // strings and unicode, and cover only the runes of these tables.
 package bytes
 
@@ -331,6 +339,113 @@ func TestIndexRune(t *testing.T) {
 		}
 	}
 
+}
+
+func TestIndexByteBig(t *testing.T) {
+	var n = 1024
+	b := make([]byte, n)
+	for i := 0; i < n; i++ {
+		// different start alignments
+		b1 := b[i:]
+		for j := 0; j < len(b1); j++ {
+			b1[j] = 'x'
+			pos := IndexByte(b1, 'x')
+			if pos != j {
+				t.Errorf("IndexByte(%v, 'x') = %v", b1, pos)
+			}
+			b1[j] = 0
+			pos = IndexByte(b1, 'x')
+			if pos != -1 {
+				t.Errorf("IndexByte(%v, 'x') = %v", b1, pos)
+			}
+		}
+		// different end alignments
+		b1 = b[:i]
+		for j := 0; j < len(b1); j++ {
+			b1[j] = 'x'
+			pos := IndexByte(b1, 'x')
+			if pos != j {
+				t.Errorf("IndexByte(%v, 'x') = %v", b1, pos)
+			}
+			b1[j] = 0
+			pos = IndexByte(b1, 'x')
+			if pos != -1 {
+				t.Errorf("IndexByte(%v, 'x') = %v", b1, pos)
+			}
+		}
+		// different start and end alignments
+		b1 = b[i/2 : n-(i+1)/2]
+		for j := 0; j < len(b1); j++ {
+			b1[j] = 'x'
+			pos := IndexByte(b1, 'x')
+			if pos != j {
+				t.Errorf("IndexByte(%v, 'x') = %v", b1, pos)
+			}
+			b1[j] = 0
+			pos = IndexByte(b1, 'x')
+			if pos != -1 {
+				t.Errorf("IndexByte(%v, 'x') = %v", b1, pos)
+			}
+		}
+	}
+}
+
+func TestIndexByteSmall(t *testing.T) {
+	b := make([]byte, 5015) // bigger than a page
+	// Make sure we find the correct byte even when straddling a page.
+	for i := 0; i <= len(b)-15; i++ {
+		for j := 0; j < 15; j++ {
+			b[i+j] = byte(100 + j)
+		}
+		for j := 0; j < 15; j++ {
+			p := IndexByte(b[i:i+15], byte(100+j))
+			if p != j {
+				t.Errorf("IndexByte(%v, %d) = %d", b[i:i+15], 100+j, p)
+			}
+		}
+		for j := 0; j < 15; j++ {
+			b[i+j] = 0
+		}
+	}
+	// Make sure matches outside the slice never trigger.
+	for i := 0; i <= len(b)-15; i++ {
+		for j := 0; j < 15; j++ {
+			b[i+j] = 1
+		}
+		for j := 0; j < 15; j++ {
+			p := IndexByte(b[i:i+15], byte(0))
+			if p != -1 {
+				t.Errorf("IndexByte(%v, %d) = %d", b[i:i+15], 0, p)
+			}
+		}
+		for j := 0; j < 15; j++ {
+			b[i+j] = 0
+		}
+	}
+}
+
+func TestCountByteNoMatch(t *testing.T) {
+	b := make([]byte, 5015)
+	windows := []int{1, 2, 3, 4, 15, 16, 17, 31, 32, 33, 63, 64, 65, 128}
+	for i := 0; i <= len(b); i++ {
+		for _, window := range windows {
+			if window > len(b[i:]) {
+				window = len(b[i:])
+			}
+			// Fill the window with non-match
+			for j := 0; j < window; j++ {
+				b[i+j] = byte(100)
+			}
+			// Try to find something that doesn't exist
+			p := Count(b[i:i+window], []byte{0})
+			if p != 0 {
+				t.Errorf("TestCountByteNoMatch(%v, 0) = %d", b[i:i+window], p)
+			}
+			for j := 0; j < window; j++ {
+				b[i+j] = byte(0)
+			}
+		}
+	}
 }
 
 func TestCountByte(t *testing.T) {
@@ -913,6 +1028,13 @@ func TestReplace(t *testing.T) {
 		if s := string(out); s != tt.out {
 			t.Errorf("Replace(%v, %v, %v, %d) = %v, want %v", tt.in, tt.old, tt.new, tt.n, s, tt.out)
 		}
+		if cap(in) == cap(out) {
+			// Goo cannot take the address of in[:1][0].
+			first, outFirst := in[:1], out[:1]
+			if &first[0] == &outFirst[0] {
+				t.Errorf("Replace(%v, %v, %v, %d) didn't copy", tt.in, tt.old, tt.new, tt.n)
+			}
+		}
 		if tt.n == -1 {
 			out := ReplaceAll(in, old, new)
 			if s := string(out); s != tt.out {
@@ -1177,6 +1299,41 @@ func TestEqual(t *testing.T) {
 		if eql != (tt.i == 0) {
 			t.Errorf("Equal(%v, %v) = %v", tt.a, tt.b, eql)
 		}
+	}
+}
+
+// The tests from here are not tests of Go.
+
+func TestJoinOneElementCopies(t *testing.T) {
+	in := []byte("abc")
+	out := Join([][]byte{in}, []byte(","))
+	out[0] = 'X'
+	if in[0] != 'a' {
+		t.Errorf("Join of one element returned the element, not a copy")
+	}
+}
+
+func TestCloneCopies(t *testing.T) {
+	in := []byte("abc")
+	out := Clone(in)
+	out[0] = 'X'
+	if in[0] != 'a' {
+		t.Errorf("Clone returned its input, not a copy")
+	}
+}
+
+// U+1680 is white space above U+00FF and outside U+2000 to U+200A.
+func TestTrimSpaceOghamSpaceMark(t *testing.T) {
+	got := TrimSpace([]byte("\u1680x\u1680"))
+	if string(got) != "x" {
+		t.Errorf("TrimSpace left %d bytes, want 1", len(got))
+	}
+}
+
+// Index changes to Rabin-Karp at offset 4 here, and the match is at offset 4.
+func TestIndexRabinKarpFirstWindow(t *testing.T) {
+	if got := Index([]byte("aaaaabzz"), []byte("ab")); got != 4 {
+		t.Errorf("Index = %d, want 4", got)
 	}
 }
 
