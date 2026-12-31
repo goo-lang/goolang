@@ -1,0 +1,12 @@
+diff --git a/goostd/io/io.go b/goostd/io/io.go
+index 0cc606a3..2bd5a732 100644
+--- a/goostd/io/io.go
++++ b/goostd/io/io.go
+@@ -423,6 +423,7 @@ func copyBuffer(dst Writer, src Reader, buf []byte) (written int64, err error) {
+ 		buf = make([]byte, size)
+ 	}
+ 	for {
++		buf = append([]byte{}, buf...) // CONTROL: one more buffer for each Read
+ 		nr, er := src.Read(buf)
+ 		if nr > 0 {
+ 			nw, ew := dst.Write(buf[0:nr])
