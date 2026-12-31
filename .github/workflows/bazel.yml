@@ -532,10 +532,13 @@ jobs:
           python3 -I tools/ci_shard.py plan ${{ matrix.config }} --shard ${{ matrix.shard }} \
             --weights 1,1 --out "$RUNNER_TEMP/shard"
 
+      # Only the shards of asan come here. 8 jobs on 4 cores, because an action that waits
+      # for its CPU reservation (`cpu:N`) holds a job: 710 s in place of 905 s for all of
+      # asan, 2.6 GB of memory (2026-12-31). verify-core gains only 5 to 7 %.
       - name: bazel test --config=${{ matrix.config }}, one shard of //...
         if: matrix.shard
         run: |
-          bazel test --target_pattern_file="$RUNNER_TEMP/shard/targets-${{ matrix.shard }}.txt" \
+          bazel test --jobs=8 --target_pattern_file="$RUNNER_TEMP/shard/targets-${{ matrix.shard }}.txt" \
             --config=ci --config=${{ matrix.config }} --build_tag_filters=-analysis \
             --build_event_json_file="$RUNNER_TEMP/events.json" \
             --profile="$RUNNER_TEMP/shard/profile-${{ matrix.shard }}.gz"
