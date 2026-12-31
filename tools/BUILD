@@ -139,6 +139,14 @@ sh_test(
     ],
 )
 
+# Unit test of tools/cache_prune.py, which names the old disk caches that main.yml removes.
+sh_test(
+    name = "cache_prune_test",
+    size = "small",
+    srcs = ["cache_prune_test.py"],
+    data = ["cache_prune.py"],
+)
+
 # Unit test of tools/ci_shard.py, which divides a test suite over CI jobs and finds a
 # test that no job ran. A stub stands in for bazel.
 sh_test(

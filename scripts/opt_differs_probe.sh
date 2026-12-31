@@ -2,6 +2,8 @@
 # opt-differs-probe (Makefile recipe, P3.10): -O2 must run optimization passes
 # (IR differs from -O0) and must not change program behaviour. Moved from the
 # Make recipe; every assertion kept.
+# A level that is not one digit from 0 to 3 is refused (#817): `-O=2` gave a
+# program without optimization and no message.
 set -u
 
 fail() { echo "FAIL: $1"; exit 1; }
@@ -45,6 +47,14 @@ exec "$REAL" "${args[@]}"'
     if run; then echo "$SELF: FAIL (stayed green after: -O2 is compiled as -O0)"
          sed 's/^/        /' "$SW/out.log"; exit 1
     else echo "    ok: '-O2 is compiled as -O0' turns it red"; fi
+
+    # The defect of #817: atoi reads a text that is not a number as 0.
+    stub 'args=()
+for a in "$@"; do case "$a" in -O[0-3]) ;; -O?*) a="-O0" ;; esac; args+=("$a"); done
+exec "$REAL" "${args[@]}"'
+    if run; then echo "$SELF: FAIL (stayed green after: a wrong level is compiled as -O0)"
+         sed 's/^/        /' "$SW/out.log"; exit 1
+    else echo "    ok: 'a wrong level is compiled as -O0' turns it red"; fi
     echo "$SELF: PASS"
     exit 0
 fi
@@ -80,4 +90,31 @@ if ! diff -u opt_probe_o0.out opt_probe_o2.out >/dev/null; then
     diff -u opt_probe_o0.out opt_probe_o2.out
     fail "O0/O2 output mismatch -- miscompile under optimization"
 fi
+
+# The other forms of a level. The file has the same name in each directory,
+# because the IR contains it.
+mkdir opt_forms
+for form in "-O 2" "--optimize 2" "--optimize=2"; do
+    # shellcheck disable=SC2086 # two words on purpose
+    "$COMPILER" --emit-llvm $form opt_probe.goo -o opt_forms/opt_probe.ll > form.log 2>&1 \
+        || { cat form.log; fail "$form was refused"; }
+    cmp -s opt_o2/opt_probe.ll opt_forms/opt_probe.ll || fail "$form differs from -O2"
+done
+for level in 1 3; do
+    "$COMPILER" "-O$level" opt_probe.goo -o accepted > form.log 2>&1 || { cat form.log; fail "-O$level was refused"; }
+done
+
+# $1 = the level in the message, then the arguments.
+refused() {
+    local level="$1"; shift
+    "$COMPILER" "$@" opt_probe.goo -o refused > refused.log 2>&1
+    local rc=$?
+    [ "$rc" -eq 1 ] || fail "$*: exit $rc, expected 1"
+    grep -qxF "goo: error: Invalid optimization level: $level" refused.log || { cat refused.log; fail "$*: no message"; }
+    [ ! -e refused ] || fail "$*: the compiler wrote the program"
+}
+for level in =2 abc 2x 02 +2 " 2" -1 4 7 4294967298 99999999999; do refused "$level" "-O$level"; done
+refused "" -O ""
+refused abc --optimize=abc
+refused 2x --optimize 2x
 echo "opt-differs-probe: PASS"

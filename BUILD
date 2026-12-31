@@ -512,6 +512,7 @@ test_suite(
         "//tests/unit:qsim_test",
         "//tools:gen_probe_targets_test",
         "//tools:ci_packages_test",
+        "//tools:cache_prune_test",
         "//tools:ci_shard_test",
         "//tools:cppcheck_parts_test",
         "//tools:family_ci_test",
