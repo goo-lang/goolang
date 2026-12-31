@@ -100,6 +100,14 @@ func parameter() bool {
 	return len(s) == 6
 }
 
+func localInHelperFile() bool {
+	return rows.LocalInHelperFile(src) == 6
+}
+
+func arenaInHelperFile(i int) bool {
+	return rows.ArenaInHelperFile(i) == i
+}
+
 func stringAndLength() bool {
 	s, n := rows.StringAndLength(src)
 	return len(s) == 6 && n == 1
@@ -181,6 +189,10 @@ func one(kind string, i int) bool {
 		return pointerCallsMethod(i)
 	case "string_in_method":
 		return stringInMethod()
+	case "local_in_helper_file":
+		return localInHelperFile()
+	case "arena_in_helper_file":
+		return arenaInHelperFile(i)
 	case "stored_in_global":
 		return storedInGlobal()
 	}

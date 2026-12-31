@@ -663,6 +663,8 @@ _PACKAGE_RELEASE_ROWS = {
     "string_or_error": (0, 1, 1),
     "string_of_helper": (0, 1, 1),
     "append_then_string": (0, 1, 1),
+    "local_in_helper_file": (0, 0, 0),
+    "arena_in_helper_file": (0, 0, 0),
     # Limits of main too.
     "string_or_error_catch": (1, 1, 1),
     "not_bound": (1, 1, 1),

@@ -495,10 +495,14 @@ static bool selector_base_is_local(EscapeCtx* ctx, ASTNode* fn) {
     return escape_env_find(ctx->env, ((IdentifierNode*)base)->name) != NULL;
 }
 
-// Is `name` bound inside the enclosing function? See the callee rule in
-// call_taint for why a bare name must not reach a top-level summary then.
-static bool name_is_local(EscapeCtx* ctx, const char* name) {
-    return escape_env_find(ctx->env, name) != NULL || func_binds_name(ctx->func, name);
+// Does `callee` name a variable of the enclosing function? See the callee rule in
+// call_taint for why a bare name must not reach a top-level summary then. The type
+// checker knows it. The names answer for an identifier without a check. They are not
+// sufficient: an arena block does not see the parameters and the outer locals.
+static bool callee_is_variable(EscapeCtx* ctx, const IdentifierNode* callee) {
+    return callee->binding == IDENT_FUNCTION_SCOPE || callee->binding == IDENT_BLOCK_SCOPE
+           || escape_env_find(ctx->env, callee->name) != NULL
+           || func_binds_name(ctx->func, callee->name);
 }
 
 // The declaration of the method or package function that the call names, or NULL.
@@ -562,11 +566,8 @@ static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
     // MEASURED: `id := func(s string) string { return s }; return id(x)`
     // beside a top-level `func id(s string) int` read `x` as not escaping, and
     // ARC freed the string the caller printed (valgrind: 3 invalid reads).
-    // Membership in ctx->env is the engine's definition of "a local of this
-    // unit", the same test selector_base_is_local uses. A PARAMETER or a NAMED
-    // RESULT is a local too, and local_escape's env does not hold them, so
-    // the enclosing function's own bindings are asked as well.
-    bool callee_is_local = callee_name && name_is_local(ctx, callee_name);
+    bool callee_is_local = callee_name
+                           && callee_is_variable(ctx, (const IdentifierNode*)call->function);
     const bool* callee_escapes = NULL;
     size_t callee_count = 0;
     bool callee_return_escapes = false;
@@ -702,8 +703,9 @@ static bool go_callee_drops_arg(EscapeCtx* ctx, const CallExprNode* call, size_t
     if (!call->function || call->function->type != AST_IDENTIFIER || call->has_spread) {
         return false;
     }
-    const char* name = ((const IdentifierNode*)call->function)->name;
-    if (!name || name_is_local(ctx, name) || !ctx->hooks->callee_retention) {
+    const IdentifierNode* callee = (const IdentifierNode*)call->function;
+    const char* name = callee->name;
+    if (!name || callee_is_variable(ctx, callee) || !ctx->hooks->callee_retention) {
         return false;
     }
     const bool* escapes = NULL;

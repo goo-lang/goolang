@@ -24,6 +24,7 @@ _STEMS = sorted([s[:-len(".goo")] for s in glob(["*.goo"])])
 
 # The package that a fixture imports from a directory next to it.
 _PKG_FILES = {
+    "arena_callee_is_variable": glob(["arenahook/*"]),
     "method_argument_read": glob(["methodargs/*"]),
     "package_keeps_argument": glob(["keepargs/**"]),
     "package_keeps_value": glob(["keepstate/*"]),

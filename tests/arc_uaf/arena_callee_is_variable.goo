@@ -1,0 +1,100 @@
+// A call in an arena block goes through a variable, and a function with the name of the
+// variable exists. The function keeps nothing, and the variable holds a function that keeps
+// its argument. So the object must not be in the arena, also when the function is in another
+// file of the package.
+package main
+
+import (
+	"fmt"
+
+	"./arenahook"
+)
+
+type item struct{ n int }
+
+var (
+	kept  *item
+	given *arenahook.Item
+)
+
+func keep(t *item) { kept = t }
+
+func hook(t *item) {}
+
+func give(t *arenahook.Item) { given = t }
+
+func byParameter(hook func(*item)) {
+	arena {
+		t := &item{n: 1}
+		hook(t)
+	}
+}
+
+func byLocal() {
+	hook := keep
+	arena {
+		t := &item{n: 2}
+		hook(t)
+	}
+}
+
+func byResult() (hook func(*item)) {
+	hook = keep
+	arena {
+		t := &item{n: 3}
+		hook(t)
+	}
+	return hook
+}
+
+func inner() {
+	arena {
+		hook := keep
+		arena {
+			t := &item{n: 4}
+			hook(t)
+		}
+	}
+}
+
+func byFunction() int {
+	n := 0
+	arena {
+		t := &item{n: 6}
+		hook(t)
+		n = t.n
+	}
+	return n
+}
+
+func churn() {
+	for i := 0; i < 20; i++ {
+		arena {
+			t := &item{n: 100 + i}
+			hook(t)
+		}
+	}
+}
+
+func main() {
+	byParameter(keep)
+	churn()
+	fmt.Println("parameter", kept.n)
+	byLocal()
+	churn()
+	fmt.Println("local", kept.n)
+	byResult()
+	churn()
+	fmt.Println("result", kept.n)
+	inner()
+	churn()
+	fmt.Println("inner block", kept.n)
+	fmt.Println("function", byFunction())
+	arenahook.ByParameter(give)
+	churn()
+	fmt.Println("parameter in a package", given.N)
+	arenahook.ByLocal(give)
+	churn()
+	fmt.Println("local in a package", given.N)
+	fmt.Println("function in a package", arenahook.ByFunction())
+}

@@ -637,6 +637,11 @@ printf 'package util\n\ntype T struct{ A int }\n\nfunc New() T { return T{1} }\n
 printf 'package util\n\ntype T struct{ B string }\n\nfunc New() T { return T{"x"} }\n' > "$WORK/dumpnames/b/util/util.goo"
 printf 'package main\n\nimport (\n\ta "./a/util"\n\tb "./b/util"\n\t"fmt"\n)\n\nfunc main() {\n\tfmt.Println(a.New().A, b.New().B)\n}\n' > "$WORK/dumpnames/main.goo"
 check dump-same-name-types     0     "2"           empty                sh -c "cd '$WORK/dumpnames' && '$COMPILER' --emit-program main.goo | grep -c '\"kind\": \"STRUCT\"'"
+# One release plan covers the files of a package. The dump puts each function in its own file.
+mkdir -p "$WORK/dumpfiles"
+printf 'package main\n\nfunc main() {\n\tprintln(size([]byte("ab")))\n}\n' > "$WORK/dumpfiles/a.goo"
+printf 'package main\n\nfunc size(b []byte) int {\n\ts := string(b)\n\treturn len(s)\n}\n' > "$WORK/dumpfiles/b.goo"
+check dump-plan-of-each-file   0     $'"./a.goo" "main"\n"./b.goo" "size"' empty sh -c "cd '$WORK/dumpfiles' && '$COMPILER' --emit-program . | sed -n 's/^      \"file\": \(.*\),\$/\1/p; s/^          \"function\": \(\".*\"\),\$/\1/p' | paste -d ' ' - -"
 check dir-no-sources           1     ""            "no buildable source files" "$COMPILER" build "$WORK/emptydir"
 # `goo test` on a package with no _test files: Go prints a no-tests line and
 # exits 0 rather than treating it as an error.
