@@ -1,0 +1,11 @@
+// want: wide_constant.goo:7:1: error: the initialiser of 'wide' needs code at start, and a freestanding object has no start code
+package wide_constant
+
+// The compiler does not know the value of a constant with a part above 64 bits, and it must
+// not put a wrong one in the object.
+
+var wide uint64 = 1<<64 - 1
+
+func get() uint64 {
+	return wide
+}

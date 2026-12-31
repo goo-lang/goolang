@@ -50,6 +50,10 @@ var pt = Pt{a: x}
 // `go run` — verified against Goo's own `if let` semantics instead.
 var gq ?float64 = 5
 var gw ?float32 = 2.5
+var gs ?string = "a" + "b"
+var gf ?int = seven()
+
+func seven() int { return 7 }
 
 func main() {
 	fmt.Println(x + y)
@@ -69,5 +73,11 @@ func main() {
 		fmt.Println(v == 2.5)
 	} else {
 		fmt.Println("gw none")
+	}
+	if let v = gs {
+		fmt.Println(v)
+	}
+	if let v = gf {
+		fmt.Println(v)
 	}
 }

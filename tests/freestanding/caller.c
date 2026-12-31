@@ -24,6 +24,12 @@ typedef struct Task {
 
 extern uint32_t frames_free;
 extern int8_t signed_byte;
+extern int8_t level;
+extern uint64_t page_size;
+extern uint32_t page_mask;
+extern int64_t lowest;
+extern uint64_t above;
+extern int32_t offsets[4];
 extern int32_t str;
 extern int32_t slice_lit;
 void frames_init(void);
@@ -31,6 +37,7 @@ uint32_t frame_alloc(void);
 bool frame_release(uint32_t addr);
 uint32_t primes_sum(void);
 uint32_t none_sum(void);
+int64_t tables_sum(void);
 int32_t bits_own(void);
 void devices_init(void);
 uint32_t device_read(int32_t index, uint32_t port);
@@ -221,6 +228,14 @@ _Noreturn void run(void) {
     show("primes", primes_sum());
     show("part", primes_part(1, 3));
     show("none", none_sum());
+    signed_show("level", level);
+    show("page size", page_size);
+    show("page mask", page_mask);
+    signed_show("lowest", lowest);
+    show("above", above);
+    signed_show("offset", offsets[0]);
+    signed_show("tables", tables_sum());
+    signed_show("tables again", tables_sum());
     show("low bit", low_bit(0xff));
     show("own", (uint64_t)bits_own());
     devices_init();

@@ -1,0 +1,146 @@
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+// A package variable with a constant initial value is data of the program, also when its
+// elements are constant expressions. It stays an ordinary variable: a program can write to
+// it, through each name that it has. Expected output: `go run`.
+
+type Kind uint8
+
+type Range struct {
+	Lo, Hi uint16
+	Step   int32
+	Name   string
+}
+
+type Table struct {
+	Rows  []Range
+	Marks [3]int8
+}
+
+const (
+	None Kind = iota
+	Letter
+	Digit
+)
+
+const N = 5
+const Half = 1.0 / 2
+const Prefix = "x-"
+const On = true
+const Big = 1 << 40
+const Exact float64 = 2.5
+const Byte uint8 = 200
+
+var small int8 = -N
+var wide uint64 = 1<<64 - 1
+var lowest int64 = -1 << 63
+var inverse uint8 = ^uint8(0xF0)
+var ratio float32 = -Half * 3
+var exact = Exact
+var title = Prefix + "title"
+var size = len(Prefix) * 2
+var on = On
+var kinds = [...]Kind{None, Letter, Digit, Letter | Digit}
+var steps = []int{-1, 1 << 3, N * 2, 'a' - 'A', min(N, 3), Big / 1024}
+var ratios = []float64{-1.5, Half, 1.0 / 3, N}
+var names = []string{Prefix + "a", Prefix, "b"}
+var flags = []bool{On, false}
+var bytes = []byte{'a' + 1, 0xFF &^ 0x0F, N}
+var ranges = []Range{{'A', 'Z', 1, "upper"}, {Lo: 'a', Hi: 'a' + 25, Step: -N}, {0x100, 0x100 + N, 1 << 20, Prefix + "c"}}
+var nested = [][]int32{{-1, N}, {}, {1 << 16}}
+var table = Table{Rows: []Range{{1, 2, -3, "r"}}, Marks: [3]int8{-1, 0, -N}}
+var sparse = [N]int{1: -2, 3: 1 << 4}
+var scaled int32 = 100000 * 100000 / 100000
+var inverted = []uint8{(^Byte >> 1) + 101}
+var quotients = []int{20 / min(N%1000, min(N, 65535)), N}
+var limits = []int32{math.MinInt8, math.MaxInt16 + 1, -math.MaxInt32}
+var angles = [2]float64{math.Pi, -math.Pi / 2}
+
+// These need code at start, and they read tables that are data.
+var first = steps[1]
+var total = sum(steps)
+
+func sum(xs []int) int {
+	t := 0
+	for _, x := range xs {
+		t += x
+	}
+	return t
+}
+
+func clearAll(xs []int) {
+	for i := range xs {
+		xs[i] = 0
+	}
+}
+
+func part(xs []int) []int { return xs[1:4] }
+
+type holder struct{ xs []int }
+
+func main() {
+	fmt.Println(small, wide, lowest, inverse, ratio, exact, title, size, on, first, total)
+	fmt.Println(kinds[0], kinds[1], kinds[2], kinds[3], len(kinds), flags[0], flags[1], sparse[1], sparse[3], sparse[4])
+	for _, s := range steps {
+		fmt.Print(s, " ")
+	}
+	for _, r := range ratios {
+		fmt.Print(r, " ")
+	}
+	for _, b := range bytes {
+		fmt.Print(b, " ")
+	}
+	fmt.Println()
+	for _, r := range ranges {
+		fmt.Println(r.Lo, r.Hi, r.Step, r.Name)
+	}
+	fmt.Println(nested[0][0], nested[0][1], len(nested[1]), nested[2][0], table.Rows[0].Step, table.Marks[0], table.Marks[2])
+
+	fmt.Println(limits[0], limits[1], limits[2], angles[0], angles[1])
+
+	fmt.Println(scaled, inverted[0], quotients[0], quotients[1])
+
+	// Writes: the variable, an alias, a parameter, a part, copy.
+	small--
+	steps[0] = 7
+	alias := steps
+	alias[1]++
+	mid := part(steps)
+	mid[1] = -100
+	h := holder{steps[2:4]}
+	h.xs[1] += 5
+	fmt.Println(small, steps[0], steps[1], steps[2], steps[3], mid[0], h.xs[0])
+	fmt.Println(copy(names, []string{"n", names[2]}), names[0], names[1], names[2])
+	names[2] += "!"
+	fmt.Println(names[2], title)
+
+	// An append in the capacity writes to the table. One above it makes a new slice.
+	short := steps[:2]
+	short = append(short, 55)
+	long := append(steps, 66)
+	long[0] = -7
+	fmt.Println(steps[2], len(long), steps[0], long[0], long[6])
+	steps = append(steps, N)
+	steps[0] = 1
+	fmt.Println(len(steps), steps[0], steps[6], alias[0])
+	clearAll(steps[1:])
+	fmt.Println(sum(steps), sum(alias))
+
+	ranges[1].Name = ranges[0].Name + ranges[2].Name
+	ranges = append(ranges[:1], ranges[1:]...)
+	fmt.Println(len(ranges), ranges[1].Name)
+	nested[1] = append(nested[1], -9)
+	nested = append(nested, []int32{4})
+	fmt.Println(nested[1][0], nested[3][0], len(nested))
+	table.Rows[0].Lo = 9
+	table.Marks[1] = -small
+	other := table
+	other.Rows[0].Hi = 8
+	other.Marks[1] = 0
+	fmt.Println(table.Rows[0].Lo, table.Rows[0].Hi, table.Marks[1])
+}

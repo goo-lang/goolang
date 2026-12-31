@@ -5,6 +5,14 @@ bitmap 3
 primes 11
 part 8
 none 0
+level fffffffffffffffb
+page size 1000
+page mask fffff000
+lowest 8000000000000000
+above 8000000000000003
+offset ffffffffffffffff
+tables ffffffff8001c9ea
+tables again 189df
 low bit 1
 own 3
 uart 3fd
