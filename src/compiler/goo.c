@@ -1464,8 +1464,8 @@ static bool compile_resolved_packages(PkgGraph* g, TypeChecker* checker,
         // Forward-reference pre-pass ACROSS THE WHOLE PACKAGE, before any file's
         // bodies are emitted.
         //
-        // codegen_generate_program runs this same pre-pass over the decls of the
-        // one program it is given, which is what lets a call resolve a function
+        // codegen_generate_unit runs this same pre-pass over the decls of each
+        // file before the bodies of that file, which is what lets a call resolve a function
         // defined later in the SAME file (call sites bind via
         // LLVMGetNamedFunction). Across files that is not enough: emitting a.go
         // fully before b.go means a.go's bodies look up a prototype that b.go
@@ -1474,7 +1474,7 @@ static bool compile_resolved_packages(PkgGraph* g, TypeChecker* checker,
         // the pre-pass over every file first is the codegen-level counterpart of
         // type_check_package running each pass over all files.
         //
-        // Idempotent, so the per-file call inside codegen_generate_program is
+        // Idempotent, so the per-file call inside codegen_generate_unit is
         // harmless: codegen_predeclare_function guards on LLVMGetNamedFunction
         // and skips a symbol that already exists. Runs while current_package is
         // still set, which is what package-prefixes each symbol.
@@ -1489,16 +1489,14 @@ static bool compile_resolved_packages(PkgGraph* g, TypeChecker* checker,
         // exists in codegen only once its declaration is generated. They are
         // generated in the type checker's dependency order, across the
         // files, so a const may also name a const that a later file
-        // declares. Each file is recorded, so the per-file
-        // codegen_generate_program below skips what this call emitted.
+        // declares. Each file is recorded, so codegen_generate_unit below
+        // skips what this call emitted.
         if (ok) {
             ok = codegen_generate_unit_value_decls(codegen, checker, e->asts, e->ast_count);
         }
 
-        // Then emit each file.
-        for (size_t fi = 0; ok && fi < e->ast_count; fi++) {
-            ok = codegen_generate_program(codegen, checker, e->asts[fi]);
-        }
+        // Then emit the functions.
+        ok = ok && codegen_generate_unit(codegen, checker, e->asts, e->ast_count);
         ok = ok && codegen_finish_package_start(codegen, checker, &e->start);
         codegen_leave_package(codegen, checker, outer);
         if (!ok) {
@@ -2053,8 +2051,8 @@ static bool check_program(Compilation* c) {
     return fpga_ok;
 }
 
-// Program dump, typed stage: every file as checked, type ids + one
-// release plan per file. The compilation stops here -- the dump needs
+// Program dump, typed stage: every file as checked, type ids + the
+// release plan of its functions. The compilation stops here -- the dump needs
 // no LLVM and no output file.
 static bool write_typed_dump(Compilation* c) {
     const CompilerOptions* options = c->options;
@@ -2065,31 +2063,13 @@ static bool write_typed_dump(Compilation* c) {
     for (size_t fi = 0; fi < c->nfiles; fi++) {
         dump_names[fi] = fi < options->input_file_count ? options->input_files[fi] : kTestMainName;
     }
-    // Same plan codegen would build (codegen_generate_program), built here so
+    // Same plan codegen would build (codegen_generate_unit), built here so
     // the dump needs no output file. GOO_ARC_RELEASE=0
-    // yields NULL plans, emitted as null -- the kill switch is visible
+    // yields no plan, emitted as null -- the kill switch is visible
     // in the dump.
-    ReleasePlan** plans = calloc(c->nfiles, sizeof(ReleasePlan*));
-    if (!plans) {
-        free(dump_names);
-        return false;
-    }
-    const char* arc_off = getenv("GOO_ARC_RELEASE");
-    if (!(arc_off && strcmp(arc_off, "0") == 0)) {
-        for (size_t fi = 0; fi < c->nfiles; fi++) {
-            plans[fi] = release_plan_analyze_after(c->asts[fi], c->codegen->param_escape);
-            ParamEscapeResult* escapes =
-                param_escape_analyze_after(c->asts[fi], c->codegen->param_escape);
-            if (escapes) { c->codegen->param_escape = escapes; }
-        }
-    }
-    int dump_rc = program_dump_write(stdout, c->asts, dump_names, c->nfiles, plans, PROGRAM_DUMP_TYPED);
-    for (size_t fi = 0; fi < c->nfiles; fi++) {
-        if (plans[fi]) {
-            release_plan_free(plans[fi]);
-        }
-    }
-    free(plans);
+    codegen_analyze_unit(c->codegen, c->asts, c->nfiles);
+    int dump_rc = program_dump_write(stdout, c->asts, dump_names, c->nfiles,
+                                     c->codegen->release_plan, PROGRAM_DUMP_TYPED);
     free(dump_names);
     if (dump_rc != 0) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "%s", jw_error_message(dump_rc));
@@ -2118,9 +2098,7 @@ static bool generate_code(const Compilation* c) {
     if (main_cg_ok) {
         main_cg_ok = codegen_generate_unit_value_decls(codegen, type_checker, c->asts, c->nfiles);
     }
-    for (size_t fi = 0; main_cg_ok && fi < c->nfiles; fi++) {
-        main_cg_ok = codegen_generate_program(codegen, type_checker, c->asts[fi]);
-    }
+    main_cg_ok = main_cg_ok && codegen_generate_unit(codegen, type_checker, c->asts, c->nfiles);
     main_cg_ok = main_cg_ok && codegen_fill_interface_rows(codegen, type_checker);
     main_cg_ok = main_cg_ok && no_heap_check(codegen);
     if (c->options->freestanding != NULL) {

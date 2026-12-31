@@ -654,9 +654,9 @@ _PACKAGE_RELEASE_ROWS = {
     # form: (main, package of one file, package of two files)
     "local_slice": (0, 0, 0),
     "local_string": (0, 0, 0),
-    "helper_string": (0, 0, 1),
-    "helper_reads": (0, 0, 1),
-    "argument": (0, 1, 1),
+    "helper_string": (0, 0, 0),
+    "helper_reads": (0, 0, 0),
+    "argument": (0, 0, 0),
     "new_string": (0, 1, 1),
     "new_slice": (0, 1, 1),
     "new_pointer": (0, 1, 1),

@@ -363,6 +363,8 @@ cc_library(
     deps = [
         ":ast_h",
         ":escape_core_h",
+        ":local_escape_h",
+        ":param_escape_h",
     ],
 )
 

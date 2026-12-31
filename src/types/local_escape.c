@@ -232,12 +232,12 @@ static void record_go_call(EscapeCtx* ctx, const ASTNode* call, const TaintSet* 
     }
 }
 
-static bool local_method_retention(const EscapeCtx* ctx, const ASTNode* decl,
-                                   const bool** out_escapes, size_t* out_count,
-                                   bool* out_return_escapes) {
+static bool local_declared_retention(const EscapeCtx* ctx, const ASTNode* decl,
+                                     const bool** out_escapes, size_t* out_count,
+                                     bool* out_return_escapes) {
     const LocalOwner* own = (const LocalOwner*)ctx->owner;
-    return param_escape_method_arguments(own->summaries, decl, out_escapes, out_count,
-                                         out_return_escapes);
+    return param_escape_call_arguments(own->summaries, decl, out_escapes, out_count,
+                                       out_return_escapes);
 }
 
 static bool local_method_drops_receiver(const EscapeCtx* ctx, const ASTNode* decl) {
@@ -255,7 +255,7 @@ static const EscapeHooks LOCAL_HOOKS = {
     .expr_source_slot = NULL,
     .on_return = NULL,
     .callee_retention = local_callee_retention,
-    .method_retention = local_method_retention,
+    .declared_retention = local_declared_retention,
     .method_drops_receiver = local_method_drops_receiver,
     // TRUE, and that is CONSERVATIVE RATHER THAN CORRECT — see
     // EscapeHooks.defer_is_like_go. This pass's boundary is the FUNCTION, so
@@ -402,20 +402,20 @@ static void analyze_unit(const ParamEscapeResult* summaries, Unit* u, EscapeReas
 // Public API
 // =============================================================================
 
-LocalEscapeResult* local_escape_analyze(const ASTNode* program,
-                                        const ParamEscapeResult* summaries) {
+LocalEscapeResult* local_escape_analyze(ASTNode* program, const ParamEscapeResult* summaries) {
+    return local_escape_analyze_files(&program, 1, summaries);
+}
+
+LocalEscapeResult* local_escape_analyze_files(ASTNode* const* files, size_t file_count,
+                                              const ParamEscapeResult* summaries) {
     UnitList units = {0};
 
-    if (program && program->type == AST_PROGRAM) {
-        const ProgramNode* prog = (const ProgramNode*)program;
-        for (const ASTNode* d = prog->decls; d; d = d->next) {
-            if (d->type != AST_FUNC_DECL) continue;
-            const FuncDeclNode* fd = (const FuncDeclNode*)d;
-            if (!fd->name || !fd->body) continue;
-            if (unit_list_push(&units, fd, fd->name) == BLOCK_ESCAPE_NO_UNIT) {
-                unit_list_free(&units);
-                return NULL;
-            }
+    FuncCursor at = func_cursor(files, file_count);
+    for (const FuncDeclNode* fd = func_cursor_next(&at); fd; fd = func_cursor_next(&at)) {
+        if (!fd->body) { continue; }
+        if (unit_list_push(&units, fd, fd->name) == BLOCK_ESCAPE_NO_UNIT) {
+            unit_list_free(&units);
+            return NULL;
         }
     }
 
@@ -474,6 +474,7 @@ LocalEscapeResult* local_escape_analyze(const ASTNode* program,
         s->function_name = u->fn_name;   // ownership MOVES out of the unit
         u->fn_name = NULL;
         s->is_method = u->decl != NULL && u->decl->receiver != NULL;
+        s->decl = u->decl;
         s->local_names = u->local_names; // ownership MOVES out of the unit
         s->local_count = u->local_count;
         u->local_names = NULL;
@@ -539,6 +540,14 @@ EscapeReasons local_escape_local_reasons(const LocalEscapeResult* result,
         return ESCAPE_REASON_ALL;      // known function, unknown local
     }
     return s->reasons[j];
+}
+
+const LocalEscapeSummary* local_escape_of_decl(const LocalEscapeResult* result,
+                                               const FuncDeclNode* decl) {
+    for (size_t i = 0; result && decl && i < result->count; i++) {
+        if (result->summaries[i].decl == decl) { return &result->summaries[i]; }
+    }
+    return NULL;
 }
 
 const LocalEscapeSummary* local_escape_find_summary(const LocalEscapeResult* result,

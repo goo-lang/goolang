@@ -501,10 +501,10 @@ static bool name_is_local(EscapeCtx* ctx, const char* name) {
     return escape_env_find(ctx->env, name) != NULL || func_binds_name(ctx->func, name);
 }
 
-// The declaration of the method that the call names, or NULL.
-static const ASTNode* called_method(const CallExprNode* call) {
+// The declaration of the method or package function that the call names, or NULL.
+static const ASTNode* selected_function(const CallExprNode* call) {
     if (!call->function || call->function->type != AST_SELECTOR_EXPR) { return NULL; }
-    return ((const SelectorExprNode*)call->function)->method_decl;
+    return ((const SelectorExprNode*)call->function)->func_decl;
 }
 
 static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
@@ -574,15 +574,16 @@ static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
                   && ctx->hooks->callee_retention(ctx, callee_name,
                                                   &callee_escapes, &callee_count,
                                                   &callee_return_escapes);
-    const ASTNode* method = called_method(call);
-    if (method && ctx->hooks->method_retention) {
-        callee = ctx->hooks->method_retention(ctx, method, &callee_escapes, &callee_count,
-                                              &callee_return_escapes);
+    const ASTNode* selected = selected_function(call);
+    if (selected && ctx->hooks->declared_retention) {
+        callee = ctx->hooks->declared_retention(ctx, selected, &callee_escapes, &callee_count,
+                                                &callee_return_escapes);
     }
     // 7a' non-retaining whitelist: only for calls that do NOT resolve to a user
-    // function. The summary above describes a function of this file, or a method. A function
-    // of another file has none, so `len(&t)` with a user `len` there must take
-    // the opaque arm and not the rule of the builtin.
+    // function. The summary above describes a function of this package, a method, or a
+    // function of an imported package. A pass can have no summary for a declared
+    // function, so `len(&t)` with a user `len` must then take the opaque arm and not
+    // the rule of the builtin.
     const bool callee_is_user = callee || callee_is_local || call->callee_is_declared;
     bool whitelisted = !callee_is_user
                        && !selector_base_is_local(ctx, call->function)
@@ -678,7 +679,7 @@ static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
     //
     // Unioned for EVERY non-identifier callee rather than only for errors: the
     // engine cannot prove a method does not return part of its receiver.
-    // method_retention answers for the arguments of a method and not for its
+    // declared_retention answers for the arguments of a method and not for its
     // receiver, and a method of an interface has no declaration to ask.
     // Over-marking costs reclamation on a
     // method-call result; under-marking dangles a pointer. An identifier callee
@@ -829,7 +830,7 @@ static bool method_value_may_keep_base(const EscapeCtx* ctx, const SelectorExprN
     if (base && base->kind == TYPE_POINTER) { return true; }
     if (type_struct_has_field(base, sel->selector)) { return false; }
     return !ctx->hooks->method_drops_receiver ||
-           !ctx->hooks->method_drops_receiver(ctx, sel->method_decl);
+           !ctx->hooks->method_drops_receiver(ctx, sel->func_decl);
 }
 
 static TaintSet expr_taint_untyped(EscapeCtx* ctx, ASTNode* expr) {

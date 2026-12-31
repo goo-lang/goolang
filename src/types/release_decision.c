@@ -2343,76 +2343,55 @@ static size_t owned_sites(Collected* c, const ParamEscapeResult* pe,
     return owned_count;
 }
 
-static const char* func_decl_name(ASTNode* decl) {
-    if (!decl || decl->type != AST_FUNC_DECL) return NULL;
-    return ((FuncDeclNode*)decl)->name;
-}
-
 ReleasePlan* release_plan_analyze(ASTNode* program) {
-    return release_plan_analyze_after(program, NULL);
+    ParamEscapeResult* pe = param_escape_analyze(program);
+    LocalEscapeResult* le = local_escape_analyze(program, pe);
+    ReleasePlan* plan = release_plan_build(pe, le);
+    local_escape_result_free(le);
+    param_escape_result_free(pe);
+    return plan;
 }
 
-ReleasePlan* release_plan_analyze_after(ASTNode* program, ParamEscapeResult* earlier) {
+ReleasePlan* release_plan_build(ParamEscapeResult* pe, const LocalEscapeResult* le) {
     ReleasePlan* plan = calloc(1, sizeof(ReleasePlan));
-    if (!plan) return NULL;
-    if (!program || program->type != AST_PROGRAM) return plan;
-
-    ParamEscapeResult* pe = param_escape_analyze_after(program, earlier);
-    LocalEscapeResult* le = local_escape_analyze(program, pe);
-    if (!le) { param_escape_result_free(pe); return plan; }
+    if (!plan || !pe || !le || pe->count == 0U) { return plan; }
     // Condition 2 reads returns_fresh, and only this pass fills it.
-    returns_fresh_compute(program, pe, le);
+    returns_fresh_compute(pe, le);
 
-    size_t fn_count = 0;
-    for (ASTNode* d = ((ProgramNode*)program)->decls; d; d = d->next) {
-        // Methods get no entry (see the walk below), so they are not counted.
-        if (d->type == AST_FUNC_DECL && !((FuncDeclNode*)d)->receiver) fn_count++;
-    }
-    if (fn_count == 0) {
-        local_escape_result_free(le);
-        param_escape_result_free(pe);
-        return plan;
-    }
-
-    plan->functions = calloc(fn_count, sizeof(ReleasePlanFunction));
+    plan->functions = calloc(pe->count, sizeof(ReleasePlanFunction));
     if (!plan->functions) {
-        local_escape_result_free(le);
-        param_escape_result_free(pe);
         free(plan);
         return NULL;
     }
 
-    for (ASTNode* d = ((ProgramNode*)program)->decls; d; d = d->next) {
-        if (d->type != AST_FUNC_DECL) continue;
-        const char* name = func_decl_name(d);
-        if (!name) continue;
+    for (size_t f = 0; f < pe->count; f++) {
         // NO ENTRY FOR A METHOD: its locals get no release today. A function with the
         // name of a method must not get the verdicts of the method either, as it did
         // when the plan was keyed by the name (release_decision_test row 98).
-        if (((FuncDeclNode*)d)->receiver) { continue; }
+        if (pe->summaries[f].is_method) { continue; }
+        FuncDeclNode* d = pe->summaries[f].decl;
+        const char* name = d->name;
 
         Collected c = { 0 };
-        c.decl = (const FuncDeclNode*)d;
+        c.decl = d;
         WalkCtx ctx = { .out = &c, .block_depth = 0, .arena_depth = 0,
                         .in_loop_header = false, };
-        walk_stmts(&ctx, ((FuncDeclNode*)d)->body);
-        c.addr_unknown = !returns_fresh_addr_taken((FuncDeclNode*)d, &c.addr_names,
-                                                   &c.addr_count)
-                         || !returns_fresh_field_addr_taken((FuncDeclNode*)d, &c.field_addr_names,
+        walk_stmts(&ctx, d->body);
+        c.addr_unknown = !returns_fresh_addr_taken(d, &c.addr_names, &c.addr_count)
+                         || !returns_fresh_field_addr_taken(d, &c.field_addr_names,
                                                             &c.field_addr_count);
-        note_calls(&c, (FuncDeclNode*)d);
-        const LocalEscapeSummary* les = local_escape_find_summary(le, name);
+        note_calls(&c, d);
+        const LocalEscapeSummary* les = local_escape_of_decl(le, d);
         for (size_t i = 0; i < c.count; i++) {
             c.items[i].taint_slot = local_escape_local_index(les, c.items[i].name);
         }
         mark_block_escapes(&c, les);
         mark_shared_elems(&c, pe, les);
 
-        // fn_count counted this same list of declarations, less the methods
-        // skipped above, and plan->count rises at most once per one of them.
-        GOO_ASSERT(plan->count < fn_count);
+        // plan->count rises at most once for each summary.
+        GOO_ASSERT(plan->count < pe->count);
         ReleasePlanFunction* pf = &plan->functions[plan->count];
-        pf->decl = (const FuncDeclNode*)d;
+        pf->decl = d;
         pf->count = 0;
         // The walk is complete, so no local is added below. One entry for each.
         const size_t local_count = c.count;
@@ -2492,9 +2471,6 @@ ReleasePlan* release_plan_analyze_after(ASTNode* program, ParamEscapeResult* ear
         plan->count++;
         collected_free(&c);
     }
-
-    local_escape_result_free(le);
-    param_escape_result_free(pe);
     return plan;
 }
 

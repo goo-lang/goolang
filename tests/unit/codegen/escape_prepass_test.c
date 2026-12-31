@@ -30,7 +30,6 @@ static bool program_open(Program* p, const char* src) {
     if (!p->checker || !p->cg || !type_check_program(p->checker, ast_root)) { return false; }
     p->cg->param_escape = param_escape_analyze(ast_root);
     p->cg->local_escape = local_escape_analyze(ast_root, p->cg->param_escape);
-    p->cg->local_escape_program = ast_root;
     return p->cg->param_escape && p->cg->local_escape;
 }
 

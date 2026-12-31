@@ -119,10 +119,10 @@ does not fail is no proof that its releases are correct.
 
 ### What is NOT reclaimed
 
-- **A function of an imported package releases its own locals, and three things stay.** The caller
-  does not own the result of the function, so a new string or slice stays. The caller does not see
-  what the function does with an argument, so the argument stays. And a function of one file does
-  not know a helper in another file of its package, so what goes through that helper stays.
+- **The caller does not own the result of a function of an imported package**, so a new string or
+  slice stays. The function releases its own locals, and the caller releases an argument that the
+  function does not keep. The files of a package are one unit for the analyses
+  (`codegen_analyze_unit`), and the summaries of each package stay for the packages after it.
   `package_release_probe` holds the number of blocks for each form (`_PACKAGE_RELEASE_ROWS`,
   tests/probes/BUILD). Codegen finds the plan of a function by its declaration
   (`release_plan_find`): a method, an instance of a generic function and a function literal have
@@ -222,25 +222,26 @@ does not fail is no proof that its releases are correct.
   measured separately.
   docs/adr/0005-measurements/2026-11-24-addr-promotion.md.
   **The summary of a method is found by its declaration, never by its name**
-  (#656, 2026-12-26). The analysis covers one file at a time. A method of another
-  file or of another package has no summary there, so its receiver goes to the
-  heap. The lookup used the bare name before, and a method of the same name on a
+  (#656, 2026-12-26). The analysis covers the files of one package. A method of
+  another package has no summary there, so its receiver goes to the heap. The lookup used the bare name before, and a method of the same name on a
   different type answered for it: with `T.reg` in one file and `U.reg` in the
   other, `t.reg()` left a dangling pointer to `t`. In one file, the methods of a
   name no longer share one answer. Fixture: examples/method_two_files.goo.
-  **An argument of a method follows the summary of that method** (2026-12-30).
-  Before, a method call kept each argument, so `buf := make([]byte, n); r.Read(buf)`
-  lost buf in each call, whatever Read did. Now `EscapeHooks.method_retention`
-  looks for the declaration that the call names. It also asks the summaries of the
-  files that were compiled before this one (`ParamEscapeResult.earlier`), so a
-  method of an imported package has an answer. The caller still keeps the argument
-  if the call names no declaration (a method of an interface, a method value, a
-  type parameter), for `go` and `defer`, and for a spread `x...`. The RECEIVER does
-  not follow this rule: each method call still marks it, and a receiver of another
-  file still goes to the heap. `copy(dst, src)` and `append(dst, src...)` in the
+  **An argument of a method follows the summary of that method** (2026-12-30), and an
+  argument of `pkg.F` follows the summary of F (2027-01-01). Before, such a call kept
+  each argument, so `buf := make([]byte, n); r.Read(buf)` lost buf in each call,
+  whatever Read did. Now `EscapeHooks.declared_retention` looks for the declaration
+  that the call names (`SelectorExprNode.func_decl`). It also asks the summaries of the
+  packages that were compiled before this one (`ParamEscapeResult.earlier`). The caller
+  still keeps the argument if the call names no declaration (a method of an interface, a
+  method value, a function in a variable, a type parameter, an `extern "C"` function), for
+  `go` and `defer`, and for a spread `x...`. The RECEIVER does not follow this rule: each
+  method call still marks it, and a receiver of a type of another package still goes to
+  the heap. `copy(dst, src)` and `append(dst, src...)` in the
   method still keep both slices, also for bytes, so a method that copies its
   argument is not helped yet. Arena blocks do not ask a method either.
-  Fixtures: tests/arc_uaf/method_argument_{read,kept}.goo.
+  Fixtures: tests/arc_uaf/method_argument_{read,kept}.goo and
+  tests/arc_uaf/package_keeps_{argument,value}.goo.
   **The name `len` is not always the builtin** (#656). A program can declare a
   function named `len`, `cap`, `append`, `byte` and so on. The escape and release
   rules for a builtin apply only when `CallExprNode.callee_is_declared` is false.
@@ -403,10 +404,10 @@ does not fail is no proof that its releases are correct.
   each method call marks its receiver. So with
   `func (a A) calls() int { return a.size() }`, `g := a.calls` refuses the release
   of what a holds. This only leaks.
-  Until 2026-12-29 the proof went by the name of the method. The analysis covers one
+  Until 2026-12-29 the proof went by the name of the method. The analysis covered one
   file, so a harmless method of the same name there was a proof for a method that
   another file declares, and an `arena` freed an object that the method kept (#656).
-  Now `SelectorExprNode.method_decl` names the declaration, and a method that the file
+  Now `SelectorExprNode.func_decl` names the declaration, and a method that the package
   does not declare has no proof.
   Fixtures: `method_value_through_pointer`, `method_value_contents`,
   `method_value_arena`.

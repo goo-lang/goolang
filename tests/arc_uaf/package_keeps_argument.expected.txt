@@ -1,0 +1,10 @@
+global ar struct
+in map slices [97 110 121 32 97 98]
+queued lambda helper
+method hooked deeper
+locals sameab picked chosen
+second wraped filled
+rest b 42
+sender
+direct defers starts
+6

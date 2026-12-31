@@ -20,6 +20,8 @@
 #include "parser.h"
 #include "ast.h"
 #include "types.h"
+#include "local_escape.h"
+#include "param_escape.h"
 #include "release_decision.h"
 #include "../goo_check.h"
 #include "seed_imports.h"
@@ -3844,15 +3846,98 @@ static const ReleasePlanFunction* plan_of(const ReleasePlan* plan, const char* n
     return NULL;
 }
 
+typedef struct {
+    const char*    fn;
+    const char*    local;
+    ReleaseVerdict with_both;    // the two files as one package
+    ReleaseVerdict alone;        // the file of `fn` alone
+} UnitExpectation;
+
+static ReleasePlan* plan_of_files(ASTNode* const* files, size_t file_count) {
+    ParamEscapeResult* escapes = param_escape_analyze_files(files, file_count, NULL);
+    LocalEscapeResult* locals = local_escape_analyze_files(files, file_count, escapes);
+    ReleasePlan* plan = release_plan_build(escapes, locals);
+    local_escape_result_free(locals);
+    param_escape_result_free(escapes);
+    return plan;
+}
+
+// The files of a package are one unit. Each local here depends on a function of the other
+// file, in both directions, and `ping` and `pong` call each other over the border.
+static void run_unit_row(int row) {
+    goo_check_row(row, "a function reads the other files of its package");
+    static const char* const kSources[2] = {
+        "package main\n"
+        "func caller(b []byte) int { t := string(b); return reads(t) }\n"
+        "func keeper(b []byte) { t := string(b); keep(t) }\n"
+        "func user(n int) int { s := build(n); return len(s) }\n"
+        "func ping(t string, n int) int { if n == 0 { return 0 }; return pong(t, n - 1) }\n"
+        "func again(t string, n int) { if n > 0 { store(t, n - 1) } }\n"
+        "func main() { }\n",
+        "package main\n"
+        "var kept string\n"
+        "func reads(s string) int { return len(s) }\n"
+        "func keep(s string) { kept = s }\n"
+        "func build(n int) string { s := \"x\"; s = s + \"y\"; return s }\n"
+        "func pong(t string, n int) int { return ping(t, n) }\n"
+        "func store(t string, n int) { if n == 0 { kept = t }; again(t, n) }\n"
+        "func circle(b []byte) int { t := string(b); return ping(t, 3) }\n"
+        "func spiral(b []byte) { t := string(b); again(t, 3) }\n",
+    };
+    static const UnitExpectation expect[] = {
+        { "caller", "t", RELEASE_OK, RELEASE_NO_ESCAPES },
+        { "keeper", "t", RELEASE_NO_ESCAPES, RELEASE_NO_ESCAPES },
+        { "user",   "s", RELEASE_OK, RELEASE_NO_NOT_OWNED },
+        { "circle", "t", RELEASE_OK, RELEASE_NO_ESCAPES },
+        { "spiral", "t", RELEASE_NO_ESCAPES, RELEASE_NO_ESCAPES },
+    };
+
+    ASTNode* files[2] = { NULL, NULL };
+    for (size_t i = 0; i < 2U; i++) {
+        ast_root = NULL;
+        goo_check(parse_input(kSources[i], "unit.goo") == 0 && ast_root != NULL, "a file parses");
+        files[i] = ast_root;
+        ast_root = NULL;
+    }
+    TypeChecker* checker = type_checker_new();
+    const bool checked = checker && files[0] && files[1] && type_check_program_files(checker, files, 2);
+    goo_check(checked, "the two files are a valid package");
+    if (!checked) { return; }
+
+    ReleasePlan* unit = plan_of_files(files, 2);
+    ReleasePlan* halves[2] = { plan_of_files(&files[0], 1), plan_of_files(&files[1], 1) };
+    goo_check(unit && halves[0] && halves[1] && unit->count == halves[0]->count + halves[1]->count,
+              "the unit has the functions of both files");
+    for (size_t i = 0; i < sizeof(expect) / sizeof(expect[0]); i++) {
+        const UnitExpectation* e = &expect[i];
+        char ctx[160];
+        const ReleaseVerdict got = release_plan_verdict(plan_of(unit, e->fn), e->local);
+        snprintf(ctx, sizeof(ctx), "both files: %s.%s is %s, expected %s", e->fn, e->local,
+                 release_verdict_name(got), release_verdict_name(e->with_both));
+        goo_check(got == e->with_both, ctx);
+        const ReleasePlanFunction* half = plan_of(halves[0], e->fn);
+        const ReleaseVerdict one = release_plan_verdict(half ? half : plan_of(halves[1], e->fn), e->local);
+        snprintf(ctx, sizeof(ctx), "one file: %s.%s is %s, expected %s", e->fn, e->local,
+                 release_verdict_name(one), release_verdict_name(e->alone));
+        goo_check(one == e->alone, ctx);
+    }
+    release_plan_free(unit);
+    release_plan_free(halves[0]);
+    release_plan_free(halves[1]);
+    type_checker_free(checker);
+    ast_node_free(files[0]);
+    ast_node_free(files[1]);
+}
+
 int main(void) {
     // Four row populations, not one: verdicts, map keys, slice elements, and
-    // `go` calls. The declaration adds all four, so dropping a loop reports BROKEN
-    // rather than a quietly smaller test.
+    // `go` calls, and one row with two files. The declaration adds all of them, so
+    // dropping a loop reports BROKEN rather than a quietly smaller test.
     size_t nrows  = sizeof(rows) / sizeof(rows[0]);
     size_t nkeys  = sizeof(key_rows) / sizeof(key_rows[0]);
     size_t nelems = sizeof(elem_rows) / sizeof(elem_rows[0]);
     size_t ngo    = sizeof(go_rows) / sizeof(go_rows[0]);
-    goo_check_expect((int)(nrows + nkeys + nelems + ngo));
+    goo_check_expect((int)(nrows + nkeys + nelems + ngo + 1U));
 
     char ctx[320];
 
@@ -4039,5 +4124,6 @@ int main(void) {
         ast_root = NULL;
     }
 
+    run_unit_row((int)(nrows + nkeys + nelems + ngo) + 1);
     return goo_check_done("release-decision-test");
 }

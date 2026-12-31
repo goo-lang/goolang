@@ -975,10 +975,13 @@ static void emit_pos_list(JsonW* w, const char* key, ASTNode** nodes, size_t cou
     jw_end_array(w);
 }
 
-static void emit_plan(JsonW* w, ReleasePlan* plan) {
+// The records of the functions of one file. The plan is the one of the whole package.
+static void emit_plan(JsonW* w, const ReleasePlan* plan, ASTNode* file) {
     jw_begin_array(w);
-    for (size_t i = 0; i < plan->count; i++) {
-        ReleasePlanFunction* f = &plan->functions[i];
+    FuncCursor at = func_cursor(&file, 1);
+    for (const FuncDeclNode* fd = func_cursor_next(&at); fd; fd = func_cursor_next(&at)) {
+        const ReleasePlanFunction* f = release_plan_find(plan, fd);
+        if (!f) { continue; }
         jw_begin_object(w);
         emit_str(w, "function", f->decl->name);
         jw_key(w, "locals"); jw_begin_array(w);
@@ -1003,7 +1006,7 @@ static void emit_plan(JsonW* w, ReleasePlan* plan) {
 // ---- entry -----------------------------------------------------------------
 
 int program_dump_write(FILE* out, ASTNode** files, const char** filenames,
-                       size_t nfiles, ReleasePlan** plans, ProgramDumpStage stage) {
+                       size_t nfiles, const ReleasePlan* plan, ProgramDumpStage stage) {
     JsonW w; jw_init(&w, out);
     g_stage = stage;
     g_selftest = getenv("GOO_DUMP_SELFTEST");
@@ -1030,7 +1033,7 @@ int program_dump_write(FILE* out, ASTNode** files, const char** filenames,
         emit_list(&w, "imports", p->imports);
         emit_list(&w, "decls", p->decls);
         jw_key(&w, "plan");
-        if (stage == PROGRAM_DUMP_TYPED && plans && plans[i]) emit_plan(&w, plans[i]); else jw_null(&w);
+        if (stage == PROGRAM_DUMP_TYPED && plan) { emit_plan(&w, plan, files[i]); } else { jw_null(&w); }
         jw_end_object(&w);
     }
     jw_end_array(&w);

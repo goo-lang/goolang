@@ -906,7 +906,7 @@ static void run_fresh_row(const FreshRow* row) {
     // runs it.
     LocalEscapeResult* locals = local_escape_analyze(ast_root, result);
     goo_check(locals != NULL, "local_escape_analyze returned a result");
-    returns_fresh_compute(ast_root, result, locals);
+    returns_fresh_compute(result, locals);
     for (int e = 0; result && e < row->expect_count; e++) {
         const FreshExpectation* fe = &row->expect[e];
         if (!fe->name_is_shared) {
@@ -971,9 +971,9 @@ static void run_decl_row(int row) {
     goo_check(result != NULL && found == 2, "both methods are declared and analyzed");
     const ParamEscapeSummary* of_u = param_escape_of_decl(result, methods[0]);
     const ParamEscapeSummary* of_t = param_escape_of_decl(result, methods[1]);
-    goo_check(of_u && of_u->decl == methods[0] && !of_u->escapes[0],
+    goo_check(of_u && &of_u->decl->base == methods[0] && !of_u->escapes[0],
               "U.reg does not keep its receiver");
-    goo_check(of_t && of_t->decl == methods[1] && of_t->escapes[0],
+    goo_check(of_t && &of_t->decl->base == methods[1] && of_t->escapes[0],
               "T.reg keeps its receiver");
     char name[] = "reg";
     const FuncDeclNode elsewhere = {.base = {.type = AST_FUNC_DECL}, .name = name};
@@ -986,27 +986,40 @@ static void run_decl_row(int row) {
     ast_root = NULL;
 }
 
-static const ASTNode* first_method(const ASTNode* program) {
-    for (const ASTNode* d = ((const ProgramNode*)program)->decls; d; d = d->next) {
-        if (d->type == AST_FUNC_DECL && ((const FuncDeclNode*)d)->receiver) { return d; }
+static ASTNode* function_named(const ASTNode* program, const char* name) {
+    for (ASTNode* d = ((const ProgramNode*)program)->decls; d; d = d->next) {
+        if (d->type == AST_FUNC_DECL && strcmp(((const FuncDeclNode*)d)->name, name) == 0) { return d; }
     }
     return NULL;
 }
 
-// The files of a program are analysed one after the other, the imported packages first. A
-// later file reads the summaries of the earlier ones. The call is changed by hand to name a
-// method of the first file, because this test has no import.
+// The call that is the only statement of the function `name`.
+static CallExprNode* call_in(const ASTNode* program, const char* name) {
+    const FuncDeclNode* fn = (const FuncDeclNode*)function_named(program, name);
+    const ASTNode* only = fn ? ((const BlockStmtNode*)fn->body)->statements : NULL;
+    return only ? (CallExprNode*)((const ExprStmtNode*)only)->expr : NULL;
+}
+
+// The packages of a program are analysed one after the other, the imported ones first. A
+// later package reads the summaries of the earlier ones. The calls are changed by hand to
+// name declarations of the first package, because this test has no import. `f.take(b)` then
+// stands for a method call, and `f.read(b)` for a call `pkg.read(b)`.
 static void run_earlier_row(int row) {
-    goo_check_row(row, "a method of an earlier file has its summary");
+    goo_check_row(row, "a method and a function of an earlier package have their summaries");
     static const char kFirst[] =
         "package main\n"
         "type F struct { v int }\n"
         "func (f *F) take(b []byte) int { return len(b) }\n"
+        "var kept []byte\n"
+        "func read(b []byte) int { return len(b) }\n"
+        "func second(a []byte, b []byte) { kept = b }\n"
         "func main() { }\n";
     static const char kSecond[] =
         "package main\n"
         "type F struct { v int }\n"
-        "func caller(f *F, b []byte) { f.take(b) }\n";
+        "func caller(f *F, b []byte) { f.take(b) }\n"
+        "func reader(f *F, b []byte) { f.read(b) }\n"
+        "func both(f *F, a []byte, b []byte) { f.second(a, b) }\n";
     goo_check(parse_input(kFirst, "first.goo") == 0 && ast_root != NULL, "the first file parses");
     ASTNode* first = ast_root;
     ast_root = NULL;
@@ -1016,27 +1029,32 @@ static void run_earlier_row(int row) {
     if (!first || !second) { return; }
 
     ParamEscapeResult* earlier = param_escape_analyze(first);
-    CallExprNode* call = NULL;
-    for (ASTNode* d = ((ProgramNode*)second)->decls; d; d = d->next) {
-        if (d->type != AST_FUNC_DECL) { continue; }
-        const BlockStmtNode* body = (const BlockStmtNode*)((FuncDeclNode*)d)->body;
-        call = (CallExprNode*)((ExprStmtNode*)body->statements)->expr;
+    static const char* const kLinks[3][2] = {
+        { "caller", "take" }, { "reader", "read" }, { "both", "second" },
+    };
+    for (size_t i = 0; i < 3U; i++) {
+        CallExprNode* call = call_in(second, kLinks[i][0]);
+        goo_check(call && call->function->type == AST_SELECTOR_EXPR, "the function has its call");
+        if (!call) { return; }
+        ((SelectorExprNode*)call->function)->func_decl = function_named(first, kLinks[i][1]);
     }
-    goo_check(call && call->function->type == AST_SELECTOR_EXPR, "the second file calls f.take(b)");
-    if (!call) { return; }
-    ((SelectorExprNode*)call->function)->method_decl = first_method(first);
+    const ASTNode* take = function_named(first, "take");
 
     ParamEscapeResult* alone = param_escape_analyze(second);
-    goo_check(param_escape_param_escapes(alone, "caller", 1), "without the first file, b is kept");
-    ParamEscapeResult* after = param_escape_analyze_after(second, earlier);
+    goo_check(param_escape_param_escapes(alone, "caller", 1), "without the first package, b is kept");
+    goo_check(param_escape_param_escapes(alone, "reader", 1), "also for a function");
+    ParamEscapeResult* after = param_escape_analyze_files(&second, 1, earlier);
     goo_check(!param_escape_param_escapes(after, "caller", 1), "with it, b is not kept");
     goo_check(param_escape_param_escapes(after, "caller", 0), "the receiver f is kept as before");
-    goo_check(param_escape_of_decl(after, first_method(first)) == NULL,
-              "a summary of an earlier file does not answer for a receiver");
+    goo_check(!param_escape_param_escapes(after, "reader", 1), "a function has no receiver to skip");
+    goo_check(!param_escape_param_escapes(after, "both", 1), "a is not kept");
+    goo_check(param_escape_param_escapes(after, "both", 2), "b is kept");
+    goo_check(param_escape_of_decl(after, take) == NULL,
+              "a summary of an earlier package does not answer for a receiver");
 
-    // A file between the two has nothing to say about the method.
-    ParamEscapeResult* later = param_escape_analyze_after(second, after);
-    goo_check(!param_escape_param_escapes(later, "caller", 1), "nor two files later");
+    // A package between the two has nothing to say about the method.
+    ParamEscapeResult* later = param_escape_analyze_files(&second, 1, after);
+    goo_check(!param_escape_param_escapes(later, "caller", 1), "nor two packages later");
 
     param_escape_result_free(alone);
     param_escape_chain_free(later);

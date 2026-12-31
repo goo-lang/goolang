@@ -181,8 +181,8 @@ LOCAL_MUTATIONS=(
 # release ordering against deferred calls. Flipping it is the direction that
 # would dangle, so it is a soundness entry despite guarding precision today.
 "defer-is-like-go	    .defer_is_like_go = true,	    .defer_is_like_go = false,"
-# PRECISION. With no hook, each argument of a method call is kept.
-"method-retention	    .method_retention = local_method_retention,	    .method_retention = NULL,"
+# PRECISION. With no hook, each argument of a method call or of `pkg.F` is kept.
+"declared-retention	    .declared_retention = local_declared_retention,	    .declared_retention = NULL,"
 )
 LOCAL_EXPECTED=4
 

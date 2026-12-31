@@ -133,19 +133,13 @@ static FuncInfo* registry_find_bare_call(Registry* reg, const char* name) {
 
 // Registers every top-level AST_FUNC_DECL (ordinary functions and methods).
 // Goo has no nested function DECLARATIONS (only func LITERALS, which are not
-// AST_FUNC_DECL), so a single top-level walk of program->decls is complete.
+// AST_FUNC_DECL), so a single walk of the top-level declarations is complete.
 // Returns false only on allocation failure; a NULL/non-program AST yields an
 // empty (but valid) registry.
-static bool collect_functions(Registry* reg, ASTNode* program) {
-    if (!program || program->type != AST_PROGRAM) return true;
-    ProgramNode* prog = (ProgramNode*)program;
-    for (ASTNode* d = prog->decls; d; d = d->next) {
-        if (d->type == AST_FUNC_DECL) {
-            FuncDeclNode* fd = (FuncDeclNode*)d;
-            if (fd->name) {
-                if (!registry_add(reg, fd)) return false;
-            }
-        }
+static bool collect_functions(Registry* reg, ASTNode* const* files, size_t file_count) {
+    FuncCursor at = func_cursor(files, file_count);
+    for (FuncDeclNode* fd = func_cursor_next(&at); fd; fd = func_cursor_next(&at)) {
+        if (!registry_add(reg, fd)) { return false; }
     }
     return true;
 }
@@ -200,28 +194,31 @@ static size_t decl_slot(const ASTNode* decl, size_t count) {
     return (slot >= 1U && slot <= count) ? slot - 1U : count;
 }
 
-// Drops the receiver, which is parameter 0, from the summary of a method.
-static bool method_arguments(const bool* escapes, size_t param_count, const bool** out_escapes,
-                             size_t* out_count) {
-    if (param_count == 0U) { return false; }
-    *out_escapes = &escapes[1];
-    *out_count = param_count - 1U;
+// The parameters that the arguments of a call fill. The receiver of a method is parameter 0,
+// and it is no argument.
+static bool call_arguments(bool is_method, const bool* escapes, size_t param_count,
+                           const bool** out_escapes, size_t* out_count) {
+    const size_t first = is_method ? 1U : 0U;
+    if (param_count < first) { return false; }
+    *out_escapes = (param_count > first) ? &escapes[first] : NULL;
+    *out_count = param_count - first;
     return true;
 }
 
-// The current iterate for a method of this file, as in param_callee_retention.
-static bool param_method_retention(const EscapeCtx* ctx, const ASTNode* decl,
-                                   const bool** out_escapes, size_t* out_count,
-                                   bool* out_return_escapes) {
+// The current iterate for a declaration of this package, as in param_callee_retention.
+static bool param_declared_retention(const EscapeCtx* ctx, const ASTNode* decl,
+                                     const bool** out_escapes, size_t* out_count,
+                                     bool* out_return_escapes) {
     const ParamOwner* own = (const ParamOwner*)ctx->owner;
     const size_t slot = decl_slot(decl, own->reg->count);
     if (slot < own->reg->count && &own->reg->items[slot].decl->base == decl) {
         const FuncInfo* f = &own->reg->items[slot];
         *out_return_escapes = f->return_escapes;
-        return method_arguments(f->escapes, f->param_count, out_escapes, out_count);
+        return call_arguments(f->decl->receiver != NULL, f->escapes, f->param_count, out_escapes,
+                              out_count);
     }
-    return param_escape_method_arguments(own->earlier, decl, out_escapes, out_count,
-                                         out_return_escapes);
+    return param_escape_call_arguments(own->earlier, decl, out_escapes, out_count,
+                                       out_return_escapes);
 }
 
 static const EscapeHooks PARAM_HOOKS = {
@@ -231,7 +228,7 @@ static const EscapeHooks PARAM_HOOKS = {
     .expr_source_slot = NULL,
     .on_return = param_on_return,
     .callee_retention = param_callee_retention,
-    .method_retention = param_method_retention,
+    .declared_retention = param_declared_retention,
     // At FUNCTION granularity a defer'd call runs as part of F's own teardown,
     // before the frame is gone, so it is an ordinary call rather than a
     // handover to a possibly-outlasting context. block_escape must answer
@@ -384,12 +381,13 @@ static void analyze_function_body(Registry* reg, const ParamEscapeResult* earlie
 // =============================================================================
 
 ParamEscapeResult* param_escape_analyze(ASTNode* program) {
-    return param_escape_analyze_after(program, NULL);
+    return param_escape_analyze_files(&program, 1, NULL);
 }
 
-ParamEscapeResult* param_escape_analyze_after(ASTNode* program, ParamEscapeResult* earlier) {
+ParamEscapeResult* param_escape_analyze_files(ASTNode* const* files, size_t file_count,
+                                              ParamEscapeResult* earlier) {
     Registry reg = {0};
-    if (!collect_functions(&reg, program)) {
+    if (!collect_functions(&reg, files, file_count)) {
         registry_free(&reg);
         return NULL;
     }
@@ -472,7 +470,7 @@ ParamEscapeResult* param_escape_analyze_after(ASTNode* program, ParamEscapeResul
         s->param_count = reg.items[i].param_count;
         s->return_escapes = reg.items[i].return_escapes;
         s->is_method = reg.items[i].decl->receiver != NULL;
-        s->decl = &reg.items[i].decl->base;
+        s->decl = reg.items[i].decl;
         s->escapes = NULL;
         if (s->param_count > 0) {
             s->escapes = calloc(s->param_count, sizeof(bool));
@@ -540,7 +538,7 @@ const ParamEscapeSummary* param_escape_of_decl(const ParamEscapeResult* result,
                                                const ASTNode* decl) {
     if (!result) { return NULL; }
     const size_t slot = decl_slot(decl, result->count);
-    const bool found = slot < result->count && result->summaries[slot].decl == decl;
+    const bool found = slot < result->count && &result->summaries[slot].decl->base == decl;
     return found ? &result->summaries[slot] : NULL;
 }
 
@@ -557,14 +555,14 @@ bool param_escape_method_keeps_receiver(const ParamEscapeResult* result, const A
     return !s || !s->is_method || s->param_count == 0U || s->escapes[0] || s->return_escapes;
 }
 
-bool param_escape_method_arguments(const ParamEscapeResult* result, const ASTNode* decl,
-                                   const bool** out_escapes, size_t* out_count,
-                                   bool* out_return_escapes) {
+bool param_escape_call_arguments(const ParamEscapeResult* result, const ASTNode* decl,
+                                 const bool** out_escapes, size_t* out_count,
+                                 bool* out_return_escapes) {
     for (const ParamEscapeResult* r = result; r; r = r->earlier) {
         const ParamEscapeSummary* s = param_escape_of_decl(r, decl);
         if (s) {
             *out_return_escapes = s->return_escapes;
-            return method_arguments(s->escapes, s->param_count, out_escapes, out_count);
+            return call_arguments(s->is_method, s->escapes, s->param_count, out_escapes, out_count);
         }
     }
     return false;

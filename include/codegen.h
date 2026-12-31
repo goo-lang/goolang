@@ -241,8 +241,8 @@ struct CodeGenerator {
     int arena_depth;
 
     // Arena-regions Task 7c: per-alloc-site block-escape decisions (7b),
-    // computed once at codegen entry (codegen_generate_program) over the
-    // SAME program AST codegen emits from, so site node pointers match by
+    // computed once for each unit (codegen_generate_unit) over the
+    // SAME files that codegen emits from, so site node pointers match by
     // identity. Consulted by codegen_arena_eligible; NULL (the default —
     // see codegen_new, and the fail-safe path if the analysis itself
     // returns NULL) makes block_escape_site_escapes conservatively return
@@ -251,10 +251,9 @@ struct CodeGenerator {
     // / func_lit_counter's comment above) — the Makefile lacks header
     // dependencies, so inserting mid-struct would shift every later field.
     struct BlockEscapeResult* block_escape;
-    // T4: which locals may be released at function exit. Computed once per
-    // codegen_generate_program alongside block_escape, from the SAME `program`
-    // AST, so a verdict looked up by (function name, local name) during emission
-    // describes the code being emitted. NULL means "release nothing", which is
+    // T4: which locals may be released at function exit. Computed once for each
+    // unit alongside block_escape, from the SAME files, so the record of a
+    // declaration describes the code being emitted. NULL means "release nothing", which is
     // the safe default and what an allocation failure leaves behind — see
     // release_plan_should_release's conservative-on-miss contract.
     struct ReleasePlan* release_plan;
@@ -312,7 +311,7 @@ struct CodeGenerator {
     ControlFlowContext cfctx;
 
     // P3.10: optimization level requested via -O (driver-set, right after
-    // codegen_new, before codegen_generate_program runs). 0 (default) keeps
+    // codegen_new, before codegen_generate_unit runs). 0 (default) keeps
     // codegen_optimize a no-op and the target machine at
     // LLVMCodeGenLevelDefault — the exact pre-P3.10 path, byte-identical for
     // every existing fixture. >0 selects a new-PM optimization pipeline in
@@ -354,21 +353,21 @@ struct CodeGenerator {
     uint64_t qir_num_qubits;
     uint64_t qir_num_results;
 
-    // C1: per-local escape verdicts for `local_escape_program`, computed in
-    // codegen_generate_program. A local whose address is taken moves to the
+    // C1: per-local escape verdicts for the functions of the current unit, computed in
+    // codegen_generate_unit. A local whose address is taken moves to the
     // heap only when this says its value may outlive the function, so the
     // stack stays the default. Computed even under GOO_ARC_RELEASE=0, because
-    // a dangling `&x` does not depend on ARC. NULL, or a function declared
-    // outside `local_escape_program`, promotes every address-taken local,
+    // a dangling `&x` does not depend on ARC. NULL, or a function of another
+    // unit (a generic function of a package), promotes every address-taken local,
     // which leaks and never dangles. Tail-appended, as above.
     struct LocalEscapeResult* local_escape;
-    ASTNode* local_escape_program;
     // C1: the callee summaries local_escape was computed from, kept for the
-    // pointer-receiver rule: does a method keep or return its receiver?
+    // pointer-receiver rule: does a method keep or return its receiver? It also has
+    // the summaries of each unit before this one.
     struct ParamEscapeResult* param_escape;
     // The decl lists (ProgramNode::decls) whose const and var declarations are
     // already emitted. codegen_generate_value_decls reads and writes it, so
-    // that a hoisted call and the later per-file codegen_generate_program call
+    // that a hoisted call and the later call for each file
     // emit each declaration exactly once. Borrowed pointers. Tail-appended, as
     // above.
     ASTNode** value_decls_done;
@@ -578,9 +577,9 @@ int codegen_generate_function_instance(CodeGenerator* codegen, TypeChecker* chec
 // recorded more than once for repeated call sites). A no-op when
 // checker->instantiations is NULL (the worklist loop simply never executes)
 // — so an ordinary non-generic program is unaffected. Must run BEFORE the
-// body-emitting declaration loop in
-// codegen_generate_program: a caller's body emitted in that loop may
-// (Task 10) call a mangled instance symbol, which must already exist.
+// body-emitting declaration loop of the main package (codegen.c): a caller's
+// body emitted in that loop may (Task 10) call a mangled instance symbol, which
+// must already exist.
 int codegen_monomorphize(CodeGenerator* codegen, TypeChecker* checker);
 
 // Comptime value params Task 3: stamp ONE concrete instantiation of a
@@ -612,7 +611,14 @@ int codegen_generate_comptime_function_instance(CodeGenerator* codegen, TypeChec
                                                 const int64_t* values, size_t n);
 
 // Code generation entry points
-int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNode* program);
+// Emits the functions of all files of one unit: an imported package, or the main package.
+// Call it once for each unit, after codegen_generate_unit_value_decls. The analyses that
+// decide about the heap and the releases read the files together. Returns 1 on success.
+int codegen_generate_unit(CodeGenerator* codegen, TypeChecker* checker, ASTNode* const* files,
+                          size_t file_count);
+// The analyses of codegen_generate_unit alone, for a dump that emits nothing. Fills
+// block_escape, param_escape, local_escape and release_plan.
+void codegen_analyze_unit(CodeGenerator* codegen, ASTNode* const* files, size_t file_count);
 int codegen_generate_declaration(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl);
 int codegen_generate_statement(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 ValueInfo* codegen_generate_expression(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
@@ -626,8 +632,8 @@ int codegen_predeclare_functions(CodeGenerator* codegen, TypeChecker* checker, A
 // Emit every package-level const and var declaration of one decl list, in
 // source order, before any function body. A function may use a const or var
 // that the source declares after it. Across the files of one package or main
-// directory, call it for EVERY file before codegen_generate_program runs for
-// ANY file. Idempotent per decl list: the later codegen_generate_program call
+// directory, call it for EVERY file before codegen_generate_unit runs for
+// ANY file. Idempotent per decl list: codegen_generate_unit then
 // finds the list recorded and skips the const and var declarations. Returns 1
 // on success, 0 on failure.
 int codegen_generate_value_decls(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decls);
@@ -635,7 +641,7 @@ int codegen_generate_value_decls(CodeGenerator* codegen, TypeChecker* checker, A
 // one call, in DEPENDENCY order: the order in which the type checker
 // finished the const and var declarations (checker->value_decl_order), so
 // `const A = B + 1` is generated after a later `const B`. Call it right
-// after the unit is type-checked and before codegen_generate_program runs
+// after the unit is type-checked and before codegen_generate_unit runs
 // for any of its files. It is an error if the checker's list is not exactly
 // the const and var declarations of `programs`.
 int codegen_generate_unit_value_decls(CodeGenerator* codegen, TypeChecker* checker,
