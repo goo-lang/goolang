@@ -1419,6 +1419,8 @@ static bool call_result_is_owned(Collected* c, const ParamEscapeResult* pe, ASTN
     if (call->function->type == AST_SELECTOR_EXPR) {
         if (selector_base_is_local(c, call->function)) return false;
         const SelectorExprNode* sel = (const SelectorExprNode*)call->function;
+        // Goo source answers for itself, and a method never owns its result here.
+        if (sel->func_decl) { return param_escape_function_result_is_owned(pe, sel->func_decl); }
         if (!sel->expr || sel->expr->type != AST_IDENTIFIER || !sel->selector) return false;
         const char* pkg = sel->package_path;
         // `qir.Qubit` and `qir.Result` are non-ARC opaque QIR handles (no

@@ -26,6 +26,7 @@ _STEMS = sorted([s[:-len(".goo")] for s in glob(["*.goo"])])
 _PKG_FILES = {
     "arena_callee_is_variable": glob(["arenahook/*"]),
     "method_argument_read": glob(["methodargs/*"]),
+    "package_gives_back": glob(["givenback/**"]),
     "package_keeps_argument": glob(["keepargs/**"]),
     "package_keeps_value": glob(["keepstate/*"]),
 }

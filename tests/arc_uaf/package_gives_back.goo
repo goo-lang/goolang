@@ -1,0 +1,118 @@
+// A function of an imported package gives a value to its caller. The caller frees a new value
+// and never a value with a second holder. noise reuses each block that was free too early.
+package main
+
+import (
+	"fmt"
+
+	"./givenback"
+	"./givenback/again"
+)
+
+func noise() {
+	n := 0
+	for i := 0; i < 60; i++ {
+		x := []byte("zzzzzz")
+		y := "yyyy" + string(x)
+		n += len(x) + len(y)
+	}
+	if n == 1 {
+		fmt.Println(n)
+	}
+}
+
+func fresh(n int) int {
+	a := givenback.Text(n)
+	b := givenback.Bytes(n)
+	c := givenback.Pointer(n)
+	d := givenback.ByFunction(n)
+	e := givenback.ByLocal(n)
+	f := again.Text(n)
+	g := again.Pointer(n)
+	noise()
+	return len(a) + len(b) + len(c.Text) + len(d) + len(e) + len(f) + len(g.Text)
+}
+
+func orError(n int) !int {
+	s := try givenback.OrError(n)
+	noise()
+	return len(s)
+}
+
+func two(n int) int {
+	s, b := givenback.Two(n)
+	noise()
+	return len(s) + len(b)
+}
+
+func shared() {
+	g := givenback.Global()
+	p := givenback.Part(7)
+	s := givenback.Stored(8)
+	r := givenback.Element()
+	a := again.Global()
+	v := givenback.ByVariable(3)
+	noise()
+	fmt.Println(g, p, s, string(r), a, v)
+}
+
+func argument() []byte {
+	b := []byte("argument")
+	c := givenback.Same(b)
+	d := again.Same(c)
+	noise()
+	return d
+}
+
+func inBox() *givenback.Box {
+	b := []byte("in the box")
+	return again.InBox(b)
+}
+
+func boxed() int {
+	b := []byte("boxed")
+	x := givenback.InBox(b)
+	noise()
+	return len(x.Bytes)
+}
+
+func maybe(n int) []byte {
+	b := []byte("maybe")
+	c := givenback.Maybe(b, n)
+	noise()
+	return c
+}
+
+func both() int {
+	s, t := givenback.Both(5)
+	noise()
+	return len(s) + len(t)
+}
+
+func again2(n int) string {
+	s := givenback.Text(n)
+	for i := 0; i < 3; i++ {
+		s = again.Text(n + i)
+	}
+	noise()
+	return s
+}
+
+var global = givenback.Text(9)
+
+func main() {
+	fmt.Println(fresh(5), fresh(12))
+	shared()
+	shared()
+	fmt.Println(givenback.Global())
+	x := orError(4) catch err { 0 }
+	y := orError(-1) catch err { 77 }
+	fmt.Println(x, y, two(3))
+	a := argument()
+	b := inBox()
+	m0 := maybe(0)
+	m1 := maybe(1)
+	noise()
+	fmt.Println(string(a), string(b.Bytes), string(m0), string(m1))
+	fmt.Println(boxed(), both(), again2(4), global)
+}

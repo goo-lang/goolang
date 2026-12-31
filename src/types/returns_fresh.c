@@ -831,6 +831,13 @@ static void classify_value(FreshClassify* c, const ASTNode* v) {
     }
     if (fn && fn->type == AST_SELECTOR_EXPR) {
         const SelectorExprNode* sel = (const SelectorExprNode*)fn;
+        // The packages before this one are complete, so their answers are final.
+        if (sel->func_decl) {
+            if (!param_escape_function_returns_fresh(c->pe, sel->func_decl)) {
+                c->facts->borrowed = true;
+            }
+            return;
+        }
         // A base that is a variable makes this a method call, not a package one.
         // qir.* results are opaque QIR handles with no ARC header, so a
         // non_retaining qir entry proves nothing about ownership. Same refusal
