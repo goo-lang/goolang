@@ -460,8 +460,8 @@ print(lanes_stamp.signature(sys.argv[2]))" "$SR/tools" "$SR/db.json" 2>&1 || tru
 	# over a real regression. docs/misra/tools/misra_sorted.py sorts the
 	# summaries now, so neither the jobs nor a reversed database can move one.
 	# Two files with one macro name (order_a.c, order_b.c) prove that the
-	# control can fail. cppcheck 2.13 reports no cross-unit finding at all, so
-	# there the control compares only the findings inside each unit.
+	# control can fail. cppcheck 2.13 has no pass over all files for a database
+	# (--project), so there the control compares only the findings inside each unit.
 	# RED before the GOO_PLATFORM_* names got one definition site
 	# (include/runtime.h 4 + src/runtime/platform.h 6, reversed: platform.h 10).
 	# REORDER_SCOPE widens the scan (for example to "src/"); the default is
