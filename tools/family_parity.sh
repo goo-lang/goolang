@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # family_parity.sh: the verdict-parity check of one gate family (spec 6.3).
 #
-# Usage: tools/family_parity.sh <family> [--bazel-only]
+# Usage: tools/family_parity.sh <family> [--bazel-only [--only GATE,GATE...]]
 #        tools/family_parity.sh --self-test
 #
 # --bazel-only is the red-control runner for after the Make recipes are
@@ -11,6 +11,10 @@
 # GREEN under that control. The tree is restored after each row. CI runs it for
 # every family (tools/family_ci.py, the `family parity` jobs of bazel.yml), so
 # a red control that stops turning its target red fails a check there.
+#
+# --only checks these gates and no others. They must have a red control. The rest of
+# the family stays among the targets that must be GREEN under each control, so the
+# pieces of a family together prove the same as one run of all of it.
 #
 # parity.sh proves that a Make gate has a Bazel target with a matching NAME.
 # That does not prove the target checks the same thing. For each migrated gate
@@ -59,6 +63,7 @@ set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE
 
 BAZEL_ONLY=0
+ONLY=""
 FP_FLAG=""
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SELF="$HERE/$(basename "${BASH_SOURCE[0]}")"
@@ -241,12 +246,23 @@ check_family() {  # $1 family
         return 2
     fi
 
+    if [ -n "$ONLY" ]; then
+        local wanted
+        for wanted in ${ONLY//,/ }; do
+            if [[ " ${migrated_gates[*]} " != *" $wanted "* ]]; then
+                echo "family_parity: TOOL FAILURE --only $wanted: family '$family' has no such gate with a red control" >&2
+                return 2
+            fi
+        done
+    fi
+
     LOGDIR="$(mktemp -d)"
     trap 'revert_control; rm -rf "$LOGDIR"' EXIT
     cd "$FP_ROOT" || return 2
 
     for line in "${rows[@]}"; do
         IFS=$'\t' read -r gate fam target control <<<"$line"
+        [[ -z "$ONLY" || ",$ONLY," == *",$gate,"* ]] || continue
         if [ "$target" = "-" ] || [ "$control" = "-" ]; then
             echo "SKIP $gate: not migrated (bazel_target=$target red_control=$control); this is not a pass"
             skip=$((skip + 1))
@@ -659,6 +675,36 @@ PATCH
 
     new_world
     run_case "bazel-only: an empty family -> exit 2" nosuch 2 'no gate'
+
+    # --only: a piece of a family. The gates of the other pieces are still among the others.
+    FP_FLAG="--bazel-only --only g2"
+    new_world
+    printf 'g1 g1\ng2 g2\n' >"$S/w/bazel.red"
+    run_case "only: the other gates of the family are not checked -> PASS" fam 0 \
+        'PASS g2' 'pass=1 fail=0 skipped=0'
+    if [ "$(cat "$S/w/calls")" != "$(printf 'keep_going=0 //t:g2\nkeep_going=0 //t:g2\nkeep_going=1 //t:g1')" ]; then
+        echo "  CASE FAILED: only: the calls of bazel are not g2, g2 and then g1 as the other gate:"
+        sed 's/^/      /' "$S/w/calls"
+        rc=1
+    fi
+
+    new_world
+    printf 'g2 g1\ng2 g2\n' >"$S/w/bazel.red"
+    run_case "only: a control turns a gate of another piece red -> FAIL naming it" fam 1 \
+        'FAIL g2: .*also changed.*g1\(bazel=red\)'
+
+    FP_FLAG="--bazel-only --only g1,nosuch"
+    new_world
+    printf 'g1 g1\ng2 g2\n' >"$S/w/bazel.red"
+    run_case "only: a gate that the family does not have -> exit 2" fam 2 'nosuch'
+
+    FP_FLAG="--bazel-only --only g1,g3"
+    new_world
+    run_case "only: a gate with no red control -> exit 2" fam 2 'g3'
+
+    FP_FLAG="--only g1"
+    new_world
+    run_case "only: not without --bazel-only -> exit 2" fam 2 'usage'
     FP_FLAG=""
 
     echo
@@ -675,12 +721,16 @@ if [ "${1:-}" = "--self-test" ]; then
     exit $?
 fi
 
+if [ "$#" -eq 4 ] && [ "$2" = "--bazel-only" ] && [ "$3" = "--only" ] && [ -n "$4" ]; then
+    ONLY="$4"
+    set -- "$1" "$2"
+fi
 if [ "$#" -eq 2 ] && [ "$2" = "--bazel-only" ]; then
     BAZEL_ONLY=1
     set -- "$1"
 fi
 if [ "$#" -ne 1 ] || [ -z "$1" ]; then
-    echo "usage: family_parity.sh <family> [--bazel-only] | --self-test" >&2
+    echo "usage: family_parity.sh <family> [--bazel-only [--only GATE,...]] | --self-test" >&2
     exit 2
 fi
 
