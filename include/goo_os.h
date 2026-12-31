@@ -53,6 +53,7 @@ typedef struct goo_worker_tls {
     goo_goroutine_t* current;
     goo_goroutine_t* reap;
     goo_goroutine_t* requeue;
+    int              requeue_returned;   /* the blocking call of `requeue` ended */
     goo_defer_state_t defer;     /* defer chain of code that runs on no goroutine (main) */
     void*            qir_state;  /* quantum register of code that runs on no goroutine (main) */
     goo_mutex_t*     park_unlock;

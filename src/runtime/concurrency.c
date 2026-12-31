@@ -107,6 +107,7 @@ static void worker_start_locked(void);
 #endif
 static void sched_fatal(const char* msg) __attribute__((noreturn));
 static void scheduler_add_goroutine(goo_goroutine_t* goroutine);
+static void scheduler_requeue(goo_worker_tls_t* tls);
 #ifdef GOO_PLATFORM_UNIX
 static void timer_init(void);
 static void timer_shutdown(void);
@@ -773,6 +774,44 @@ static void ready_push_locked(goo_goroutine_t* goroutine) {
     }
     g_scheduler->ready_tail = goroutine;
     sched_kick_locked();
+}
+
+// With 8 goroutines that compute for 1 ms, a call that goes to the end takes 8 ms,
+// and a call that goes to the front takes 1 ms. The limit is for the other goroutines:
+// calls that end all the time must not keep them in the queue for ever.
+#define RETURNED_IN_ROW_MAX 8
+
+static void ready_push_returned_locked(goo_goroutine_t* goroutine) {
+    if (g_scheduler->returned_in_row >= RETURNED_IN_ROW_MAX) {
+        ready_push_locked(goroutine);
+        return;
+    }
+    GOO_ASSERT(goroutine->next == NULL);
+    g_scheduler->returned_in_row++;
+    goo_goroutine_t** const place =
+        (g_scheduler->returned_tail != NULL) ? &g_scheduler->returned_tail->next : &g_scheduler->ready_queue;
+    goroutine->next = *place;
+    *place = goroutine;
+    if (goroutine->next == NULL) {
+        g_scheduler->ready_tail = goroutine;
+    }
+    g_scheduler->returned_tail = goroutine;
+    sched_kick_locked();
+}
+
+static goo_goroutine_t* ready_pop_locked(void) {
+    goo_goroutine_t* const goroutine = g_scheduler->ready_queue;
+    g_scheduler->ready_queue = goroutine->next;
+    if (g_scheduler->ready_queue == NULL) {
+        g_scheduler->ready_tail = NULL;
+    }
+    goroutine->next = NULL;
+    if (g_scheduler->returned_tail == NULL) {
+        g_scheduler->returned_in_row = 0;
+    } else if (goroutine == g_scheduler->returned_tail) {
+        g_scheduler->returned_tail = NULL;
+    }
+    return goroutine;
 }
 
 // A goroutine or a thread went quiet or ended. Its last act can have changed a
@@ -1503,10 +1542,12 @@ void goo_sched_exit_blocking(void) {
         return;
     }
     goo_mutex_unlock(g_scheduler->scheduler_mutex);
-    // No token is free. The goroutine waits in the ready queue, as a yield
-    // does, and this thread goes back to its loop as a worker without a token.
+    // No token is free. The goroutine waits in the ready queue, before the ones
+    // that did not wait for a call, and this thread goes back to its loop as a
+    // worker without a token.
     self->state = GOO_GOROUTINE_READY;
     tls->requeue = self;
+    tls->requeue_returned = 1;
     goroutine_swap_to_worker(self, tls);
     // Resumed on a worker that holds a token.
     GOO_ASSERT(goo_os_tls()->has_token == 1);
@@ -1653,7 +1694,7 @@ static void* scheduler_main_loop(void* arg) {
             // mutant, which clears park_unlock itself, is caught by the
             // on_cpu checks it exists to test and not by this count.
             goo_goroutine_t* reap = tls->reap;
-            goo_goroutine_t* requeue = tls->requeue;
+            const goo_goroutine_t* requeue = tls->requeue;
             goo_mutex_t* park_lk = tls->park_unlock;
             int dispositions = 0;
             if (reap != NULL) {
@@ -1695,8 +1736,7 @@ static void* scheduler_main_loop(void* arg) {
             // goo_sched_exit_blocking with no token comes here too, and this
             // worker then has no token.
             if (requeue != NULL) {
-                scheduler_add_goroutine(requeue);
-                tls->requeue = NULL;
+                scheduler_requeue(tls);
             }
         }
         // The idle wait and the token wait are inside
@@ -1778,12 +1818,7 @@ static goo_goroutine_t* scheduler_get_next_goroutine(goo_worker_tls_t* tls, goo_
                 }
             }
         } else if (g_scheduler->ready_queue != NULL) {
-            goroutine = g_scheduler->ready_queue;
-            g_scheduler->ready_queue = goroutine->next;
-            if (g_scheduler->ready_queue == NULL) {
-                g_scheduler->ready_tail = NULL;
-            }
-            goroutine->next = NULL;
+            goroutine = ready_pop_locked();
             stop = 1;
         } else {
             g_scheduler->nidle++;
@@ -1804,4 +1839,16 @@ static void scheduler_add_goroutine(goo_goroutine_t* goroutine) {
     goo_mutex_lock(g_scheduler->scheduler_mutex);
     ready_push_locked(goroutine);
     goo_mutex_unlock(g_scheduler->scheduler_mutex);
+}
+
+static void scheduler_requeue(goo_worker_tls_t* tls) {
+    goo_mutex_lock(g_scheduler->scheduler_mutex);
+    if (tls->requeue_returned != 0) {
+        ready_push_returned_locked(tls->requeue);
+    } else {
+        ready_push_locked(tls->requeue);
+    }
+    goo_mutex_unlock(g_scheduler->scheduler_mutex);
+    tls->requeue = NULL;
+    tls->requeue_returned = 0;
 }

@@ -51,10 +51,11 @@ typedef enum {
 #define ABI_3(a, b, c) ABI_2(a, b), ABI_1(c)
 #define ABI_4(a, b, c, d) ABI_3(a, b, c), ABI_1(d)
 #define ABI_5(a, b, c, d, e) ABI_4(a, b, c, d), ABI_1(e)
-#define ABI_SELECT(a, b, c, d, e, selected, ...) selected
+#define ABI_6(a, b, c, d, e, f) ABI_5(a, b, c, d, e), ABI_1(f)
+#define ABI_SELECT(a, b, c, d, e, f, selected, ...) selected
 #define ABI_TYPES(...) \
-    ABI_SELECT(__VA_ARGS__, ABI_5, ABI_4, ABI_3, ABI_2, ABI_1, )(__VA_ARGS__)
-enum { MAX_PARAMETERS = 5 };
+    ABI_SELECT(__VA_ARGS__, ABI_6, ABI_5, ABI_4, ABI_3, ABI_2, ABI_1, )(__VA_ARGS__)
+enum { MAX_PARAMETERS = 6 };
 
 typedef struct {
     const char* name;

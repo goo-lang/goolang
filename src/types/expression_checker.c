@@ -4980,17 +4980,6 @@ Type* type_check_slice_index_expr(TypeChecker* checker, ASTNode* expr) {
 // `type_function(NULL, 0, ret)` stubs — see shim_signatures.h for the full
 // design and shim_signature_is_known_call for the call-checker hook this
 // enables.
-// `*os.File`, resolved from the SEEDED File type rather than built fresh.
-//
-// Pointer identity is load-bearing, not cosmetic: codegen's struct cache is
-// keyed on Type* POINTER identity, so minting a second File type here would
-// reproduce the `%Time` vs `%Time.0` verifier failure PR #220 fixed by
-// interning Package*. Reading it back out of the package's exports guarantees
-// there is exactly one.
-//
-// Returns NULL when os was never seeded, which cannot happen for a program
-// that names os.Stdout (naming it requires the import that seeds it) but keeps
-// the failure a clean "no such member" rather than a crash.
 // Does `t` have a `Write` method usable as a writer?
 //
 // An INTERFACE answers by declaring Write; a concrete type answers by having
@@ -5020,6 +5009,9 @@ static int type_has_write_method(TypeChecker* checker, Type* t) {
     return mv && mv->type && mv->type->kind == TYPE_FUNCTION;
 }
 
+// `*os.File`, with the File of goostd/os/file.go. A second File type would not be the
+// same type for codegen, which knows a struct by the address of its Type. NULL is for a
+// package os without its source.
 static Type* os_file_pointer_type(TypeChecker* checker) {
     Package* os_pkg = type_checker_find_package(checker, "os");
     if (!os_pkg || !os_pkg->exports) return NULL;
@@ -5043,15 +5035,7 @@ static Type* stdlib_package_lookup(TypeChecker* checker,
         return type_slice(string_t);
     }
 
-    // os.Stdout / os.Stderr -> int64. Package VALUE members, like os.Args.
-    //
-    // Go types these *os.File and passes them as io.Writer. Neither exists
-    // here, so the value is the underlying file descriptor. That is safe
-    // ONLY because check_fprint_writer_arg restricts the fmt.Fprint family to
-    // these two selectors: a program cannot obtain the fd any other way, pass
-    // an arbitrary integer as a writer, or observe that it is an integer at
-    // all. When io lands, these become *os.File and the fd goes back to being
-    // private — the spelling at every call site is already Go's.
+    // os.Stdout / os.Stderr -> *os.File. Package VALUE members, like os.Args.
     // Written as two separate arms, not one combined condition, because
     // check_stdlib_coverage.sh extracts value members by pattern-matching the
     // one-package-one-name shape of the comparisons below. A combined
@@ -5119,6 +5103,35 @@ static ASTNode* embed_wrap_base(ASTNode* base, const EmbedResult* r, Position po
 // became a second consumer, and now lives in types.c — see include/types.h
 // for the contract and the reason for the move.
 
+// The type of `pkg.Name`, or NULL after a message. A package with source has a Package
+// whose `exports` scope holds copies of its A-Z symbols with their real signatures, so
+// these come first. The table of the shims is for the names that have no source.
+static Type* package_member_type(TypeChecker* checker, SelectorExprNode* selector) {
+    const char* name = selector->selector;
+    const Position pos = selector->base.pos;
+    Package* package = type_checker_selector_package(checker, selector);
+    if (package) {
+        const Variable* exp = scope_lookup_variable(package->exports, name);
+        if (exp && exp->type && exp->type->kind == TYPE_FUNCTION && exp->type->data.function.extern_decl) {
+            type_error(checker, pos, "extern \"C\": '%s' can only be called", name);
+            return NULL;
+        }
+        if (exp && exp->type) {
+            return exp->type;
+        }
+        // The table of the shims goes by import path, so `import f "fmt"` and a user
+        // package with the name `fmt` both find the correct function.
+        // A name with a small letter is for the Goo source of that package only.
+        const bool visible = name_is_exported(name) || (package == checker->current_package) || checker->in_codegen;
+        Type* shim = visible ? stdlib_package_lookup(checker, package->import_path, name) : NULL;
+        if (shim) {
+            return shim;
+        }
+    }
+    type_error(checker, pos, "Package '%s' has no member '%s'", ((IdentifierNode*)selector->expr)->name, name);
+    return NULL;
+}
+
 Type* type_check_selector_expr(TypeChecker* checker, ASTNode* expr) {
     if (!checker || !expr || expr->type != AST_SELECTOR_EXPR) return NULL;
 
@@ -5159,42 +5172,12 @@ Type* type_check_selector_expr(TypeChecker* checker, ASTNode* expr) {
         return expr_type;
     }
 
-    // Package member access: when the left side is an imported package
-    // identifier, resolve the selector against the stdlib symbol table.
     if (expr_type->kind == TYPE_PACKAGE && selector->expr->type == AST_IDENTIFIER) {
-        IdentifierNode* pkg_ident = (IdentifierNode*)selector->expr;
-
-        // stdlib Phase 0 (Task 5): for a source-compiled package the marker
-        // Variable carries a real Package* whose `exports` scope holds fresh
-        // copies of its A-Z top-level symbols with their real signatures. Resolve
-        // the selector against those FIRST, so `mypkg.Double(21)` type-checks
-        // against `func Double(int) int` and gets real argument checking. The
-        // hardcoded stdlib shim (below) stays the per-symbol FALLBACK for shim
-        // packages, whose markers carry an empty exports scope.
-        Package* package = type_checker_selector_package(checker, selector);
-        if (package) {
-            Variable* exp = scope_lookup_variable(package->exports,
-                                                  selector->selector);
-            if (exp && exp->type && exp->type->kind == TYPE_FUNCTION && exp->type->data.function.extern_decl) {
-                type_error(checker, expr->pos, "extern \"C\": '%s' can only be called", selector->selector);
-                return NULL;
-            }
-            if (exp && exp->type) {
-                expr->node_type = exp->type;
-                return exp->type;
-            }
+        Type* member = package_member_type(checker, selector);
+        if (member) {
+            expr->node_type = member;
         }
-
-        // The table of the shims goes by import path, so `import f "fmt"` and a user
-        // package with the name `fmt` both find the correct function.
-        Type* fn_type = package ? stdlib_package_lookup(checker, package->import_path, selector->selector) : NULL;
-        if (fn_type) {
-            expr->node_type = fn_type;
-            return fn_type;
-        }
-        type_error(checker, expr->pos, "Package '%s' has no member '%s'",
-                   pkg_ident->name, selector->selector);
-        return NULL;
+        return member;
     }
 
     // Struct field access (also covers *Struct via the codegen layer

@@ -54,6 +54,7 @@ cc_binary(
         "program_dump.c",
         "sim_driver.c",
         "sim_network_report.c",
+        "sim_seed_run.c",
     ],
     copts = [
         "-include",
@@ -86,6 +87,7 @@ cc_binary(
         "//include:runtime_h",
         "//include:sim_driver_h",
         "//include:sim_faults_h",
+        "//include:sim_seed_run_h",
         "//include:test_discovery_h",
         "//include:token_h",
         "//include:types_h",

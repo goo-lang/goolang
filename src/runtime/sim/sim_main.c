@@ -13,8 +13,16 @@
  *   GOO_SIM_PREEMPT_PPM                 decimal 0..1000000, default
  *                                       SIM_PREEMPT_PPM_DEFAULT (15625);
  *                                       0 turns seeded preemption off
- *   GOO_SIM_FAULTS                      the network faults, for example loss,late
+ *   GOO_SIM_FAULTS                      the faults, for example loss,late
  *                                       (sim_faults.h); default none
+ *   GOO_SIM_DISK                        required for the faults kill and power-cut: the
+ *                                       file that takes the disk from one start of the
+ *                                       program to the next one
+ *   GOO_SIM_START                       decimal 0..3, default 0: the number of this start
+ *   GOO_SIM_START_NAME                  a part of the name of the trace file:
+ *                                       <dir>/<seed>.<name>.trace
+ *   GOO_SIM_STOP_AT                     decimal, default 0: stop the first start before
+ *                                       this operation of the disk; 0 asks the seed
  *   GOO_SIM_WORKERS                     decimal 1..16, default 8: the scheduler's
  *                                       worker count (GOMAXPROCS is ignored)
  * A malformed value is a usage error, exit 64, before the run starts: a
@@ -114,7 +122,16 @@ int main(int argc, char** argv) {
     sim_os_set_faults(env_flag("GOO_SIM_FAULT_SPURIOUS_WAKE"),
                       env_flag("GOO_SIM_FAULT_THREAD_CREATE_EAGAIN"));
 
+    const uint64_t start = env_u64("GOO_SIM_START", 0);
+    if (start >= SIM_STARTS_MAX) usage_exit("GOO_SIM_START", "less than 4");
+    const char* const disk = getenv("GOO_SIM_DISK");
+    const bool stops = (faults & SIM_STOP_FAULTS) != 0;
+    if (stops && disk == nullptr) usage_exit("GOO_SIM_DISK", "the path of a file");
+    const uint64_t stop_at = env_u64("GOO_SIM_STOP_AT", 0);
+    sim_set_start((uint32_t)start, getenv("GOO_SIM_START_NAME"));
+
     sim_init(seed, step_limit, time_limit_ns, (uint32_t)preempt_ppm, trace_dir);
+    if (stops || sim_fault_on(SIM_FAULT_SYNC_ERROR)) sim_disk_begin(stops ? disk : nullptr, (uint32_t)start, stop_at);
     uint32_t id = sim_thread_spawn(program_thread, nullptr);
     GOO_ASSERT(id == 0);
     sim_run_until_done();

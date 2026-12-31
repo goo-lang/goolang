@@ -1,0 +1,7 @@
+a 0 false
+a 3 true
+b -2 true
+ab 0 false
+countererer 2 true
+counterer 1 true
+sum 140

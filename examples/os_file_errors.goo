@@ -1,0 +1,49 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+)
+
+extern "C" func creat(path *byte, mode int32) int32
+extern "C" func dup(fd int32) int32
+extern "C" func dup2(from int32, to int32) int32
+
+func save(f *os.File, text string) error {
+	n, err := f.Write([]byte(text))
+	if err != nil {
+		return fmt.Errorf("%d bytes: %w", n, err)
+	}
+	return nil
+}
+
+func main() {
+	n, err := os.Stdout.Write([]byte("to stdout\n"))
+	fmt.Println(n, err)
+	n, err = os.Stdout.Write(nil)
+	fmt.Println(n, err)
+
+	// The standard output is a full disk for two writes.
+	path := []byte("/dev/full\x00")
+	stdout := dup(1)
+	dup2(creat(&path[0], 0), 1)
+	some := save(os.Stdout, "lost")
+	empty := save(os.Stdout, "")
+	dup2(stdout, 1)
+	fmt.Println(some)
+	fmt.Println(empty)
+	fmt.Println(save(os.Stdout, "again\n"), save(os.Stderr, "to stderr\n"))
+
+	// A File that nobody opened.
+	var none *os.File
+	fmt.Println(save(none, "x"))
+	_, err = none.Write(nil)
+	fmt.Println(err == os.ErrInvalid)
+
+	err = os.WriteFile("/no/such/file", nil, 0644)
+	fmt.Println(err, errors.Is(err, os.ErrNotExist), errors.Is(err, os.ErrExist))
+	err = os.WriteFile("/dev/full", []byte("x"), 0644)
+	fmt.Println(err, errors.Is(err, os.ErrPermission))
+	fmt.Println(os.ErrInvalid, "|", os.ErrPermission, "|", os.ErrExist, "|", os.ErrNotExist, "|", os.ErrClosed)
+}

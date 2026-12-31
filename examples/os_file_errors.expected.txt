@@ -1,0 +1,12 @@
+to stdout
+10 <nil>
+0 <nil>
+0 bytes: write /dev/stdout: no space left on device
+0 bytes: write /dev/stdout: no space left on device
+again
+<nil> <nil>
+0 bytes: invalid argument
+true
+open /no/such/file: no such file or directory true false
+write /dev/full: no space left on device false
+invalid argument | permission denied | file already exists | file does not exist | file already closed

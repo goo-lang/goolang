@@ -1,0 +1,129 @@
+// The calls of os.File on a real file. The expected output is the output of Go.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+)
+
+// The directory of the test, or /tmp for a run by hand.
+func directory() string {
+	dir := os.Getenv("TEST_TMPDIR")
+	if dir == "" {
+		dir = "/tmp"
+	}
+	return dir
+}
+
+// The text of an error without the directory, which each run changes.
+func text(err error) string {
+	if err == nil {
+		return "ok"
+	}
+	return strings.ReplaceAll(err.Error(), directory(), "DIR")
+}
+
+func show(what string, n int, err error) {
+	fmt.Println(what, n, text(err), err == io.EOF)
+}
+
+func main() {
+	dir := directory()
+	name := dir + "/goo_os_file_calls.a"
+	other := dir + "/goo_os_file_calls.b"
+
+	_, err := os.Open(name + "/none")
+	fmt.Println(text(err), errors.Is(err, os.ErrNotExist))
+
+	f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0600)
+	fmt.Println(f != nil, text(err))
+	n, err := f.WriteAt([]byte("hello, world"), 0)
+	show("WriteAt", n, err)
+	n, err = f.WriteAt([]byte("J"), 0)
+	show("WriteAt", n, err)
+	n, err = f.WriteAt([]byte("end"), 16)
+	show("WriteAt behind the end", n, err)
+	n, err = f.WriteAt(nil, 3)
+	show("WriteAt nil", n, err)
+	n, err = f.WriteAt([]byte("x"), -1)
+	show("WriteAt -1", n, err)
+
+	b := make([]byte, 8)
+	n, err = f.ReadAt(b, 0)
+	show("ReadAt "+string(b[:n]), n, err)
+	n, err = f.ReadAt(b, 12)
+	fmt.Println(b)
+	show("ReadAt near the end", n, err)
+	n, err = f.ReadAt(b, 19)
+	show("ReadAt at the end", n, err)
+	n, err = f.ReadAt(b[:7], 12)
+	show("ReadAt to the end", n, err)
+	n, err = f.ReadAt(b, -5)
+	show("ReadAt -5", n, err)
+	n, err = f.ReadAt(nil, 100)
+	show("ReadAt nil", n, err)
+
+	fmt.Println(text(f.Truncate(5)), text(f.Truncate(-1)))
+	n, err = f.ReadAt(b, 0)
+	show("ReadAt "+string(b[:n]), n, err)
+	n, err = f.Write([]byte("12"))
+	show("Write", n, err)
+	n, err = f.ReadAt(b, 0)
+	show("ReadAt "+string(b[:n]), n, err)
+	fmt.Println(text(f.Sync()))
+
+	g, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
+	fmt.Println(g == nil, text(err), errors.Is(err, os.ErrExist))
+
+	a, err := os.OpenFile(name, os.O_WRONLY|os.O_APPEND, 0)
+	fmt.Println(text(err))
+	n, err = a.Write([]byte("+more"))
+	show("Write at the end", n, err)
+	n, err = a.WriteAt([]byte("x"), 0)
+	show("WriteAt with O_APPEND", n, err)
+	n, err = a.ReadAt(b, 0)
+	show("ReadAt of a file for writing", n, err)
+	fmt.Println(text(a.Close()))
+
+	fmt.Println(text(os.Rename(name, other)))
+	err = os.Rename(name, other)
+	fmt.Println(text(err), errors.Is(err, os.ErrNotExist))
+	fmt.Println(text(os.Rename(other, dir)))
+	n, err = f.ReadAt(b, 4)
+	show("ReadAt after the rename "+string(b[:n]), n, err)
+
+	d, err := os.Open(dir)
+	fmt.Println(text(err), text(d.Sync()))
+	n, err = d.ReadAt(b, 0)
+	show("ReadAt of a directory", n, err)
+	fmt.Println(text(d.Close()))
+
+	fmt.Println(text(f.Close()))
+	fmt.Println(text(f.Close()), errors.Is(f.Close(), os.ErrClosed))
+	n, err = f.ReadAt(b, 0)
+	show("ReadAt after Close", n, err)
+	n, err = f.WriteAt(b, 0)
+	show("WriteAt after Close", n, err)
+	n, err = f.Write(b)
+	show("Write after Close", n, err)
+	fmt.Println(text(f.Sync()), text(f.Truncate(1)))
+
+	var none *os.File
+	n, err = none.ReadAt(b, 0)
+	show("nil", n, err)
+	n, err = none.WriteAt(b, 0)
+	show("nil", n, err)
+	fmt.Println(none.Sync(), none.Truncate(0), none.Close())
+
+	var empty string
+	_, err = os.Open(empty)
+	fmt.Println(err, "|", os.Rename("", "b"), "|", os.Rename("b", ""))
+	fmt.Println(os.Rename("/", "/"), "|", os.Rename("/none", "/"))
+	full, err := os.OpenFile("/dev/full", os.O_WRONLY, 0)
+	fmt.Println(err)
+	n, err = full.WriteAt([]byte("abc"), 0)
+	show("WriteAt of a full disk", n, err)
+}

@@ -434,7 +434,8 @@ record() {
 # --- 1. SHIM_TABLE rows (shim_signatures.c) ------------------------------
 shim_pairs="$(awk '/static const ShimSignature SHIM_TABLE\[\] = \{/{flag=1; next} /^\};/{flag=0} flag' "$SHIM_SRC" \
     | grep -E '^[[:space:]]*\{[[:space:]]*"' \
-    | sed -E 's/^[[:space:]]*\{[[:space:]]*"([A-Za-z0-9_]+)",[[:space:]]*"([A-Za-z0-9_]+)".*/\1 \2/')"
+    | sed -E 's|^[[:space:]]*\{[[:space:]]*"([A-Za-z0-9_/]+)",[[:space:]]*"([A-Za-z0-9_]+)".*|\1 \2|' \
+    | grep -E ' [A-Z]')"   # a name with a small letter is private: only the package's own source sees it
 
 SHIM_MIN=25
 shim_count="$(printf '%s\n' "$shim_pairs" | grep -c . || true)"
@@ -562,7 +563,7 @@ done <<< "$time_func_pairs"
 # --- 5. Seeded methods (package_exports.c: sync_export_method + time_export_method) -
 # "pkg name" pairs. The receiver package is the one of the ENCLOSING
 # seed_<pkg>_package_exports (as in section 4), not the prefix of the export
-# call: sync_export_method also seeds os.File.Write, which has no os_ prefix.
+# call.
 method_names="$(awk '
     /^void seed_[a-z]+_package_exports/ {
         pkg = $2; sub(/^seed_/, "", pkg); sub(/_package_exports.*/, "", pkg)
