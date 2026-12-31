@@ -82,6 +82,7 @@ consttrunc-reject-probe	fixture probe (example)	//tests/probes:consttrunc_reject
 constuint8-reject-probe	fixture probe (example)	//tests/probes:constuint8_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 container-list-heap-probe	memory-tool probe (valgrind)	//tests/probes:container_list_heap_probe	tools/teeth/memory-tool-probe-valgrind/container-list-heap-probe.patch
 cppcheck-parts-test	meta-gate	//tools:cppcheck_parts_test	tools/teeth/meta-gate/cppcheck-parts-test.patch
+fluid-demo-probe	script probe	//tests/probes:fluid_demo_probe	tools/teeth/script-probe/fluid-demo-probe.patch
 os-file-heap-probe	memory-tool probe (valgrind)	//tests/probes:os_file_heap_probe	tools/teeth/memory-tool-probe-valgrind/os-file-heap-probe.patch
 continue-probe	fixture probe (golden)	//tests/probes:continue_probe	tools/teeth/fixture-probe-golden/continue-probe.patch
 conv-probe	fixture probe (golden)	//tests/probes:conv_probe	tools/teeth/fixture-probe-golden/conv-probe.patch

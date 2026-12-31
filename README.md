@@ -204,6 +204,8 @@ sim: 500 seeds: 447 pass, 53 deadlock
 
 [`demos/grid`](demos/grid/) does the same for a small distributed program. A coordinator and five workers draw a picture over TCP, and the picture is complete even after `kill -9` of a worker. With late messages in the simulator, 17 of 500 seeds lose a tile, and one seed shows the same loss again each time.
 
+[`demos/fluid`](demos/fluid/) shows the flow past a cylinder in the terminal, 30 frames in a second. It is one source file that builds with `goo` and with `go`, and both compute the same bits in about the same time.
+
 ### 1. Error Unions (`!T`) and Nullables (`?T`)
 
 Functions that can fail return `!T`; callers must handle failure via `catch` or propagate it via `try`. Optional values use `?T` and unwrap safely with `if let`:
