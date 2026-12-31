@@ -150,6 +150,25 @@ Goo follows the Go compiler (`src/codegen/evaluation_order.c` has the rules, and
 Gated by `examples/read_after_*.goo`, `examples/read_into_interface.goo` and
 `examples/fault_order_*.goo`, and by the random programs of `tools/go_compare.py`.
 
+## Two integer types
+
+Two integers of different types need a conversion, as in Go (#646). This is so for an
+operator, an assignment, an argument, a result, an element, a field, a map key and a
+channel. An untyped constant takes the type of the other side, and it must fit. A typed
+constant (`const k int8 = 5`) needs a conversion, also when its value fits.
+
+The limits:
+
+- `int` and `int64` are one type in the checker, and `uint` and `uint64` are one type. Goo
+  compiles `i + w` for an `int` and an `int64`, and Go refuses it. No value changes, because
+  both have 64 bits. `any(i).(int64)` is true for an `int`, and it is false in Go.
+- The arguments of a call through a field (`s.f(x)`) or through a result (`mk()(x)`) have no
+  check. The value takes the width of the parameter.
+- An integer goes into a float, and `float32 + float64` compiles. Go refuses both.
+
+`tests/golden/reject/int_mixed_*` has one refused program for each place, and
+`examples/int_mixed_legal_probe.goo` has the legal forms.
+
 ## Channel directions
 
 `chan<- T` is a send-only channel and `<-chan T` is a receive-only channel, with the
