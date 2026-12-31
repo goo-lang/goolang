@@ -132,6 +132,14 @@ static bool is_constant_int(TypeChecker* checker, ASTNode* n) {
     return goo_fold_const_int_signed(checker, n, &folded) != 0;
 }
 
+// Is the count of a shift constant? It can have a type of its own, as in `1 << uint(5)`.
+static bool is_constant_count(TypeChecker* checker, ASTNode* count) {
+    GooConstInt folded;
+    if (is_constant_int(checker, count)) { return true; }
+    return checker != NULL && !goo_expr_references_comptime_param(checker, count) &&
+           goo_fold_typed_const_int(checker, count, &folded);
+}
+
 // `const k = 1`, not `const k int = 1`: only the first takes the type of its context.
 static bool is_untyped_int_const(TypeChecker* checker, ASTNode* n) {
     if (checker == NULL) { return false; }
@@ -167,7 +175,7 @@ static unsigned untyped_int_shape(TypeChecker* checker, ASTNode* n, int for_floa
         if (!for_float_context &&
             (b->operator == TOKEN_LSHIFT || b->operator == TOKEN_RSHIFT)) {
             const unsigned shape = untyped_int_shape(checker, b->left, for_float_context);
-            return (shape == 0U || is_constant_int(checker, b->right)) ? shape : (shape | INT_SHAPE_VARIABLE);
+            return (shape == 0U || is_constant_count(checker, b->right)) ? shape : (shape | INT_SHAPE_VARIABLE);
         }
         if (b->operator == TOKEN_PLUS || b->operator == TOKEN_MINUS ||
             b->operator == TOKEN_MULTIPLY ||

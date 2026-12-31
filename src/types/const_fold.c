@@ -11,12 +11,104 @@
 // The value of a constant expression (const_fold.h). The fold is below the checker, so it
 // reaches a declaration that is not checked yet through TypeChecker.resolve_pending_decl.
 
-static bool ci_fold(TypeChecker* checker, ASTNode* expr, GooConstInt* out);
+// How the fold reads an expression. CI_UNTYPED calculates with no types and knows no
+// conversion. CI_TYPED keeps each value in the range of the type of its node.
+typedef enum { CI_UNTYPED, CI_TYPED } CiMode;
 
-static bool ci_fold_binary(TypeChecker* checker, BinaryExprNode* b, GooConstInt* out) {
+static bool ci_fold(TypeChecker* checker, ASTNode* expr, CiMode mode, GooConstInt* out);
+
+// The value of a shift count. The count gives no type to the result, so `32 << uint(1)` has
+// no type. The typed fold goes first: the count `^z >> 63` is 1 for a `const z uint = 0`, and
+// a fold with no types gives -1. A node with no type yet fails there and takes the other fold.
+static bool ci_fold_count(TypeChecker* checker, ASTNode* count, CiMode mode, GooConstInt* out) {
+    return ci_fold(checker, count, CI_TYPED, out) || (mode == CI_UNTYPED && ci_fold(checker, count, mode, out));
+}
+
+static bool ci_fold_binary(TypeChecker* checker, BinaryExprNode* b, CiMode mode, GooConstInt* out) {
     GooConstInt l;
     GooConstInt r;
-    return ci_fold(checker, b->left, &l) && ci_fold(checker, b->right, &r) && const_int_binary(b->operator, l, r, out);
+    if (!ci_fold(checker, b->left, mode, &l)) {
+        return false;
+    }
+    const bool is_shift = b->operator == TOKEN_LSHIFT || b->operator == TOKEN_RSHIFT;
+    const bool has_right = is_shift ? ci_fold_count(checker, b->right, mode, &r) : ci_fold(checker, b->right, mode, &r);
+    return has_right && const_int_binary(b->operator, l, r, out);
+}
+
+static bool ci_in_range(const GooConstInt* v, const Type* type) {
+    const bool is_negative = v->sign == GOO_CONST_NEG;
+    return type && type_is_integer(type) && const_int_known(*v) &&
+           (const_range_int_fits(v->bits, type, is_negative ? 1 : 0, is_negative ? 0 : 1) != 0);
+}
+
+// `^v`: an unsigned type has no negative values, so only the bits of its width change.
+static bool ci_typed_complement(const Type* type, GooConstInt v, GooConstInt* out) {
+    uint64_t mask;
+    switch (type ? type->kind : TYPE_UNKNOWN) {
+        case TYPE_UINT8:
+            mask = UINT8_MAX;
+            break;
+        case TYPE_UINT16:
+            mask = UINT16_MAX;
+            break;
+        case TYPE_UINT32:
+            mask = UINT32_MAX;
+            break;
+        case TYPE_UINT64:
+            mask = UINT64_MAX;
+            break;
+        default:
+            return const_int_unary(TOKEN_BIT_XOR, v, out);
+    }
+    *out = const_int_make(~v.bits & mask, GOO_CONST_NONNEG);
+    return const_int_known(v);
+}
+
+static bool ci_fold_unary(TypeChecker* checker, const UnaryExprNode* u, CiMode mode, GooConstInt* out) {
+    GooConstInt v;
+    ASTNode* operand = u->operand;
+    if (!ci_fold(checker, operand, mode, &v)) {
+        return false;
+    }
+    return (mode == CI_TYPED && u->operator == TOKEN_BIT_XOR) ? ci_typed_complement(u->base.node_type, v, out)
+                                                              : const_int_unary(u->operator, v, out);
+}
+
+// Does the callee name an integer type? The caller tests the type of the result, so
+// a name that is no function and no variable is enough here.
+static bool names_a_type(TypeChecker* checker, const char* name) {
+    static const char* const builtin[] = { "int", "int8", "int16", "int32", "int64", "rune",
+                                           "uint", "uint8", "uint16", "uint32", "uint64", "byte" };
+    const Variable* var = type_checker_lookup_variable(checker, name);
+    if (var) {
+        return var->is_builtin && var->type && !var->package && var->type->kind != TYPE_FUNCTION;
+    }
+    for (size_t i = 0; i < sizeof(builtin) / sizeof(builtin[0]); i++) {
+        if (strcmp(name, builtin[i]) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// `uint(5)` and `len("abc")`.
+static bool ci_fold_typed_call(TypeChecker* checker, const CallExprNode* call, GooConstInt* out) {
+    ASTNode* arg = call->args;
+    if (!checker || !call->function || call->function->type != AST_IDENTIFIER || !arg || arg->next) {
+        return false;
+    }
+    const char* name = ((const IdentifierNode*)call->function)->name;
+    if (strcmp(name, "len") == 0 && !name_is_user_shadowed(checker, name)) {
+        char* text = NULL;
+        size_t length = 0;
+        if (!goo_fold_const_string_ctx(checker, arg, &text, &length)) {
+            return false;
+        }
+        free(text);
+        *out = const_int_make(length, GOO_CONST_NONNEG);
+        return true;
+    }
+    return names_a_type(checker, name) && ci_fold(checker, arg, CI_TYPED, out);
 }
 
 // min(a, b, ...) / max(a, b, ...) (Go 1.21): a call to the builtin, never a
@@ -25,7 +117,7 @@ static bool ci_fold_binary(TypeChecker* checker, BinaryExprNode* b, GooConstInt*
 // value. A checker-aware caller resolves identifier and selector arguments
 // too. The comparison is exact when every sign is known and reads the raw
 // bits as signed int64 otherwise (the old behaviour).
-static bool ci_fold_minmax(TypeChecker* checker, CallExprNode* call, GooConstInt* out) {
+static bool ci_fold_minmax(TypeChecker* checker, CallExprNode* call, CiMode mode, GooConstInt* out) {
     if (!call->function || call->function->type != AST_IDENTIFIER) {
         return false;
     }
@@ -38,12 +130,12 @@ static bool ci_fold_minmax(TypeChecker* checker, CallExprNode* call, GooConstInt
         return false;
     }
     GooConstInt acc;
-    if (!ci_fold(checker, call->args, &acc)) {
+    if (!ci_fold(checker, call->args, mode, &acc)) {
         return false;
     }
     for (ASTNode* a = call->args->next; a; a = a->next) {
         GooConstInt v;
-        if (!ci_fold(checker, a, &v)) {
+        if (!ci_fold(checker, a, mode, &v)) {
             return false;
         }
         bool take = is_min ? const_int_less(v, acc) : const_int_less(acc, v);
@@ -73,7 +165,7 @@ static const Variable* declared_value(TypeChecker* checker, const IdentifierNode
 
 // Fold with an optional checker. A NULL checker resolves no identifiers or
 // selectors, which is the context-free folder.
-static bool ci_fold(TypeChecker* checker, ASTNode* expr, GooConstInt* out) {
+static bool ci_fold(TypeChecker* checker, ASTNode* expr, CiMode mode, GooConstInt* out) {
     if (!expr || !out) {
         return false;
     }
@@ -96,6 +188,10 @@ static bool ci_fold(TypeChecker* checker, ASTNode* expr, GooConstInt* out) {
             const Variable* var = checker
                 ? declared_value(checker, (const IdentifierNode*)expr)
                 : NULL;
+            if (var && mode == CI_TYPED && var->has_typed_const_value) {
+                *out = const_int_make(var->typed_const_value, var->typed_const_sign);
+                return true;
+            }
             if (!var || !var->has_const_int_value) {
                 return false;
             }
@@ -110,28 +206,49 @@ static bool ci_fold(TypeChecker* checker, ASTNode* expr, GooConstInt* out) {
         }
         case AST_SELECTOR_EXPR: {
             const Variable* exp = checker ? goo_lookup_pkg_const(checker, expr) : NULL;
+            if (exp && mode == CI_TYPED && exp->has_typed_const_value) {
+                *out = const_int_make(exp->typed_const_value, exp->typed_const_sign);
+                return true;
+            }
             if (!exp || !exp->has_const_int_value) {
                 return false;
             }
             *out = const_int_make(exp->const_int_value, exp->const_int_sign);
             return true;
         }
-        case AST_UNARY_EXPR: {
-            UnaryExprNode* u = (UnaryExprNode*)expr;
-            GooConstInt v;
-            return ci_fold(checker, u->operand, &v) && const_int_unary(u->operator, v, out);
-        }
+        case AST_UNARY_EXPR:
+            return ci_fold_unary(checker, (const UnaryExprNode*)expr, mode, out) &&
+                   (mode == CI_UNTYPED || ci_in_range(out, expr->node_type));
         case AST_BINARY_EXPR:
-            return ci_fold_binary(checker, (BinaryExprNode*)expr, out);
+            return ci_fold_binary(checker, (BinaryExprNode*)expr, mode, out) &&
+                   (mode == CI_UNTYPED || ci_in_range(out, expr->node_type));
         case AST_CALL_EXPR:
-            return ci_fold_minmax(checker, (CallExprNode*)expr, out);
+            if (ci_fold_minmax(checker, (CallExprNode*)expr, mode, out)) {
+                return true;
+            }
+            return mode == CI_TYPED && ci_fold_typed_call(checker, (const CallExprNode*)expr, out) &&
+                   ci_in_range(out, expr->node_type);
         default:
             return false;
     }
 }
 
 int goo_fold_const_int_signed(TypeChecker* checker, ASTNode* expr, GooConstInt* out) {
-    return ci_fold(checker, expr, out) ? 1 : 0;
+    return ci_fold(checker, expr, CI_UNTYPED, out) ? 1 : 0;
+}
+
+bool goo_fold_typed_const_int(TypeChecker* checker, ASTNode* expr, GooConstInt* out) {
+    return ci_fold(checker, expr, CI_TYPED, out);
+}
+
+void goo_cache_typed_const_int(TypeChecker* checker, Variable* var, ASTNode* value) {
+    GooConstInt typed = { 0, GOO_CONST_SIGN_UNKNOWN };
+    if (!type_is_integer(var->type) || !goo_fold_typed_const_int(checker, value, &typed)) {
+        return;
+    }
+    var->has_typed_const_value = true;
+    var->typed_const_value = typed.bits;
+    var->typed_const_sign = typed.sign;
 }
 
 // Fold an integer constant expression to its 64-bit pattern and report
@@ -141,7 +258,7 @@ int goo_fold_const_int_signed(TypeChecker* checker, ASTNode* expr, GooConstInt* 
 // identifiers are not resolved here (see goo_fold_const_int_ctx).
 int goo_fold_const_int(ASTNode* expr, uint64_t* out) {
     GooConstInt c;
-    if (!out || !ci_fold(NULL, expr, &c)) {
+    if (!out || !ci_fold(NULL, expr, CI_UNTYPED, &c)) {
         return 0;
     }
     *out = c.bits;
@@ -211,7 +328,7 @@ Variable* goo_lookup_pkg_const(TypeChecker* checker, ASTNode* expr) {
 // package_export_filter).
 int goo_fold_const_int_ctx(TypeChecker* checker, ASTNode* expr, uint64_t* out) {
     GooConstInt c;
-    if (!out || !ci_fold(checker, expr, &c)) {
+    if (!out || !ci_fold(checker, expr, CI_UNTYPED, &c)) {
         return 0;
     }
     *out = c.bits;

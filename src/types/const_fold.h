@@ -20,6 +20,15 @@ int goo_fold_const_int(ASTNode* expr, uint64_t* out);
 int goo_fold_const_int_signed(TypeChecker* checker, ASTNode* expr,
                               GooConstInt* out);
 
+// The count of a shift, or another constant with a type of its own: `^uint(0) >> 63`,
+// `uint(5)`, `len("abc")`. The checker must have given a type to each node. Returns false for
+// a value that is not constant or not in the range of its type.
+bool goo_fold_typed_const_int(TypeChecker* checker, ASTNode* expr, GooConstInt* out);
+
+// Keeps that value of `value` on the constant `var`. For a constant that the other fold cannot
+// read. The checker and the code generator each bind a constant, and a later shift reads the last binding.
+void goo_cache_typed_const_int(TypeChecker* checker, Variable* var, ASTNode* value);
+
 // Checker-aware sibling of goo_fold_const_int: additionally resolves
 // AST_IDENTIFIER by looking the name up in checker's scope chain and using
 // its cached Variable->const_int_value (set by type_check_const_decl), and

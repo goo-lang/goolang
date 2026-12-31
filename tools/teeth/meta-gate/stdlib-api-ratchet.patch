@@ -1,7 +1,6 @@
 diff --git a/tests/stdlib/api-floor.txt b/tests/stdlib/api-floor.txt
-index f78edbe7..bfd1b1ef 100644
 --- a/tests/stdlib/api-floor.txt
 +++ b/tests/stdlib/api-floor.txt
 @@ -1 +1 @@
--linux-amd64 251 application 251
-+linux-amd64 252 application 251
+-linux-amd64 274 application 274
++linux-amd64 275 application 274
