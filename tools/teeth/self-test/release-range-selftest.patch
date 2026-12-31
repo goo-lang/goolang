@@ -1,0 +1,13 @@
+diff --git a/scripts/release_range_probe.sh b/scripts/release_range_probe.sh
+index 796526d3..2bf76800 100755
+--- a/scripts/release_range_probe.sh
++++ b/scripts/release_range_probe.sh
+@@ -57,7 +57,7 @@ STUB
+     }
+     check "each range means all" '    case "$a" in --arc-releases=list) args+=("$a") ;; --arc-releases=*) ;; *) args+=("$a") ;; esac'
+     check "a range starts one too late" '    case "$a" in --arc-releases=1..[1-9]*) args+=("--arc-releases=2..${a#*..}") ;; *) args+=("$a") ;; esac'
+-    check "a reversed range means none" '    case "$a" in --arc-releases=5..2) args+=("--arc-releases=none") ;; *) args+=("$a") ;; esac'
++    check "a reversed range means none" '    args+=("$a")'
+     [ "$bad_self" -eq 0 ] || exit 1
+     echo "release-range-probe --self-test: PASS"
+     exit 0

@@ -1,0 +1,9 @@
+// The literal cut the value.
+package main
+
+import "fmt"
+
+func main() {
+	b := 1000
+	fmt.Println([]int8{b})
+}

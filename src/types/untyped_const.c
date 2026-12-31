@@ -143,7 +143,7 @@ static bool is_untyped_int_const(TypeChecker* checker, ASTNode* n) {
     } else {
         return false;
     }
-    return var != NULL && var->is_untyped_const && var->has_const_int_value && type_is_integer(var->type);
+    return var != NULL && var->is_untyped_int && var->has_const_int_value && type_is_integer(var->type);
 }
 
 static unsigned untyped_int_shape(TypeChecker* checker, ASTNode* n, int for_float_context) {
@@ -180,6 +180,16 @@ static unsigned untyped_int_shape(TypeChecker* checker, ASTNode* n, int for_floa
         }
     }
     return 0U;
+}
+
+bool untyped_const_is_int(TypeChecker* checker, ASTNode* n) {
+    return untyped_int_shape(checker, n, 0) != 0U;
+}
+
+bool untyped_const_declares_int(TypeChecker* checker, ConstDeclNode* decl) {
+    return decl->type == NULL &&
+           (untyped_const_is_int(checker, decl->values) ||
+            goo_fold_untyped_const(checker, decl->values, NULL) == GOO_UNTYPED_INT);
 }
 
 int untyped_const_is_int_rooted(TypeChecker* checker, ASTNode* n, int for_float_context) {
@@ -588,8 +598,8 @@ int untyped_const_adapt_initializer(TypeChecker* checker, ASTNode* value, Type* 
         // `100 + 100`-into-int8 per-leaf deviation with the whole-fold
         // wrapper) — only shapes the
         // adapter never handled gain a check. Not-applicable (0) — plain
-        // variables, calls, comptime-param-tainted — stays accepted
-        // unchanged (the v1 any-int laxness for non-constants).
+        // variables, calls, comptime-param-tainted — is for the caller,
+        // which refuses another integer type (value_assignable).
         if (untyped_const_check_int_fits(checker, value, target) < 0) {
             return 0;
         }

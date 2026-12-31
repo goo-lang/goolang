@@ -1,0 +1,18 @@
+// A compiler with a wrong release decision frees the string of the caller here. ONE release
+// is sufficient for that. release-search-probe must name it.
+package main
+
+import "fmt"
+
+// `kept` holds the string of the caller after the second store.
+func size(name string) int {
+	kept := name + "."
+	kept = name
+	return len(kept)
+}
+
+func main() {
+	word := "ab" + fmt.Sprint(12)
+	n := size(word)
+	fmt.Println(n, word)
+}

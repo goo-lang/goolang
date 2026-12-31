@@ -1,5 +1,6 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("//tools:defs.bzl", "goo_cc_library")
+load("//tools:goo_defect.bzl", "planted_source")
 load(":version.bzl", "GOO_VERSION", "goo_version_flag")
 
 # The Makefile reads GOO_VERSION from this file (Makefile GOO_VERSION_FILE), so
@@ -44,65 +45,101 @@ goo_version_flag(
     visibility = ["//visibility:public"],
 )
 
-# copts are spelled out rather than using goo_cc_library because that macro
-# only wraps cc_library and cc_test.
+# Makefile:99 COMPILER_SRCS minus test_discovery.c (its own library above).
+_GOO_SRCS = [
+    "goo.c",
+    "program_dump.c",
+    "sim_driver.c",
+    "sim_network_report.c",
+    "sim_seed_run.c",
+]
+
+# Spelled out rather than using goo_cc_library because that macro only wraps cc_library and
+# cc_test.
+_GOO_COPTS = [
+    "-include",
+    "include/xalloc.h",
+    "-include",
+    "include/goo_assert.h",
+    "-I.",
+    "-Iinclude",
+    "-D_GNU_SOURCE",
+]
+
+_GOO_DEPS = [
+    ":test_discovery",
+    "//include:ast_h",
+    "//include:codegen_h",
+    "//include:diagnostic_h",
+    "//include:error_h",
+    "//include:escape_core_h",
+    "//include:freestanding_h",
+    "//include:import_resolver_h",
+    "//include:json_writer_h",
+    "//include:lexer_h",
+    "//include:parser_h",
+    "//include:prelude",
+    "//include:program_dump_h",
+    "//include:qir_ownership_h",
+    "//include:release_decision_h",
+    "//include:runtime_h",
+    "//include:sim_driver_h",
+    "//include:sim_faults_h",
+    "//include:sim_seed_run_h",
+    "//include:test_discovery_h",
+    "//include:token_h",
+    "//include:types_h",
+    "//src/ast:directives",
+    "//src/ast:json_writer",
+    "//src/codegen",
+    "//src/codegen:backend",
+    "//src/codegen:freestanding",
+    "//src/codegen:generator",
+    "//src/codegen:interfaces",
+    "//src/codegen:no_heap",
+    "//src/codegen:package_values",
+    "//src/codegen:qasm3",
+    "//src/errors:diagnostic",
+    "//src/types:frontend",
+]
+
 cc_binary(
     name = "goo",
-    # Makefile:99 COMPILER_SRCS minus test_discovery.c (its own library above).
-    srcs = [
-        "goo.c",
-        "program_dump.c",
-        "sim_driver.c",
-        "sim_network_report.c",
-        "sim_seed_run.c",
-    ],
-    copts = [
-        "-include",
-        "include/xalloc.h",
-        "-include",
-        "include/goo_assert.h",
-        "-I.",
-        "-Iinclude",
-        "-D_GNU_SOURCE",
-    ],
+    srcs = _GOO_SRCS,
+    copts = _GOO_COPTS,
     local_defines = GOO_VERSION_DEFINES,
     toolchains = [":version"],
     visibility = ["//visibility:public"],
-    deps = [
-        ":test_discovery",
-        "//include:ast_h",
-        "//include:codegen_h",
-        "//include:diagnostic_h",
-        "//include:error_h",
-        "//include:escape_core_h",
-        "//include:freestanding_h",
-        "//include:import_resolver_h",
-        "//include:json_writer_h",
-        "//include:lexer_h",
-        "//include:parser_h",
-        "//include:prelude",
-        "//include:program_dump_h",
-        "//include:qir_ownership_h",
-        "//include:release_decision_h",
-        "//include:runtime_h",
-        "//include:sim_driver_h",
-        "//include:sim_faults_h",
-        "//include:sim_seed_run_h",
-        "//include:test_discovery_h",
-        "//include:token_h",
-        "//include:types_h",
-        "//src/ast:directives",
-        "//src/ast:json_writer",
-        "//src/codegen",
-        "//src/codegen:backend",
-        "//src/codegen:freestanding",
-        "//src/codegen:generator",
-        "//src/codegen:interfaces",
-        "//src/codegen:no_heap",
-        "//src/codegen:package_values",
-        "//src/codegen:qasm3",
-        "//src/errors:diagnostic",
-        "//src/types:frontend",
+    deps = _GOO_DEPS,
+)
+
+# A compiler with a wrong release decision, for release-search-probe. It approves the release
+# of a local whose later value is borrowed (condition 2' of release_decision.c, the mutation
+# "values-release-safe" of scripts/release_decision_teeth.sh). The linker takes the copy of
+# the file first, so the library that holds the real one adds nothing.
+planted_source(
+    name = "wrong_release_decision",
+    src = "//src/types:release_decision.c",
+    edits = [
+        "if (!all_values_release_safe((Collected*)c, pe, r)) return",
+        "if (!all_values_release_safe((Collected*)c, pe, r) && false) return",
+    ],
+)
+
+cc_binary(
+    name = "goo_wrong_release",
+    testonly = True,
+    srcs = _GOO_SRCS + [":wrong_release_decision"],
+    copts = _GOO_COPTS,
+    local_defines = GOO_VERSION_DEFINES,
+    tags = ["manual"],
+    toolchains = [":version"],
+    visibility = ["//tests/probes:__pkg__"],
+    deps = _GOO_DEPS + [
+        "//include:local_escape_h",
+        "//include:param_escape_h",
+        "//include:returns_fresh_h",
+        "//include:shim_signatures_h",
     ],
 )
 

@@ -33,6 +33,7 @@ f0bad884	expression_checker.c	Cannot use %s as field '%s' of type %s
 24dcbe45	expression_checker.c	Duplicate field '%s' in '%s' literal
 fcfad9a3	expression_checker.c	Duplicate match arm for variant '%s'
 59816348	expression_checker.c	Invalid operation: mismatched types %s and %s (no implicit int/float conversion; use an explicit conversion)
+44523e95	expression_checker.c	Invalid operation: mismatched types %s and %s (use an explicit conversion)
 fb5fc078	expression_checker.c	Invalid type in make_chan
 b647fb5e	expression_checker.c	Logical not requires boolean type, got %s
 a9dfe44d	expression_checker.c	Map key type mismatch: expected %s, got %s

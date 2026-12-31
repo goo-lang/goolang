@@ -1,0 +1,11 @@
+// An untyped constant takes the type of the other operand, and it must fit:
+// this printed 48.
+package main
+
+import "fmt"
+
+func main() {
+	const big = 300
+	var a int8 = 4
+	fmt.Println(a + big)
+}

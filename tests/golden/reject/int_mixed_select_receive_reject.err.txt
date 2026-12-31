@@ -1,0 +1,1 @@
+select case: cannot assign int64 to int8 variable 'a'

@@ -26,6 +26,10 @@ bool codegen_remove_unused(CodeGenerator* codegen);
 // Write the module as an object file. With --target, a symbol outside the contract of
 // freestanding.h is an error, and then no file is written.
 int codegen_emit_object_file(CodeGenerator* codegen, const char* filename);
+// Create an empty file with a new name in $TMPDIR, or in /tmp. The template is as for
+// mkstemps: XXXXXX, then suffix_length characters. The caller owns the name and removes the
+// file. NULL after a message.
+char* backend_make_temp_file(const char* name_template, int suffix_length);
 // It removes the unused functions from the module first.
 int codegen_emit_executable(CodeGenerator* codegen, const char* filename);
 

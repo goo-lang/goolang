@@ -1,0 +1,11 @@
+// A field refused another width, and took the other sign: -1 became 4294967295.
+package main
+
+import "fmt"
+
+type S struct{ n uint32 }
+
+func main() {
+	var i int32 = -1
+	fmt.Println(S{i}.n)
+}

@@ -39,6 +39,7 @@ block-scope-probe	fixture probe (golden)	//tests/probes:block_scope_probe	tools/
 break-nested-probe	fixture probe (golden)	//tests/probes:break_nested_probe	tools/teeth/fixture-probe-golden/break-nested-probe.patch
 break-probe	fixture probe (golden)	//tests/probes:break_probe	tools/teeth/fixture-probe-golden/break-probe.patch
 bytesconv-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:bytesconv_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
+cache-prune-test	meta-gate	//tools:cache_prune_test	tools/teeth/meta-gate/cache-prune-test.patch
 call-argtype-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:call_argtype_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 call-arity-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:call_arity_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 cap-probe	fixture probe (golden)	//tests/probes:cap_probe	tools/teeth/fixture-probe-golden/cap-probe.patch
@@ -291,6 +292,10 @@ release-decision-test	unit test binary	//tests/unit/types:release_decision_test	
 release-package-probe	script probe	//tests/probes:release_package_probe	tools/teeth/script-probe/release-package-probe.patch
 release-plan-scaling-probe	script probe	//tests/probes:release_plan_scaling_probe	tools/teeth/script-probe/release-plan-scaling-probe.patch
 release-plan-scaling-selftest	self-test	//tests/probes:release_plan_scaling_selftest	tools/teeth/self-test/release-plan-scaling-selftest.patch
+release-range-probe	script probe	//tests/probes:release_range_probe	tools/teeth/script-probe/release-range-probe.patch
+release-range-selftest	self-test	//tests/probes:release_range_selftest	tools/teeth/self-test/release-range-selftest.patch
+release-search-probe	script probe	//tests/probes:release_search_probe	tools/teeth/script-probe/release-search-probe.patch
+release-search-selftest	self-test	//tests/probes:release_search_selftest	tools/teeth/self-test/release-search-selftest.patch
 repro-build-probe	script probe	-	-
 return-mismatch-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:return_mismatch_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 return-type-erru-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:return_type_erru_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh

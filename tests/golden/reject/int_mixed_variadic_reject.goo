@@ -1,0 +1,13 @@
+// A variadic argument took the other sign.
+package main
+
+import "fmt"
+
+func show(ns ...uint32) {
+	fmt.Println(ns)
+}
+
+func main() {
+	var i int32 = -1
+	show(1, i)
+}
