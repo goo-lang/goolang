@@ -1182,8 +1182,59 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
 // An identifier is constant only when its const is ALREADY generated, so the
 // const and var declarations must be generated in dependency order
 // (codegen_generate_unit_value_decls).
-static int global_init_elem_is_const(CodeGenerator* codegen, ASTNode* e) {
-    if (!e) return 0;
+// The type of the place in `composite` that gets the element `index`, or NULL when
+// the type is not known here.
+static const Type* composite_slot_type(const ASTNode* composite, const Type* type, size_t index) {
+    if (!type) {
+        return NULL;
+    }
+    if (type->kind == TYPE_SLICE) {
+        return type->data.slice.element_type;
+    }
+    if (type->kind == TYPE_ARRAY) {
+        return type->data.array.element_type;
+    }
+    if (type->kind != TYPE_STRUCT || composite->type != AST_STRUCT_LITERAL) {
+        return NULL;
+    }
+    const StructLiteralNode* literal = (const StructLiteralNode*)composite;
+    const StructField* fields = type->data.struct_type.fields;
+    if (!literal->field_names) {
+        return (index < type->data.struct_type.field_count) ? fields[index].type : NULL;
+    }
+    for (size_t i = 0; literal->field_names[index] && i < type->data.struct_type.field_count; i++) {
+        if (strcmp(fields[i].name, literal->field_names[index]) == 0) {
+            return fields[i].type;
+        }
+    }
+    return NULL;
+}
+
+// True when `e` gets a method table and a box on its way into `slot`. Only the start
+// code can make these. A nil interface is all zero, and it is a constant.
+static bool needs_interface_box(const ASTNode* e, const Type* slot) {
+    const bool is_nil = (e->type == AST_LITERAL) &&
+                        (((const LiteralNode*)e)->literal_type == TOKEN_NIL);
+    return slot && slot->kind == TYPE_INTERFACE && !is_nil;
+}
+
+static int global_init_elem_is_const(CodeGenerator* codegen, ASTNode* e, const Type* slot);
+
+static int global_init_elems_are_const(CodeGenerator* codegen, const ASTNode* composite,
+                                       ASTNode* elements, const Type* slot) {
+    const Type* type = composite->node_type ? composite->node_type : slot;
+    size_t index = 0;
+    for (ASTNode* e = elements; e; e = e->next) {
+        if (!global_init_elem_is_const(codegen, e, composite_slot_type(composite, type, index))) {
+            return 0;
+        }
+        index++;
+    }
+    return 1;
+}
+
+static int global_init_elem_is_const(CodeGenerator* codegen, ASTNode* e, const Type* slot) {
+    if (!e || needs_interface_box(e, slot)) return 0;
     switch (e->type) {
         case AST_LITERAL:
             return 1;
@@ -1201,23 +1252,14 @@ static int global_init_elem_is_const(CodeGenerator* codegen, ASTNode* e) {
             KeyedElementNode* ke = (KeyedElementNode*)e;
             uint64_t k;
             if (!goo_fold_const_int(ke->key, &k)) return 0;
-            return global_init_elem_is_const(codegen, ke->value);
+            return global_init_elem_is_const(codegen, ke->value, slot);
         }
-        case AST_SLICE_EXPR: {
-            for (ASTNode* el = ((SliceLitNode*)e)->elements; el; el = el->next)
-                if (!global_init_elem_is_const(codegen, el)) return 0;
-            return 1;
-        }
-        case AST_ARRAY_LITERAL: {
-            for (ASTNode* el = ((ArrayLitNode*)e)->elements; el; el = el->next)
-                if (!global_init_elem_is_const(codegen, el)) return 0;
-            return 1;
-        }
-        case AST_STRUCT_LITERAL: {
-            for (ASTNode* fv = ((StructLiteralNode*)e)->field_values; fv; fv = fv->next)
-                if (!global_init_elem_is_const(codegen, fv)) return 0;
-            return 1;
-        }
+        case AST_SLICE_EXPR:
+            return global_init_elems_are_const(codegen, e, ((SliceLitNode*)e)->elements, slot);
+        case AST_ARRAY_LITERAL:
+            return global_init_elems_are_const(codegen, e, ((ArrayLitNode*)e)->elements, slot);
+        case AST_STRUCT_LITERAL:
+            return global_init_elems_are_const(codegen, e, ((StructLiteralNode*)e)->field_values, slot);
         default:
             return 0;
     }
@@ -1258,13 +1300,14 @@ static int global_init_should_defer(CodeGenerator* codegen, ASTNode* expr, Type*
     }
 
     if (var_type && var_type->kind == TYPE_NULLABLE) return 1;
+    if (needs_interface_box(expr, var_type)) return 1;
 
     if (expr->type == AST_ARRAY_LITERAL || expr->type == AST_SLICE_EXPR ||
         expr->type == AST_STRUCT_LITERAL) {
         // All-constant composites stay immediate: a lookup table (bits, utf8)
         // is then data in the object, with no work at start, and a
         // freestanding object can have one.
-        return !global_init_elem_is_const(codegen, expr);
+        return !global_init_elem_is_const(codegen, expr, var_type);
     }
 
     return expr->type != AST_LITERAL;

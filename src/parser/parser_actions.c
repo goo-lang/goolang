@@ -677,6 +677,7 @@ ASTNode* call_expr_new(ASTNode* function, ASTNode* args, int has_spread) {
     call->comptime_value_arg_count = 0;
     call->make_len_known = false;
     call->callee_is_declared = false;
+    call->converts_nil = false;
     call->make_len = 0U;
     return (ASTNode*)call;
 }

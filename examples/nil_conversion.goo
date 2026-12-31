@@ -1,0 +1,73 @@
+// A conversion can give nil a type: `[]T(nil)` and `(*T)(nil)`. The usual line that
+// checks an interface at compile time, `var _ I = (*T)(nil)`, needs the second one.
+package main
+
+import "fmt"
+import "./methodorder"
+
+type Sized interface {
+	Size() int
+}
+
+type list struct {
+	items []int
+}
+
+func (l *list) Size() int {
+	if l == nil {
+		return -1
+	}
+	return len(l.items)
+}
+
+var _ Sized = (*list)(nil)
+var none = (*list)(nil)
+
+type names []string
+
+// A call through a pointer to a function has the same form as the conversion.
+func through(fp *func(any) int) int { return (*fp)(nil) }
+
+func joined(parts ...string) []byte {
+	out := append([]byte(nil), "<"...)
+	for _, p := range parts {
+		out = append(out, p...)
+	}
+	return append(out, '>')
+}
+
+func find(items []Sized) (*list, bool) {
+	for _, it := range items {
+		if l, ok := it.(*list); ok {
+			return l, true
+		}
+	}
+	return (*list)(nil), false
+}
+
+func main() {
+	fmt.Println(string(joined("a", "bc")), string(joined()))
+	b := []byte(nil)
+	fmt.Println(b == nil, len(b), cap(b))
+	ints := append([]int(nil), []int{1, 2, 3}...)
+	all := append([]Sized(nil), []Sized{none, &list{items: ints}}...)
+	fmt.Println(len(ints), len(all), all[0].Size(), all[1].Size())
+	fmt.Println(len(append(names(nil), "x")), len([][]int(nil)))
+	var s Sized = (*list)(nil)
+	fmt.Println(s == nil, s.Size(), none == nil, (*int)(nil) == nil)
+	l, ok := find(nil)
+	fmt.Println(l == nil, ok)
+	f := func(v any) int {
+		if v == nil {
+			return 1
+		}
+		return 2
+	}
+	fmt.Println(through(&f))
+	p := (*methodorder.Counter)(nil)
+	fmt.Println(p == nil)
+	{
+		list := &f
+		fmt.Println((*list)(nil))
+	}
+}
