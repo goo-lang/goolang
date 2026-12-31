@@ -46,7 +46,7 @@ jobs:
         uses: ./.github/actions/install-packages
         with:
           packages: gcc-14 bison clang valgrind cppcheck python3-jsonschema qemu-user
-          cache-save: 'true'
+          save-packages: 'true'
       - name: Versions of the analysers
         run: |
           gcc-14 --version | head -1

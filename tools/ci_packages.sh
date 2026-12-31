@@ -97,7 +97,7 @@ check_workflows() {
 		{ key = line; sub(/:.*/, "", key); sub(/^[a-z-]+: */, "", line); gsub(/\047|"/, "", line) }
 		key == "packages" { packages = line }
 		key == "cache" { cache = line }
-		key == "cache-save" { save = line }
+		key == "save-packages" { save = line }
 		END { put() }
 	' "$dir"/workflows/*.yml)
 	[ "$steps" -gt 0 ] || { echo "$SELF: no workflow uses install-packages (zero is not a pass)"; bad=1; }

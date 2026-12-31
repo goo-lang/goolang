@@ -10,7 +10,8 @@ inputs:
   cache:
     description: Whether the cache holds the packages. Use 'false' for a package that is not in the list.
     default: 'true'
-  cache-save:
+  # Not `cache-save`: tools/cache_key_changed.sh permits one line of that name, for the Bazel cache.
+  save-packages:
     description: Whether this job saves the cache. Only main.yml may save.
     default: 'false'
 
@@ -40,10 +41,10 @@ runs:
       run: |
         # shellcheck disable=SC2086 # one word for each package
         ./tools/ci_packages.sh install ~/goo-ci-packages $PACKAGES
-    - if: inputs.cache-save == 'true' && steps.restore.outputs.cache-hit != 'true'
+    - if: inputs.save-packages == 'true' && steps.restore.outputs.cache-hit != 'true'
       shell: bash
       run: ./tools/ci_packages.sh save ~/goo-ci-packages
-    - if: inputs.cache-save == 'true' && steps.restore.outputs.cache-hit != 'true'
+    - if: inputs.save-packages == 'true' && steps.restore.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/goo-ci-packages

@@ -122,7 +122,7 @@ def test_workflows(directory):
     def verdict(text, name="other.yml"):
         root = pathlib.Path(tempfile.mkdtemp(dir=directory))
         (root / "workflows").mkdir()
-        (root / "workflows/main.yml").write_text(STEP.format("bison") + "          cache-save: 'true'\n")
+        (root / "workflows/main.yml").write_text(STEP.format("bison") + "          save-packages: 'true'\n")
         with (root / "workflows" / name).open("a") as f:
             f.write(text)
         r = subprocess.run(["bash", str(SCRIPT), "check-workflows", str(root)], text=True, stdout=subprocess.PIPE,
@@ -136,7 +136,7 @@ def test_workflows(directory):
     check("a package that the cache does not get", code == 1 and "no-such-package" in text, text)
     code, text = verdict(STEP.format("no-such-package") + "          cache: 'false'\n")
     check("a job with no cache can have other packages", code == 0, text)
-    code, text = verdict(STEP.format("bison") + "          cache-save: 'true'\n")
+    code, text = verdict(STEP.format("bison") + "          save-packages: 'true'\n")
     check("a second job that saves", code == 1 and "main.yml" in text, text)
     code, text = verdict(STEP.format(">-\n            no-such-package"))
     check("packages on other lines, which nothing compares", code == 1 and ">-" in text, text)
