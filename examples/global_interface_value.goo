@@ -1,0 +1,53 @@
+// A package variable, or a place in its composite literal, can have an interface type.
+// The value then needs a method table and a box, which the start code makes.
+package main
+
+import "fmt"
+
+type Sized interface {
+	Size() int
+}
+
+type block struct{}
+
+func (block) Size() int { return 7 }
+
+type level int
+
+func (l level) Size() int { return int(l) }
+
+type box struct {
+	free  any
+	sized Sized
+	n     int
+	inner pair
+}
+
+type pair struct {
+	left, right Sized
+}
+
+const seven = 7
+
+var one Sized = block{}
+var empty any = block{}
+var number any = 5
+var text any = "text"
+var list = []Sized{block{}, nil, level(3)}
+var numbers = []any{1, "two", 3.5, nil, true, seven}
+var grid = [2][]Sized{{block{}}, {nil, block{}}}
+var keyed = box{n: 3, sized: block{}, inner: pair{right: block{}}}
+var ordered = pair{block{}, nil}
+var nothing = box{n: 4}
+var allNil = pair{nil, nil}
+var plain = []int{1, 2, seven}
+
+func main() {
+	fmt.Println(one.Size(), empty.(block).Size(), number.(int), text.(string))
+	fmt.Println(len(list), list[0].Size(), list[1] == nil, list[2].Size())
+	fmt.Println(numbers[0].(int), numbers[1].(string), numbers[2].(float64), numbers[3] == nil, numbers[4].(bool), numbers[5].(int))
+	fmt.Println(grid[0][0].Size(), grid[1][0] == nil, grid[1][1].Size())
+	fmt.Println(keyed.n, keyed.sized.Size(), keyed.free == nil, keyed.inner.left == nil, keyed.inner.right.Size())
+	fmt.Println(ordered.left.Size(), ordered.right == nil)
+	fmt.Println(nothing.n, nothing.sized == nil, allNil.left == nil, plain[2])
+}

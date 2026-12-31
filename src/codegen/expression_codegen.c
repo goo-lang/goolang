@@ -278,6 +278,10 @@ static ValueInfo* codegen_generate_bytes_conversion(CodeGenerator* codegen, Type
     // (see the bytesconv_probe golden's mutation-independence
     // lines).
     SliceConvNode* conv = (SliceConvNode*)expr;
+    if ((conv->operand->type == AST_LITERAL) &&
+        (((const LiteralNode*)conv->operand)->literal_type == TOKEN_NIL)) {
+        return codegen_generate_null_literal(codegen, checker, expr->node_type);
+    }
     ValueInfo* src = codegen_generate_expression(codegen, checker, conv->operand);
     if (!src) {
         return NULL;
