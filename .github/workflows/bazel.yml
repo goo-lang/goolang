@@ -278,7 +278,7 @@ jobs:
   # on after a failed family. The job `family parity` below judges all parts.
   # The setup steps copy the job `bazel tests`.
   #
-  # ONLY IN THE MERGE QUEUE. The four parts take 60 to 80 runner-minutes, and a pull
+  # ONLY IN THE MERGE QUEUE. The five parts take 60 to 80 runner-minutes, and a pull
   # request seldom changes a control. A pull request that does must run its family by
   # hand: tools/family_parity.sh '<family>' --bazel-only.
   family-parity-part:
