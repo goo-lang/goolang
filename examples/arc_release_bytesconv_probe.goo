@@ -12,9 +12,13 @@
 //               127), and main, which owns the copy, releases it at exit.
 //               main reads it after the loop: an early release would show up
 //               there as an invalid read.
+// The strings are the same (#826): string(b) and string(r) make new memory, and
+// b does not escape through them. name() rebinds in a loop, built() returns a
+// string made from its own buffer, and joined() and keyed() use one with no name
+// in the two places that release it: an operand of a concatenation and a map key.
 // NOT HERE: the aliased rebind (c := b; b = ...) must be REFUSED, so it leaks
 // by design and this probe asserts 0 bytes. It is
-// tests/arc_uaf/bytesconv_alias_rebind.goo.
+// tests/arc_uaf/bytesconv_alias_rebind.goo, and stringconv_alias_rebind.goo.
 package main
 
 var sink int
@@ -40,11 +44,43 @@ func keep(s string) []byte {
 	return b
 }
 
+func name(b []byte) int {
+	t := ""
+	for i := 0; i < 3; i++ {
+		t = string(b[i:])
+	}
+	return len(t)
+}
+
+func built(n int) string {
+	b := make([]byte, 0, 4)
+	b = append(b, 65+byte(n%20))
+	b = append(b, 66)
+	return string(b)
+}
+
+func joined(b []byte, r rune) int {
+	t := string(b) + string(r)
+	return len(t)
+}
+
+func keyed(b []byte) int {
+	m := map[string]int{}
+	m[string(b)] = 1
+	return len(m)
+}
+
 func main() {
 	total := 0
 	for i := 0; i < 1000; i++ {
 		total = total + owned("a conversion copies its string")
 		total = total + rebound("rebound")
+	}
+	b := []byte("a string from bytes")
+	for i := 0; i < 1000; i++ {
+		t := built(i)
+		total = total + len(t) + int(t[0])
+		total = total + name(b) + joined(b, 8364) + keyed(b)
 	}
 	held := keep("held after the loop")
 	sink = total

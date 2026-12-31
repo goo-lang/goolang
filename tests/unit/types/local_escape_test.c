@@ -1451,6 +1451,32 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "x", false, 0, true }, { "y", true, ESCAPE_REASON_CALL_RETAIN, true } }, 2
     },
+    {
+        // The string is new memory (#826), so b does not follow it into the global.
+        86, "G = string(b) -> b false",
+        "package main\n"
+        "var G string\n"
+        "func f() {\n"
+        "    b := make([]byte, 8)\n"
+        "    G = string(b)\n"
+        "}\n",
+        "f", { { "b", false, 0, true } }, 1
+    },
+    {
+        // CONTROL: a variable with the name string is an unknown function, and it can keep
+        // what it gets.
+        87, "string := keep; string(b) -> CALL_OPAQUE",
+        "package main\n"
+        "var K []byte\n"
+        "func keep(x []byte) int { K = x\n"
+        " return 0 }\n"
+        "func f() {\n"
+        "    b := make([]byte, 8)\n"
+        "    string := keep\n"
+        "    _ = string(b)\n"
+        "}\n",
+        "f", { { "b", true, ESCAPE_REASON_CALL_OPAQUE, true } }, 1
+    },
 };
 
 

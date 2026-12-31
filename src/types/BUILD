@@ -64,8 +64,10 @@ goo_cc_library(
     visibility = ["//visibility:private"],
     deps = [
         ":shim_signatures",
+        ":types",
         "//include:nonretaining_h",
         "//include:shim_signatures_h",
+        "//include:types_h",
     ],
 )
 
@@ -135,8 +137,10 @@ goo_cc_library(
     visibility = ["//tests/unit/types:__pkg__"],
     deps = [
         ":local_escape",
+        ":nonretaining",
         ":param_escape",
         ":shim_signatures",
+        "//include:nonretaining_h",
         "//include:returns_fresh_h",
         "//include:shim_signatures_h",
         "//include:token_h",
@@ -150,9 +154,11 @@ goo_cc_library(
     visibility = ["//tests/unit/types:__pkg__"],
     deps = [
         ":local_escape",
+        ":nonretaining",
         ":param_escape",
         ":returns_fresh",
         "//include:local_escape_h",
+        "//include:nonretaining_h",
         "//include:param_escape_h",
         "//include:release_decision_h",
         "//include:returns_fresh_h",

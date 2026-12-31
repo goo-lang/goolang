@@ -1,0 +1,2 @@
+cdef abcd B abcdef bcdef cdef
+abcdef! 3 abcdef cdef ef abcdef abcdef

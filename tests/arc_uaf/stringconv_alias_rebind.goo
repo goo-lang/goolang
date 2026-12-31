@@ -1,0 +1,29 @@
+// The use-after-free that making string(b) owned could open (#826): c := t names
+// the first string of t, and the rebind of t releases what the slot held at the
+// store. Condition 7 must refuse t (RELEASE_NO_ALIASED), or the read of c after
+// the rebind reads freed memory. A part of a string (d := u[1:]) is the same case.
+// The functions return numbers: a string in the result would make t escape, and
+// then condition 1 would refuse it and hide condition 7.
+// Expected output is from `go run` of the same program.
+package main
+
+import "fmt"
+
+func whole(b []byte) int {
+	t := string(b)
+	c := t
+	t = string(b[1:])
+	return len(t)*1000 + int(c[0])
+}
+
+func part(b []byte) int {
+	u := string(b)
+	d := u[1:]
+	u = string(rune(8364))
+	return len(u)*1000 + int(d[0])
+}
+
+func main() {
+	b := []byte("aliased")
+	fmt.Println(whole(b), part(b))
+}

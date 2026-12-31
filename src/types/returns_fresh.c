@@ -2,6 +2,7 @@
 // See include/returns_fresh.h for the contract.
 
 #include "returns_fresh.h"
+#include "nonretaining.h"
 #include "shim_signatures.h"
 #include "token.h"
 #include "types.h"
@@ -837,6 +838,7 @@ static void classify_value(FreshClassify* c, const ASTNode* v) {
         if (names_a_variable(c, name)) { c->facts->borrowed = true; return; }
         bool builtin_alloc = strcmp(name, "new") == 0 || strcmp(name, "make") == 0;
         if (builtin_alloc && !funcs_have_name(c->funcs, name)) { return; }
+        if (goo_call_makes_string((const CallExprNode*)v)) { return; }
         facts_add_callee(c->facts, name);
         return;
     }

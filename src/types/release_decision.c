@@ -29,6 +29,7 @@
 #include "param_escape.h"
 #include "local_escape.h"
 #include "returns_fresh.h"
+#include "nonretaining.h"
 #include "shim_signatures.h"
 #include "types.h"
 #include <stdlib.h>
@@ -1496,6 +1497,16 @@ static bool is_owned_make(Collected* c, ASTNode* expr) {
     return kind == AST_SLICE_TYPE || kind == AST_MAP_TYPE;
 }
 
+// `string(b)` and `string(r)`. As with `[]byte(s)`, the result is new memory, and it
+// aliases nothing even when b is borrowed.
+static bool is_string_conversion(Collected* c, const ASTNode* expr) {
+    if (!expr || expr->type != AST_CALL_EXPR) {
+        return false;
+    }
+    const CallExprNode* call = (const CallExprNode*)expr;
+    return call_is_named(c, call, NULL, "string") && goo_call_makes_string(call);
+}
+
 // A METHOD VALUE (`g := t.get`) is a fresh allocation: codegen builds a
 // goo_alloc'd environment cell holding the receiver (composite_codegen.c,
 // codegen_generate_method_value), and nothing else points at it. A
@@ -1553,6 +1564,9 @@ static bool binding_is_owned(Collected* c, const ParamEscapeResult* pe, ASTNode*
         return true;
     }
     if (is_method_value(value)) {
+        return true;
+    }
+    if (is_string_conversion(c, value)) {
         return true;
     }
 
