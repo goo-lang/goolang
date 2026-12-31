@@ -1,0 +1,4 @@
+cells 160 x 92, cylinder 15, steps 4800
+flow 1354492723918879755
+picture 16542957248388160633
+vortex pairs 6, last period 723 steps
