@@ -1,0 +1,168 @@
+// Rune constants (#844) whose value, or a part of it, is above 32 bits, and rune constants
+// in the less usual places: iota lines, array lengths, make, defer. Expected output: `go run`.
+package main
+
+import "fmt"
+
+const L = 'a'
+const Big = 1 << 40
+const M = 100000000
+
+const Z = L * M / M
+
+func kind(v any) string {
+	switch v.(type) {
+	case rune:
+		return "rune"
+	case int:
+		return "int"
+	}
+	return "other"
+}
+
+func i64(x int64) int64   { return x }
+func u32(x uint32) uint32 { return x }
+func u64(x uint64) uint64 { return x }
+func f64(x float64) any   { return x }
+
+type box struct {
+	i int64
+	u uint32
+	f float64
+}
+
+func ret() int64   { return L * M }
+func ret2() uint32 { return L << 25 }
+
+const Max = 1<<63 + 5
+
+const (
+	A = 'a' + iota
+	B
+	C
+)
+
+const (
+	S0 = iota
+	S1 = iota + 'x'
+	S2
+)
+
+type level int
+
+const (
+	low level = 'l'
+	high
+)
+
+func three() (rune, int, byte) { return 'a', 'b', 'c' }
+
+func f(xs ...any) {
+	for _, x := range xs {
+		fmt.Print(kind(x), " ")
+	}
+	fmt.Println()
+}
+
+func places() {
+	var i64 int64 = 'a' + Big
+	var u64 uint64 = Max + 'a'
+	var big int64 = 'a' * Big
+	fmt.Println(i64, u64, big, 'a'+5-L, -L+1, 'a'/10, 'a'%10, L/10, 'a'&0x0f|1, 'a'&^1, L^1)
+	f('a'+5-L, -L+1, 'a'/10, 'a'%10, L/10, 'a'&0x0f|1, 'a'&^1, L^1, 1-L, L-L, A, B, C, S0, S1, S2)
+	fmt.Println(A, B, C, S0, S1, S2, low, high, low == 'l')
+	x, y, z := three()
+	fmt.Println(x, y, z)
+	p := &x
+	*p = 'z'
+	*p += 'a' - 'A'
+	x++
+	fmt.Println(x, *p)
+	var opt any = 'q'
+	if r, ok := opt.(rune); ok {
+		fmt.Println("rune", r)
+	}
+	_, isInt := opt.(int)
+	fmt.Println(isInt)
+	var arr ['c' - 'a']int
+	fmt.Println(len(arr), len([L - 'A']int{}))
+	bs := make([]byte, 'c'-'a', 'z'-'a')
+	fmt.Println(len(bs), cap(bs))
+	bs = append(bs, 'x')
+	bs = append(bs, "yz"...)
+	fmt.Println(string(bs[2:]))
+	str := string('a') + string(L+1) + "c"
+	fmt.Println(str, str[0] == 'a', str[1]-'a', str[2] == L+2)
+	fmt.Printf("%d %v %s\n", 'a', L, string('x'))
+	n := 7
+	fmt.Println('0'+n, string(rune('0'+n)), 'a'-L == 0, float64('a')/2)
+	var fl float32 = 'a'
+	fmt.Println(fl, fl > 'Z', 2.5*'a')
+	defer fmt.Println("deferred", 'd', L)
+	for i := 'a'; i < 'd'; i++ {
+		defer func(r rune) { fmt.Print(string(r)) }(i)
+	}
+	funcs := map[rune]func(rune) rune{'u': func(r rune) rune { return r - 32 }}
+	fmt.Println(funcs['u']('a'))
+	switch c := 'b'; c {
+	case 'a', 'b' + 0:
+		fmt.Println("ab")
+	}
+	switch b := byte('x'); {
+	case b >= 'a' && b <= 'z':
+		fmt.Println("lower")
+	}
+	w := 'w'
+	w = 5
+	w = L
+	fmt.Println(w, kind(w))
+}
+
+func main() {
+	places()
+	var a int64 = L * M
+	var b int64 = L << 30
+	var c uint32 = L << 25
+	var d uint64 = L * L * L * L * L * L
+	var e int64 = 'z' * 'z' * 'z' * 'z' * 'z'
+	var f float64 = L * M
+	var g float32 = L << 30
+	fmt.Println(a, b, c, d, e, f, g)
+	fmt.Println(i64(L*M), u32(L<<25), u64(L*L*L*L*L), f64(L*M), ret(), ret2())
+	x := box{i: L * M, u: L << 25, f: L * M}
+	fmt.Println(x.i, x.u, x.f)
+	a = L*M + 1
+	a += L * M
+	a = a + L*M
+	c = L<<25 + 1
+	c ^= L << 25
+	fmt.Println(a, c, a > L*M, L*M < a, b == L<<30, f+L*M, f == L*M)
+	xs := []int64{L * M, 'z' * M, L << 40}
+	xs = append(xs, L*M)
+	m := map[int64]int64{L * M: 'z' * M}
+	fmt.Println(xs, m[L*M], len(m))
+	fmt.Println(L*M/M, kind(Z), Z, 'z'*M/M, L*M > 5, L*M == 9700000000, -(L*M)/M, L*M%7)
+	var h int64 = -(L * M)
+	var k int64 = ^(L * M)
+	var n int64 = L*Big + 'b'
+	fmt.Println(h, k, n, int64(L*M), uint32(L<<25), float64(L*M), int(L*M))
+	ch := make(chan int64, 1)
+	ch <- L * M
+	fmt.Println(<-ch, xs[L*M/M-'a'])
+	switch a {
+	case L * M:
+		fmt.Println("no")
+	case L*M*3 + 1:
+		fmt.Println("yes")
+	}
+	var opt any = int64(L * M)
+	fmt.Println(opt)
+	var lo rune = -'a' * 22
+	var by byte = 'a' + 'b' - 'c'
+	var u8 uint8 = 'a' * 2
+	fmt.Println(lo, by, u8)
+	s := 3
+	var sh int64 = L << s
+	var sh2 int64 = 'a' << s << 30
+	fmt.Println(sh, sh2)
+}

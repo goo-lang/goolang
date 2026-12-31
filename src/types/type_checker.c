@@ -3183,16 +3183,14 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
     if (!const_decl->type) {
         GooConstInt folded_ci;
         if (goo_fold_const_int_signed(NULL, const_decl->values, &folded_ci)) {
-            // Untyped int const default type is `int` (int64 here); a value past
+            // Untyped int const default type is `int` (int64 here) or `rune`; a value past
             // int64's signed range takes uint64. Mirrors function_codegen.c.
             // The folded value carries its sign, so a negative constant
             // (`-5`, `3 - 10`, `-7 / 2`) stays int64 and a value written
             // >= 2^63 (MaxUint64) takes uint64. Only an UNKNOWN sign (an
             // intermediate outside [-2^63, 2^64)) falls back to the
             // negative-rooted shape check.
-            value_type = goo_const_int_needs_uint64(&folded_ci, const_decl->values)
-                             ? type_checker_get_builtin(checker, TYPE_UINT64)
-                             : type_checker_get_builtin(checker, TYPE_INT64);
+            value_type = untyped_const_common_int(checker, &const_decl->values, 1);
         }
     }
 

@@ -1,0 +1,120 @@
+// A character literal (#844) in the places that give it a type, and in the places that do
+// not. Expected output: `go run`.
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+const L = 'a'
+const Big = 1 << 40
+const Max = 1<<63 + 5
+
+func kind(v any) string {
+	switch v.(type) {
+	case rune:
+		return "rune"
+	case int:
+		return "int"
+	case float64:
+		return "float64"
+	case byte:
+		return "byte"
+	}
+	return "other"
+}
+
+func id[T any](x T) T      { return x }
+func same[T any](a, b T) T { return b }
+func sum(xs ...int) int {
+	t := 0
+	for _, x := range xs {
+		t += x
+	}
+	return t
+}
+
+type pair struct {
+	a int
+	b float64
+}
+type color byte
+
+func (c color) next(by int) color { return c + color(by) }
+
+func main() {
+	fmt.Println('a' < Big, Big == 'a', Max > 'a', 'a' != L, L <= 98, Big > L, 'a' == 97, 97 == 'a')
+	fmt.Println(kind(id('a')), kind(id(L)), kind(id[int]('a')), kind(same('a', 'b')), same('a', 'b'))
+	fmt.Println(sum('a', 1, L), sum())
+	n := 0
+	for i := range 'c' - 'a' {
+		n += int(i)
+		fmt.Print(kind(i), " ")
+	}
+	fmt.Println(n)
+	xs := []int{1, 'b', L}
+	xs = append(append(xs, 'a'), L+1)
+	xs[0] = 'z'
+	p := &xs[1]
+	*p = 'y'
+	*p += 'a'
+	*p -= L
+	var u uint8 = 1
+	u += 'a'
+	var f float64 = 1
+	f += 'a'
+	f = f*'a' + L
+	var i64 int64
+	i64 += 'a'
+	i64 = i64<<8 | 'b'
+	fmt.Println(xs, *p, u, f, i64)
+	fmt.Println(pair{'a', 'b'}, color('a').next('b'-'a'), color('c'))
+	fmt.Println(strings.IndexByte("banana", 'n'), strings.IndexRune("banana", 'n'), strings.Contains("abc", string('b')))
+	fmt.Println(kind(rune('a')), kind(int('a')), kind(byte('a')), kind(float64('a')), kind('a'*1.0), kind('a'+1.5), min('a', 98.5), kind(max('a', 1.5)))
+	mm := map[string]int{"a": 'a'}
+	mm["b"] = 'b'
+	mm["b"]++
+	ci := make(chan int, 1)
+	ci <- 'q'
+	select {
+	case v := <-ci:
+		fmt.Println(v, kind(v), mm["a"], mm["b"])
+	}
+	c := byte('5')
+	val := int(c - '0')
+	r := rune(c)
+	if r >= '0' && r <= '9' && c != '6' {
+		val = val*16 + int(r-'a'+10)
+	}
+	fmt.Println(val, 'a' <= r, r|0x20 == 'u', c|0x20 == 'u')
+	switch {
+	case 'a' <= r && r <= 'z':
+		fmt.Println("no")
+	default:
+		fmt.Println("default")
+	}
+	switch 'b' {
+	case L:
+		fmt.Println("a")
+	case 98:
+		fmt.Println("b")
+	}
+	if d := 'x' - 'a'; d > 5 {
+		fmt.Println(d, kind(d))
+	}
+	g := func() (rune, error) { return 'g', nil }
+	gr, err := g()
+	fmt.Println(gr, err, kind(gr), ^'a', -L, +'a', kind(+'a'))
+	var tbl = [...]rune{'x', 'y', 'z'}
+	var keyed = [128]bool{'a': true, 'z': true, 'a' + 2: true}
+	fmt.Println(len(tbl), kind(tbl[0]), keyed['a'], keyed['b'], keyed['c'])
+	const a = 'x'
+	const b = 1
+	aa, bb := a, b
+	fmt.Println(kind(aa), kind(bb))
+	q, w := 'q', 2
+	fmt.Println(kind(q), kind(w))
+	q, w = 'w', 'v'
+	fmt.Println(q, w)
+}

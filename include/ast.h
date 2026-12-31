@@ -600,6 +600,8 @@ typedef struct {
     // TOKEN_INT only: the source value was above UINT64_MAX. The bridge
     // clamps it, so `value` alone cannot say so. The type checker refuses it.
     bool int_overflow;
+    // TOKEN_INT only: the source is a character literal, so the default type is rune.
+    bool is_rune;
 } LiteralNode;
 
 // Binary expression

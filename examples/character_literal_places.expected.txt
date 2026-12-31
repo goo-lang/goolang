@@ -1,0 +1,18 @@
+true false true false true true true true
+rune rune int rune 98
+195 0
+rune rune 1
+[122 121 97 97 98] 121 98 9603 24930
+{97 98} 98 99
+2 2 true
+rune int byte float64 float64 float64 97 float64
+113 int 97 99
+46 false false false
+default
+b
+23 rune
+103 <nil> rune -98 -97 97 rune
+3 rune true false true
+rune int
+rune int
+119 118

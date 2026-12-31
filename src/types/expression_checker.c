@@ -1406,7 +1406,8 @@ Type* type_check_literal(TypeChecker* checker, ASTNode* expr) {
             // Go: an untyped integer constant's default type is `int` (64-bit
             // here). The shape-based literal adaptation retypes it to a sized
             // context (param/operand) where one applies; this is the fallback.
-            type = type_checker_get_builtin(checker, TYPE_INT64);
+            // The default type of a character literal is `rune`.
+            type = type_checker_get_builtin(checker, lit->is_rune ? TYPE_INT32 : TYPE_INT64);
             break;
         case TOKEN_FLOAT:
             type = type_checker_get_builtin(checker, TYPE_FLOAT64);
@@ -1460,13 +1461,6 @@ int value_assignable(TypeChecker* checker, ASTNode* value, const Type* type, Typ
     return type_compatible(type, target);
 }
 
-// The type of two untyped constants together, as in `m0 & m`. A rune constant makes a rune
-// of the pair, as in Go. A constant above the range of int64 has the type uint64.
-static Type* untyped_pair_type(Type* left, Type* right) {
-    if (left->kind == TYPE_INT32) { return left; }
-    return (right->kind == TYPE_INT32 || type_is_signed(left)) ? right : left;
-}
-
 // The operands of `x op y` are two integers of different types, and no literal took the type
 // of the other operand. Go refuses that. An untyped constant with a name or with a bitwise
 // operator has no literal to retype: its value must fit, and codegen converts it. False
@@ -1477,7 +1471,8 @@ static bool agree_on_integer_type(TypeChecker* checker, ASTNode* left, ASTNode* 
     const bool is_left_untyped = untyped_const_is_int(checker, left);
     if (is_left_untyped && is_right_untyped) {
         // The pair is an untyped constant too: the place that takes it judges its value.
-        *left_type = untyped_pair_type(*left_type, *right_type);
+        ASTNode* const pair[] = {left, right};
+        *left_type = untyped_const_common_int(checker, pair, 2);
         *right_type = *left_type;
         return true;
     }
@@ -1633,8 +1628,12 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
         // untyped_const_is_int_rooted's doc comment). Adapt it to the other, sized
         // operand's type so both compute at the same width — this is what
         // stops `1<<32` in `x >= 1<<32` from overflowing an int32 shift to 0.
-        int left_adaptable  = untyped_const_is_int_rooted(checker, binary->left, 0);
-        int right_adaptable = untyped_const_is_int_rooted(checker, binary->right, 0);
+        // Two untyped constants are not one of these: agree_on_integer_type gives the pair
+        // its type, and the literal in `Number + 'b'` does not take the type of the constant.
+        const bool is_pair = untyped_const_is_int(checker, binary->left) &&
+                             untyped_const_is_int(checker, binary->right);
+        const bool left_adaptable = !is_pair && untyped_const_is_int_rooted(checker, binary->left, 0);
+        const bool right_adaptable = !is_pair && untyped_const_is_int_rooted(checker, binary->right, 0);
         if (right_adaptable && !left_adaptable) {
             if (!untyped_const_adapt_int(checker, binary->right, left_type, 0, 1)) return NULL;
             right_type = left_type;
@@ -1845,6 +1844,7 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
     // `break`s); `result_type` may legitimately be NULL here if the helper
     // it called already emitted a type_error, which correctly propagates as
     // an unset (NULL) node_type — codegen never reaches a rejected node.
+    if (result_type) { result_type = untyped_const_settle_rune(checker, expr, result_type); }
     expr->node_type = result_type;
     return result_type;
 }
@@ -2787,9 +2787,9 @@ static Type* type_check_minmax_call(TypeChecker* checker, ASTNode* expr,
         // 2)`, `max(1.0, 2.0)`, or a mix like `min(1, 2.5)`) — Go's default
         // type for an untyped constant: float64 if ANY argument is
         // float-family (kind promotion, matching untyped_const_is_float_rooted's
-        // own binop leg), else int (int64 here).
+        // own binop leg), else rune if any argument is a rune, else int.
         target = any_rooted_float ? checker->builtin_types[TYPE_FLOAT64]
-                                   : checker->builtin_types[TYPE_INT64];
+                                   : untyped_const_common_int(checker, nodes, n);
     }
 
     // Pass 2: adapt every rooted node to `target` (or reject a genuine,

@@ -106,7 +106,9 @@ ASTNode* clone_const_value(const ASTNode* n) {
             // keeps embedded NULs (ast_literal_new's str_dup would truncate).
             if (src->literal_type == TOKEN_STRING)
                 return (ASTNode*)ast_string_literal_new(src->value, src->length, n->pos);
-            return (ASTNode*)ast_literal_new(src->literal_type, src->value, n->pos);
+            LiteralNode* copy = ast_literal_new(src->literal_type, src->value, n->pos);
+            if (copy) copy->is_rune = src->is_rune;
+            return (ASTNode*)copy;
         }
         case AST_BINARY_EXPR: {
             BinaryExprNode* src = (BinaryExprNode*)n;
