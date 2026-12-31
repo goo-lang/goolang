@@ -11,6 +11,11 @@
 int untyped_const_is_int_rooted(TypeChecker* checker, ASTNode* n, int for_float_context);
 // The same question for an untyped float constant.
 int untyped_const_is_float_rooted(ASTNode* n);
+// Is `n` an integer constant with no type of its own? Named constants and bitwise operators
+// count, which untyped_const_is_int_rooted leaves out. `const k int = 1` has a type.
+bool untyped_const_is_int(TypeChecker* checker, ASTNode* n);
+// The same for the constant that `decl` declares.
+bool untyped_const_declares_int(TypeChecker* checker, ConstDeclNode* decl);
 
 // Go untyped-int-constant representability machinery (untyped_const.c): an
 // untyped integer constant (a bare literal, a unary-minus over one, or

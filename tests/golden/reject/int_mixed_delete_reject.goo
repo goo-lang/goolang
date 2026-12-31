@@ -1,0 +1,11 @@
+// The key 261 became the key 5, so another entry went away.
+package main
+
+import "fmt"
+
+func main() {
+	k := 261
+	m := map[int8]int{5: 42}
+	delete(m, k)
+	fmt.Println(len(m))
+}

@@ -21,7 +21,7 @@ func main() {
 	t := T{N: 5}
 	sent := 0
 	select {
-	case ch <- t.N:
+	case ch <- int64(t.N):
 		sent = int(int64(1))
 	default:
 		sent = int(int64(0))

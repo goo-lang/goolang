@@ -1,0 +1,10 @@
+// A typed constant follows the rule of a variable.
+package main
+
+import "fmt"
+
+func main() {
+	const a int8 = 1
+	const b int64 = 1000
+	fmt.Println(a + b)
+}

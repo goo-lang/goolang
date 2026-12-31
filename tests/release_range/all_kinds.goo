@@ -1,0 +1,89 @@
+// One program with each kind of release that the compiler emits. release-range-probe
+// compares its list with all_kinds.list, and builds it with each prefix of the list.
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+)
+
+// Scope exit: `a` ends with its function.
+func total(n int) int {
+	a := make([]int, n)
+	for i := 0; i < n; i++ {
+		a[i] = i
+	}
+	return a[n-1]
+}
+
+// End of an iteration: `part` ends with each pass of the loop.
+func passes(n int) int {
+	sum := 0
+	for i := 0; i < n; i++ {
+		part := make([]int, i+1)
+		sum += len(part)
+	}
+	return sum
+}
+
+// Before a store: the second value of `s` replaces the first one.
+func twice(word string) int {
+	s := word + "-"
+	s = s + word
+	return len(s)
+}
+
+// Replaced buffer: `append` moves `xs` to a larger array.
+func grow(n int) int {
+	xs := []int{}
+	for i := 0; i < n; i++ {
+		xs = append(xs, i)
+	}
+	return len(xs)
+}
+
+// Slice elements: `fields` owns its strings.
+func words(line string) int {
+	fields := strings.Split(line, " ")
+	return len(fields)
+}
+
+// String operand: the first `+` makes a string that only the second one reads.
+func join(a, b, c string) string {
+	return a + b + c
+}
+
+// Error message: `err` holds a copy of it.
+func size(path string) int {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return -1
+	}
+	return len(data)
+}
+
+func fill(buf []int, done chan int) {
+	done <- len(buf)
+}
+
+// Goroutine box: the goroutine has its own reference to `buf`.
+func spawn() int {
+	done := make(chan int)
+	buf := make([]int, 4)
+	go fill(buf, done)
+	return <-done
+}
+
+// Map key: the map takes the string that `+` made.
+func keys(prefix string) int {
+	m := make(map[string]int)
+	m[prefix+"1"] = 1
+	m[prefix+"2"] = 2
+	return len(m)
+}
+
+func main() {
+	fmt.Println(total(3), passes(3), twice("ab"), grow(9), words("a b c"))
+	fmt.Println(join("x", "y", "z"), size("/no/such/file"), spawn(), keys("k"))
+}

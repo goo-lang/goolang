@@ -85,6 +85,7 @@ typedef struct CompilerOptions {
     char* linker;         // --linker: overrides codegen's platform default
     char** link_flags;    // --link-flag: extra flags for that linker
     char* target_cpu;     // --target-cpu: CPU for the backend; NULL is generic
+    ArcReleaseRange arc_releases;  // --arc-releases
     const FreestandingTarget* freestanding;  // --target: write one object; NULL is the host
     uint64_t sim_seed;        // --seed (default 1)
     uint64_t sim_seeds;       // --seeds, `goo test` only (default 1)
@@ -283,6 +284,8 @@ static void print_usage(FILE* out, const char* program_name) {
     fputs("  --emit-tokens            Emit tokens (for debugging)\n", out);
     fputs("  --emit-ast-json          Emit the parsed program as JSON (program dump, parse stage)\n", out);
     fputs("  --emit-program           Emit the typed program + release plan as JSON (program dump)\n", out);
+    fputs("  --arc-releases <range>   Emit only the releases A..B of heap objects, or none; list\n"
+          "                           prints them (to find a defect of the compiler)\n", out);
     fputs("  -h, --help               Show this help message\n", out);
     fputs("  --version                Show version information\n", out);
 }
@@ -310,32 +313,6 @@ static void print_version(void) {
 #else
     printf("asserts: off\n");
 #endif
-}
-
-// P5.3: `goo run` compiles to a unique temp binary (deleted after the run).
-// mkstemp creates the file 0600; the linker truncates it in place and
-// compile_file chmods it 0755 before it is executed.
-static char* make_temp_output_path(void) {
-    const char* tmpdir = getenv("TMPDIR");
-    if (!tmpdir || !*tmpdir) {
-        tmpdir = "/tmp";
-    }
-    const char template_tail[] = "/goo-run-XXXXXX";
-    char* path = malloc(strlen(tmpdir) + sizeof(template_tail));
-    if (!path) {
-        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "Out of memory");
-        return NULL;
-    }
-    sprintf(path, "%s%s", tmpdir, template_tail);
-    int fd = mkstemp(path);
-    if (fd < 0) {
-        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "cannot create temporary file %s: %s",
-                path, strerror(errno));
-        free(path);
-        return NULL;
-    }
-    close(fd);
-    return path;
 }
 
 // --sim limits. They repeat the ones in src/runtime/sim/sim_main.c, which
@@ -455,6 +432,17 @@ static bool check_target_flags(const CompilerOptions* options, GooMode mode) {
     return true;
 }
 
+// --arc-releases=list stops before the output, so no program exists.
+static bool check_arc_flags(const CompilerOptions* options, GooMode mode) {
+    if (options->arc_releases.list && ((mode == GOO_MODE_RUN) || (mode == GOO_MODE_TEST))) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
+                  "--arc-releases=list writes no program, so 'goo %s' cannot run it",
+                  (mode == GOO_MODE_RUN) ? "run" : "test");
+        return false;
+    }
+    return true;
+}
+
 static const struct option kLongOptions[] = {
     {"output", required_argument, 0, 'o'},
     {"optimize", required_argument, 0, 'O'},
@@ -466,6 +454,7 @@ static const struct option kLongOptions[] = {
     {"link-flag", required_argument, 0, 0},
     {"target", required_argument, 0, 0},
     {"target-cpu", required_argument, 0, 0},
+    {"arc-releases", required_argument, 0, 0},
     {"sim", no_argument, 0, 0},
     {"seed", required_argument, 0, 0},
     {"seeds", required_argument, 0, 0},
@@ -586,6 +575,18 @@ static bool take_target_option(CompilerOptions* options, const char* name, const
     return true;
 }
 
+static bool take_arc_option(CompilerOptions* options, const char* name, const char* arg, bool* ok) {
+    if (strcmp(name, "arc-releases") != 0) {
+        return false;
+    }
+    *ok = arc_release_range_parse(arg, &options->arc_releases);
+    if (!*ok) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
+                  "--arc-releases needs 'list', 'none' or a range A..B from 1, got '%s'", arg);
+    }
+    return true;
+}
+
 // The --sim flags whose value is a number.
 static bool take_sim_number_option(CompilerOptions* options, const char* name, const char* arg, bool* ok) {
     if (strcmp(name, "seed") == 0) {
@@ -658,6 +659,7 @@ static bool apply_long_option(CompilerOptions* options, const char* name, const 
     if (take_output_option(options, name)
         || take_link_option(options, name, arg, &ok)
         || take_target_option(options, name, arg, &ok)
+        || take_arc_option(options, name, arg, &ok)
         || take_sim_number_option(options, name, arg, &ok)
         || take_sim_option(options, name, arg, &ok)) {
         return ok;
@@ -671,11 +673,12 @@ static bool apply_long_option(CompilerOptions* options, const char* name, const 
 }
 
 static bool apply_opt_level(CompilerOptions* options, const char* arg) {
-    options->opt_level = atoi(arg);
-    if (options->opt_level < 0 || options->opt_level > 3) {
+    // Exactly one digit. atoi reads "=2" and "abc" as 0, and "2x" as 2, with no error.
+    if ((arg[0] < '0') || (arg[0] > '3') || (arg[1] != '\0')) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "Invalid optimization level: %s", arg);
         return false;
     }
+    options->opt_level = arg[0] - '0';
     options->optimize = (options->opt_level > 0);
     return true;
 }
@@ -890,7 +893,10 @@ static bool set_default_output(CompilerOptions* options) {
             // it, propagate its exit status, then remove it. The test
             // binary is never an artifact the user asked for.
         case GOO_MODE_RUN:
-            options->output_file = make_temp_output_path();
+            // P5.3: `goo run` compiles to a temporary binary, deleted after the run. The
+            // file has mode 0600: the linker truncates it in place, and
+            // write_executable makes it 0755 before it is executed.
+            options->output_file = backend_make_temp_file("goo-run-XXXXXX", 0);
             if (!options->output_file) {
                 return false;
             }
@@ -928,6 +934,7 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
         || !set_input_files(options)
         || !check_sim_flags(options, mode)
         || !check_target_flags(options, mode)
+        || !check_arc_flags(options, mode)
         || !apply_mode_arguments(options, argc, argv)
         || !set_default_output(options)) {
         goo_options_abort(options);
@@ -1946,6 +1953,7 @@ static bool make_code_generator(Compilation* c) {
     // codegen_optimize and the target-machine mapping inside
     // codegen_emit_executable) rather than being threaded through call sites.
     codegen->opt_level = options->opt_level;
+    codegen->arc_releases = options->arc_releases;
     codegen->emit_qir = options->emit_qir ? 1 : 0;
     codegen->sim_link = options->sim ? 1 : 0;
     codegen->qir_sim_linked = (options->emit_llvm_ir || options->emit_qasm3 ||
@@ -2240,7 +2248,14 @@ static bool run_phases(Compilation* c) {
     if (options->emit_program) {
         return write_typed_dump(c);
     }
-    return generate_code(c) && write_output(c);
+    if (!generate_code(c)) {
+        return false;
+    }
+    if (options->arc_releases.list) {
+        c->options->run_after_compile = false;   // `goo --run`: codegen printed the list
+        return true;
+    }
+    return write_output(c);
 }
 
 static bool compile_file(const char* filename, CompilerOptions* options) {

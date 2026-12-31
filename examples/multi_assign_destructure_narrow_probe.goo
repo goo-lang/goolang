@@ -12,11 +12,10 @@ func pairInt() (int, int) {
 
 // (r) destructure narrow-store probe: `x, y = f()` spreads a multi-return
 // struct via ExtractValue; each field must be coerced to its target's
-// width before the store. Width-matched fields were always fine; the
-// int→int8 leg exercises Goo's deliberate plain-var narrowing laxness
-// (Go rejects it, so this fixture's expected output is hand-derived for
-// that leg) — before the fix the raw i64 field store corrupted the stack
-// (correct prints, then SIGSEGV exit 139).
+// width before the store. Width-matched fields were always fine. Before the
+// fix the raw i64 field store into an int8 corrupted the stack (correct
+// prints, then SIGSEGV exit 139). #646 refuses that program now, so the second
+// leg uses the pair that Goo still accepts and Go does not: int to float64.
 func main() {
 	var x int8 = 0
 	var y int8 = 0
@@ -24,8 +23,8 @@ func main() {
 	fmt.Println(x)
 	fmt.Println(y)
 
-	var p int8 = 0
-	var q int8 = 0
+	var p float64 = 0
+	var q float64 = 0
 	p, q = pairInt()
 	fmt.Println(p)
 	fmt.Println(q)

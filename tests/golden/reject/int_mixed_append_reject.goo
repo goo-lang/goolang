@@ -1,0 +1,10 @@
+// The store cut the value.
+package main
+
+import "fmt"
+
+func main() {
+	b := 1000
+	s := []int8{1}
+	fmt.Println(append(s, b))
+}

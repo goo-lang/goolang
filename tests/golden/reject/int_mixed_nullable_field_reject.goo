@@ -1,0 +1,12 @@
+// A ?T field took each integer.
+package main
+
+import "fmt"
+
+type S struct{ n ?int8 }
+
+func main() {
+	n := 1000
+	s := S{n}
+	fmt.Println(s.n == nil)
+}

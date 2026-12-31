@@ -1,0 +1,11 @@
+--- a/tools/cache_prune.py
++++ b/tools/cache_prune.py
+@@ -44,7 +44,7 @@
+         except (ValueError, KeyError, TypeError) as e:
+             raise PruneError(f"line {number} is not a cache of the GitHub API: {e!r}") from e
+         match = disk_key.fullmatch(key)
+-        if match and ref == MAIN:
++        if match:  # RED CONTROL of cache-prune-test: the caches of a pull request count too.
+             # A cache that is on two pages of the API has one entry here.
+             groups.setdefault(match.group(1), {})[entry] = key
+     if not groups:

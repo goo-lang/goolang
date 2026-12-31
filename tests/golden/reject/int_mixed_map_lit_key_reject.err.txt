@@ -1,0 +1,1 @@
+Map literal key 0 type 'int64' is not compatible with declared key type 'int8'

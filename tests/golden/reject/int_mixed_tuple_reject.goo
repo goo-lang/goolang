@@ -1,0 +1,15 @@
+// The store cut the value.
+package main
+
+import "fmt"
+
+func pair() (int, string) {
+	return 1000, "x"
+}
+
+func main() {
+	var a int8
+	var b string
+	a, b = pair()
+	fmt.Println(a, b)
+}

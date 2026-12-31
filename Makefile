@@ -226,6 +226,7 @@ CODEGEN_SRCS = \
 	$(SRCDIR)/codegen/nullable_codegen.c \
 	$(SRCDIR)/codegen/package_values.c \
 	$(SRCDIR)/codegen/qasm3_codegen.c \
+	$(SRCDIR)/codegen/release_calls.c \
 	$(SRCDIR)/codegen/runtime_functions.c \
 	$(SRCDIR)/codegen/scope_exit.c \
 	$(SRCDIR)/codegen/start_codegen.c \

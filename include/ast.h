@@ -414,6 +414,9 @@ typedef struct {
     // sets them. Code generation prints them if it finds no constant either.
     char* comptime_refusal;    // NULL when there is no reason to print
     Position comptime_refusal_pos;
+    // `const k = 3`, not `const k int = 3`: the type checker sets it, and code generation
+    // reads it when it registers a local constant again.
+    bool is_untyped_int;
 } ConstDeclNode;
 
 // Type declaration

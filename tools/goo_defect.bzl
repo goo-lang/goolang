@@ -61,6 +61,17 @@ def defect(finds, *edits):
         fail("the text of the check goes through the shell quoting of Bazel, so use a part without ' and $")
     return struct(finds = finds, edits = [text for edit in edits for text in edit])
 
+def planted_source(name, src, edits):
+    """A copy of the C file `src` with `edits` (old, new, old, new, ...), for a program that a
+    gate builds with a known defect. No test and no normal build takes it by itself."""
+    _planted(
+        name = name,
+        testonly = True,
+        src = src,
+        edits = edits,
+        tags = ["manual"],
+    )
+
 def goo_defect_tests(name, program, src, defects, deps, copts, linkopts = [], local_defines = []):
     """A test for each defect, and the test <name>_control with the unchanged source.
 

@@ -1,0 +1,13 @@
+// The send cut the value.
+package main
+
+import "fmt"
+
+func main() {
+	b := 1000
+	c := make(chan int8, 1)
+	select {
+	case c <- b:
+	}
+	fmt.Println(<-c)
+}
