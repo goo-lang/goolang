@@ -397,6 +397,9 @@ typedef struct Variable {
     // A constant with no type of its own, such as `const k = 3`. It takes the
     // type of its context, which `const k int = 3` does not.
     bool is_untyped_const;
+    // The same for an integer whose value the fold cannot prove exact, such as
+    // `const k = 1<<64 - 1`: one step of it is above 64 bits.
+    bool is_untyped_int;
     // Sign of the cached constant (a GooConstSign value). const_int_value
     // alone is a 64-bit pattern: -3 and 2^64-3 are the same bits. Division,
     // remainder, right shift and the float conversion need the real sign,

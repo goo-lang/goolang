@@ -337,7 +337,7 @@ Type* type_check_logical_op(TypeChecker* checker, Type* left_type, Type* right_t
     return type_checker_get_builtin(checker, TYPE_BOOL);
 }
 
-Type* type_check_bitwise_op(TypeChecker* checker, Type* left_type, Type* right_type, Position pos) {
+Type* type_check_bitwise_op(TypeChecker* checker, Type* left_type, const Type* right_type, Position pos) {
     if (!checker || !left_type || !right_type) return NULL;
 
     // Bitwise operations require integer operands

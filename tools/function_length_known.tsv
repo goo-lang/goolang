@@ -17,7 +17,7 @@ codegen_generate_selector_expr	190
 codegen_generate_unary_expr	130
 codegen_get_or_emit_type_fmt	160
 collect_generic_calls	180
-declare_function_signature	160
+declare_function_signature	150
 defer_prepass_walk	150
 discover_stmt	140
 emit_node	360
@@ -35,12 +35,11 @@ scan_stmts	180
 type_check_binary_expr	180
 type_check_collect_goto_labels	110
 type_check_comparison_op	130
-type_check_const_decl	140
+type_check_const_decl	130
 type_check_for_stmt	130
 type_check_generic_call_core	190
 type_check_minmax_call	130
-type_check_multi_assign_body	110
-type_check_return_stmt	160
+type_check_return_stmt	150
 type_check_select_stmt	110
 type_check_selector_expr	160
 type_check_statement	140

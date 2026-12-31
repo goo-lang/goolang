@@ -14,12 +14,19 @@ const (
 	B
 )
 
+// One step of the value is above 64 bits, and the value is not.
+const Huge = 1<<64 - 1234567890123
+
 type S struct {
 	n uint8
 	w int64
 }
 
 func small(v int8) int8 { return v + K }
+
+func wide(v uint64) uint64 { return v }
+
+func split(v uint64) (uint32, uint64) { return uint32(v), v + 1 }
 
 func pair() (uint8, int16) { return K, -B }
 
@@ -66,6 +73,24 @@ func main() {
 	fmt.Println(b, x, small(K), small(a), int64(a)+w, uint8(a)+u)
 	const typed int8 = K + 1
 	fmt.Println(typed+a, int(typed)+len(xs))
+
+	// Codegen checks a call again, so a local constant must stay untyped there.
+	const local = 1 << 40
+	const computed = int64(1) << 40
+	low, next := split(local + 7)
+	fmt.Println(wide(local), low, next, small(local>>40), int64(low)+computed)
+	fmt.Println(small(Huge&0xff), wide(Huge), a+Huge&0xf)
+
+	// Two untyped constants of different default types stay untyped together.
+	const all = 1<<64 - 1
+	const half = 0x5555555555555555
+	const letter = 'a'
+	const three = 3
+	const minus = -1
+	var bits uint64 = 1<<63 + 7
+	bits = bits>>1&(half&all) + bits&(all&half)
+	fmt.Println(bits, wide(minus&all), wide(all&minus), bits < all&half)
+	fmt.Println(letter+three, three+letter)
 
 	// Goo has one type for int and int64, and one for uint and uint64.
 	i := len(xs)

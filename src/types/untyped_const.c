@@ -143,7 +143,7 @@ static bool is_untyped_int_const(TypeChecker* checker, ASTNode* n) {
     } else {
         return false;
     }
-    return var != NULL && var->is_untyped_const && var->has_const_int_value && type_is_integer(var->type);
+    return var != NULL && var->is_untyped_int && var->has_const_int_value && type_is_integer(var->type);
 }
 
 static unsigned untyped_int_shape(TypeChecker* checker, ASTNode* n, int for_float_context) {
@@ -184,6 +184,12 @@ static unsigned untyped_int_shape(TypeChecker* checker, ASTNode* n, int for_floa
 
 bool untyped_const_is_int(TypeChecker* checker, ASTNode* n) {
     return untyped_int_shape(checker, n, 0) != 0U;
+}
+
+bool untyped_const_declares_int(TypeChecker* checker, ConstDeclNode* decl) {
+    return decl->type == NULL &&
+           (untyped_const_is_int(checker, decl->values) ||
+            goo_fold_untyped_const(checker, decl->values, NULL) == GOO_UNTYPED_INT);
 }
 
 int untyped_const_is_int_rooted(TypeChecker* checker, ASTNode* n, int for_float_context) {

@@ -2556,6 +2556,7 @@ typedef struct {
     Position pos;
     Type* type;
     LLVMTypeRef llvm_type;
+    bool is_untyped_int;
 } NamedConst;
 
 // The type of one name of a folded integer constant.
@@ -2652,6 +2653,7 @@ static void mirror_folded_int_const(TypeChecker* checker, const NamedConst* name
     // uncached one made every such fold fail (fit == 0,
     // false-rejecting a representable local const).
     tcv->has_const_int_value = 1;
+    tcv->is_untyped_int = named->is_untyped_int;
     tcv->const_int_value = folded->bits;
     tcv->const_int_sign = folded->sign;
     scope_add_variable(checker->current_scope, tcv);
@@ -2661,6 +2663,7 @@ static bool emit_folded_int_name(CodeGenerator* codegen, TypeChecker* checker, C
                                  const char* name, const GooConstInt* folded) {
     const Variable* known = const_decl_own_variable(codegen, checker, name);
     NamedConst named = { .name = name, .pos = decl->base.pos };
+    named.is_untyped_int = decl->is_untyped_int;
     named.type = folded_int_const_type(checker, decl, known, folded);
     named.llvm_type = codegen_type_to_llvm(codegen, named.type);
     if (!named.llvm_type) {

@@ -1432,7 +1432,8 @@ Type* type_check_literal(TypeChecker* checker, ASTNode* expr) {
 // pair. Without this check codegen converts the value: an int64 1000 arrives in an int8 as
 // -24, and a uint8 200 in an int as -56.
 int int_type_mismatch(TypeChecker* checker, ASTNode* value, const Type* type, Type* target) {
-    if (target && target->kind == TYPE_NULLABLE) { target = target->data.nullable.base_type; }
+    if (!type || !target) { return 0; }
+    if (target->kind == TYPE_NULLABLE) { target = target->data.nullable.base_type; }
     if (!type_is_integer(type) || !type_is_integer(target) || type->kind == target->kind) {
         return 0;
     }
@@ -1450,23 +1451,38 @@ int value_assignable(TypeChecker* checker, ASTNode* value, const Type* type, Typ
     return type_compatible(type, target);
 }
 
+// The type of two untyped constants together, as in `m0 & m`. A rune constant makes a rune
+// of the pair, as in Go. A constant above the range of int64 has the type uint64.
+static Type* untyped_pair_type(Type* left, Type* right) {
+    if (left->kind == TYPE_INT32) { return left; }
+    return (right->kind == TYPE_INT32 || type_is_signed(left)) ? right : left;
+}
+
 // The operands of `x op y` are two integers of different types, and no literal took the type
 // of the other operand. Go refuses that. An untyped constant with a name or with a bitwise
 // operator has no literal to retype: its value must fit, and codegen converts it. False
 // after a message.
-static bool agree_on_integer_type(TypeChecker* checker, const BinaryExprNode* binary,
-                                  Type** left_type, Type** right_type) {
-    if (untyped_const_is_int(checker, binary->right)) {
-        if (untyped_const_check_int_fits(checker, binary->right, *left_type) < 0) { return false; }
+static bool agree_on_integer_type(TypeChecker* checker, ASTNode* left, ASTNode* right,
+                                  Type** left_type, Type** right_type, Position pos) {
+    const bool is_right_untyped = untyped_const_is_int(checker, right);
+    const bool is_left_untyped = untyped_const_is_int(checker, left);
+    if (is_left_untyped && is_right_untyped) {
+        // The pair is an untyped constant too: the place that takes it judges its value.
+        *left_type = untyped_pair_type(*left_type, *right_type);
         *right_type = *left_type;
         return true;
     }
-    if (untyped_const_is_int(checker, binary->left)) {
-        if (untyped_const_check_int_fits(checker, binary->left, *right_type) < 0) { return false; }
+    if (is_right_untyped) {
+        if (untyped_const_check_int_fits(checker, right, *left_type) < 0) { return false; }
+        *right_type = *left_type;
+        return true;
+    }
+    if (is_left_untyped) {
+        if (untyped_const_check_int_fits(checker, left, *right_type) < 0) { return false; }
         *left_type = *right_type;
         return true;
     }
-    type_error(checker, binary->base.pos,
+    type_error(checker, pos,
                "Invalid operation: mismatched types %s and %s (use an explicit conversion)",
                type_to_string(*left_type), type_to_string(*right_type));
     return false;
@@ -1617,7 +1633,7 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
     if (!is_shift && (binary->operator != TOKEN_ASSIGN) &&
         type_is_integer(left_type) && type_is_integer(right_type) &&
         (left_type->kind != right_type->kind) &&
-        !agree_on_integer_type(checker, binary, &left_type, &right_type)) {
+        !agree_on_integer_type(checker, binary->left, binary->right, &left_type, &right_type, expr->pos)) {
         return NULL;
     }
 
