@@ -312,6 +312,7 @@ void package_export_filter(Scope* pkg_scope, Scope* exports, struct Package* own
         copy->has_const_float_value = v->has_const_float_value;
         copy->const_float_value = v->const_float_value;
         copy->is_untyped_const = v->is_untyped_const;
+        copy->is_untyped_int = v->is_untyped_int;
         copy->const_int_sign = v->const_int_sign;
         // The string twin: `pkg.K` for a string const has no other source.
         if (v->has_const_string_value &&
@@ -2842,7 +2843,7 @@ static bool is_comptime_length_deferred(const Type* from, const Type* to) {
 
 // Checks that the type of the initializer goes into the declared type. False
 // after a message.
-static bool check_initializer_type(TypeChecker* checker, const VarDeclNode* var_decl,
+static bool check_initializer_type(TypeChecker* checker, VarDeclNode* var_decl,
                                    Type* inferred_type, Type* declared_type) {
     // An initializer bound to a declaration that failed (`y := f(); var x int
     // = y`) gives no second message: there is no sound type to compare.
@@ -2855,8 +2856,11 @@ static bool check_initializer_type(TypeChecker* checker, const VarDeclNode* var_
         return check_interface_assign(checker, inferred_type, declared_type,
                                       var_decl->base.pos) != 0;
     }
-    if (type_compatible(inferred_type, declared_type) ||
-        is_comptime_length_deferred(inferred_type, declared_type)) {
+    const int assignable = value_assignable(checker, var_decl->values, inferred_type, declared_type);
+    if (assignable < 0) {
+        return false;
+    }
+    if (assignable > 0 || is_comptime_length_deferred(inferred_type, declared_type)) {
         return true;
     }
     // A !T in a concrete declared type (`var n int = f()`) does not reach the
@@ -3076,6 +3080,42 @@ static void set_comptime_refusal(ConstDeclNode* decl, const char* reason, Positi
     decl->comptime_refusal_pos = pos;
 }
 
+// `const k T = value`: can the value go into a T? False after a message.
+static bool check_typed_const(TypeChecker* checker, ConstDeclNode* const_decl, Type* value_type,
+                              Type* declared_type) {
+    const int assignable = value_assignable(checker, const_decl->values, value_type, declared_type);
+    if (assignable == 0) {
+        type_error(checker, const_decl->base.pos,
+                  "Cannot assign %s to %s",
+                  type_to_string(value_type),
+                  type_to_string(declared_type));
+    }
+    if (assignable <= 0) {
+        return false;
+    }
+
+    // Arc 5 (h): a TYPED integer const decl had NO representability
+    // gate — type_compatible accepts each integer, also `const k int8 =
+    // 300`, and the two codegen materialization paths then disagreed
+    // about the value (a local const emitted at the fold's default
+    // width and printed 300, the declared type ignored; a package const
+    // emitted at the declared width and silently wrapped to 44). var
+    // decls already rejected the literal shape (adapt_untyped_int_
+    // operand's range check) — const decls were the asymmetric hole.
+    // Judge the FOLDED RHS against the declared type via the shared
+    // core (see untyped_const_check_int_fits): unlike the chan-send gate
+    // there is no kind-difference precondition, because `const k int64
+    // = 18446744073709551615` is a same-kind, value-level hole (the
+    // same bare-huge-literal rule the return gate enforces). Not-
+    // applicable (0) — non-integer target, unfoldable RHS, comptime-
+    // param-tainted — falls through unchanged.
+    if (untyped_const_check_int_fits(checker, const_decl->values,
+                                  declared_type) < 0) {
+        return false;
+    }
+    return untyped_const_to_float(checker, const_decl->values, value_type, declared_type) != NULL;
+}
+
 int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
     if (!checker || !decl || decl->type != AST_CONST_DECL) return 0;
     
@@ -3105,34 +3145,7 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
             return 0;
         }
         
-        if (!type_compatible(value_type, declared_type)) {
-            type_error(checker, const_decl->base.pos,
-                      "Cannot assign %s to %s",
-                      type_to_string(value_type),
-                      type_to_string(declared_type));
-            return 0;
-        }
-
-        // Arc 5 (h): a TYPED integer const decl had NO representability
-        // gate — type_compatible's any-int laxness accepted `const k int8 =
-        // 300`, and the two codegen materialization paths then disagreed
-        // about the value (a local const emitted at the fold's default
-        // width and printed 300, the declared type ignored; a package const
-        // emitted at the declared width and silently wrapped to 44). var
-        // decls already rejected the literal shape (adapt_untyped_int_
-        // operand's range check) — const decls were the asymmetric hole.
-        // Judge the FOLDED RHS against the declared type via the shared
-        // core (see untyped_const_check_int_fits): unlike the chan-send gate
-        // there is no kind-difference precondition, because `const k int64
-        // = 18446744073709551615` is a same-kind, value-level hole (the
-        // same bare-huge-literal rule the return gate enforces). Not-
-        // applicable (0) — non-integer target, unfoldable RHS, comptime-
-        // param-tainted — falls through unchanged.
-        if (untyped_const_check_int_fits(checker, const_decl->values,
-                                      declared_type) < 0) {
-            return 0;
-        }
-        if (!untyped_const_to_float(checker, const_decl->values, value_type, declared_type)) {
+        if (!check_typed_const(checker, const_decl, value_type, declared_type)) {
             return 0;
         }
         value_type = declared_type;
@@ -3227,6 +3240,7 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
     double untyped_value = 0.0;
     GooUntypedKind untyped = GOO_UNTYPED_NONE;
     if (!declared_type) { untyped = goo_fold_untyped_const(checker, const_decl->values, &untyped_value); }
+    const_decl->is_untyped_int = untyped_const_declares_int(checker, const_decl);
     // The fold above reads each integer as a float: it gives 3.5 for `7 / 2` and
     // nothing for `7 % 2`. The untyped fold gives the value that Go gives.
     if (untyped != GOO_UNTYPED_NONE) {
@@ -3262,6 +3276,7 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
         var->has_const_float_value = has_const_float_value;
         var->const_float_value = const_float_value;
         var->is_untyped_const = untyped != GOO_UNTYPED_NONE;
+        var->is_untyped_int = const_decl->is_untyped_int;
         if (has_const_string_value &&
             !variable_set_const_string(var, const_string, const_string_len)) {
             type_error(checker, const_decl->base.pos, "out of memory recording a string constant");
@@ -3571,6 +3586,26 @@ int type_check_concept_decl(TypeChecker* checker, ASTNode* decl) {
     return 1;
 }
 
+// The value of target number `i`, or NULL in `a, b = f()`: a destructured value has no
+// expression of its own.
+static ASTNode* multi_assign_value(const MultiAssignNode* ma, size_t i) {
+    ASTNode* value = (i < ma->count) ? ma->values : NULL;
+    for (size_t k = 0; value && k < i; k++) { value = value->next; }
+    return value;
+}
+
+// Can `value`, of type `from`, go into a target of type `to`? False after a message.
+static bool check_tuple_store(TypeChecker* checker, ASTNode* value, const Type* from, Type* to, Position pos) {
+    const int assignable = value_assignable(checker, value, from, to);
+    if (assignable == 0) {
+        type_error(checker, pos, "Cannot assign %s to %s in multiple assignment",
+                   type_to_string(from), type_to_string(to));
+    }
+    if (assignable <= 0) { return false; }
+    // `x, y = 1 << 63, 0` with an int64 x: the types are equal, and the constant does not fit.
+    return !value || !type_is_integer(to) || untyped_const_check_int_fits(checker, value, to) >= 0;
+}
+
 static int type_check_multi_assign_body(TypeChecker* checker, MultiAssignNode* ma,
                                         size_t vcount, Type** vtypes) {
     size_t n = 0;
@@ -3705,30 +3740,8 @@ static int type_check_multi_assign_body(TypeChecker* checker, MultiAssignNode* m
                 if (!check_interface_assign(checker, vt, tt, t->pos)) {
                     return 0;
                 }
-            } else if (!type_compatible(vt, tt)) {
-                type_error(checker, t->pos,
-                           "Cannot assign %s to %s in multiple assignment",
-                           type_to_string(vt), type_to_string(tt));
+            } else if (!check_tuple_store(checker, multi_assign_value(ma, i), vt, tt, t->pos)) {
                 return 0;
-            } else if (i < ma->count && type_is_integer(tt)) {
-                // Arc 10 (o rider): multi-assign had NO representability
-                // pass — `x, y = 300, 6` on int8 targets truncated silently
-                // (this path also bypassed every arc-3..7 const gate; found
-                // as the arc-8 scope note). The shared core folds literal
-                // shapes AND const idents, so one call gates both — there is
-                // no pre-existing per-literal adapter here whose semantics
-                // could diverge. Fit (1): accept unchanged — codegen's
-                // multi-assign store coerces to the target width (arc 8),
-                // exact for a representable value. Destructure values
-                // (`a, b = f()`) are call results, never foldable — the
-                // core returns 0 and the plain-compatibility laxness above
-                // stands. The values walk maps target i to value i, so
-                // ma->values must be re-walked (linear in the name count).
-                ASTNode* v = ma->values;
-                for (size_t vi = 0; v && vi < i; vi++) v = v->next;
-                if (v && untyped_const_check_int_fits(checker, v, tt) < 0) {
-                    return 0;
-                }
             }
         }
     }
@@ -4364,18 +4377,19 @@ static void report_result_type(TypeChecker* checker, const Type* from, const Typ
 
 // Whether a result of type `from` can go into a declared result of type `to`.
 // Reports the mismatch.
-static int check_result_type(TypeChecker* checker, Type* from, Type* to, Position pos) {
+// `value` is NULL for a forwarded result.
+static int check_result_type(TypeChecker* checker, ASTNode* value, Type* from, Type* to, Position pos) {
     if (!from || type_is_poison(from)) {
         return 1;  // reported before
     }
     if (to->kind == TYPE_INTERFACE) {
         return check_interface_assign(checker, from, to, pos);
     }
-    if (type_compatible(from, to)) {
-        return 1;
+    const int assignable = value_assignable(checker, value, from, to);
+    if (assignable == 0) {
+        report_result_type(checker, from, to, pos);
     }
-    report_result_type(checker, from, to, pos);
-    return 0;
+    return assignable > 0 ? 1 : 0;
 }
 
 // `return a, b`: as many values as results, and each value against its own
@@ -4415,7 +4429,7 @@ static int check_result_values(TypeChecker* checker, ASTNode* values, const Type
                        "v1; construct errors with error(\"...\")");
             return 0;
         }
-        if (!check_result_type(checker, have, want, v->pos)) {
+        if (!check_result_type(checker, v, have, want, v->pos)) {
             return 0;
         }
     }
@@ -4438,7 +4452,7 @@ static int check_forwarded_results(TypeChecker* checker, const Type* from, const
             report_result_type(checker, source, target, pos);
             return 0;
         }
-        if (!check_result_type(checker, source, target, pos)) {
+        if (!check_result_type(checker, NULL, source, target, pos)) {
             return 0;
         }
     }
@@ -4565,9 +4579,8 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
             return_type = untyped_const_to_float(checker, ret_stmt->values, return_type, value_type);
             if (!return_type) { return 0; }
             int is_error_or_forward = type_equals(return_type, expected);
-            const int width = int_width_mismatch(checker, ret_stmt->values, return_type, value_type);
-            if (width < 0) { return 0; }
-            int is_value = (width == 0) && value_type && type_compatible(return_type, value_type);
+            const int is_value = value_assignable(checker, ret_stmt->values, return_type, value_type);
+            if (is_value < 0) { return 0; }
             if (!is_error_or_forward && !is_value) {
                 type_error(checker, stmt->pos,
                            "return type mismatch: cannot return %s from a function "
@@ -4685,34 +4698,14 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
                     }
                 }
 
-                // Arc 10 (o) rider: like the call-arg guard, a SAME-width
-                // differently-SIGNED pair (uint64 const returned from an
-                // int64 function) slid past the width test untouched and
-                // bit-reinterpreted; enter the gate for the sign mismatch
-                // too. Non-constant sign-only mismatches keep the
-                // pre-existing acceptance (plain-var laxness wall).
-                int ret_sign_differs = type_is_integer(return_type) &&
-                                       type_is_integer(expected) &&
-                                       type_is_signed(return_type) !=
-                                           type_is_signed(expected);
-                if ((!same_kind || !same_width || ret_sign_differs) &&
-                    !int_const_coerce) {
-                    // Arc 10 (o): a const-IDENT-bearing constant return
-                    // value is judged by the shared core, mirroring the
-                    // call-arg site — `return K` (K = 5) from an int8
-                    // function accepts (Go representability; codegen's
-                    // return-width block truncates the representable value
-                    // exactly), K = 300 rejects as overflow. Pure-literal
-                    // shapes never reach here (int_const_coerce above);
-                    // this leg sees only ident-bearing constants and
-                    // non-constants. Not applicable (0) keeps the clean
-                    // width-mismatch diagnostic below.
-                    int ident_fit = type_is_integer(expected)
-                                    ? untyped_const_check_int_fits(
-                                          checker, ret_stmt->values, expected)
-                                    : 0;
-                    if (ident_fit < 0) return 0;
-                    if (ident_fit == 0 && (!same_kind || !same_width)) {
+                if (!int_const_coerce) {
+                    bool refused = !same_kind || !same_width;
+                    if (type_is_integer(return_type) && type_is_integer(expected)) {
+                        const int mismatch = int_type_mismatch(checker, ret_stmt->values, return_type, expected);
+                        if (mismatch < 0) { return 0; }
+                        refused = mismatch > 0;
+                    }
+                    if (refused) {
                         // Point at the returned value, not stmt->pos: a return
                         // statement's pos is the post-parse lookahead (the next
                         // decl's line), which mis-attributes the diagnostic.
@@ -4725,8 +4718,6 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
                                    type_to_string(expected));
                         return 0;
                     }
-                    // ident_fit == 0 with same kind and width (sign-only
-                    // mismatch, non-constant): pre-existing acceptance.
                 }
             }
 
@@ -5177,7 +5168,7 @@ int type_check_select_stmt(TypeChecker* checker, ASTNode* stmt) {
                             if (!check_interface_assign(checker, elem_type, existing->type, case_node->pos)) {
                                 ok = 0;
                             }
-                        } else if (!type_compatible(elem_type, existing->type)) {
+                        } else if (value_assignable(checker, NULL, elem_type, existing->type) == 0) {
                             type_error(checker, case_node->pos,
                                        "select case: cannot assign %s to %s variable '%s'",
                                        type_to_string(elem_type), type_to_string(existing->type),
@@ -5230,13 +5221,14 @@ int type_check_select_stmt(TypeChecker* checker, ASTNode* stmt) {
                     } else {
                         int gate = untyped_const_gate_send(checker, send->right,
                                                             val_t, elem_t);
-                        if (gate < 0) {
-                            ok = 0;
-                        } else if (gate == 0 && !type_compatible(val_t, elem_t)) {
+                        const int assignable = (gate < 0) ? -1 : value_assignable(checker, send->right, val_t, elem_t);
+                        if (assignable == 0) {
                             type_error(checker, send->right->pos,
                                        "select send: cannot use %s as %s channel element",
                                        type_to_string(val_t),
                                        type_to_string(elem_t));
+                        }
+                        if (assignable <= 0) {
                             ok = 0;
                         }
                     }

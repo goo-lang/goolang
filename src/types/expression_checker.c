@@ -85,14 +85,15 @@ static int check_slice_elements(TypeChecker* checker, ASTNode* elements,
             if (!check_interface_assign(checker, et, want_elem, e->pos)) {
                 return 0;
             }
-        } else if (!type_compatible(et, want_elem)) {
-            // type_compatible permits numeric widening (so []int64{1, 2} is
-            // fine) but rejects e.g. string vs int.
-            type_error(checker, e->pos,
-                       "Slice literal element %zu type '%s' is not "
-                       "compatible with declared element type '%s'",
-                       i, type_to_string(et), type_to_string(want_elem));
-            return 0;
+        } else {
+            const int assignable = value_assignable(checker, e, et, want_elem);
+            if (assignable == 0) {
+                type_error(checker, e->pos,
+                           "Slice literal element %zu type '%s' is not "
+                           "compatible with declared element type '%s'",
+                           i, type_to_string(et), type_to_string(want_elem));
+            }
+            if (assignable <= 0) { return 0; }
         }
     }
     return 1;
@@ -492,14 +493,14 @@ static bool check_map_key(TypeChecker* checker, ASTNode* key, Type* want_key, si
     if (!kt) {
         return false;
     }
-    if (!type_compatible(kt, want_key)) {
+    const int assignable = value_assignable(checker, key, kt, want_key);
+    if (assignable == 0) {
         type_error(checker, key->pos,
                    "Map literal key %zu type '%s' is not compatible "
                    "with declared key type '%s'",
                    index, type_to_string(kt), type_to_string(want_key));
-        return false;
     }
-    return true;
+    return assignable > 0;
 }
 
 // Checks value number `index` of a map literal against the declared value type.
@@ -522,11 +523,11 @@ static bool check_map_value(TypeChecker* checker, ASTNode* value, Type* want_val
     if (want_val->kind == TYPE_INTERFACE) {
         return check_interface_assign(checker, vt, want_val, value->pos) != 0;
     }
-    const int width = int_width_mismatch(checker, value, vt, want_val);
-    if (width < 0) {
+    const int assignable = value_assignable(checker, value, vt, want_val);
+    if (assignable < 0) {
         return false;
     }
-    if (width > 0 || !type_compatible(vt, want_val)) {
+    if (assignable == 0) {
         type_error(checker, value->pos,
                    "Map literal value %zu type '%s' is not compatible "
                    "with declared value type '%s'",
@@ -618,12 +619,15 @@ static Type* type_check_slice_lit(TypeChecker* checker, ASTNode* expr) {
         }
         if (!elem_type) {
             elem_type = et;
-        } else if (!type_compatible(et, elem_type)) {
-            type_error(checker, e->pos,
-                       "Slice literal element %zu type '%s' is not "
-                       "compatible with element type '%s'",
-                       i, type_to_string(et), type_to_string(elem_type));
-            return NULL;
+        } else {
+            const int assignable = value_assignable(checker, e, et, elem_type);
+            if (assignable == 0) {
+                type_error(checker, e->pos,
+                           "Slice literal element %zu type '%s' is not "
+                           "compatible with element type '%s'",
+                           i, type_to_string(et), type_to_string(elem_type));
+            }
+            if (assignable <= 0) { return NULL; }
         }
     }
     Type* st = type_slice(elem_type);
@@ -705,14 +709,14 @@ static bool check_array_element(TypeChecker* checker, ASTNode* e, ArrayElements*
     if (!et) {
         return false;
     }
-    if (!type_compatible(et, elements->want)) {
+    const int assignable = value_assignable(checker, value, et, elements->want);
+    if (assignable == 0) {
         type_error(checker, e->pos,
                    "array literal element at index %lld: cannot use "
                    "%s as %s",
                    (long long)cur, type_to_string(et), type_to_string(elements->want));
-        return false;
     }
-    return true;
+    return assignable > 0;
 }
 
 // `[N]T{e...}`: the element type comes from the declared array type, and N is
@@ -824,12 +828,9 @@ static bool check_field_value(TypeChecker* checker, ASTNode* value, Type* value_
     if (field_type && field_type->kind == TYPE_INTERFACE) {
         return check_interface_assign(checker, value_type, field_type, value->pos) != 0;
     }
-    // A `?T` field takes each integer: codegen wraps the value with its own sign.
-    const bool nullable = field_type && field_type->kind == TYPE_NULLABLE;
-    const int width = nullable ? 0 : int_width_mismatch(checker, value, value_type, field_type);
-    if (width < 0) { return false; }
-    if (width > 0 || !type_compatible(value_type, field_type) ||
-        float_field_mismatch(value_type, field_type)) {
+    const int assignable = value_assignable(checker, value, value_type, field_type);
+    if (assignable < 0) { return false; }
+    if (assignable == 0 || float_field_mismatch(value_type, field_type)) {
         type_error(checker, value->pos, "Cannot use %s as field '%s' of type %s",
                    type_to_string(value_type), name, type_to_string(field_type));
         return false;
@@ -914,10 +915,10 @@ static Type* adapt_field_init_value(TypeChecker* checker, ASTNode* v, Type* fiel
         // argument as the arc-5 var-decl leg: untyped_const_is_int_rooted admits
         // no identifier leaf, so literal shapes keep the per-literal
         // adapter semantics bit-for-bit). Fit (1) falls through returning
-        // `vt` unchanged — the caller's type_compatible laxness accepts and
+        // `vt` unchanged — the caller's value_assignable accepts it and
         // codegen's coercion is exact for a representable value. Not-
-        // applicable (0) — plain variables, comptime-param-tainted — stays
-        // on the v1 laxness path unchanged.
+        // applicable (0) — plain variables, comptime-param-tainted — is
+        // for the caller to judge.
         if (untyped_const_check_int_fits(checker, v, field_type) < 0) return NULL;
     }
     return vt;
@@ -1427,22 +1428,64 @@ Type* type_check_literal(TypeChecker* checker, ASTNode* expr) {
     return type;
 }
 
-// type_compatible takes each pair of integers, and codegen extends a narrower
-// value with its sign, so a uint8 200 arrives in an int as -56. Arguments and
-// results without `!` refuse this in their own checks; the other sinks that
-// refuse it call this.
-int int_width_mismatch(TypeChecker* checker, ASTNode* value, const Type* type, Type* target) {
-    if (target && target->kind == TYPE_NULLABLE) { target = target->data.nullable.base_type; }
-    if (!type_is_integer(type) || !type_is_integer(target) || type_size(type) == type_size(target)) {
+// Go has no implicit conversion between two integer types, and type_compatible takes each
+// pair. Without this check codegen converts the value: an int64 1000 arrives in an int8 as
+// -24, and a uint8 200 in an int as -56.
+int int_type_mismatch(TypeChecker* checker, ASTNode* value, const Type* type, Type* target) {
+    if (!type || !target) { return 0; }
+    if (target->kind == TYPE_NULLABLE) { target = target->data.nullable.base_type; }
+    if (!type_is_integer(type) || !type_is_integer(target) || type->kind == target->kind) {
         return 0;
     }
     // `1 << n` and `k << n` take their type from the target (issue #582).
     int shift = untyped_const_adapt_shift(checker, value, target);
     if (shift == 0) { shift = untyped_const_adapt_named_shift(checker, value, target); }
     if (shift != 0) { return shift < 0 ? -1 : 0; }
-    const int fit = untyped_const_check_int_fits(checker, value, target);
-    if (fit != 0) { return fit < 0 ? -1 : 0; }
-    return 1;
+    if (!untyped_const_is_int(checker, value)) { return 1; }
+    return untyped_const_check_int_fits(checker, value, target) < 0 ? -1 : 0;
+}
+
+int value_assignable(TypeChecker* checker, ASTNode* value, const Type* type, Type* target) {
+    const int mismatch = int_type_mismatch(checker, value, type, target);
+    if (mismatch != 0) { return mismatch < 0 ? -1 : 0; }
+    return type_compatible(type, target);
+}
+
+// The type of two untyped constants together, as in `m0 & m`. A rune constant makes a rune
+// of the pair, as in Go. A constant above the range of int64 has the type uint64.
+static Type* untyped_pair_type(Type* left, Type* right) {
+    if (left->kind == TYPE_INT32) { return left; }
+    return (right->kind == TYPE_INT32 || type_is_signed(left)) ? right : left;
+}
+
+// The operands of `x op y` are two integers of different types, and no literal took the type
+// of the other operand. Go refuses that. An untyped constant with a name or with a bitwise
+// operator has no literal to retype: its value must fit, and codegen converts it. False
+// after a message.
+static bool agree_on_integer_type(TypeChecker* checker, ASTNode* left, ASTNode* right,
+                                  Type** left_type, Type** right_type, Position pos) {
+    const bool is_right_untyped = untyped_const_is_int(checker, right);
+    const bool is_left_untyped = untyped_const_is_int(checker, left);
+    if (is_left_untyped && is_right_untyped) {
+        // The pair is an untyped constant too: the place that takes it judges its value.
+        *left_type = untyped_pair_type(*left_type, *right_type);
+        *right_type = *left_type;
+        return true;
+    }
+    if (is_right_untyped) {
+        if (untyped_const_check_int_fits(checker, right, *left_type) < 0) { return false; }
+        *right_type = *left_type;
+        return true;
+    }
+    if (is_left_untyped) {
+        if (untyped_const_check_int_fits(checker, left, *right_type) < 0) { return false; }
+        *left_type = *right_type;
+        return true;
+    }
+    type_error(checker, pos,
+               "Invalid operation: mismatched types %s and %s (use an explicit conversion)",
+               type_to_string(*left_type), type_to_string(*right_type));
+    return false;
 }
 
 // Go rejects a CONSTANT negative shift count at compile time ("invalid
@@ -1477,7 +1520,7 @@ static bool check_compound_operator(TypeChecker* checker, TokenType base_op,
         case TOKEN_MODULO:
             return type_check_arithmetic_op(checker, target_type, value_type, base_op, pos) != NULL;
         default:
-            return type_check_bitwise_op(checker, target_type, value_type, base_op, pos) != NULL;
+            return type_check_bitwise_op(checker, target_type, value_type, pos) != NULL;
     }
 }
 
@@ -1491,13 +1534,6 @@ static bool is_assignment(const ASTNode* n) {
     if (n->type != AST_BINARY_EXPR) { return false; }
     const TokenType op = ((const BinaryExprNode*)n)->operator;
     return op == TOKEN_ASSIGN || token_compound_base(op) != TOKEN_UNKNOWN;
-}
-
-// Is `target` the `m[k]` of a map store?
-static bool is_map_element(const ASTNode* target) {
-    if (target->type != AST_INDEX_EXPR) { return false; }
-    const Type* base = ((const IndexExprNode*)target)->expr->node_type;
-    return base && base->kind == TYPE_MAP;
 }
 
 // CHANGE-TOGETHER (task 2, checker/codegen hygiene): this function is the
@@ -1593,6 +1629,13 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
             left_type = right_type;
         }
     }
+    // A plain assignment has its own check, with its own message.
+    if (!is_shift && (binary->operator != TOKEN_ASSIGN) &&
+        type_is_integer(left_type) && type_is_integer(right_type) &&
+        (left_type->kind != right_type->kind) &&
+        !agree_on_integer_type(checker, binary->left, binary->right, &left_type, &right_type, expr->pos)) {
+        return NULL;
+    }
 
     // An untyped constant that meets a float takes the type of the float: `g * 2.0`
     // and `g * k` with a float32 g are float32. Two untyped constants of different
@@ -1681,7 +1724,7 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
         case TOKEN_AND_NOT:   // &^  (bit-clear: a & ~b)
         case TOKEN_BIT_OR:
         case TOKEN_BIT_XOR:
-            result_type = type_check_bitwise_op(checker, left_type, right_type, binary->operator, expr->pos);
+            result_type = type_check_bitwise_op(checker, left_type, right_type, expr->pos);
             break;
 
         // Shift operators: same bitwise checks as above, plus a compile-time
@@ -1697,7 +1740,7 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
                 result_type = NULL;
                 break;
             }
-            result_type = type_check_bitwise_op(checker, left_type, right_type, binary->operator, expr->pos);
+            result_type = type_check_bitwise_op(checker, left_type, right_type, expr->pos);
             break;
             
         // Assignment operators
@@ -1732,8 +1775,8 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
             // The pre-switch literal adaptation range-checks literal-rooted
             // RHS shapes (`v = 300` into int8 rejects there), but a const
             // identifier is not rooted, so `v = a` / `v = a + 100` /
-            // `s.x = a` fell through to type_check_assignment_op's any-int
-            // laxness and codegen truncated the store. Judge the FOLDED
+            // `s.x = a` fell through to type_check_assignment_op, which took
+            // each integer then, and codegen truncated the store. Judge the FOLDED
             // value against the assignment target via the shared core
             // (untyped_const_check_int_fits) — left_type is the field/element
             // type for selector/index targets, so those are covered by the
@@ -1750,18 +1793,10 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
                 result_type = NULL;
                 break;
             }
-            if (binary->operator == TOKEN_ASSIGN && is_map_element(binary->left)) {
-                const int width = int_width_mismatch(checker, binary->right, right_type, left_type);
-                if (width > 0) {
-                    type_error(checker, expr->pos, "Cannot assign %s to %s",
-                               type_to_string(right_type), type_to_string(left_type));
-                }
-                if (width != 0) {
-                    result_type = NULL;
-                    break;
-                }
-            }
-            result_type = type_check_assignment_op(checker, binary->left, left_type, right_type, binary->right, expr->pos);
+            // The count of `x <<= n` has a type of its own, and it does not go into x.
+            result_type = type_check_assignment_op(checker, binary->left, left_type,
+                                                   (is_shift && type_is_integer(right_type)) ? left_type : right_type,
+                                                   binary->right, expr->pos);
             if (result_type &&
                 !check_compound_operator(checker, token_compound_base(binary->operator),
                                          left_type, right_type, expr->pos)) {
@@ -3312,12 +3347,14 @@ static Type* check_append_call(TypeChecker* checker, CallExprNode* call, ASTNode
     // The element must be assignable to the slice's element type:
     // codegen sizes the copy from the slice element type, so a
     // mismatch (e.g. append([]int, "s")) would otherwise miscompile.
-    if (!type_compatible(elem_t, slice_t->data.slice.element_type)) {
+    const int assignable = value_assignable(checker, call->args->next, elem_t,
+                                            slice_t->data.slice.element_type);
+    if (assignable == 0) {
         type_error(checker, expr->pos,
                    "append: cannot use %s as element of %s",
                    type_to_string(elem_t), type_to_string(slice_t));
-        return NULL;
     }
+    if (assignable <= 0) { return NULL; }
     expr->node_type = slice_t;
     return slice_t;
 }
@@ -3477,13 +3514,13 @@ static bool check_delete_key(TypeChecker* checker, CallExprNode* call, const AST
             return false;
         }
     }
-    if (!type_compatible(key_t, want_key)) {
+    const int assignable = value_assignable(checker, call->args->next, key_t, want_key);
+    if (assignable == 0) {
         type_error(checker, expr->pos,
                    "delete: cannot use %s as key of %s",
                    type_to_string(key_t), type_to_string(map_t));
-        return false;
     }
-    return true;
+    return assignable > 0;
 }
 
 // delete(m, k) -> void. Removes key k from map m (no-op if absent).
@@ -4272,63 +4309,25 @@ static Type* adapt_constant_argument(TypeChecker* checker, ASTNode* arg, Type* a
     return untyped_const_to_float(checker, arg, arg_type, param_type);
 }
 
-// type_compatible() no longer permits ANY numeric->numeric pair —
-// it now rejects float->int specifically (T3's asymmetric fix for
-// the silent bit-store), while still permitting int<->int width
-// mismatches and int->float. call_codegen's user-call arg loop
-// (T4) now coerces a numeric argument to the callee's declared
-// parameter width/signedness before the call, so a mismatch that
-// slips past this checker (signature not checked, e.g. a
-// call through a function-valued struct field) no longer crashes
-// the LLVM verifier. That codegen coercion doesn't relax THIS
-// diagnostic, though: for a call we CAN verify by signature
-// identity, a clean type error beats silently reinterpreting bits at a
-// different width. Reject those here, mirroring P2-1's return guard. (An
-// integer LITERAL is exempt — it was just adapted to the parameter type by
-// adapt_constant_argument, and codegen emits it at that width.)
+// Two numbers. Go has no implicit conversion between them, so each pair of different
+// types is refused, and a constant that has no type takes the type of the parameter
+// (adapt_constant_argument did that for a literal). Only a call with a known signature
+// comes here. For the others, call_codegen converts the value to the width of the
+// parameter, so that the LLVM verifier accepts the call.
 // Returns the type of the argument after it, or NULL after a message.
 static Type* check_numeric_argument(TypeChecker* checker, ASTNode* arg, Type* arg_type,
                                     Type* param_type, size_t index) {
-    bool same_kind = (type_is_float(arg_type) == type_is_float(param_type));
-    bool same_width = (type_size(arg_type) == type_size(param_type));
-    // Arc 10 (o) rider: a SAME-width, differently-SIGNED pair
-    // (uint64 const into an int64 param) slid past this guard
-    // untouched and bit-reinterpreted — enter the gate for the
-    // sign mismatch too, so a foldable constant is judged by
-    // the shared core; a non-constant (fit == 0) sign-only
-    // mismatch keeps the pre-existing acceptance (the plain-var
-    // laxness wall) rather than becoming a new rejection.
-    bool sign_differs = type_is_integer(arg_type) &&
-                        type_is_integer(param_type) &&
-                        type_is_signed(arg_type) != type_is_signed(param_type);
-    if (same_kind && same_width && !sign_differs) {
-        return arg_type;
+    if (type_is_integer(arg_type) && type_is_integer(param_type)) {
+        const int mismatch = int_type_mismatch(checker, arg, arg_type, param_type);
+        if (mismatch > 0) {
+            type_error(checker, arg->pos, "argument %zu: cannot use %s as %s", index + 1,
+                       type_to_string(arg_type), type_to_string(param_type));
+        }
+        if (mismatch != 0) { return NULL; }
+        return (arg_type->kind == param_type->kind) ? arg_type : param_type;
     }
-    // Arc 10 (o): a const-IDENT-bearing constant argument is
-    // representable, not a width mismatch — `f(K)` with
-    // K = 5 into an int8 parameter must be accepted (Go),
-    // and K = 300 must reject as overflow, not as "cannot
-    // use int64 as int8". Literal-rooted shapes never reach
-    // here (adapted before, so same_kind/same_width hold);
-    // this leg sees only ident-bearing constants and
-    // non-constants. Fit (1): accept — call_codegen's arg
-    // loop (T4) coerces the value to the declared parameter
-    // width, exact for a representable constant. Reject
-    // (-1): the shared core already emitted the overflow
-    // diagnostic. Not applicable (0): plain variables keep
-    // this clean width mismatch.
-    int fit = type_is_integer(param_type)
-              ? untyped_const_check_int_fits(checker, arg, param_type)
-              : 0;
-    if (fit == 0 && !same_width && type_is_integer(param_type)) {
-        fit = untyped_const_adapt_named_shift(checker, arg, param_type);
-    }
-    if (fit < 0) {
-        return NULL;
-    }
-    if (fit > 0) {
-        return param_type;
-    }
+    const bool same_kind = (type_is_float(arg_type) == type_is_float(param_type));
+    const bool same_width = (type_size(arg_type) == type_size(param_type));
     if (!same_kind || !same_width) {
         type_error(checker, arg->pos,
                    "argument %zu: cannot use %s as %s",
@@ -4336,8 +4335,6 @@ static Type* check_numeric_argument(TypeChecker* checker, ASTNode* arg, Type* ar
                    type_to_string(arg_type), type_to_string(param_type));
         return NULL;
     }
-    // fit == 0 with same kind and width (sign-only
-    // mismatch, non-constant): pre-existing acceptance.
     return arg_type;
 }
 
@@ -4793,13 +4790,14 @@ Type* type_check_index_expr(TypeChecker* checker, ASTNode* expr) {
                         return NULL;
                     }
                 }
-                if (!type_compatible(index_type, want_key)) {
+                const int assignable = value_assignable(checker, index->index, index_type, want_key);
+                if (assignable == 0) {
                     type_error(checker, index->index->pos,
                               "Map key type mismatch: expected %s, got %s",
                               type_to_string(want_key),
                               type_to_string(index_type));
-                    return NULL;
                 }
+                if (assignable <= 0) { return NULL; }
             }
             element_type = expr_type->data.map.value_type;
             break;
@@ -5532,7 +5530,7 @@ Type* type_check_catch_expr(TypeChecker* checker, ASTNode* expr) {
     ASTNode* trailing = ast_block_trailing_expr(catch_expr->catch_body);
     if (trailing && trailing->node_type && trailing->node_type->kind != TYPE_VOID) {
         const int width = is_assignment(trailing)
-            ? 0 : int_width_mismatch(checker, trailing, trailing->node_type, value_type);
+            ? 0 : int_type_mismatch(checker, trailing, trailing->node_type, value_type);
         if (width < 0) { return NULL; }
         if (width > 0 || !type_compatible(trailing->node_type, value_type)) {
             type_error(checker, trailing->pos,
@@ -5597,14 +5595,13 @@ Type* type_check_channel_send_op(TypeChecker* checker, Type* channel_type, Type*
     // they flow through type_compatible below unchanged.
     int gate = untyped_const_gate_send(checker, value_expr, value_type, element_type);
     if (gate < 0) return NULL;
-    if (gate > 0) return type_checker_get_builtin(checker, TYPE_VOID);
 
-    // Check if value type is compatible with channel element type
-    if (!type_compatible(value_type, element_type)) {
+    const int assignable = value_assignable(checker, value_expr, value_type, element_type);
+    if (assignable == 0) {
         type_error(checker, pos, "Cannot send %s to channel of %s",
                   type_to_string(value_type), type_to_string(element_type));
-        return NULL;
     }
+    if (assignable <= 0) { return NULL; }
 
     // Channel send operation returns void
     return type_checker_get_builtin(checker, TYPE_VOID);
@@ -5791,8 +5788,9 @@ Type* type_check_assignment_op(TypeChecker* checker, ASTNode* target, Type* targ
         return target_type;
     }
 
-    // Check that value is compatible with target
-    if (!type_compatible(value_type, target_type)) {
+    const int assignable = value_assignable(checker, value_expr, value_type, target_type);
+    if (assignable < 0) { return NULL; }
+    if (assignable == 0) {
         // Fix round 5 (M-r4): whole-array assignment where EITHER side is a
         // comptime-length array (`b = a` with a: [n]int, or a2 = b) — the
         // template-time length here is the placeholder, so the length

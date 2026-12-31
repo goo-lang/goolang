@@ -1,0 +1,13 @@
+// One result of several took each integer.
+package main
+
+import "fmt"
+
+func cut(i int) (int8, bool) {
+	return i, true
+}
+
+func main() {
+	n, _ := cut(1000)
+	fmt.Println(n)
+}

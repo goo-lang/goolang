@@ -79,6 +79,43 @@ length while the block count holds. The figures in this section are for a progra
     name when ANY declaration of it is in an arena, because an arena object has no
     header.
 
+### Find a wrong release
+
+A wrong release frees an object that the program still reads. To find the call:
+
+```
+python3 tools/go_compare.py releases PROGRAM            # a .goo file or a package directory
+python3 tools/go_compare.py releases --sim-seed 1 PROGRAM   # for a program with goroutines
+```
+
+It prints the file, line, function, local and kind of the release that is sufficient for the
+failure. If two releases do it together, for example a double free, it prints both, and one of
+them can be correct. The exit status is 0 for a found release, 3 when the program does not fail,
+and 1 when there is no answer (the text says why). It needs `valgrind`, `bin/goo` and no Go.
+
+The search uses `--arc-releases`, an option for work on the compiler:
+
+- `goo --arc-releases=list PROGRAM` prints one row for each release: number, file, line, function,
+  local and kind, with a tab between them. It writes no program. The list also has the releases of
+  package functions that the program does not call.
+- `--arc-releases=A..B` emits only these releases, and `none` (or `1..0`) emits none. Each other
+  text is an error.
+- **A number is valid for one source, one compiler and one set of options.** It is the order in
+  which codegen builds the calls. Do not store it. Use the line and the name.
+- An excluded release has a number too, and only its call is missing. The load, the `NULL` store
+  and each `goo_retain` stay, so the result is a leak and never a new defect. An excluded map key
+  uses the setter that does not own the key.
+- `GOO_ARC_RELEASE=0` is different: it removes the plan, and then there is no release to select.
+
+Each call that releases is built in `src/codegen/release_calls.c`. A new place that releases must
+go through it, or it has no number. `release_range_probe` compares the IR of `1..K-1` and `1..K`
+for each K of a program with all nine kinds, and exactly one call may appear.
+`release_search_probe` runs the search with a compiler that has one wrong rule
+(`//src/compiler:goo_wrong_release`).
+
+The search finds the cause of one failure. It does not find a missing release, and a program that
+does not fail is no proof that its releases are correct.
+
 ### What is NOT reclaimed
 
 - **Reference cycles leak.** ADR 0002 names this as the real cost, with no

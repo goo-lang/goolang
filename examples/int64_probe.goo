@@ -23,7 +23,7 @@ func main() {
     }
 
     var s32 int32 = -5
-    var w int64 = s32
+    var w int64 = int64(s32)
     if w == -5 {
         fmt.Println("PASS: negative int32 widens into int64")
     }

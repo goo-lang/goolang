@@ -1,0 +1,20 @@
+1	all_kinds.goo	17	total	a	scope exit
+2	all_kinds.goo	25	passes	part	end of iteration
+3	all_kinds.goo	27	passes	part	scope exit
+4	all_kinds.goo	33	twice	s	before a store
+5	all_kinds.goo	34	twice	s	scope exit
+6	all_kinds.goo	41	grow	xs	replaced buffer
+7	all_kinds.goo	43	grow	xs	scope exit
+8	all_kinds.goo	49	words	fields	slice elements
+9	all_kinds.goo	49	words	fields	scope exit
+10	all_kinds.goo	54	join	-	string operand
+11	all_kinds.goo	59	size	-	error message
+12	all_kinds.goo	61	size	data	scope exit
+13	all_kinds.goo	61	size	err	scope exit
+14	all_kinds.goo	63	size	data	scope exit
+15	all_kinds.goo	63	size	err	scope exit
+16	all_kinds.goo	74	spawn	buf	goroutine box
+17	all_kinds.goo	75	spawn	buf	scope exit
+18	all_kinds.goo	81	keys	-	map key
+19	all_kinds.goo	82	keys	-	map key
+20	all_kinds.goo	83	keys	m	scope exit

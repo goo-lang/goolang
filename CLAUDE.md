@@ -73,6 +73,8 @@ measurements and the argument for each rule are in `docs/reference/memory-model.
 Read it before you change `release_decision.c`, `returns_fresh.c`, `local_escape` or
 `param_escape`, because earlier wrong versions passed every gate that existed.
 
+- To find the release that makes a program fail, run
+  `python3 tools/go_compare.py releases PROGRAM`.
 - Known leaks, all sound: reference cycles, locals with a method set, every local of a
   method, closure environments, unbound temporaries, arguments to a callee that
   the analysis cannot see, and the elements of a slice that a goroutine can read.

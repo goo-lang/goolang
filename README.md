@@ -131,6 +131,7 @@ These limits come from `docs/reference/` and the open GitHub issues. They hold t
 - **Map hashing is deterministic.** Go gives each map a random seed, and Goo has one fixed seed, so a program does the same work in each run. A person who chooses the keys can thus make them collide, and a lookup then reads the entries one by one. Do not fill a large map with keys from an untrusted source.
 - **`goo test` has no subtests (`t.Run`), no benchmarks, no `-run` filter, no `-v`, no example tests and no coverage.** `TestMain` is rejected. A `package foo_test` file is compiled as part of `foo`.
 - **A method of a shim type does not satisfy an interface.** `any(&mu).(Locker)` for a `sync.Mutex` gives `false`, and `var l Locker = &mu` does not compile. `os.File` is Goo source, so its methods work.
+- **`int` and `int64` are one type, and `uint` and `uint64` are one type.** Go refuses `i + w` for an `int` and an `int64`, and Goo compiles it. The result is correct, because both have 64 bits. Each other pair of integer types needs a conversion, as in Go.
 - **Everyday Go that the compiler refuses today**, each with an error and not with a wrong result:
   - a type declaration in a function, a generic type (`type Box[T any]`), `init()` and `recover()`
   - `append` with more than one element (`append(xs, 2, 3)`) and a slice with three indexes (`s[0:2:3]`)
@@ -153,7 +154,6 @@ These open defects surprise a Go programmer most. Each one occurs on `main` on 2
 
 **A program compiles and gives a different result from Go**
 
-- [#646](https://github.com/goo-lang/goolang/issues/646): an operation or an assignment with two integer types compiles, and can cut the value (`int8 + int64`).
 - [#531](https://github.com/goo-lang/goolang/issues/531): a typed constant expression that overflows compiles and wraps.
 - [#721](https://github.com/goo-lang/goolang/issues/721): constant expressions are not exact (`0.1 + 0.2 == 0.3` is false).
 - [#590](https://github.com/goo-lang/goolang/issues/590): an untyped constant with `1 << 63` gives a wrong signed value.

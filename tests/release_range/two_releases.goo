@@ -1,0 +1,17 @@
+// A compiler with a wrong release decision frees one string two times here, for `a` and for
+// `b`. Each of the two releases is harmless without the other one. release-search-probe must
+// name both.
+package main
+
+import "fmt"
+
+func join(x string) int {
+	b := x + "1"
+	a := x + "2"
+	a = b
+	return len(a) + len(b)
+}
+
+func main() {
+	fmt.Println(join("ab"), "end")
+}

@@ -1,0 +1,1 @@
+Slice literal element 0 type 'int64' is not compatible with declared element type 'int8'

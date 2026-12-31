@@ -1,0 +1,10 @@
+// Codegen compared the values correctly, but Go refuses this.
+package main
+
+import "fmt"
+
+func main() {
+	var a uint8 = 200
+	b := 200
+	fmt.Println(a == b)
+}

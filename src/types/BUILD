@@ -1,5 +1,11 @@
 load("//tools:defs.bzl", "goo_cc_library")
 
+# //src/compiler:goo_wrong_release compiles a copy of this file with one wrong rule.
+exports_files(
+    ["release_decision.c"],
+    visibility = ["//src/compiler:__pkg__"],
+)
+
 # VISIBILITY IS THE BOUNDARY, and every value below was measured rather than
 # chosen. `bazel query "rdeps(//..., <target>, 1)"`, 2026-08-30:
 #

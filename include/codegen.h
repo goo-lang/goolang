@@ -52,6 +52,20 @@ typedef enum {
     ALLOC_KIND_DEFAULT = 0,
 } AllocKind;
 
+// Which releases of heap objects the compiler emits (--arc-releases). All zero is the
+// normal build: each release, and no list. A release is one emitted call, and the numbers
+// start at 1, in the order in which codegen builds the calls. One exception: the number of a
+// map key comes before the numbers inside the expressions of its key and value.
+typedef struct {
+    bool limited;    // only the releases first..last; none if last < first
+    bool list;       // write one row for each release to stdout
+    uint64_t first;
+    uint64_t last;
+} ArcReleaseRange;
+
+// Reads the value of --arc-releases: `list`, `none` or `A..B`. False for each other text.
+bool arc_release_range_parse(const char* text, ArcReleaseRange* out);
+
 #if LLVM_AVAILABLE
 // Deferred global initializer (Task 2 / var-init cluster): a package-level
 // `var y = x` (or any initializer needing an identifier, call, or other
@@ -244,6 +258,10 @@ struct CodeGenerator {
     // the safe default and what an allocation failure leaves behind — see
     // release_plan_should_release's conservative-on-miss contract.
     struct ReleasePlan* release_plan;
+
+    // --arc-releases, and the number of the last release (src/codegen/release_calls.c).
+    ArcReleaseRange arc_releases;
+    uint64_t arc_release_number;
 
     // May an address in the object behind the pointer or slice `name` be in use
     // after the variable? codegen_new sets it to codegen_object_address_lives_on.
@@ -458,6 +476,10 @@ struct FunctionInfo {
     ArcReleaseSite* arc_release_slots;
     size_t arc_release_count;
     size_t arc_release_capacity;
+
+    // Where the statement starts that codegen began last, for the list of --arc-releases.
+    // It is here because a function literal is inside a statement of another function.
+    Position statement_pos;
 
     // Named return parameters (P3-5), in field order. codegen_emit_return
     // reads and writes them. NULL / 0 for ordinary functions.

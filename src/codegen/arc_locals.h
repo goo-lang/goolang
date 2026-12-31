@@ -68,9 +68,6 @@ void codegen_arc_release_replaced(CodeGenerator* codegen, ArcReplaced* taken);
 
 // The address that holds the heap object of `site`, or NULL if it has no address.
 LLVMValueRef codegen_arc_site_object_addr(CodeGenerator* codegen, const ArcReleaseSite* site);
-// Emit one release of `obj`, with the runtime destructor `dtor` or NULL. False: nothing
-// was emitted, so the object leaks.
-bool codegen_arc_release_object(CodeGenerator* codegen, LLVMValueRef obj, const char* dtor);
 #endif
 
 #endif

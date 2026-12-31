@@ -1,0 +1,10 @@
+// A ?T variable follows the rule of a T variable.
+package main
+
+import "fmt"
+
+func main() {
+	n := 1000
+	var a ?int8 = n
+	fmt.Println(a == nil)
+}

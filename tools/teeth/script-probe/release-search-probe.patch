@@ -1,0 +1,13 @@
+diff --git a/tools/go_compare_releases.py b/tools/go_compare_releases.py
+index cdb68e50..24fc3047 100755
+--- a/tools/go_compare_releases.py
++++ b/tools/go_compare_releases.py
+@@ -129,7 +129,7 @@ def find(total, failure):
+                        "So the release plan changes more than the calls. That is a defect of "
+                        "--arc-releases")
+     last = border(0, total, lambda number: fails(1, number))
+-    first = border(last + 1, 1, lambda number: fails(number, last))
++    first = last  # CONTROL: the search looks for one release only
+ 
+     # The failure can be absent for a larger range. So the ranges beside the result are the
+     # proof, and not the search.

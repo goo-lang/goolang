@@ -16,6 +16,7 @@
 #include "src/codegen/map_slots.h"
 #include "src/codegen/no_heap.h"
 #include "src/codegen/nullable.h"
+#include "src/codegen/release_calls.h"
 #include "src/codegen/scope_exit.h"
 #include "src/codegen/symbols.h"
 #include "src/codegen/values.h"
@@ -1576,18 +1577,12 @@ static void release_boxed_message(CodeGenerator* codegen, const VarDeclSite* sit
     if (!codegen->release_plan || !error_arm_is_fresh_message(site->node->values)) {
         return;
     }
-    LLVMTypeRef i8pt = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
-    LLVMTypeRef rel_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context), &i8pt, 1, 0);
-    LLVMValueRef rel_fn = LLVMGetNamedFunction(codegen->module, "goo_release");
-    if (!rel_fn) {
-        rel_fn = LLVMAddFunction(codegen->module, "goo_release", rel_ty);
-    }
-    GOO_ASSERT(rel_fn != NULL);  // the call needs the callee
     // Field 0 is the data pointer only of the {data, length} string
     // shape that default_arm promised; anything else is a bug here.
     GOO_ASSERT(LLVMGetTypeKind(LLVMTypeOf(arm)) == LLVMStructTypeKind);
     LLVMValueRef msg_data = LLVMBuildExtractValue(codegen->builder, arm, 0, "err.msg.data");
-    LLVMBuildCall2(codegen->builder, rel_ty, rel_fn, &msg_data, 1, "");
+    (void)codegen_call_release(codegen, msg_data, NULL,
+                               (ReleaseNote){ .kind = RELEASE_ERROR_MESSAGE, .pos = &site->decl->pos });
 }
 
 // Returns the i8* handle of the error arm of the union, or NULL after a
@@ -2556,6 +2551,7 @@ typedef struct {
     Position pos;
     Type* type;
     LLVMTypeRef llvm_type;
+    bool is_untyped_int;
 } NamedConst;
 
 // The type of one name of a folded integer constant.
@@ -2652,6 +2648,7 @@ static void mirror_folded_int_const(TypeChecker* checker, const NamedConst* name
     // uncached one made every such fold fail (fit == 0,
     // false-rejecting a representable local const).
     tcv->has_const_int_value = 1;
+    tcv->is_untyped_int = named->is_untyped_int;
     tcv->const_int_value = folded->bits;
     tcv->const_int_sign = folded->sign;
     scope_add_variable(checker->current_scope, tcv);
@@ -2661,6 +2658,7 @@ static bool emit_folded_int_name(CodeGenerator* codegen, TypeChecker* checker, C
                                  const char* name, const GooConstInt* folded) {
     const Variable* known = const_decl_own_variable(codegen, checker, name);
     NamedConst named = { .name = name, .pos = decl->base.pos };
+    named.is_untyped_int = decl->is_untyped_int;
     named.type = folded_int_const_type(checker, decl, known, folded);
     named.llvm_type = codegen_type_to_llvm(codegen, named.type);
     if (!named.llvm_type) {

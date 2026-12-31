@@ -1,0 +1,1 @@
+return type mismatch: cannot return int32 from a function returning uint32

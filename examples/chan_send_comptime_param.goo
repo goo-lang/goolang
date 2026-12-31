@@ -5,14 +5,14 @@
 // param binding), so goo_fold_const_int_ctx folds `1000000 / n` to 1000000
 // and the gate rejected this valid program (n=100000 makes the sent value
 // 10). Screen with goo_expr_references_comptime_param, the guard the
-// codebase already prescribes for this folder's consumers — such sends fall
-// back to the pre-gate type_compatible laxness, judged per-instance by
-// codegen, not falsely blessed or rejected from the placeholder.
+// codebase already prescribes for this folder's consumers. The param is an
+// int and not an untyped constant, so the send needs a conversion (#646), and
+// the conversion must not judge the placeholder either.
 package main
 
 func send(comptime n int) {
 	ch := make_chan(int8, 1)
-	ch <- 1000000 / n
+	ch <- int8(1000000 / n)
 	println(<-ch)
 }
 

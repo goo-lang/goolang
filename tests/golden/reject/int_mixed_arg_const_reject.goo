@@ -1,0 +1,13 @@
+// The value fits, but the constant has a type.
+package main
+
+import "fmt"
+
+func show(n int) {
+	fmt.Println(n)
+}
+
+func main() {
+	const c int8 = 5
+	show(c)
+}

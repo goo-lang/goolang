@@ -1,0 +1,13 @@
+diff --git a/scripts/release_search_probe.sh b/scripts/release_search_probe.sh
+index 1c9587d2..988ee01d 100755
+--- a/scripts/release_search_probe.sh
++++ b/scripts/release_search_probe.sh
+@@ -54,7 +54,7 @@ STUB
+              sed 's/^/        /' "$W/out.log"; bad_self=1
+         else echo "    ok: '$1' turns it red"; fi
+     }
+-    check "no compiler is wrong" "$COMPILER" 'pass'
++    check "no compiler is wrong" "$WRONG_COMPILER" 'pass'
+     check "the tool names another release" "$WRONG_COMPILER" 'text = text.replace("    2  ", "    1  ")'
+     check "the tool always finds something" "$WRONG_COMPILER" 'status = 0'
+     [ "$bad_self" -eq 0 ] || exit 1

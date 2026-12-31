@@ -2,7 +2,7 @@
 // bypassed the width guard entirely (same_kind/same_width ignore
 // signedness), so uint64-max passed into an int64 parameter reinterpreted
 // as -1. The guard now also consults the shared core when only the
-// signedness differs; non-constant values keep the existing laxness.
+// signedness differs. int_mixed_arg_sign_reject has the non-constant value.
 package main
 
 func f(x int64) int64 {

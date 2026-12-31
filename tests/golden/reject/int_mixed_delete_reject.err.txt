@@ -1,0 +1,1 @@
+delete: cannot use int64 as key of map[int8]int64
