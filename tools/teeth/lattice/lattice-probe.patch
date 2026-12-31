@@ -1,0 +1,13 @@
+diff --git a/bench/lattice/lattice.goo b/bench/lattice/lattice.goo
+index 72eb59d0..34c90ac1 100644
+--- a/bench/lattice/lattice.goo
++++ b/bench/lattice/lattice.goo
+@@ -207,7 +207,7 @@ func node(id, weight int, clock <-chan int, in <-chan Pulse, out []chan<- Pulse,
+ 		}
+ 		fired := energy >= threshold && t >= quiet
+ 		if fired {
+-			quiet, hops, source = t+rest, least, seen
++			quiet, hops, source = t+rest-2, least, seen // CONTROL: a goroutine rests less
+ 		}
+ 		done <- Report{ID: id, Fired: fired, Hops: least, Source: seen}
+ 	}

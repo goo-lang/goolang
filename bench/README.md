@@ -21,6 +21,7 @@ files point back at it rather than repeating it.
 | `stencil/` | Parallel throughput. 1<<20 cells, 1000 rounds, 8 lanes. Goo uses `goostd/lanes`, Go uses goroutines plus a WaitGroup barrier, Rust uses `rayon`. |
 | `text/` | The runtime helper allocation path — `append`, `Fields`, `Join`, `ToUpper` — which ADR 0002 phase 2 owns. |
 | `hello/` | Compile time and binary size. Not run time. |
+| `lattice/` | 1,000 goroutines on a grid and on an FCC lattice, against an event loop. One file for Go and Goo, not part of the harness. See its README. |
 
 ## Methodology rules, learned the hard way
 

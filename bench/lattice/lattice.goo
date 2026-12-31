@@ -1,0 +1,508 @@
+// A lattice of 1,000 nodes that send each other pulses, as a cubic grid and as a
+// face-centred cubic (FCC) lattice. A node adds the energy that arrives in one tick. It
+// fires when the sum is at least the threshold, and then it rests for some ticks.
+//
+// There are two implementations. simulate is an event loop with no goroutines, and
+// simulateNodes has one goroutine for each node. They give the same log for the same
+// input. Energy is an integer, so the sum does not depend on the order of arrival.
+//
+// With no argument the program prints the tables of the README. With the argument
+// `parity N` it runs both implementations on one random input, which N selects, and it
+// exits with 1 when the logs differ. The file is valid Go and valid Goo.
+package main
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+)
+
+const (
+	side      = 10
+	size      = side * side * side
+	threshold = 1000
+	rest      = 4
+	lastTick  = 80
+	runs      = 1000 // for each row of a table
+	noHops    = 1000000
+)
+
+// Lattice holds the neighbours of node i in near[start[i]:start[i+1]].
+type Lattice struct {
+	start []int
+	near  []int
+}
+
+// Pulse arrives at a node. Source is a set of bits: 1 and 2 are the two origins.
+type Pulse struct {
+	Energy int
+	Hops   int
+	Source int
+}
+
+// Report is what a node tells the clock after a tick.
+type Report struct {
+	ID     int
+	Fired  bool
+	Hops   int
+	Source int
+}
+
+// Result describes one run. Log is a hash of each firing: tick, node, hops and source.
+type Result struct {
+	Log    int
+	Fired  int
+	Pulses int
+	Meet   int // the first tick when one node has had a full pulse from both origins, or -1
+	Last   int // the tick of the last firing
+}
+
+// Random is a small generator, so Go and Goo make the same choices.
+type Random struct{ state int }
+
+func (r *Random) below(n int) int {
+	for {
+		r.state = (r.state*1103515245 + 12345) % 2147483648
+		v := r.state / 65536
+		if v < 32768/n*n { // the rest would come up more often for a small result
+			return v % n
+		}
+	}
+}
+
+// Sample collects values. mean and margin are in thousandths, and margin is the standard
+// error of the mean.
+type Sample struct {
+	n       int
+	sum     int
+	squares int
+}
+
+func (s *Sample) add(v int) {
+	s.n++
+	s.sum += v
+	s.squares += v * v
+}
+
+func (s *Sample) mean() int { return s.sum * 1000 / s.n }
+
+func (s *Sample) margin() int {
+	spread := (s.squares*s.n - s.sum*s.sum) * 1000 / s.n * 1000 / s.n / s.n
+	root := 0
+	for (root+1)*(root+1) <= spread {
+		root++
+	}
+	return root
+}
+
+func index(x, y, z int) int { return x*side*side + y*side + z }
+
+func inside(v int) bool { return v >= 0 && v < side }
+
+// newLattice links each node to the six nodes next to it. The FCC lattice, in its
+// primitive coordinates, has six more links.
+func newLattice(fcc bool) Lattice {
+	dx := []int{1, -1, 0, 0, 0, 0, 1, -1, 0, 0, 1, -1}
+	dy := []int{0, 0, 1, -1, 0, 0, -1, 1, 1, -1, 0, 0}
+	dz := []int{0, 0, 0, 0, 1, -1, 0, 0, -1, 1, -1, 1}
+	links := 6
+	if fcc {
+		links = 12
+	}
+	l := Lattice{start: make([]int, 0, size+1), near: make([]int, 0, size*links)}
+	for i := 0; i < size; i++ {
+		l.start = append(l.start, len(l.near))
+		x, y, z := i/(side*side), i/side%side, i%side
+		for k := 0; k < links; k++ {
+			a, b, c := x+dx[k], y+dy[k], z+dz[k]
+			if inside(a) && inside(b) && inside(c) {
+				l.near = append(l.near, index(a, b, c))
+			}
+		}
+	}
+	l.start = append(l.start, len(l.near))
+	return l
+}
+
+// kill clears alive, and then removes count random nodes.
+func kill(alive []bool, count int, r *Random) {
+	for i := range alive {
+		alive[i] = true
+	}
+	for killed := 0; killed < count; {
+		i := r.below(size)
+		if alive[i] {
+			alive[i] = false
+			killed++
+		}
+	}
+}
+
+func liveNode(alive []bool, r *Random) int {
+	for {
+		i := r.below(size)
+		if alive[i] {
+			return i
+		}
+	}
+}
+
+func note(log, tick, node, hops, source int) int {
+	log = (log*31 + tick*size + node) % 1000000007
+	return (log*31 + hops*4 + source) % 1000000007
+}
+
+// simulate runs the lattice as an event loop. origin gives the bits of each node that
+// gets a full pulse at the start.
+func simulate(l Lattice, alive []bool, weight int, origin []int) Result {
+	energy, nextEnergy := make([]int, size), make([]int, size)
+	hops, nextHops := make([]int, size), make([]int, size)
+	source, nextSource := make([]int, size), make([]int, size)
+	quiet, known := make([]int, size), make([]int, size)
+	fired := make([]bool, size)
+	for i := 0; i < size; i++ {
+		nextHops[i] = noHops
+		if origin[i] != 0 && alive[i] {
+			nextEnergy[i], nextHops[i], nextSource[i] = threshold, 0, origin[i]
+		}
+	}
+	out := Result{Log: 17, Meet: -1}
+	for t := 1; t <= lastTick; t++ {
+		energy, nextEnergy = nextEnergy, energy
+		hops, nextHops = nextHops, hops
+		source, nextSource = nextSource, source
+		for i := 0; i < size; i++ {
+			nextEnergy[i], nextHops[i], nextSource[i] = 0, noHops, 0
+		}
+		sent := 0
+		for i := 0; i < size; i++ {
+			if energy[i] >= threshold {
+				known[i] |= source[i]
+			}
+			if known[i] == 3 && out.Meet < 0 {
+				out.Meet = t - 1
+			}
+			if energy[i] < threshold || t < quiet[i] {
+				continue
+			}
+			quiet[i] = t + rest
+			if !fired[i] {
+				fired[i] = true
+				out.Fired++
+			}
+			out.Last = t
+			out.Log = note(out.Log, t, i, hops[i], source[i])
+			for k := l.start[i]; k < l.start[i+1]; k++ {
+				to := l.near[k]
+				if !alive[to] {
+					continue
+				}
+				nextEnergy[to] += weight
+				if hops[i]+1 < nextHops[to] {
+					nextHops[to] = hops[i] + 1
+				}
+				nextSource[to] |= source[i]
+				sent++
+			}
+		}
+		out.Pulses += sent
+		if sent == 0 {
+			break
+		}
+	}
+	return out
+}
+
+// node reads its inbox at tick t of the clock. When the clock then sends -t, the node
+// sends its pulses. The clock waits for a report each time.
+func node(id, weight int, clock <-chan int, in <-chan Pulse, out []chan<- Pulse, done chan<- Report) {
+	quiet, hops, source := 0, 0, 0
+	for t := range clock {
+		if t < 0 {
+			for _, o := range out {
+				o <- Pulse{Energy: weight, Hops: hops + 1, Source: source}
+			}
+			done <- Report{ID: id}
+			continue
+		}
+		energy, least, seen := 0, noHops, 0
+		for waiting := len(out) + 1; waiting > 0; {
+			select {
+			case p := <-in:
+				energy += p.Energy
+				seen |= p.Source
+				if p.Hops < least {
+					least = p.Hops
+				}
+			default:
+				waiting = 0
+			}
+		}
+		if energy < threshold {
+			seen = 0 // a sum that is too small is lost, and its origins too
+		}
+		fired := energy >= threshold && t >= quiet
+		if fired {
+			quiet, hops, source = t+rest, least, seen
+		}
+		done <- Report{ID: id, Fired: fired, Hops: least, Source: seen}
+	}
+}
+
+// simulateNodes runs the same lattice with one goroutine for each node. It wakes only
+// the nodes that have a pulse.
+func simulateNodes(l Lattice, alive []bool, weight int, origin []int) Result {
+	inbox, clock := make([]chan Pulse, size), make([]chan int, size)
+	for i := 0; i < size; i++ {
+		inbox[i] = make(chan Pulse, 13)
+		clock[i] = make(chan int)
+	}
+	done := make(chan Report, size)
+	awake, known := make([]bool, size), make([]int, size)
+	for i := 0; i < size; i++ {
+		out := make([]chan<- Pulse, 0, 12)
+		for k := l.start[i]; k < l.start[i+1]; k++ {
+			if alive[l.near[k]] {
+				out = append(out, inbox[l.near[k]])
+			}
+		}
+		go node(i, weight, clock[i], inbox[i], out, done)
+		if origin[i] != 0 && alive[i] {
+			inbox[i] <- Pulse{Energy: threshold, Source: origin[i]}
+			awake[i] = true
+		}
+	}
+	reports, everFired := make([]Report, size), make([]bool, size)
+	result := Result{Log: 17, Meet: -1}
+	for t := 1; t <= lastTick; t++ {
+		woken := 0
+		for i := 0; i < size; i++ {
+			if awake[i] {
+				clock[i] <- t
+				woken++
+			}
+			awake[i] = false
+		}
+		if woken == 0 {
+			break
+		}
+		for i := 0; i < size; i++ {
+			reports[i] = Report{}
+		}
+		for ; woken > 0; woken-- {
+			r := <-done
+			reports[r.ID] = r
+		}
+		for i := 0; i < size; i++ {
+			r := reports[i]
+			known[i] |= r.Source
+			if known[i] == 3 && result.Meet < 0 {
+				result.Meet = t - 1
+			}
+			if !r.Fired {
+				continue
+			}
+			if !everFired[i] {
+				everFired[i] = true
+				result.Fired++
+			}
+			result.Last = t
+			result.Log = note(result.Log, t, i, r.Hops, r.Source)
+			clock[i] <- -t
+			woken++
+			for k := l.start[i]; k < l.start[i+1]; k++ {
+				if alive[l.near[k]] {
+					awake[l.near[k]] = true
+					result.Pulses++
+				}
+			}
+		}
+		for ; woken > 0; woken-- {
+			<-done
+		}
+	}
+	for i := 0; i < size; i++ {
+		close(clock[i])
+	}
+	return result
+}
+
+func reset(origin []int) {
+	for i := range origin {
+		origin[i] = 0
+	}
+}
+
+// face puts a flat wave on the side x = 0.
+func face(origin []int) {
+	reset(origin)
+	for i := 0; i < side*side; i++ {
+		origin[i] = 1
+	}
+}
+
+func distance(a, b int) int {
+	if a < b {
+		return b - a
+	}
+	return a - b
+}
+
+// cluster adds bit to the nodes at most two steps of the grid from centre. Both lattices
+// start from the same nodes.
+func cluster(origin []int, centre, bit int) {
+	x, y, z := centre/(side*side), centre/side%side, centre%side
+	for i := 0; i < size; i++ {
+		steps := distance(i/(side*side), x) + distance(i/side%side, y) + distance(i%side, z)
+		if steps <= 2 {
+			origin[i] |= bit
+		}
+	}
+}
+
+// meeting compares the two lattices on the same dead nodes and the same two origins: two
+// random nodes, or the clusters around them. A pulse of the grid has the full energy.
+// Only a pair that meets on both lattices has a time.
+func meeting(grid, fcc Lattice, fccWeight int, clusters bool, dead int, r *Random) {
+	alive, origin := make([]bool, size), make([]int, size)
+	sooner, later, gridLost, fccLost, gridPulses, fccPulses := 0, 0, 0, 0, 0, 0
+	gridTicks, fccTicks, change := &Sample{}, &Sample{}, &Sample{}
+	for run := 0; run < runs; run++ {
+		kill(alive, dead, r)
+		reset(origin)
+		one, two := liveNode(alive, r), liveNode(alive, r)
+		if clusters {
+			cluster(origin, one, 1)
+			cluster(origin, two, 2)
+		} else {
+			origin[one] |= 1
+			origin[two] |= 2
+		}
+		a := simulate(grid, alive, threshold, origin)
+		b := simulate(fcc, alive, fccWeight, origin)
+		gridPulses += a.Pulses
+		fccPulses += b.Pulses
+		if a.Meet < 0 {
+			gridLost++
+		}
+		if b.Meet < 0 {
+			fccLost++
+		}
+		if a.Meet < 0 || b.Meet < 0 {
+			continue
+		}
+		gridTicks.add(a.Meet)
+		fccTicks.add(b.Meet)
+		change.add(b.Meet - a.Meet)
+		if b.Meet < a.Meet {
+			sooner++
+		} else if b.Meet > a.Meet {
+			later++
+		}
+	}
+	fmt.Println("dead", dead, "| ticks x1000: grid", gridTicks.mean(), "fcc", fccTicks.mean(),
+		"change", change.mean(), "+-", change.margin(), "| of", runs, "pairs: fcc sooner", sooner,
+		"later", later, "no meeting: grid", gridLost, "fcc", fccLost,
+		"| pulses in the run: grid", gridPulses/runs, "fcc", fccPulses/runs)
+}
+
+// survival counts the live nodes that fire, in a thousand, over many masks. It also counts
+// the waves that still fire at the last tick.
+func survival(name string, l Lattice, weight, dead int, flat bool, r *Random) {
+	alive, origin := make([]bool, size), make([]int, size)
+	fired, worst, active := &Sample{}, 1000, 0
+	for run := 0; run < runs; run++ {
+		kill(alive, dead, r)
+		if flat {
+			face(origin)
+		} else {
+			reset(origin)
+			cluster(origin, liveNode(alive, r), 1)
+		}
+		got := simulate(l, alive, weight, origin)
+		part := got.Fired * 1000 / (size - dead)
+		fired.add(part)
+		if part < worst {
+			worst = part
+		}
+		if got.Last == lastTick {
+			active++
+		}
+	}
+	fmt.Println(name, "weight", weight, "dead", dead, "| fired of 1000: mean", fired.mean()/1000,
+		"+-", (fired.margin()+999)/1000, "worst", worst, "| fires at tick 80:", active, "of", runs)
+}
+
+// parity runs both implementations on one random input: two clusters,
+// on the grid or on the FCC lattice, with no, 5 %, 10 %, 15 % or 20 % dead nodes.
+func parity(grid, fcc Lattice, seed int) bool {
+	l, weight := grid, threshold
+	if seed%2 == 1 {
+		l, weight = fcc, threshold/2
+	}
+	r := &Random{seed}
+	alive, origin := make([]bool, size), make([]int, size)
+	kill(alive, seed%5*size/20, r)
+	cluster(origin, liveNode(alive, r), 1)
+	cluster(origin, liveNode(alive, r), 2)
+	loop := simulate(l, alive, weight, origin)
+	nodes := simulateNodes(l, alive, weight, origin)
+	if loop != nodes {
+		fmt.Println("input", seed, "differs")
+		fmt.Println("event loop:", loop.Log, loop.Fired, loop.Pulses, loop.Meet, loop.Last)
+		fmt.Println("goroutines:", nodes.Log, nodes.Fired, nodes.Pulses, nodes.Meet, nodes.Last)
+		return false
+	}
+	return true
+}
+
+func report(grid, fcc Lattice) bool {
+	fmt.Println("links: grid", len(grid.near)/2, "fcc", len(fcc.near)/2)
+	same := 0
+	for seed := 0; seed < 10; seed++ {
+		if parity(grid, fcc, seed) {
+			same++
+		}
+	}
+	fmt.Println("parity:", same, "of 10 inputs give the same log")
+	fmt.Println("--- two random nodes, the same energy for each link")
+	meeting(grid, fcc, 1000, false, 0, &Random{2})
+	fmt.Println("--- two random nodes, the same energy for each firing")
+	meeting(grid, fcc, 500, false, 0, &Random{2})
+	fmt.Println("--- two random clusters, the same energy for each firing")
+	for dead := 0; dead <= 200; dead += 50 {
+		meeting(grid, fcc, 500, true, dead, &Random{2})
+	}
+	for _, flat := range []bool{true, false} {
+		if flat {
+			fmt.Println("--- a flat wave")
+		} else {
+			fmt.Println("--- a wave from a random cluster")
+		}
+		survival("grid", grid, 500, 0, flat, &Random{3})
+		survival("fcc ", fcc, 250, 0, flat, &Random{3})
+		for dead := 0; dead <= 200; dead += 50 {
+			survival("grid", grid, 1000, dead, flat, &Random{3})
+			survival("fcc ", fcc, 500, dead, flat, &Random{3})
+		}
+	}
+	return same == 10
+}
+
+func main() {
+	grid, fcc := newLattice(false), newLattice(true)
+	good := true
+	if len(os.Args) == 3 && os.Args[1] == "parity" {
+		seed, err := strconv.Atoi(os.Args[2])
+		if err != nil {
+			fmt.Println("usage: lattice [parity N]")
+			os.Exit(2)
+		}
+		good = parity(grid, fcc, seed)
+	} else {
+		good = report(grid, fcc)
+	}
+	if !good {
+		os.Exit(1)
+	}
+}

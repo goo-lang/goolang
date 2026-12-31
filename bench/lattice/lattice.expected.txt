@@ -1,0 +1,38 @@
+links: grid 2700 fcc 5130
+parity: 10 of 10 inputs give the same log
+--- two random nodes, the same energy for each link
+dead 0 | ticks x1000: grid 5083 fcc 4017 change -1066 +- 33 | of 1000 pairs: fcc sooner 619 later 0 no meeting: grid 0 fcc 0 | pulses in the run: grid 5400 fcc 10260
+--- two random nodes, the same energy for each firing
+dead 0 | ticks x1000: grid 1565 fcc 978 change -586 +- 72 | of 1000 pairs: fcc sooner 27 later 0 no meeting: grid 0 fcc 954 | pulses in the run: grid 5400 fcc 2890
+--- two random clusters, the same energy for each firing
+dead 0 | ticks x1000: grid 3103 fcc 2496 change -607 +- 31 | of 1000 pairs: fcc sooner 493 later 90 no meeting: grid 0 fcc 0 | pulses in the run: grid 5400 fcc 10280
+dead 50 | ticks x1000: grid 3306 fcc 2770 change -536 +- 32 | of 1000 pairs: fcc sooner 458 later 114 no meeting: grid 0 fcc 0 | pulses in the run: grid 4873 fcc 15830
+dead 100 | ticks x1000: grid 3193 fcc 2778 change -415 +- 32 | of 1000 pairs: fcc sooner 423 later 141 no meeting: grid 0 fcc 0 | pulses in the run: grid 4373 fcc 24311
+dead 150 | ticks x1000: grid 3231 fcc 2977 change -254 +- 42 | of 1000 pairs: fcc sooner 426 later 161 no meeting: grid 0 fcc 0 | pulses in the run: grid 3900 fcc 32289
+dead 200 | ticks x1000: grid 3299 fcc 3476 change 177 +- 73 | of 1000 pairs: fcc sooner 403 later 219 no meeting: grid 0 fcc 7 | pulses in the run: grid 3455 fcc 18317
+--- a flat wave
+grid weight 500 dead 0 | fired of 1000: mean 100 +- 0 worst 100 | fires at tick 80: 0 of 1000
+fcc  weight 250 dead 0 | fired of 1000: mean 100 +- 0 worst 100 | fires at tick 80: 0 of 1000
+grid weight 1000 dead 0 | fired of 1000: mean 1000 +- 0 worst 1000 | fires at tick 80: 0 of 1000
+fcc  weight 500 dead 0 | fired of 1000: mean 1000 +- 0 worst 1000 | fires at tick 80: 0 of 1000
+grid weight 1000 dead 50 | fired of 1000: mean 999 +- 1 worst 998 | fires at tick 80: 0 of 1000
+fcc  weight 500 dead 50 | fired of 1000: mean 998 +- 1 worst 987 | fires at tick 80: 0 of 1000
+grid weight 1000 dead 100 | fired of 1000: mean 999 +- 1 worst 998 | fires at tick 80: 0 of 1000
+fcc  weight 500 dead 100 | fired of 1000: mean 993 +- 1 worst 970 | fires at tick 80: 4 of 1000
+grid weight 1000 dead 150 | fired of 1000: mean 999 +- 1 worst 996 | fires at tick 80: 0 of 1000
+fcc  weight 500 dead 150 | fired of 1000: mean 979 +- 1 worst 891 | fires at tick 80: 28 of 1000
+grid weight 1000 dead 200 | fired of 1000: mean 999 +- 1 worst 993 | fires at tick 80: 0 of 1000
+fcc  weight 500 dead 200 | fired of 1000: mean 931 +- 2 worst 737 | fires at tick 80: 20 of 1000
+--- a wave from a random cluster
+grid weight 500 dead 0 | fired of 1000: mean 84 +- 1 worst 27 | fires at tick 80: 0 of 1000
+fcc  weight 250 dead 0 | fired of 1000: mean 25 +- 1 worst 10 | fires at tick 80: 0 of 1000
+grid weight 1000 dead 0 | fired of 1000: mean 1000 +- 0 worst 1000 | fires at tick 80: 0 of 1000
+fcc  weight 500 dead 0 | fired of 1000: mean 999 +- 1 worst 994 | fires at tick 80: 0 of 1000
+grid weight 1000 dead 50 | fired of 1000: mean 999 +- 1 worst 998 | fires at tick 80: 0 of 1000
+fcc  weight 500 dead 50 | fired of 1000: mean 996 +- 1 worst 952 | fires at tick 80: 34 of 1000
+grid weight 1000 dead 100 | fired of 1000: mean 999 +- 1 worst 997 | fires at tick 80: 0 of 1000
+fcc  weight 500 dead 100 | fired of 1000: mean 986 +- 1 worst 84 | fires at tick 80: 181 of 1000
+grid weight 1000 dead 150 | fired of 1000: mean 999 +- 1 worst 994 | fires at tick 80: 0 of 1000
+fcc  weight 500 dead 150 | fired of 1000: mean 944 +- 5 worst 20 | fires at tick 80: 338 of 1000
+grid weight 1000 dead 200 | fired of 1000: mean 999 +- 1 worst 993 | fires at tick 80: 0 of 1000
+fcc  weight 500 dead 200 | fired of 1000: mean 749 +- 8 worst 10 | fires at tick 80: 165 of 1000
