@@ -37,7 +37,8 @@ This file holds what the code does not show. Details are in `docs/reference/`:
 - `bazel test //:verify_core` is only the Bazel half of `make verify-core`. The Make
   half has more gates.
 - A local pass does not cover CI. CI has an older cppcheck, and it also runs the
-  sanitizer configs. Read the CI result of the PR.
+  sanitizer configs. Read the CI result of the PR. `tsan` and `ubsan` run only in the
+  merge queue, and a PR shows them as skipped: a red one takes the PR out of the queue.
 - `CC` does not reach Bazel. `BAZEL_CC=host make lexer` selects the host gcc for a
   comparison run.
 - On a host that blocks unprivileged user namespaces, `verify-core` fails until
