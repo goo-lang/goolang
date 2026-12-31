@@ -123,7 +123,7 @@ PARAM_MUTATIONS=(
 # the method of another file, and its own unfinished summary then answered.
 "method-decl-compared	    if (slot < own->reg->count && &own->reg->items[slot].decl->base == decl) {	    if (slot < own->reg->count) {"
 # PRECISION. The summaries of the earlier files, which hold each imported package.
-"method-earlier-files	    for (const ParamEscapeResult* r = result; r; r = r->earlier) {	    for (const ParamEscapeResult* r = result; r; r = NULL) {"
+"method-earlier-files	    for (const ParamEscapeResult* r = result; r && !s; r = r->earlier) {	    for (const ParamEscapeResult* r = result; r && !s; r = NULL) {"
 )
 PARAM_EXPECTED=8
 
