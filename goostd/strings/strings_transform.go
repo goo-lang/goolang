@@ -175,10 +175,37 @@ func Trim(s, cutset string) string {
 	if len(cutset) == 1 && cutset[0] < utf8.RuneSelf {
 		return trimLeftByte(trimRightByte(s, cutset[0]), cutset[0])
 	}
-	if as, ok := makeASCIISet(cutset); ok {
-		return trimLeftASCII(trimRightASCII(s, &as), &as)
+	if lo, hi, ok := makeASCIIBits(cutset); ok {
+		return trimLeftASCII(trimRightASCII(s, lo, hi), lo, hi)
 	}
 	return trimLeftUnicode(trimRightUnicode(s, cutset), cutset)
+}
+
+// The set of a cutset of ASCII characters, in two integers: lo holds the bytes
+// 0 to 63, hi holds the bytes 64 to 127. Go passes a *asciiSet to the trim
+// loops. Goo moves a local array to the heap when its address is taken (also
+// when it is passed by value to these loops) and never frees it.
+func makeASCIIBits(chars string) (lo, hi uint64, ok bool) {
+	for i := 0; i < len(chars); i++ {
+		c := chars[i]
+		if c >= utf8.RuneSelf {
+			return 0, 0, false
+		}
+		if c < 64 {
+			lo |= uint64(1) << c
+		} else {
+			hi |= uint64(1) << (c - 64)
+		}
+	}
+	return lo, hi, true
+}
+
+// inASCIIBits reports whether c is in the set of makeASCIIBits.
+func inASCIIBits(lo, hi uint64, c byte) bool {
+	if c < 64 {
+		return lo&(uint64(1)<<c) != 0
+	}
+	return c < 128 && hi&(uint64(1)<<(c-64)) != 0
 }
 
 func trimLeftByte(s string, c byte) string {
@@ -188,9 +215,9 @@ func trimLeftByte(s string, c byte) string {
 	return s
 }
 
-func trimLeftASCII(s string, as *asciiSet) string {
+func trimLeftASCII(s string, lo, hi uint64) string {
 	for len(s) > 0 {
-		if !as.contains(s[0]) {
+		if !inASCIIBits(lo, hi, s[0]) {
 			break
 		}
 		s = s[1:]
@@ -216,9 +243,9 @@ func trimRightByte(s string, c byte) string {
 	return s
 }
 
-func trimRightASCII(s string, as *asciiSet) string {
+func trimRightASCII(s string, lo, hi uint64) string {
 	for len(s) > 0 {
-		if !as.contains(s[len(s)-1]) {
+		if !inASCIIBits(lo, hi, s[len(s)-1]) {
 			break
 		}
 		s = s[:len(s)-1]
