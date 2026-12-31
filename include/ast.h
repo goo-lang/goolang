@@ -673,6 +673,9 @@ typedef struct {
     // The type checker sets it. A name alone does not say so: `len` can be the
     // builtin, or a function that another file of the package declares.
     bool     callee_is_declared;
+    // `(*T)(nil)` or `T(nil)`, where T names a type. The type checker sets it, because
+    // the same form can be the call of a function.
+    bool     converts_nil;
 } CallExprNode;
 
 // Index expression

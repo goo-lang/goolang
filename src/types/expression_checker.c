@@ -388,8 +388,12 @@ static Type* type_check_postfix_expr(TypeChecker* checker, ASTNode* expr) {
     return t;
 }
 
-// `[]byte(s)`. v1 accepts exactly []byte(string): each other `[]T(x)` is
-// refused here, because codegen has no lowering for it.
+static bool is_nil_literal(const ASTNode* e) {
+    return e && (e->type == AST_LITERAL) && (((const LiteralNode*)e)->literal_type == TOKEN_NIL);
+}
+
+// `[]byte(s)` and `[]T(nil)`. Each other `[]T(x)` is refused here, because codegen has
+// no lowering for it.
 static Type* type_check_slice_conversion(TypeChecker* checker, ASTNode* expr) {
     SliceConvNode* conv = (SliceConvNode*)expr;
     // conv->slice_type is a type node, not a value expression, so it goes
@@ -398,6 +402,10 @@ static Type* type_check_slice_conversion(TypeChecker* checker, ASTNode* expr) {
     Type* src = type_check_expression(checker, conv->operand);
     if (!target || !src) {
         return NULL;
+    }
+    if (target->kind == TYPE_SLICE && is_nil_literal(conv->operand)) {
+        expr->node_type = target;
+        return target;
     }
     if (target->kind != TYPE_SLICE ||
         target->data.slice.element_type->kind != TYPE_UINT8) {
@@ -3007,6 +3015,11 @@ static Type* check_named_operand(TypeChecker* checker, CallExprNode* call, ASTNo
                    name);
         return NULL;
     }
+    if ((named->kind == TYPE_SLICE || named->kind == TYPE_MAP) && is_nil_literal(call->args)) {
+        call->converts_nil = true;
+        expr->node_type = named;
+        return named;
+    }
     Type* src = type_check_expression(checker, call->args);
     if (!src) {
         return NULL;
@@ -4595,10 +4608,58 @@ static bool record_comptime_call(TypeChecker* checker, const CallExprNode* call,
     return true;
 }
 
+// The type that an expression names, or NULL when it names no type.
+static Type* named_type_of(const TypeChecker* checker, const ASTNode* e) {
+    Scope* scope = checker->current_scope;
+    const char* name = NULL;
+    if (e->type == AST_IDENTIFIER) {
+        name = ((const IdentifierNode*)e)->name;
+    } else if (e->type == AST_SELECTOR_EXPR && ((const SelectorExprNode*)e)->expr->type == AST_IDENTIFIER) {
+        const SelectorExprNode* selector = (const SelectorExprNode*)e;
+        const Variable* package = scope_lookup_variable(
+            scope, ((const IdentifierNode*)selector->expr)->name);
+        if (!package || !package->package) {
+            return NULL;
+        }
+        scope = package->package->exports;
+        name = selector->selector;
+    } else {
+        return NULL;
+    }
+    const Variable* named = scope_lookup_variable(scope, name);
+    if (!named) {
+        return (scope == checker->current_scope) ? builtin_conversion_target(checker, name) : NULL;
+    }
+    const bool is_type = named->is_builtin && named->type && !named->package &&
+                         (named->type->kind != TYPE_FUNCTION);
+    return is_type ? named->type : NULL;
+}
+
+// `(*T)(nil)`. False when the call has another form, for example a call through a
+// pointer to a function.
+static bool check_nil_pointer_conversion(const TypeChecker* checker, CallExprNode* call, ASTNode* expr) {
+    const ASTNode* callee = call->function;
+    if (callee->type != AST_UNARY_EXPR || ((const UnaryExprNode*)callee)->operator != TOKEN_MULTIPLY ||
+        !is_nil_literal(call->args) || call->args->next) {
+        return false;
+    }
+    Type* pointee = named_type_of(checker, ((const UnaryExprNode*)callee)->operand);
+    if (!pointee) {
+        return false;
+    }
+    call->converts_nil = true;
+    expr->node_type = type_pointer(pointee);
+    return true;
+}
+
 Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
     if (!checker || !expr || expr->type != AST_CALL_EXPR) return NULL;
 
     CallExprNode* call = (CallExprNode*)expr;
+
+    if (check_nil_pointer_conversion(checker, call, expr)) {
+        return expr->node_type;
+    }
 
     bool comptime_first_check = reset_comptime_capture(call);
     qualify_own_shim_call(checker, call);

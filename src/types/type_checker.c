@@ -1062,8 +1062,8 @@ int type_checker_resolve_pending_decl(TypeChecker* checker, const char* name,
 }
 
 // The signature pass of one unit: every type, const and var declaration in
-// full and every function signature, over ALL files. The types come first. The
-// types, and then the others, are in source order except where a use pulls a
+// full and every function signature, over ALL files. The types come first, then the
+// methods, then the others. Each group is in source order except where a use pulls a
 // later declaration forward.
 static int check_unit_signatures(TypeChecker* checker, ASTNode** programs,
                                  size_t program_count) {
@@ -1099,6 +1099,14 @@ static int check_unit_signatures(TypeChecker* checker, ASTNode** programs,
     // type that it uses, and it needs the complete type.
     for (size_t i = 0; ok && i < unit.count; i++) {
         if (unit.decls[i].decl->type == AST_TYPE_DECL) {
+            ok = unit_check_decl(checker, &unit, i);
+        }
+    }
+    // The methods come second: the initial value of a variable can stand above the
+    // method that it calls, or that makes its type satisfy an interface.
+    for (size_t i = 0; ok && i < unit.count; i++) {
+        const ASTNode* decl = unit.decls[i].decl;
+        if (decl->type == AST_FUNC_DECL && ((const FuncDeclNode*)decl)->receiver) {
             ok = unit_check_decl(checker, &unit, i);
         }
     }
