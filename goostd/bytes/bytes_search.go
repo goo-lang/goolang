@@ -173,8 +173,9 @@ func IndexRune(s []byte, r rune) int {
 		// Search for rune r using the last byte of its UTF-8 encoded form.
 		// The distribution of the last byte is more uniform compared to the
 		// first byte which has a 78% chance of being [240, 243, 244].
-		b := appendRune(make([]byte, 0, utf8.UTFMax), r)
-		n := len(b)
+		// Go calls utf8.AppendRune on a buffer. Goo does not free that buffer,
+		// so encodeRune returns the bytes in an array.
+		b, n := encodeRune(r)
 		last := n - 1
 		i := last
 		fails := 0
@@ -478,6 +479,26 @@ func runeCount(p []byte) int {
 		i += size
 	}
 	return n
+}
+
+// From unicode/utf8 (utf8.go), EncodeRune, for a valid r of two bytes or more.
+func encodeRune(r rune) (p [4]byte, n int) {
+	if r <= 0x7FF {
+		p[0] = 0xC0 | byte(r>>6)
+		p[1] = 0x80 | byte(r)&0x3F
+		return p, 2
+	}
+	if r <= 0xFFFF {
+		p[0] = 0xE0 | byte(r>>12)
+		p[1] = 0x80 | byte(r>>6)&0x3F
+		p[2] = 0x80 | byte(r)&0x3F
+		return p, 3
+	}
+	p[0] = 0xF0 | byte(r>>18)
+	p[1] = 0x80 | byte(r>>12)&0x3F
+	p[2] = 0x80 | byte(r>>6)&0x3F
+	p[3] = 0x80 | byte(r)&0x3F
+	return p, 4
 }
 
 // From unicode/utf8 (utf8.go), DecodeLastRune.
