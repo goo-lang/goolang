@@ -3859,6 +3859,9 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
         return NULL;
     }
     CallExprNode* call = (CallExprNode*)expr;
+    if (call->converts_nil) {
+        return codegen_generate_null_literal(codegen, checker, expr->node_type);
+    }
     if (codegen_is_extern_call(call)) {
         return codegen_generate_extern_call(codegen, checker, expr);
     }
