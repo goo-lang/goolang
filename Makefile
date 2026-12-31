@@ -960,7 +960,8 @@ VERIFY_MAKE_DEPS   := $(filter-out $(VERIFY_BAZEL_GATES),$(VERIFY_CORE_DEPS))
 # sees it. no-skip-probe proves the Make gates that once skipped now fail. The
 # gates that moved to Bazel (the two valgrind self-tests, archive-determinism-probe)
 # are proved by tools/no_skip_bazel_probe.sh.
-verify verify-core verify-nightly: export GOO_PROBE_NO_SKIP = 1
+# The two halves of verify-core are in the list, because a CI job calls each one by itself.
+verify verify-core verify-nightly verify-core-bazel verify-core-make: export GOO_PROBE_NO_SKIP = 1
 
 verify-nightly: verify
 
@@ -986,6 +987,10 @@ verify-core: verify-core-bazel verify-core-make
 # with gcc-14, not with a gcc that rejects -std=c23. A command-line flag wins
 # over the .bazelrc line. The ccache word is dropped: CC_PROBE is one command.
 VERIFY_BAZEL_CC = $(strip $(filter-out %ccache,$(CC)))
+# What the Bazel half tests. A CI job that runs a part of the suite gives
+# --target_pattern_file (tools/ci_shard.py) and a build event file here, on the
+# command line of make. `:=` and not `?=`: the environment must not change the suite.
+VERIFY_BAZEL_TARGETS := //:verify_core
 verify-core-bazel:
 	@cc_path="$$(command -v $(VERIFY_BAZEL_CC))"; \
 	if [ -z "$$cc_path" ]; then \
@@ -993,7 +998,7 @@ verify-core-bazel:
 	  exit 2; \
 	fi; \
 	echo "verify-core-bazel: CC_PROBE=$$cc_path"; \
-	tools/bazel_local.sh test //:verify_core --config=hermetic --test_env=CC_PROBE="$$cc_path"
+	tools/bazel_local.sh test $(VERIFY_BAZEL_TARGETS) --config=hermetic --test_env=CC_PROBE="$$cc_path"
 
 # The three mutation harnesses run in parallel with each other, then the other
 # gates run in sequence. The harnesses are safe together because each one writes

@@ -2,9 +2,14 @@ name: tests
 
 # THE authoritative gate, run on every pull request and in the merge queue.
 #
-# It calls ONE target: `make verify-core`. The Makefile defines that as the
-# full probe net minus the gates that need podman or much time, and CLAUDE.md
-# designates it the authoritative gate, safe for pre-push.
+# It runs `make verify-core`. The Makefile defines that as the full probe net
+# minus the gates that need podman or much time, and CLAUDE.md designates it the
+# authoritative gate, safe for pre-push.
+#
+# TWO JOBS DIVIDE IT, because one job took 17 to 23 minutes. The Makefile gives its
+# two halves, verify-core-bazel and verify-core-make. tools/ci_shard.py divides the
+# Bazel half, and the job `verify-core` proves that together the jobs ran each test of
+# //:verify_core exactly once. No test is named here.
 #
 # WHY ONE TARGET AND NOT A LIST. This workflow used to name its probes by hand.
 # The gate set grew to 190 targets and the list still named 43, so 147 gates —
@@ -65,8 +70,19 @@ permissions:
   contents: read
 
 jobs:
-  verify-core:
+  verify-core-shard:
     runs-on: ubuntu-24.04
+    name: verify-core (${{ matrix.shard }} of 2)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env:
+      # Shard 1 runs the analysers (findings_probe) and then the Make half, so it gets 1
+      # of 5 tests. The two belong together: lane-count-probe, a Make gate, builds the
+      # analyser lanes, and in the other shard it ran all of them again (320 s, 2026-12-31).
+      WEIGHTS: "1,4"
+      LANES: //tests/probes:findings_probe
     # verify-core runs 493 golden fixtures twice (-O0 and -O2) plus valgrind and
     # tsan gates. Generous, because a timeout that fires mid-suite is a red that
     # says nothing. A public repo's job limit is 6h.
@@ -174,7 +190,12 @@ jobs:
           unshare --user --map-root-user true \
             || { echo "::error::unprivileged user namespaces are still blocked"; exit 1; }
 
-      - name: make verify-core
+      - name: Select the tests of this job
+        run: |
+          python3 -I tools/ci_shard.py plan verify-core --shard ${{ matrix.shard }} \
+            --weights "$WEIGHTS" --first "$LANES" --out "$RUNNER_TEMP/shard"
+
+      - name: make verify-core, shard ${{ matrix.shard }}
         id: verify
         # Pin LLVM_CONFIG to whatever versioned binary llvm-dev provides, since
         # the Makefile probes llvm-config-20 / unversioned llvm-config first. A
@@ -197,9 +218,26 @@ jobs:
           # lane actions only (--repo_env=GOO_ANALYSIS_FP). clang-tidy is the
           # one of the pinned LLVM, so no clang-tidy package is installed.
           export GOO_ANALYSIS_GCC=/usr/bin/gcc-14
-          make CC=gcc-14 \
-            GOLDEN_JOBS="$(nproc)" verify-core 2>&1 | tee verify-core.log
-          exit "${PIPESTATUS[0]}"
+          select="--target_pattern_file=$RUNNER_TEMP/shard/targets-${{ matrix.shard }}.txt"
+          events="--build_event_json_file=$RUNNER_TEMP/events.json"
+          # The time profile of Bazel, in the artifact below: where the time of a slow run went.
+          # Runners have different processors, so a time needs the model next to it.
+          profile="--profile=$RUNNER_TEMP/shard/profile-${{ matrix.shard }}.gz"
+          lscpu | grep 'Model name'
+          make CC=gcc-14 VERIFY_BAZEL_TARGETS="$select $events $profile" \
+            verify-core-bazel 2>&1 | tee verify-core.log
+          rc="${PIPESTATUS[0]}"
+          if [ "$rc" -eq 0 ] && [ "${{ matrix.shard }}" = 1 ]; then
+            make CC=gcc-14 GOLDEN_JOBS="$(nproc)" verify-core-make 2>&1 | tee -a verify-core.log
+            rc="${PIPESTATUS[0]}"
+          fi
+          exit "$rc"
+
+      - name: Record which tests ran
+        if: always()
+        run: |
+          python3 -I tools/ci_shard.py record --shard ${{ matrix.shard }} \
+            --out "$RUNNER_TEMP/shard" --events "$RUNNER_TEMP/events.json"
 
       # THE SANDBOX OF THE STEP ABOVE CLOSES SOMETHING. `make verify-core-bazel`
       # runs //:verify_core under --config=hermetic (.bazelrc), where a test
@@ -212,6 +250,7 @@ jobs:
       # processwrapper-sandbox, and this target read the real Makefile through
       # all three escapes (PR 398, 2026-11-29).
       - name: Prove the hermetic sandbox closes the symlink escapes
+        if: matrix.shard == 2
         env:
           GOO_ANALYSIS_GCC: /usr/bin/gcc-14   # as above, so the analysis stays valid
         run: |
@@ -222,6 +261,101 @@ jobs:
             echo "::error::expected exit 3 (test failed) under the default sandbox, got $rc"
             exit 1
           fi
+
+      - name: Upload the gate log and the result of the shard
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verify-core-shard-${{ matrix.shard }}
+          path: |
+            verify-core.log
+            ${{ runner.temp }}/shard/shard-${{ matrix.shard }}.json
+            ${{ runner.temp }}/shard/profile-${{ matrix.shard }}.gz
+          overwrite: true
+          retention-days: 14
+
+      - name: Collect the findings from the Bazel test outputs
+        # findings-probe is a Bazel test now (//tests/probes:findings_probe,
+        # in //:verify_core). It writes findings.sarif, and a candidate
+        # baseline for a toolchain that has none, to its undeclared test
+        # outputs. The upload step below reads build/, and main.yml sends the
+        # SARIF to code scanning.
+        # When the verify step passed, findings_probe passed, so the SARIF
+        # must exist. This step fails when it is absent: a changed directory
+        # layout would otherwise stop the artifact below with no error.
+        # When the verify step failed, the SARIF may be absent, and the
+        # step stays green so that the verify step is the red one.
+        # The probe is in one shard only. The other shard has nothing to collect.
+        if: always()
+        env:
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+        run: |
+          out=bazel-testlogs/tests/probes/findings_probe/test.outputs
+          mkdir -p build
+          if [ -d "$out" ]; then cp -rL "$out"/. build/; fi
+          if [ -f "$out/outputs.zip" ]; then unzip -o -q "$out/outputs.zip" -d build; fi
+          ls -l build/findings.sarif build/findings-baseline.*.tsv 2>/dev/null || true
+          if ! grep -qx "$LANES" "$RUNNER_TEMP/shard/targets-${{ matrix.shard }}.txt"; then
+            echo "findings_probe is in the other shard"
+            exit 0
+          fi
+          if [ "$VERIFY_OUTCOME" = success ] && [ ! -f build/findings.sarif ]; then
+            echo "::error::the verify step passed, but build/findings.sarif is absent (looked in $out)"
+            exit 1
+          fi
+
+      - name: Upload the generated findings baseline
+        # A runner whose toolchain signature has no committed baseline fails
+        # findings-probe loudly and writes a candidate here. A person commits
+        # that file as scripts/findings-baseline.<signature>.tsv. On a green
+        # run the candidate is absent, and the SARIF is the only upload.
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: findings-baseline-candidate
+          path: |
+            build/findings-baseline.*.tsv
+            build/findings.sarif
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # THE REQUIRED CHECK `verify-core`. The ruleset of main names this job, so it must be
+  # red when a shard is not green, when a test ran in no shard, and when a gate that can
+  # skip did not run. `if: always()` is necessary: a skipped job counts as passed for a
+  # required check.
+  verify-core:
+    runs-on: ubuntu-24.04
+    needs: verify-core-shard
+    if: always()
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download the results of the shards
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: verify-core-shard-*
+          path: ${{ runner.temp }}/shards
+
+      # upload-artifact keeps the directories below the common parent of its paths, so
+      # the files are found by name.
+      - name: Prove that the shards ran each test once
+        if: always()
+        run: |
+          mkdir -p shards
+          find "$RUNNER_TEMP/shards" -name 'shard-*.json' -exec cp {} shards/ \;
+          python3 -I tools/ci_shard.py check shards
+          # The jobs above run these two halves. A third one would have no job.
+          grep -qx 'verify-core: verify-core-bazel verify-core-make' Makefile || {
+            echo "::error::verify-core has other parts now, and tests.yml does not run them"
+            exit 1
+          }
+
+      - name: Join the logs of the shards
+        if: always()
+        run: |
+          find "$RUNNER_TEMP/shards" -name verify-core.log -print0 | xargs -0 cat > joined.log
+          mv joined.log verify-core.log
 
       - name: Prove the skip-prone gates actually ran
         # A GATE THAT SILENTLY SKIPS IS NOT A GATE. A gate prints SKIPPED and
@@ -265,50 +399,12 @@ jobs:
           done
           exit $rc
 
-      - name: Upload the gate log
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: verify-core-log
-          path: verify-core.log
-          retention-days: 14
-
-      - name: Collect the findings from the Bazel test outputs
-        # findings-probe is a Bazel test now (//tests/probes:findings_probe,
-        # in //:verify_core). It writes findings.sarif, and a candidate
-        # baseline for a toolchain that has none, to its undeclared test
-        # outputs. The upload step below reads build/, and main.yml sends the
-        # SARIF to code scanning.
-        # When the verify step passed, findings_probe passed, so the SARIF
-        # must exist. This step fails when it is absent: a changed directory
-        # layout would otherwise stop the artifact below with no error.
-        # When the verify step failed, the SARIF may be absent, and the
-        # step stays green so that the verify step is the red one.
+      - name: Fail unless each shard passed
         if: always()
         env:
-          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+          SHARDS_RESULT: ${{ needs.verify-core-shard.result }}
         run: |
-          out=bazel-testlogs/tests/probes/findings_probe/test.outputs
-          mkdir -p build
-          if [ -d "$out" ]; then cp -rL "$out"/. build/; fi
-          if [ -f "$out/outputs.zip" ]; then unzip -o -q "$out/outputs.zip" -d build; fi
-          ls -l build/findings.sarif build/findings-baseline.*.tsv 2>/dev/null || true
-          if [ "$VERIFY_OUTCOME" = success ] && [ ! -f build/findings.sarif ]; then
-            echo "::error::the verify step passed, but build/findings.sarif is absent (looked in $out)"
+          if [ "$SHARDS_RESULT" != success ]; then
+            echo "::error::the shards of verify-core ended with '$SHARDS_RESULT', not 'success'"
             exit 1
           fi
-
-      - name: Upload the generated findings baseline
-        # A runner whose toolchain signature has no committed baseline fails
-        # findings-probe loudly and writes a candidate here. A person commits
-        # that file as scripts/findings-baseline.<signature>.tsv. On a green
-        # run the candidate is absent, and the SARIF is the only upload.
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: findings-baseline-candidate
-          path: |
-            build/findings-baseline.*.tsv
-            build/findings.sarif
-          if-no-files-found: ignore
-          retention-days: 14

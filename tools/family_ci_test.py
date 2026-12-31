@@ -24,18 +24,29 @@ _spec.loader.exec_module(fc)
 STUB = r"""#!/usr/bin/env bash
 root="$(cd "$(dirname "$0")/.." && pwd)"
 [ "$2" = --bazel-only ] || exit 64
+only=""; [ "$3" != --only ] || only=",$4,"
 f="$root/behaviour/$1"
 [ -r "$f" ] || { echo "family_parity: TOOL FAILURE family '$1' has no gate" >&2; exit 2; }
+# The gates of the family that this call checks, with one PASS line for each.
+pass_lines() {
+    awk -F'\t' -v f="$1" -v only="$only" '$2 == f && $4 != "-" && (only == "" || index(only, "," $1 ",")) \
+        {print "PASS " $1 ": x"}' "$root/tools/families.tsv"
+}
+wanted() { [ -z "$only" ] || [[ "$only" == *",$1,"* ]]; }
 . "$f"
 """
 
-GREEN = 'echo "family_parity: family=$1 pass=1 fail=0 skipped=0"\n'
+GREEN = 'pass_lines "$1"\necho "family_parity: family=$1 pass=1 fail=0 skipped=0"\n'
 
 
 def red(*gates, count=None):
-    lines = "".join(f'echo "FAIL {g}: not red under its control (bazel=green)"\n' for g in gates)
-    n = len(gates) if count is None else count
-    return lines + f'echo "family_parity: family=$1 pass=0 fail={n} skipped=0"\nexit 1\n'
+    """The gates fail, each one only in a call that checks it."""
+    lines = "n=0\n" + "".join(
+        f'if wanted {g}; then echo "FAIL {g}: not red under its control (bazel=green)"; n=$((n+1)); fi\n'
+        for g in gates)
+    n = "$n" if count is None else count
+    return lines + (f'echo "family_parity: family=$1 pass=0 fail={n} skipped=0"\n'
+                    '[ "$n" -eq 0 ] || exit 1\npass_lines "$1"\n')
 
 
 FAMILIES = {"alpha": ["a1", "a2"], "beta beta (x)": ["b1"], "gamma": ["g1"]}
@@ -141,7 +152,77 @@ class Plan(unittest.TestCase):
         self.assertIn("new family", held)
 
 
+class Divide(unittest.TestCase):
+    """A long family that more than one part checks."""
+
+    GATES = ["a1", "a2", "a3", "a4", "a5"]
+
+    def repo(self):
+        repo = Repo(self)
+        repo.families(dict(FAMILIES, alpha=self.GATES))
+        repo.write("tools/family_times.tsv", "family\tseconds\tpieces\nalpha\t60\t2\ngamma\t10\t1\n")
+        repo.base = repo.commit()
+        return repo
+
+    def test_the_pieces_hold_each_gate_once(self):
+        units = fc.divide({"alpha": self.GATES, "gamma": ["g1"]}, {"alpha": 2})
+        self.assertEqual({name: (u.family, u.gates) for name, u in units.items()},
+                         {"alpha (1 of 2)": ("alpha", ["a1", "a3", "a5"]),
+                          "alpha (2 of 2)": ("alpha", ["a2", "a4"]), "gamma": ("gamma", ["g1"])})
+
+    def test_a_piece_needs_a_gate(self):
+        with self.assertRaises(fc.ToolError):
+            fc.divide({"gamma": ["g1"]}, {"gamma": 2})
+
+    def test_the_time_of_a_piece_is_its_share(self):
+        units = fc.divide({"alpha": self.GATES, "gamma": ["g1"]}, {"alpha": 2})
+        times = fc.unit_times(units, {"alpha": 60, "gamma": 10})
+        self.assertEqual(times, {"alpha (1 of 2)": 30, "alpha (2 of 2)": 30, "gamma": 10})
+
+    def test_all_green(self):
+        repo = self.repo()
+        self.assertEqual(repo.run_parts(), [0, 0])
+        result = repo.report()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(repo.states(), {"alpha (1 of 2)": "PASS", "alpha (2 of 2)": "PASS",
+                                         "beta beta (x)": "PASS", "gamma": "PASS"})
+
+    def test_a_red_gate_turns_only_its_piece_red(self):
+        repo = self.repo()
+        repo.behaviour("alpha", red("a2"))
+        repo.commit()
+        repo.run_parts(event="merge_group")
+        self.assertEqual(repo.states()["alpha (1 of 2)"], "PASS")
+        self.assertEqual(repo.states()["alpha (2 of 2)"], "FAIL")
+        self.assertIn("./tools/family_parity.sh alpha --bazel-only --only a2", repo.report().stdout)
+
+    def test_a_gate_that_moved_to_another_piece_is_compared_by_name(self):
+        repo = self.repo()
+        repo.behaviour("alpha", red("a4"))
+        repo.families(dict(FAMILIES, alpha=["a2", "a3", "a4", "a5"]))
+        repo.base = repo.commit()
+        repo.families(dict(FAMILIES, alpha=self.GATES))
+        repo.commit()
+        repo.run_parts(event="merge_group")
+        self.assertEqual(repo.states()["alpha (2 of 2)"], "BROKEN ON MAIN")
+
+    def test_the_repository_divides_its_longest_family(self):
+        families = fc.migrated_families(os.path.join(HERE, "families.tsv"))
+        times = os.path.join(HERE, "family_times.tsv")
+        units = fc.divide(families, fc.read_pieces(times))
+        self.assertEqual(sorted(g for u in units.values() for g in u.gates),
+                         sorted(g for gates in families.values() for g in gates))
+        self.assertGreater(len(units), len(families))
+
+
 class RunAndReport(unittest.TestCase):
+    def test_a_gate_with_no_verdict_is_a_failure(self):
+        repo = Repo(self)
+        repo.behaviour("alpha", 'echo "PASS a1: x"\necho "family_parity: family=$1 pass=1 fail=0 skipped=0"\n')
+        repo.run_parts()
+        self.assertEqual(repo.states()["alpha"], "FAIL")
+        self.assertIn("a2", repo.report().stdout)
+
     def test_all_green(self):
         repo = Repo(self)
         self.assertEqual(repo.run_parts(), [0, 0])

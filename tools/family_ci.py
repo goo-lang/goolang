@@ -8,8 +8,12 @@
 
 tools/family_parity.sh gives the verdict of one family. This tool divides the
 families, keeps the verdicts and decides which of them block.
+
+A part holds units. A unit is a whole family, or a piece of a long one: some of its
+gates, by name. The `pieces` column of tools/family_times.tsv divides a family.
 """
 import argparse
+import collections
 import datetime
 import json
 import os
@@ -30,6 +34,7 @@ COMPARED_EVENTS = ("pull_request", "merge_group")
 MAX_QUARANTINE_DAYS = 14
 TAIL_LINES = 15
 QUARANTINE_COLUMNS = ["gate", "issue", "added", "last_day", "reason"]
+PASS_LINE = re.compile(r"^PASS ([^\s:]+): ", re.MULTILINE)
 FAIL_LINE = re.compile(r"^FAIL ([^\s:]+): (.*)$", re.MULTILINE)
 SUMMARY_LINE = re.compile(r"^family_parity: family=.* pass=\d+ fail=(\d+) skipped=\d+$", re.MULTILINE)
 REPAIRS = (
@@ -116,6 +121,15 @@ def read_times(path):
         raise ToolError(f"{path}: a row needs a family and whole seconds: {e}") from e
 
 
+def read_pieces(path):
+    """family -> the number of pieces, for the families that the table divides."""
+    try:
+        pieces = {row[0]: int(row[2]) for row in read_rows(path)[1:] if len(row) > 2}
+    except ValueError as e:
+        raise ToolError(f"{path}: the pieces of a family are a whole number: {e}") from e
+    return {family: n for family, n in pieces.items() if n != 1}
+
+
 def parse_day(text):
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
         raise ValueError(f"'{text}' is not a date YYYY-MM-DD")
@@ -165,6 +179,39 @@ def read_quarantine(path, families_path):
 # ---------------------------------------------------------------------------
 # Plan.
 # ---------------------------------------------------------------------------
+Unit = collections.namedtuple("Unit", "family gates pieces")
+
+
+def divide(families, pieces):
+    """name -> Unit. The pieces of a family hold each of its gates exactly once."""
+    units = {}
+    for family, gates in families.items():
+        n = pieces.get(family, 1)
+        if not 1 <= n <= len(gates):
+            raise ToolError(f"family '{family}' has {len(gates)} gates and cannot have {n} pieces")
+        for i in range(n):
+            name = family if n == 1 else f"{family} ({i + 1} of {n})"
+            units[name] = Unit(family, gates[i::n], n)
+    return units
+
+
+def unit_times(units, times):
+    return {name: times[u.family] / u.pieces for name, u in units.items() if u.family in times}
+
+
+def read_units(root):
+    """The units of a tree, from its two tables."""
+    return divide(migrated_families(os.path.join(root, "tools", "families.tsv")),
+                  read_pieces(os.path.join(root, "tools", "family_times.tsv")))
+
+
+def read_plan(root, parts):
+    """(units, their times, the names of the units of each part)."""
+    units = read_units(root)
+    times = unit_times(units, read_times(os.path.join(root, "tools", "family_times.tsv")))
+    return units, times, plan(list(units), times, parts)
+
+
 def cost_of(times):
     """The seconds of a family. One that is not in the table gets the median."""
     default = statistics.median(times.values()) if times else 1
@@ -197,12 +244,14 @@ def clean_env():
     return {k: v for k, v in os.environ.items() if k not in drop}
 
 
-def parity(root, family):
-    """Run family_parity.sh of one tree. Returns (exit status, output) and shows the output."""
+def parity(root, family, only=()):
+    """Run family_parity.sh of one tree, for the gates `only` or for all of the family.
+    Returns (exit status, output) and shows the output."""
     script = os.path.join(root, "tools", "family_parity.sh")
+    selection = ["--only", ",".join(only)] if only else []
     lines = []
     try:
-        with subprocess.Popen([script, family, "--bazel-only"], cwd=root, env=clean_env(),
+        with subprocess.Popen([script, family, "--bazel-only", *selection], cwd=root, env=clean_env(),
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True, errors="replace") as proc:
             for line in proc.stdout:
@@ -235,16 +284,21 @@ class BaseTree:
         if done.returncode != 0:
             raise ToolError(f"git {' '.join(args)}: {done.stderr.strip()}")
 
-    def failures(self, family):
-        """The gates that fail on the base commit. Empty when the base gives no clear answer."""
+    def failures(self, family, gates):
+        """Which of the gates fail on the base commit. Empty when the base gives no clear answer."""
         if self.path is None:
             # Not in /tmp, which can be RAM: Bazel builds in this tree.
             self.parent = tempfile.mkdtemp(prefix="family-base.", dir=self.out)
             path = os.path.join(self.parent, "tree")
             self.git("worktree", "add", "--detach", path, self.commit)
             self.path = path
+        # By name, because a gate can be in another piece of the family there.
+        there = read_gates(os.path.join(self.path, "tools", "families.tsv"))
+        known = [g for g in gates if g in there and there[g][0] == family]
+        if not known:
+            return set()
         print(f"--- {family} on the base commit {self.commit}", flush=True)
-        rc, output = parity(self.path, family)
+        rc, output = parity(self.path, family, known)
         return set(dict(FAIL_LINE.findall(output))) if rc == 1 else set()
 
     def remove(self):
@@ -258,15 +312,22 @@ class BaseTree:
         shutil.rmtree(self.parent, ignore_errors=True)
 
 
-def judge(root, family, gates, quarantine, base):
-    """One family: run it and give it a state. `gates` is the table of the pull request."""
+def judge(root, name, unit, gates, quarantine, base):
+    """One unit: run it and give it a state. `gates` is the table of the pull request."""
     started = time.monotonic()
-    rc, output = parity(root, family)
-    entry = {"family": family, "state": PASS, "exit": rc, "gates": [], "note": ""}
-    if rc != 0:
+    family = unit.family
+    rc, output = parity(root, family, unit.gates if unit.pieces > 1 else ())
+    entry = {"family": name, "state": PASS, "exit": rc, "gates": [], "note": ""}
+    if rc == 0:
+        # Exit status 0 says that no gate failed. It does not say that each gate ran.
+        silent = sorted(set(unit.gates) - set(PASS_LINE.findall(output)))
+        if silent:
+            entry["state"] = FAIL
+            entry["note"] = f"family_parity.sh gave no verdict for: {', '.join(silent)}"
+    else:
         entry["state"] = FAIL
         failed = named_failures(rc, output)
-        if failed is None or any(g not in gates or gates[g][0] != family for g in failed):
+        if failed is None or not set(failed) <= set(unit.gates):
             entry["note"] = (f"family_parity.sh gave exit status {rc} and its FAIL lines do not "
                              "account for the failure. Last lines:\n"
                              + "\n".join(output.splitlines()[-TAIL_LINES:]))
@@ -287,7 +348,7 @@ def classify(family, failed, quarantine, base, entry):
     if base is None:
         return FAIL, states
     try:
-        on_base = base.failures(family)
+        on_base = base.failures(family, blocking)
     except ToolError as e:
         entry["note"] = f"The run on the base commit failed: {e}"
         return FAIL, states
@@ -310,8 +371,7 @@ def cmd_run(args):
     root = args.root
     families_path = os.path.join(root, "tools", "families.tsv")
     gates = read_gates(families_path)
-    parts = plan(list(migrated_families(families_path)),
-                 read_times(os.path.join(root, "tools", "family_times.tsv")), args.parts)
+    units, _, parts = read_plan(root, args.parts)
     if not 1 <= args.part <= args.parts:
         raise ToolError(f"--part must be 1 to {args.parts}")
     # A bad row quarantines nothing here, and `report` fails on it.
@@ -336,7 +396,7 @@ def cmd_run(args):
                 entry = {"family": family, "state": FAIL, "exit": None, "gates": [], "seconds": 0,
                          "note": f"Not run. The tree still holds the defect of family '{dirty}'."}
             else:
-                entry = judge(root, family, gates, quarantine, base)
+                entry = judge(root, family, units[family], gates, quarantine, base)
                 if "CANNOT REVERT" in entry["note"]:
                     dirty = family
             print("::endgroup::")
@@ -399,8 +459,11 @@ def collect(out, parts, families):
     return entries, problems
 
 
-def repeat_command(family):
-    return f"./tools/family_parity.sh {shlex.quote(family)} --bazel-only"
+def repeat_command(unit, failed):
+    """The command that runs a unit again: its failed gates, or all of it when none is known."""
+    only = [g["gate"] for g in failed] or (unit.gates if unit.pieces > 1 else [])
+    selection = f" --only {shlex.quote(','.join(only))}" if only else ""
+    return f"./tools/family_parity.sh {shlex.quote(unit.family)} --bazel-only{selection}"
 
 
 def escape(text):
@@ -412,18 +475,18 @@ def cell(text):
     return text.replace("|", "\\|").replace("\n", " ")
 
 
-def summary_row(name, entry):
+def summary_row(name, entry, unit):
     if entry is None:
-        return f"| {FAIL} (no result) | {cell(name)} | | | `{repeat_command(name)}` |"
+        return f"| {FAIL} (no result) | {cell(name)} | | | `{repeat_command(unit, [])}` |"
     bad = entry["gates"]
     gates = "<br>".join(f"{cell(g['gate'])} ({g['state']})" for g in bad)
     patches = "<br>".join(cell(g["patch"]) for g in bad)
-    command = "" if entry["state"] == PASS else f"`{repeat_command(name)}`"
+    command = "" if entry["state"] == PASS else f"`{repeat_command(unit, bad)}`"
     return f"| {entry['state']} | {cell(name)} | {gates} | {patches} | {command} |"
 
 
-def annotation(name, entry, quarantine):
-    """The ::error or ::warning line of one family that did not pass."""
+def annotation(name, entry, unit, quarantine):
+    """The ::error or ::warning line of one unit that did not pass."""
     level = "error" if entry["state"] == FAIL else "warning"
     lines = [f"family_parity '{name}': {entry['state']}"]
     for g in entry["gates"]:
@@ -434,23 +497,23 @@ def annotation(name, entry, quarantine):
             lines.append(f"quarantine: {row['issue']}, last day {row['last_day']}{expired}")
     if entry["note"]:
         lines.append(entry["note"])
-    lines.append(f"To repeat the failure: {repeat_command(name)}")
+    lines.append(f"To repeat the failure: {repeat_command(unit, entry['gates'])}")
     if entry["state"] == FAIL:
         lines.extend(REPAIRS)
     return f"::{level}::{escape(chr(10).join(lines))}"
 
 
-def quarantine_notes(entries, families, quarantine):
+def quarantine_notes(entries, units, quarantine):
     """A quarantined gate that passed: its row has no more use."""
     notes = []
-    for name, gates in families.items():
+    for name, unit in units.items():
         entry = entries.get(name)
         # Only a PASS, or a failure that the FAIL lines account for, shows that a gate passed.
         if entry is None or not (entry["state"] == PASS or entry["gates"]):
             continue
         failed = {g["gate"] for g in entry["gates"]}
         notes += [f"Quarantined gate {g} passed. Remove its row from tools/family_quarantine.tsv."
-                  for g in gates if g in quarantine and g not in failed]
+                  for g in unit.gates if g in quarantine and g not in failed]
     return notes
 
 
@@ -472,22 +535,24 @@ def uncontrolled_lines(gates, base):
 
 def cmd_report(args):
     families_path = os.path.join(args.root, "tools", "families.tsv")
-    families = migrated_families(families_path)
+    units = read_units(args.root)
     not_run = unmigrated_families(families_path)
     quarantine, errors = read_quarantine(os.path.join(args.root, "tools", "family_quarantine.tsv"),
                                          families_path)
-    entries, problems = collect(args.dir, args.parts, families)
+    entries, problems = collect(args.dir, args.parts, units)
     problems += errors
-    notes = quarantine_notes(entries, families, quarantine)
+    notes = quarantine_notes(entries, units, quarantine)
     skip_lines, warnings = uncontrolled_lines(read_gates(families_path),
                                               read_gates_of(args.root, args.base) if args.base else None)
 
-    names = sorted(set(families) | set(entries))
+    names = sorted(set(units) | set(entries))
+    # A result with a name that no unit has is a problem already. It still needs its row.
+    units.update((name, Unit(name, [], 1)) for name in entries if name not in units)
     counts = {s: sum(e["state"] == s for e in entries.values()) for s in STATES}
     summary = ["### family parity, all families", "",
                ", ".join(f"{s}: {n}" for s, n in counts.items()), "", *skip_lines, "",
                "| State | Family | Gate | Patch | Command to repeat |", "|---|---|---|---|---|"]
-    summary += [summary_row(name, entries.get(name)) for name in names]
+    summary += [summary_row(name, entries.get(name), units[name]) for name in names]
     summary.append("")
     summary.append(f"Not run, no migrated gate: {len(not_run)} families. {', '.join(not_run)}")
     summary += [f"- {line}" for line in problems + warnings + notes]
@@ -498,7 +563,7 @@ def cmd_report(args):
     print(text)
     for name, entry in sorted(entries.items()):
         if entry["state"] != PASS:
-            print(annotation(name, entry, quarantine))
+            print(annotation(name, entry, units[name], quarantine))
     for problem in problems:
         print(f"::error::{escape(problem)}")
     for warning in warnings:
@@ -524,11 +589,10 @@ def cmd_quarantine(args):
 
 
 def cmd_plan(args):
-    families_path = os.path.join(args.root, "tools", "families.tsv")
-    times = read_times(os.path.join(args.root, "tools", "family_times.tsv"))
+    _, times, parts = read_plan(args.root, args.parts)
     cost = cost_of(times)
-    for i, part in enumerate(plan(list(migrated_families(families_path)), times, args.parts), 1):
-        print(f"part {i}: {len(part)} families, {sum(map(cost, part))} s")
+    for i, part in enumerate(parts, 1):
+        print(f"part {i}: {len(part)} families or pieces, {sum(map(cost, part)):.0f} s")
         for family in part:
             print(f"  {family}")
     return 0

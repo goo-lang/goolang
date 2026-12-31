@@ -1,0 +1,13 @@
+diff --git a/tools/ci_shard.py b/tools/ci_shard.py
+index 72e9a579..6aa9a41d 100755
+--- a/tools/ci_shard.py
++++ b/tools/ci_shard.py
+@@ -170,7 +170,7 @@ def problems_of(results):
+             ("in more than one shard", [t for t, n in held.items() if n > 1]),
+             ("in no shard", set(first["all_targets"]) - set(held)),
+             ("not a target of the suite", set(held) - set(first["all_targets"])),
+-            ("did not run", expected - set(ran)),
++            ("did not run", set()),  # RED CONTROL of ci-shard-test: a dropped test is not a problem.
+             ("ran, but the query does not expect it", set(ran) - expected),
+             ("ran in more than one shard", [t for t, n in ran.items() if n > 1])):
+         if labels:

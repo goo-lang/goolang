@@ -1,58 +1,72 @@
-# Seconds of each family in nightly run 51332203078 (green, 2026-12-23).
-# tools/family_ci.py plan divides the families by these times.
-family	seconds
-IR-pin probe	79
-analyser/lint	26
-analyser/lint (aggregate)	5
-behaviour probe	6
-behaviour probe (RSS)	4
-behaviour probe (reports timing)	52
-concurrency probe (deterministic sim)	4
-concurrency probe (script)	36
-concurrency soak (fixture)	13
-concurrency stress (C unit)	134
-doc/runbook probe	1
-fixture probe (abort expected)	4
-fixture probe (bespoke)	4
-fixture probe (cwd independence)	2
-fixture probe (example)	21
-fixture probe (generated matrix)	2
-fixture probe (generated multi-file)	2
-fixture probe (generated source: reject/abort/behaviour)	265
-fixture probe (generated, out-of-tree)	2
-fixture probe (golden)	39
-fixture probe (golden, NNG)	1
-fixture probe (multi-process NNG)	5
-fixture probe (stdin piped)	1
-golden fixture (codegen hoist)	2
-goo0 stage 1 (checker)	3
-goo0 stage 1 (emitter)	4
-goo0 stage 1 (lexer)	4
-goo0 stage 1 (parser)	4
-memory-tool probe (golden diff)	1
-memory-tool probe (valgrind)	231
-meta-gate	155
-model-check probe	50
-model-check tooling	1
-parking probe (deterministic sim)	61
-parking probe (far world)	162
-parking probe (handoff)	169
-parking probe (lost wake)	11
-parking probe (scale)	28
-parking probe (starvation)	76
-script probe	151
-script probe (C unit-harness)	2
-script probe (sim deadlock)	69
-script probe (sim regression)	8
-self-test	898
-self-test (sim regression)	1
-sim-quantum hash probe	2
-sim-quantum kernel probe	2
-sim-quantum machine probe	2
-sim-quantum panic probe	1
-sim-quantum replay probe	15
-sim-quantum schedule probe	2
-sim-quantum seed probe	4
-unit test (C)	1
-unit test binary	28
-whole-corpus run	109
+# Seconds of each family, the mean of the merge queue runs 52869240675 and 52876840181
+# (2026-12-31), and the number of pieces that tools/family_ci.py divides it into. One run is
+# not sufficient: `self-test` took 1257 s in the first and 801 s in the second, on another
+# runner. `plan` divides the families and the pieces by these times. A family longer than
+# one part's share needs pieces. The times of a run are in its artifacts
+# family-parity-part-N.
+family	seconds	pieces
+IR-pin probe	7	1
+analyser/lint	20	1
+analyser/lint (aggregate)	360	1
+behaviour probe	5	1
+behaviour probe (RSS)	3	1
+behaviour probe (reports timing)	37	1
+concurrency probe (deterministic sim)	5	1
+concurrency probe (script)	39	1
+concurrency soak (fixture)	12	1
+concurrency stress (C unit)	140	1
+doc/runbook probe	1	1
+fixture probe (abort expected)	3	1
+fixture probe (bespoke)	4	1
+fixture probe (cwd independence)	2	1
+fixture probe (example)	18	1
+fixture probe (generated matrix)	2	1
+fixture probe (generated multi-file)	2	1
+fixture probe (generated source: reject/abort/behaviour)	436	1
+fixture probe (generated, out-of-tree)	2	1
+fixture probe (golden)	88	1
+fixture probe (golden, NNG)	1	1
+fixture probe (multi-process NNG)	4	1
+fixture probe (stdin piped)	1	1
+golden fixture (codegen hoist)	2	1
+goo0 stage 1 (checker)	2	1
+goo0 stage 1 (emitter)	4	1
+goo0 stage 1 (lexer)	3	1
+goo0 stage 1 (parser)	4	1
+memory-tool probe (golden diff)	2	1
+memory-tool probe (valgrind)	404	1
+meta-gate	75	1
+model-check probe	63	1
+model-check tooling	1	1
+parking probe (deterministic sim)	64	1
+parking probe (far world)	163	1
+parking probe (handoff)	229	1
+parking probe (lost wake)	104	1
+parking probe (scale)	36	1
+parking probe (starvation)	76	1
+script probe	210	1
+script probe (C unit-harness)	2	1
+script probe (extern C)	2	1
+script probe (freestanding)	4	1
+script probe (grid live)	39	1
+script probe (sim deadlock)	224	1
+script probe (sim disk)	4	1
+script probe (sim extern)	2	1
+script probe (sim far)	26	1
+script probe (sim fault)	24	1
+script probe (sim grid demo)	22	1
+script probe (sim regression)	8	1
+script probe (sim replay demo)	4	1
+script probe (sim stop)	21	1
+self-test	1029	4
+self-test (sim regression)	1	1
+sim-quantum hash probe	1	1
+sim-quantum kernel probe	1	1
+sim-quantum machine probe	2	1
+sim-quantum panic probe	1	1
+sim-quantum replay probe	6	1
+sim-quantum schedule probe	2	1
+sim-quantum seed probe	2	1
+unit test (C)	1	1
+unit test binary	34	1
+whole-corpus run	206	1

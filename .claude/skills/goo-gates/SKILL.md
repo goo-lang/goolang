@@ -81,7 +81,7 @@ proves that a C unit test finds a list of known mistakes. Example:
 ## Red controls in CI, and quarantine
 
 The merge queue runs `family_parity.sh <family> --bazel-only` for every
-family (`tools/family_ci.py`, jobs `family parity (N of 4)` and `family parity`
+family (`tools/family_ci.py`, jobs `family parity (N of 5)` and `family parity`
 in `.github/workflows/bazel.yml`). The nightly runs the same tool. A pull request
 does NOT run it, so a wrong control shows only in the queue. Before you queue a
 change of a gate, a control patch or a function that a control changes, run the
@@ -115,7 +115,18 @@ them, and gives a warning for each one that the base commit does not have.
 
 `tools/family_times.tsv` holds the seconds of each family, which divide the
 families into the parts. A new family needs no row there, because it gets the
-median time. `python3 -I tools/family_ci.py plan --parts 4` shows the parts.
+median time. `python3 -I tools/family_ci.py plan --parts 5` shows the parts. The
+column `pieces` divides a family that is longer than one part's share: each piece
+checks some of its gates (`family_parity.sh <family> --bazel-only --only GATE,...`),
+and the other gates must stay green under each control as before.
+
+## A suite that several CI jobs divide
+
+`verify-core` and `asan` run in two jobs each. `tools/ci_shard.py` selects the
+targets of a job from a query, and the job with the name of the required check
+compares the tests that ran with the query. A new test needs no entry. A change of
+`test:asan --test_tag_filters` in `.bazelrc` needs the same change in `SUITES` of
+that file, and the check is red until then.
 
 ## Weekly comparison
 
