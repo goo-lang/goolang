@@ -4646,11 +4646,15 @@ static Type* named_type_of(const TypeChecker* checker, ASTNode* e) {
 // pointer to a function.
 static bool check_nil_pointer_conversion(const TypeChecker* checker, CallExprNode* call, ASTNode* expr) {
     ASTNode* callee = call->function;
-    if (callee->type != AST_UNARY_EXPR || ((const UnaryExprNode*)callee)->operator != TOKEN_MULTIPLY ||
-        !is_nil_literal(call->args) || call->args->next) {
+    if (callee->type != AST_UNARY_EXPR || !is_nil_literal(call->args) || call->args->next) {
         return false;
     }
-    Type* pointee = named_type_of(checker, ((const UnaryExprNode*)callee)->operand);
+    const UnaryExprNode* star = (const UnaryExprNode*)callee;
+    if (star->operator != TOKEN_MULTIPLY) {
+        return false;
+    }
+    ASTNode* type_name = star->operand;
+    Type* pointee = named_type_of(checker, type_name);
     if (!pointee) {
         return false;
     }
