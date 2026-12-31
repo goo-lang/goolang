@@ -158,30 +158,21 @@ run_cppcheck_lane() { # $1 = compile_commands.json, $2 = sarif out dir, $3 = job
 	local t0 t1 wall
 	t0="$(date +%s.%N)"
 	# --output-format=sarif is newer than cppcheck 2.13 (Ubuntu 24.04), which
-	# rejects it. Without it, write --xml and convert; a failed scan or a
-	# failed conversion leaves no SARIF and the verdict fails on the exit.
-	local fmt_args=(--output-format=sarif "--output-file=$sarif_out") xml_out=""
-	if ! cppcheck_writes_sarif; then
-		xml_out="$out_dir/cppcheck.xml"
-		rm -f "$sarif_out" "$xml_out"
-		fmt_args=(--xml "--output-file=$xml_out")
-	fi
+	# rejects it. tools/cppcheck_parts.py starts cppcheck in the way that its
+	# version needs, and refuses a run that lost a file or its planted finding:
+	# then there is no SARIF, and the verdict fails on the exit.
+	local fmt_args=()
+	if cppcheck_writes_sarif; then fmt_args=(--native-sarif); fi
+	rm -f "$sarif_out"
 	# cppcheck 2.13 rejects a blank line in a suppression list ("Failed to add
 	# suppression. No id."); newer versions skip it. Feed cppcheck a copy
 	# without blank lines. The checker below still reads the original list.
 	local cpp_supp="$out_dir/suppressions.cppcheck.txt"
 	grep -Ev '^[[:space:]]*(#.*)?$' "$suppressions" >"$cpp_supp" || true
-	MISRA_JSON="$misra_json" "$REPO_ROOT/docs/misra/tools/scan.sh" "$run_log" \
-		-j "$jobs" \
-		"--suppressions-list=$cpp_supp" \
-		"--project=$cc_path" \
-		"${fmt_args[@]}" \
-		-- >/dev/null
-	if [ -n "$xml_out" ]; then
-		if ! python3 "$REPO_ROOT/tools/cppcheck_xml_to_sarif.py" "$xml_out" "$sarif_out" >>"$run_log" 2>&1; then
-			echo "SCAN_EXIT=conversion-failed" >>"$run_log"
-		fi
-	fi
+	MISRA_JSON="$misra_json" python3 "$REPO_ROOT/tools/cppcheck_parts.py" \
+		--scan "$REPO_ROOT/docs/misra/tools/scan.sh" --db "$cc_path" --jobs "$jobs" \
+		--sarif "$sarif_out" --log "$run_log" ${fmt_args[@]+"${fmt_args[@]}"} \
+		-- "--suppressions-list=$cpp_supp" || true
 	t1="$(date +%s.%N)"
 	wall="$(awk -v a="$t0" -v b="$t1" 'BEGIN{printf "%.2f", b-a}')"
 	# scan.sh's own last command is always an `echo`, so ITS exit status
@@ -285,6 +276,8 @@ JOBS="${JOBS:-$(nproc)}"
 # shrink-only gate. It does not remove every nondeterminism: a reviewer saw
 # one 5.8 pair change between two -j1 runs of the same input (cause unknown;
 # 6fb103ee removed its trigger). Cost: see task-17b-report.md, fix round 1.
+# docs/misra/tools/misra_sorted.py removes the class for each number of jobs, and
+# the Bazel lane runs with 4 (tools/analysis.bzl).
 CPPCHECK_JOBS="${CPPCHECK_JOBS:-1}"
 COMPILE_COMMANDS_GEN="${COMPILE_COMMANDS_GEN:-$REPO_ROOT/tools/gen_compile_commands.sh}"
 COMPILE_COMMANDS_OUT="${COMPILE_COMMANDS_OUT:-$REPO_ROOT/build/compile_commands.json}"

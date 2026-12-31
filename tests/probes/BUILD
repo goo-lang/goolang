@@ -1815,6 +1815,7 @@ goo_script_probe(
         # replaces the MISRA results.
         "//include:probe_headers",
         "//tools:cppcheck_lane_check.py",
+        "//tools:cppcheck_parts.py",
         "//tools:cppcheck_xml_to_sarif.py",
         "@llvm_toolchain_llvm//:bin/clang-tidy",
     ],
@@ -1851,6 +1852,7 @@ goo_script_probe(
         # prerequisite of the archive that the dry run plans).
         "//src/parser:parser.y",
         "//tools:cppcheck_lane_check.py",
+        "//tools:cppcheck_parts.py",
         "//tools:cppcheck_xml_to_sarif.py",
         "//third_party:nng-1.12.0.tar.gz",
         "//tools:families.tsv",
