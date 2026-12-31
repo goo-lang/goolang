@@ -1,0 +1,204 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+
+	"./rows"
+)
+
+// A program of scripts/heap_growth_probe.sh: `driver KIND N` makes N calls of one function
+// of the package rows and prints N. The table in BUILD says how many blocks stay for one
+// call. BUILD makes three programs from this source: the functions in package main, in a
+// package of one file, and in a package of two files.
+
+var src = []byte("abcdef")
+
+var kept string
+
+func throughAddress(x int) int {
+	p := &x
+	return *p
+}
+
+// control allocates in each call, and ARC frees the block. So a zero is a real zero.
+func control(i int) bool {
+	return throughAddress(i) == i
+}
+
+func localSlice(i int) bool {
+	return rows.LocalSlice(i) > 0
+}
+
+func localString() bool {
+	return rows.LocalString(src) == 6
+}
+
+func helperString() bool {
+	return rows.HelperString(src) == 6
+}
+
+func helperReads(i int) bool {
+	return rows.HelperReads(i) < 2
+}
+
+func readArgument() bool {
+	b := make([]byte, 9)
+	return rows.OnlyReads(b) == 9
+}
+
+func newString() bool {
+	s := rows.NewString(src)
+	return len(s) == 6
+}
+
+func newSlice(i int) bool {
+	s := rows.NewSlice(i)
+	return len(s) > 0
+}
+
+func newPointer(i int) bool {
+	p := rows.NewPointer(i)
+	return p.N == i
+}
+
+func stringOrError() bool {
+	s, e := rows.NewStringOrError(src)
+	return e == nil && len(s) == 6
+}
+
+func stringOrErrorCatch() bool {
+	s := rows.NewStringOrError(src) catch e {
+		return false
+	}
+	return len(s) == 6
+}
+
+func stringOfHelper() bool {
+	s := rows.StringOfHelper(src)
+	return len(s) == 6
+}
+
+func appendThenString() bool {
+	s := rows.AppendThenString(src)
+	return len(s) == 1
+}
+
+func notBound() bool {
+	return len(rows.NewString(src)) == 6
+}
+
+func appendedSlice() bool {
+	s := rows.AppendedSlice(src)
+	return len(s) == 1
+}
+
+func parameter() bool {
+	q := string(src)
+	s := rows.Parameter(q)
+	return len(s) == 6
+}
+
+func stringAndLength() bool {
+	s, n := rows.StringAndLength(src)
+	return len(s) == 6 && n == 1
+}
+
+func stringAndNil() bool {
+	s, err := rows.StringAndNil(src)
+	return len(s) == 6 && err == nil
+}
+
+func structWithString() bool {
+	b := rows.StructWithString(src)
+	return len(b.Text) == 6
+}
+
+func sliceOfNew() bool {
+	s := rows.SliceOfNew(src)
+	return len(s) == 1
+}
+
+func pointerCallsMethod(i int) bool {
+	return rows.PointerCallsMethod(i) == i
+}
+
+func stringInMethod() bool {
+	return counter.StringInMethod(src) == 6
+}
+
+func storedInGlobal() bool {
+	kept = rows.NewString(src)
+	return len(kept) == 6
+}
+
+// one makes one call for the row `kind`. Each row has its own function, because the release
+// plan refuses a name that two locals of one function share.
+func one(kind string, i int) bool {
+	switch kind {
+	case "control":
+		return control(i)
+	case "local_slice":
+		return localSlice(i)
+	case "local_string":
+		return localString()
+	case "helper_string":
+		return helperString()
+	case "helper_reads":
+		return helperReads(i)
+	case "argument":
+		return readArgument()
+	case "new_string":
+		return newString()
+	case "new_slice":
+		return newSlice(i)
+	case "new_pointer":
+		return newPointer(i)
+	case "string_or_error":
+		return stringOrError()
+	case "string_or_error_catch":
+		return stringOrErrorCatch()
+	case "string_of_helper":
+		return stringOfHelper()
+	case "append_then_string":
+		return appendThenString()
+	case "not_bound":
+		return notBound()
+	case "appended_slice":
+		return appendedSlice()
+	case "parameter":
+		return parameter()
+	case "string_and_length":
+		return stringAndLength()
+	case "string_and_nil":
+		return stringAndNil()
+	case "struct_with_string":
+		return structWithString()
+	case "slice_of_new":
+		return sliceOfNew()
+	case "pointer_calls_method":
+		return pointerCallsMethod(i)
+	case "string_in_method":
+		return stringInMethod()
+	case "stored_in_global":
+		return storedInGlobal()
+	}
+	return false
+}
+
+var counter rows.Counter
+
+func main() {
+	n, err := strconv.Atoi(os.Args[2])
+	if err != nil {
+		panic("bad count")
+	}
+	count := 0
+	for i := 0; i < n; i++ {
+		if one(os.Args[1], i) {
+			count++
+		}
+	}
+	fmt.Println(count)
+}

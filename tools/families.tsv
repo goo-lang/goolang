@@ -85,6 +85,7 @@ cppcheck-parts-test	meta-gate	//tools:cppcheck_parts_test	tools/teeth/meta-gate/
 io-heap-probe	memory-tool probe (valgrind)	//tests/probes:io_heap_probe	tools/teeth/memory-tool-probe-valgrind/io-heap-probe.patch
 fluid-demo-probe	script probe	//tests/probes:fluid_demo_probe	tools/teeth/script-probe/fluid-demo-probe.patch
 os-file-heap-probe	memory-tool probe (valgrind)	//tests/probes:os_file_heap_probe	tools/teeth/memory-tool-probe-valgrind/os-file-heap-probe.patch
+package-release-probe	memory-tool probe (valgrind)	//tests/probes:package_release_probe	tools/teeth/memory-tool-probe-valgrind/package-release-probe.patch
 continue-probe	fixture probe (golden)	//tests/probes:continue_probe	tools/teeth/fixture-probe-golden/continue-probe.patch
 conv-probe	fixture probe (golden)	//tests/probes:conv_probe	tools/teeth/fixture-probe-golden/conv-probe.patch
 conv-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:conv_reject_probe	tools/teeth/fixture-probe-generated-source/conv-reject-probe.patch

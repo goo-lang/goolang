@@ -612,6 +612,10 @@ done <<< "$method_names"
 # above. The short package name is the last import-path element.
 
 GOOSTD_MIN=50
+# A function with a C signature row and a Goo body has two owners of one answer: the row says
+# if its result is fresh memory, and so does the analysis of the body.
+shim_lines=$'\n'"$shim_pairs"$'\n'
+two_bodies=()
 goostd_total=0
 goostd_method_total=0
 for entry in $GOOSTD_PKG_DIRS; do
@@ -628,6 +632,9 @@ for entry in $GOOSTD_PKG_DIRS; do
     while IFS= read -r name; do
         [ -z "$name" ] && continue
         goostd_total=$((goostd_total + 1))
+        case "$shim_lines" in
+            *$'\n'"$ipath $name"$'\n'*|*$'\n'"$pkg $name"$'\n'*) two_bodies+=("$ipath.$name ($dir)") ;;
+        esac
         REC_KIND=func REC_IPATH="$ipath" REC_TYPE=""
         record "${pkg}.${name}" "\\b${pkg}\\.${name}\\(" "${pkg}.${name}" \
                "$dir" "\\b${name}\\("
@@ -689,6 +696,12 @@ if [ "${#skipped[@]}" -gt 0 ]; then
     for s in "${skipped[@]}"; do
         echo "  - $s"
     done
+fi
+
+if [ "${#two_bodies[@]}" -gt 0 ]; then
+    echo "check-stdlib-coverage: FAIL (a row in $SHIM_SRC and a Goo body for the same function; remove one)"
+    printf '  - %s\n' "${two_bodies[@]}"
+    exit 1
 fi
 
 if [ "${#missing[@]}" -gt 0 ]; then

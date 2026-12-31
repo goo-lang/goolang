@@ -1,0 +1,17 @@
+5
+global abcdef
+part bcdef
+map abcdef
+slice abcdef
+struct abcdef
+pointer 7
+helper keeps abcdef
+helper gives 5 abcA
+function variable abcdef
+channel abcdef
+method abcdef
+interface abcdef
+same name abcdef
+address abcdef
+closure abcdef
+abcdef
