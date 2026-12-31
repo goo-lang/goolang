@@ -15,6 +15,7 @@
 #include "src/codegen/map_slots.h"
 #include "src/codegen/nil_check.h"
 #include "src/codegen/nullable.h"
+#include "src/codegen/release_calls.h"
 #include "src/codegen/symbols.h"
 #include "src/codegen/values.h"
 #include "src/types/const_fold.h"
@@ -104,19 +105,12 @@ static void codegen_release_temp_concat_operand(CodeGenerator* codegen,
     LLVMBasicBlockRef here = LLVMGetInsertBlock(codegen->builder);
     if (!here || LLVMGetBasicBlockTerminator(here)) return;
 
-    LLVMContextRef ctx = codegen->context;
-    LLVMTypeRef ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
-    LLVMTypeRef rel_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), &ptr_ty, 1, 0);
-    LLVMValueRef rel_fn = LLVMGetNamedFunction(codegen->module, "goo_release");
-    if (!rel_fn) rel_fn = LLVMAddFunction(codegen->module, "goo_release", rel_ty);
-    if (!rel_fn) return;
-
     // A goo_string_t is {data, length}; the releasable object is field 0.
     // goo_release is a no-op on NULL, on goo_zerobase and on an immortal
     // header, so the empty-operand result needs no guard here.
     LLVMValueRef data = LLVMBuildExtractValue(codegen->builder, operand_val, 0,
                                               "arc.concat.tmp");
-    LLVMBuildCall2(codegen->builder, rel_ty, rel_fn, &data, 1, "");
+    (void)codegen_call_release(codegen, data, NULL);
 
     if (getenv("GOO_ARC_DEBUG")) {
         FunctionInfo* fi = codegen->current_function_info;

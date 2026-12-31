@@ -19,6 +19,7 @@
 #include "src/codegen/nil_check.h"
 #include "src/codegen/no_heap.h"
 #include "src/codegen/nullable.h"
+#include "src/codegen/release_calls.h"
 #include "src/codegen/scope_exit.h"
 #include "src/codegen/values.h"
 #include <stdlib.h>
@@ -3301,7 +3302,7 @@ static void go_thunk_cleanup(CodeGenerator* codegen, LLVMValueRef box_param, con
     // The function kept nothing (ESCAPE_REASON_GO_SHARED), so the goroutine's
     // references end here. A failed release is a leak, never a free too many.
     for (size_t i = box->arg_count; i < box->count; i++) {
-        (void)codegen_arc_release_object(codegen, box->items[i].value, box->items[i].dtor);
+        (void)codegen_call_release(codegen, box->items[i].value, box->items[i].dtor);
     }
 
     if (box->count > 0) {

@@ -24,6 +24,7 @@ exports_files(["no_heap.c"])
 #   :interfaces                                        interface values, and the %v format
 #   :nullable                                          the value of a ?T, on :interfaces
 #   :map_slots                                         a key or a value of a map, on :nullable
+#   :release_calls                                     each call that releases an object
 #   :arc_locals                                        the release of the objects of locals
 #   :value_scope                                       the scope of a local, on :arc_locals
 #   :scope_exit                                        the cleanup before a jump, on :arc_locals
@@ -374,6 +375,18 @@ goo_cc_library(
     ],
 )
 
+# The one place that builds a call which releases a heap object (ARC).
+goo_cc_library(
+    name = "release_calls",
+    srcs = ["release_calls.c"],
+    hdrs = ["release_calls.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
 # The release of the heap objects that the locals of a function own (ARC). It asks
 # :escape_prepass one question, through a pointer in CodeGenerator.
 goo_cc_library(
@@ -383,6 +396,7 @@ goo_cc_library(
     visibility = ["//visibility:private"],
     deps = [
         ":codegen_context",
+        ":release_calls",
         ":type_mapping",
         "//include:codegen_h",
         "//include:escape_core_h",
@@ -680,6 +694,7 @@ goo_cc_library(
         ":no_heap",
         ":nullable",
         ":package_values",
+        ":release_calls",
         ":scope_exit",
         ":symbols",
         ":type_mapping",
