@@ -467,20 +467,16 @@ jobs:
             gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$run/cancel"
           done
 
-  sanitizers:
+  asan-shard:
     runs-on: ubuntu-24.04
-    name: ${{ matrix.name }}
+    name: asan (${{ matrix.shard }} of 2)
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         # asan takes much longer than the others, so two jobs divide it
         # (tools/ci_shard.py). The job `sanitizers (asan)` below judges them.
-        include:
-          - {name: asan (1 of 2), config: asan, shard: 1}
-          - {name: asan (2 of 2), config: asan, shard: 2}
-          - {name: sanitizers (ubsan), config: ubsan}
-          - {name: sanitizers (tsan), config: tsan}
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -505,10 +501,6 @@ jobs:
           disk-cache: bazel
           cache-save: false
 
-      # FIRST, because a sanitizer that cannot report a failure is worth
-      # nothing. Asserts each deliberate defect turns its OWN config red and
-      # leaves the build green without it. Exit 1 = a config lost its teeth,
-      # exit 2 = bazel itself failed.
       # A disk cache for asan needs 8.3 GB, and a build of everything 9.4 GB (measured
       # 2026-12-31). These two steps show if a runner has the space, before there is one.
       - name: Free disk space at the start
@@ -516,30 +508,17 @@ jobs:
           lscpu | grep 'Model name' | tee disk.txt
           df -h / /mnt | tee -a disk.txt
 
-      # One call checks all three configs, so only the shortest job of the matrix makes it.
-      - name: Verify every sanitizer can report a failure
-        if: matrix.config == 'tsan'
-        run: ./tools/verify_sanitizers.sh
-
-      - name: bazel test //... --config=${{ matrix.config }}
-        if: "!matrix.shard"
-        run: |
-          bazel test //... --config=ci --config=${{ matrix.config }} --build_tag_filters=-analysis
-
       - name: Select the targets of this shard
-        if: matrix.shard
         run: |
-          python3 -I tools/ci_shard.py plan ${{ matrix.config }} --shard ${{ matrix.shard }} \
+          python3 -I tools/ci_shard.py plan asan --shard ${{ matrix.shard }} \
             --weights 1,1 --out "$RUNNER_TEMP/shard"
 
-      # Only the shards of asan come here. 8 jobs on 4 cores, because an action that waits
-      # for its CPU reservation (`cpu:N`) holds a job: 710 s in place of 905 s for all of
-      # asan, 2.6 GB of memory (2026-12-31). verify-core gains only 5 to 7 %.
-      - name: bazel test --config=${{ matrix.config }}, one shard of //...
-        if: matrix.shard
+      # No --jobs: 8 jobs on the 4 cores of a GitHub runner gave no gain on the same
+      # processor (half 1: 382 and 398 s, before 393 s; half 2: 785 s, before 750 s, 2026-12-31).
+      - name: bazel test --config=asan, one shard of //...
         run: |
-          bazel test --jobs=8 --target_pattern_file="$RUNNER_TEMP/shard/targets-${{ matrix.shard }}.txt" \
-            --config=ci --config=${{ matrix.config }} --build_tag_filters=-analysis \
+          bazel test --target_pattern_file="$RUNNER_TEMP/shard/targets-${{ matrix.shard }}.txt" \
+            --config=ci --config=asan --build_tag_filters=-analysis \
             --build_event_json_file="$RUNNER_TEMP/events.json" \
             --profile="$RUNNER_TEMP/shard/profile-${{ matrix.shard }}.gz"
 
@@ -550,31 +529,88 @@ jobs:
           du -sh ~/.cache/bazel || true
 
       - name: Record which tests ran
-        if: always() && matrix.shard
+        if: always()
         run: |
           python3 -I tools/ci_shard.py record --shard ${{ matrix.shard }} \
             --out "$RUNNER_TEMP/shard" --events "$RUNNER_TEMP/events.json"
 
       - name: Upload the result of the shard
-        if: always() && matrix.shard
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.config }}-shard-${{ matrix.shard }}
+          name: asan-shard-${{ matrix.shard }}
           path: |
             ${{ runner.temp }}/shard/shard-*.json
             ${{ runner.temp }}/shard/profile-*.gz
           overwrite: true
           retention-days: 14
 
+  # THE REQUIRED CHECKS `sanitizers (tsan)` AND `sanitizers (ubsan)`. They run only in the
+  # merge queue, on the commit that becomes main. A pull request shows them as skipped, and
+  # a skipped job counts as passed for a required check. The condition is on the job and the
+  # names hold no matrix value: a skipped matrix makes one check with the name
+  # "sanitizers (${{ ... }})", and the required one would then wait without end.
+  tsan:
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    name: sanitizers (tsan)
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The toolchain and the packages: see the job `asan-shard`.
+      - name: Install toolchain
+        uses: ./.github/actions/install-packages
+        with:
+          packages: bison clang qemu-user
+
+      - uses: ./.github/actions/setup-bazel-cached
+        with:
+          disk-cache: bazel
+          cache-save: false
+
+      # FIRST, because a sanitizer that cannot report a failure is worth
+      # nothing. Asserts each deliberate defect turns its OWN config red and
+      # leaves the build green without it. Exit 1 = a config lost its teeth,
+      # exit 2 = bazel itself failed.
+      # One call checks all three configs, also asan.
+      - name: Verify every sanitizer can report a failure
+        run: ./tools/verify_sanitizers.sh
+
+      - name: bazel test //... --config=tsan
+        run: |
+          bazel test //... --config=ci --config=tsan --build_tag_filters=-analysis
+
+  ubsan:
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    name: sanitizers (ubsan)
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The toolchain and the packages: see the job `asan-shard`.
+      - name: Install toolchain
+        uses: ./.github/actions/install-packages
+        with:
+          packages: bison clang qemu-user
+
+      - uses: ./.github/actions/setup-bazel-cached
+        with:
+          disk-cache: bazel
+          cache-save: false
+
+      - name: bazel test //... --config=ubsan
+        run: |
+          bazel test //... --config=ci --config=ubsan --build_tag_filters=-analysis
+
   # THE REQUIRED CHECK `sanitizers (asan)`. The ruleset of main names this job, so it
   # must be red when a shard is not green and when a test ran in no shard.
   # `if: always()` is necessary: a skipped job counts as passed for a required check.
-  # The check needs the results of the whole matrix, so it also waits for ubsan and tsan,
-  # which are faster and are required too.
   asan:
     runs-on: ubuntu-24.04
     name: sanitizers (asan)
-    needs: sanitizers
+    needs: asan-shard
     if: always()
     timeout-minutes: 10
     steps:
@@ -594,10 +630,10 @@ jobs:
       - name: Fail unless each shard passed
         if: always()
         env:
-          SHARDS_RESULT: ${{ needs.sanitizers.result }}
+          SHARDS_RESULT: ${{ needs.asan-shard.result }}
         run: |
           if [ "$SHARDS_RESULT" != success ]; then
-            echo "::error::the sanitizer jobs ended with '$SHARDS_RESULT', not 'success'"
+            echo "::error::the shards of asan ended with '$SHARDS_RESULT', not 'success'"
             exit 1
           fi
 
