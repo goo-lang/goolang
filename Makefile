@@ -981,8 +981,9 @@ verify-core: verify-core-bazel verify-core-make
 # over the .bazelrc line. The ccache word is dropped: CC_PROBE is one command.
 VERIFY_BAZEL_CC = $(strip $(filter-out %ccache,$(CC)))
 # What the Bazel half tests. A CI job that runs a part of the suite gives
-# --target_pattern_file (tools/ci_shard.py) and a build event file here.
-VERIFY_BAZEL_TARGETS ?= //:verify_core
+# --target_pattern_file (tools/ci_shard.py) and a build event file here, on the
+# command line of make. `:=` and not `?=`: the environment must not change the suite.
+VERIFY_BAZEL_TARGETS := //:verify_core
 verify-core-bazel:
 	@cc_path="$$(command -v $(VERIFY_BAZEL_CC))"; \
 	if [ -z "$$cc_path" ]; then \

@@ -114,7 +114,7 @@ check_split() {  # $1 table, $2 core list, $3 make list, $4 suite list, $5 heavy
 # a merge could drop `verify-core-bazel` from the recipe and every list check
 # above would still pass.
 check_recipe() {
-    local db="$1" make_deps="$2" rc=0 line g
+    local db="$1" make_deps="$2" rc=0 line rule ran v g
     if [ ! -r "$db" ] || ! grep -q '^verify-core:' "$db"; then
         echo "verify-core-split-probe: TOOL FAILURE the make database has no verify-core rule" >&2
         return 2
@@ -124,7 +124,12 @@ check_recipe() {
         grep -qE "(^|[[:space:]])$g([[:space:]]|\$)" <<<"$line" ||
             { echo "verify-core-split-probe: FAIL the verify-core recipe does not list $g"; rc=1; }
     done
-    awk '/^verify-core-bazel:/ {f=1; next} f && /^$/ {exit} f' "$db" | grep -qF -- '//:verify_core' ||
+    # The recipe names the suite, or the variable whose default is the suite.
+    rule="$(awk '/^verify-core-bazel:/ {f=1; next} f && /^$/ {exit} f' "$db")"
+    if grep -qF -- '$(VERIFY_BAZEL_TARGETS)' <<<"$rule"; then
+        rule="$(sed -n 's/^VERIFY_BAZEL_TARGETS[[:space:]]*:\{0,1\}=[[:space:]]*//p' "$db")"
+    fi
+    grep -qE '(^|[[:space:]])//:verify_core([[:space:]]|$)' <<<"$rule" ||
         { echo "verify-core-split-probe: FAIL the verify-core-bazel recipe does not run //:verify_core"; rc=1; }
     # A gate is run by verify-core-make when it is a prerequisite of the rule,
     # or when it is in VERIFY_MAKE_PARALLEL or VERIFY_MAKE_SERIAL and the recipe
@@ -262,6 +267,19 @@ self_test() {
     expect_recipe "a bazel recipe that runs no suite -> FAIL" 1 'does not run //:verify_core'
     db 'verify-core-bazel verify-core-make' 'g2' '	@tools/bazel_local.sh test //:verify_core'
     expect_recipe "a make half that drops a gate -> FAIL" 1 'verify-core-make does not run g3'
+    # The recipe names a variable, because a CI job gives a part of the suite there.
+    local by_var='	@tools/bazel_local.sh test $(VERIFY_BAZEL_TARGETS) --config=hermetic'
+    db 'verify-core-bazel verify-core-make' 'g2 g3' "$by_var"
+    echo 'VERIFY_BAZEL_TARGETS := //:verify_core' >>"$S/db"
+    expect_recipe "a bazel recipe that names the suite in a variable -> PASS" 0 '^$'
+    db 'verify-core-bazel verify-core-make' 'g2 g3' "$by_var"
+    echo 'VERIFY_BAZEL_TARGETS := //:verify_core_part' >>"$S/db"
+    expect_recipe "a variable with another suite -> FAIL" 1 'does not run //:verify_core'
+    db 'verify-core-bazel verify-core-make' 'g2 g3' "$by_var"
+    expect_recipe "a variable with no value -> FAIL" 1 'does not run //:verify_core'
+    db 'verify-core-bazel verify-core-make' 'g2 g3' '	@true'
+    echo 'VERIFY_BAZEL_TARGETS := //:verify_core' >>"$S/db"
+    expect_recipe "a variable that the recipe does not name -> FAIL" 1 'does not run //:verify_core'
     # The two-list recipe: the gates are in variables, and the recipe names them.
     dbv() {  # name: parallel-list serial-list recipe-text
         {
