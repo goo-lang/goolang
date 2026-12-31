@@ -516,7 +516,9 @@ jobs:
       # A disk cache for asan needs 8.3 GB, and a build of everything 9.4 GB (measured
       # 2026-12-31). These two steps show if a runner has the space, before there is one.
       - name: Free disk space at the start
-        run: df -h / /mnt | tee disk.txt
+        run: |
+          lscpu | grep 'Model name' | tee disk.txt
+          df -h / /mnt | tee -a disk.txt
 
       # One call checks all three configs, so only the shortest job of the matrix makes it.
       - name: Verify every sanitizer can report a failure
@@ -539,12 +541,13 @@ jobs:
         run: |
           bazel test --target_pattern_file="$RUNNER_TEMP/shard/targets-${{ matrix.shard }}.txt" \
             --config=ci --config=${{ matrix.config }} --build_tag_filters=-analysis \
-            --build_event_json_file="$RUNNER_TEMP/events.json"
+            --build_event_json_file="$RUNNER_TEMP/events.json" \
+            --profile="$RUNNER_TEMP/shard/profile-${{ matrix.shard }}.gz"
 
       - name: Free disk space at the end
         if: always()
         run: |
-          { echo '### Disk space, start and end'; echo '```'; cat disk.txt || true; df -h / /mnt; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo '### Processor, and disk space at the start and at the end'; echo '```'; cat disk.txt || true; df -h / /mnt; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
           du -sh ~/.cache/bazel || true
 
       - name: Record which tests ran
@@ -558,7 +561,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.config }}-shard-${{ matrix.shard }}
-          path: ${{ runner.temp }}/shard/shard-*.json
+          path: |
+            ${{ runner.temp }}/shard/shard-*.json
+            ${{ runner.temp }}/shard/profile-*.gz
           overwrite: true
           retention-days: 14
 

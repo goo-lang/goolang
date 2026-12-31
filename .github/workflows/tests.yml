@@ -222,7 +222,11 @@ jobs:
           export GOO_ANALYSIS_GCC=/usr/bin/gcc-14
           select="--target_pattern_file=$RUNNER_TEMP/shard/targets-${{ matrix.shard }}.txt"
           events="--build_event_json_file=$RUNNER_TEMP/events.json"
-          make CC=gcc-14 VERIFY_BAZEL_TARGETS="$select $events" \
+          # The time profile of Bazel, in the artifact below: where the time of a slow run went.
+          # Runners have different processors, so a time needs the model next to it.
+          profile="--profile=$RUNNER_TEMP/shard/profile-${{ matrix.shard }}.gz"
+          lscpu | grep 'Model name'
+          make CC=gcc-14 VERIFY_BAZEL_TARGETS="$select $events $profile" \
             verify-core-bazel 2>&1 | tee verify-core.log
           rc="${PIPESTATUS[0]}"
           if [ "$rc" -eq 0 ] && [ "${{ matrix.shard }}" = 2 ]; then
@@ -268,6 +272,7 @@ jobs:
           path: |
             verify-core.log
             ${{ runner.temp }}/shard/shard-${{ matrix.shard }}.json
+            ${{ runner.temp }}/shard/profile-${{ matrix.shard }}.gz
           overwrite: true
           retention-days: 14
 
