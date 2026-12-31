@@ -1,0 +1,63 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"strings"
+)
+
+// The search and trim functions of strings and bytes. The expected text is the output of Go.
+
+func isDigit(r rune) bool { return r >= '0' && r <= '9' }
+
+func searchStrings() {
+	texts := []string{"", "go gopher", "日本語 日本", "a,b;c", "\xffgo\xff"}
+	for i, s := range texts {
+		fmt.Println("string", i,
+			strings.LastIndex(s, "go"), strings.LastIndex(s, ""), strings.LastIndex(s, "本"),
+			strings.IndexAny(s, ";,"), strings.IndexAny(s, "語g"), strings.IndexAny(s, ""),
+			strings.LastIndexAny(s, ";,"), strings.LastIndexAny(s, "日o"))
+	}
+}
+
+func searchBytes() {
+	texts := []string{"", "go gopher", "日本語 日本", "a,b;c", "\xffgo\xff"}
+	for i, s := range texts {
+		b := []byte(s)
+		fmt.Println("bytes", i,
+			bytes.LastIndex(b, []byte("go")), bytes.LastIndex(b, []byte("")), bytes.LastIndex(b, []byte("本")),
+			bytes.IndexAny(b, ";,"), bytes.IndexAny(b, "語g"), bytes.IndexAny(b, ""),
+			bytes.LastIndexAny(b, ";,"), bytes.LastIndexAny(b, "日o"),
+			bytes.HasPrefix(b, []byte("go")), bytes.HasSuffix(b, []byte("本")))
+	}
+}
+
+func trimStrings() {
+	texts := []string{"", "xxhixx", "123abc456", "語日本語", "xyx", "0"}
+	for i, s := range texts {
+		fmt.Println("trim string", i,
+			"["+strings.Trim(s, "x")+"]", "["+strings.Trim(s, "語x")+"]",
+			"["+strings.TrimLeftFunc(s, isDigit)+"]", "["+strings.TrimRightFunc(s, isDigit)+"]",
+			"["+strings.TrimFunc(s, isDigit)+"]")
+	}
+}
+
+func trimBytes() {
+	texts := []string{"", "xxhixx", "123abc456", "語日本語", "xyx", "0"}
+	for i, s := range texts {
+		b := []byte(s)
+		fmt.Println("trim bytes", i,
+			"["+string(bytes.Trim(b, "x"))+"]", "["+string(bytes.TrimLeft(b, "語x"))+"]",
+			"["+string(bytes.TrimRight(b, "語x"))+"]",
+			"["+string(bytes.TrimLeftFunc(b, isDigit))+"]", "["+string(bytes.TrimRightFunc(b, isDigit))+"]",
+			"["+string(bytes.TrimFunc(b, isDigit))+"]",
+			"["+string(bytes.TrimPrefix(b, []byte("xx")))+"]", "["+string(bytes.TrimSuffix(b, []byte("456")))+"]")
+	}
+}
+
+func main() {
+	searchStrings()
+	searchBytes()
+	trimStrings()
+	trimBytes()
+}
