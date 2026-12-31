@@ -55,6 +55,33 @@ var gf ?int = seven()
 
 func seven() int { return 7 }
 
+// An enum value: its code stores the tag and the payload in a stack slot, so a value with
+// only constants in it needs code at start too.
+type Shape enum {
+	Dot{at: int}
+	Line{from: int, to: int}
+}
+
+type Item struct {
+	shape Shape
+	count int
+}
+
+var dot Shape = Dot{at: 5}
+var line = Line{from: -5, to: 1 << 3}
+var shapes = []Shape{Dot{at: -1}, Line{from: 1, to: 2}}
+var item = Item{shape: Dot{at: 9}, count: -2}
+
+func size(shape Shape) int {
+	match shape {
+	case Dot{at}:
+		return at
+	case Line{from, to}:
+		return to - from
+	}
+	return 0
+}
+
 func main() {
 	fmt.Println(x + y)
 	fmt.Println(z)
@@ -80,4 +107,5 @@ func main() {
 	if let v = gf {
 		fmt.Println(v)
 	}
+	fmt.Println(size(dot), size(line), size(shapes[0]), size(shapes[1]), size(item.shape), item.count)
 }

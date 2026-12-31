@@ -85,6 +85,11 @@ static bool is_static(CodeGenerator* codegen, TypeChecker* checker, ASTNode* val
 static bool all_are_static(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* composite,
                            ASTNode* elements, const Type* place) {
     const Type* type = composite->node_type ? composite->node_type : place;
+    // The code of an enum value stores the tag and the payload in a stack slot, and only a
+    // function has one.
+    if (type && type->kind == TYPE_ENUM) {
+        return false;
+    }
     size_t index = 0;
     for (ASTNode* e = elements; e; e = e->next) {
         if (!is_static(codegen, checker, e, element_place(composite, type, index))) {
