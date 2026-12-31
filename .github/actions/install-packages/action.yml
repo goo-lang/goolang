@@ -1,0 +1,51 @@
+name: install-packages
+description: >-
+  The one step that installs Ubuntu packages in this repository, from the
+  GitHub cache or with a time limit from the Ubuntu server.
+
+inputs:
+  packages:
+    description: The packages, with spaces between them. Each one must be in tools/ci_packages.txt.
+    required: true
+  cache:
+    description: Whether the cache holds the packages. Use 'false' for a package that is not in the list.
+    default: 'true'
+  # Not `cache-save`: tools/cache_key_changed.sh permits one line of that name, for the Bazel cache.
+  save-packages:
+    description: Whether this job saves the cache. Only main.yml may save.
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    # THE KEY. An installed package of the runner image must agree with the
+    # versions in the cache, so each image version has its own cache. There is
+    # no fallback to another key. A cache never changes, so all jobs get the
+    # same versions until GitHub changes the image.
+    # ImageOS and ImageVersion are variables of the runner, not of this step.
+    - id: key
+      shell: bash
+      run: echo "key=packages-${ImageOS:-unknown}-${ImageVersion:-unknown}-${{ hashFiles('tools/ci_packages.txt', 'tools/ci_packages.sh') }}" >> "$GITHUB_OUTPUT"
+    # An error of the cache service is not an error of the job: the packages
+    # then come from the server.
+    - id: restore
+      if: inputs.cache == 'true'
+      continue-on-error: true
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/goo-ci-packages
+        key: ${{ steps.key.outputs.key }}
+    - shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        # shellcheck disable=SC2086 # one word for each package
+        ./tools/ci_packages.sh install ~/goo-ci-packages $PACKAGES
+    - if: inputs.save-packages == 'true' && steps.restore.outputs.cache-hit != 'true'
+      shell: bash
+      run: ./tools/ci_packages.sh save ~/goo-ci-packages
+    - if: inputs.save-packages == 'true' && steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/goo-ci-packages
+        key: ${{ steps.key.outputs.key }}

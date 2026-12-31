@@ -43,12 +43,10 @@ jobs:
       - name: Install toolchain
         # The same packages as the verify-core job, less the ones that only
         # the gates use (valgrind, clang-tidy, cppcheck, python3-jsonschema).
-        run: |
-          { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            make gcc-14 bison llvm-dev clang libblocksruntime-dev cmake \
-            libjson-c-dev libcurl4-openssl-dev zlib1g-dev
+        uses: ./.github/actions/install-packages
+        with:
+          packages: make gcc-14 bison llvm-dev clang libblocksruntime-dev cmake libjson-c-dev libcurl4-openssl-dev zlib1g-dev
+          cache: 'false'   # llvm-dev is large, and no other job needs it
 
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:

@@ -164,6 +164,19 @@ sh_test(
     ],
 )
 
+# Unit test of tools/ci_packages.sh, which installs the Ubuntu packages of the CI jobs. Stubs
+# stand in for sudo and apt-get. It reads the real workflows too.
+sh_test(
+    name = "ci_packages_test",
+    size = "small",
+    srcs = ["ci_packages_test.py"],
+    data = [
+        "ci_packages.sh",
+        "ci_packages.txt",
+        "//:workflow_files",
+    ],
+)
+
 # The calls between the modules of //src, read from the symbols of the object files. A
 # target that uses a symbol of another target must reach that target through deps.
 # layering_check reads #include lines only, so it does not see a call to a function that a

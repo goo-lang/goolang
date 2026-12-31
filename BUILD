@@ -510,6 +510,7 @@ test_suite(
         "//tests/unit/types:release_decision_test",
         "//tests/unit:qsim_test",
         "//tools:gen_probe_targets_test",
+        "//tools:ci_packages_test",
         "//tools:ci_shard_test",
         "//tools:family_ci_test",
         "//tools:function_length_selftest",
