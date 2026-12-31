@@ -161,7 +161,9 @@ The limits:
 
 - `int` and `int64` are one type in the checker, and `uint` and `uint64` are one type. Goo
   compiles `i + w` for an `int` and an `int64`, and Go refuses it. No value changes, because
-  both have 64 bits. `any(i).(int64)` is true for an `int`, and it is false in Go.
+  both have 64 bits. For an `any` that holds an `int`, `a.(int64)` succeeds, and in Go it
+  fails. A type switch with a `case int64` takes that value too, and a switch with both
+  `case int` and `case int64` is refused (`duplicate case type`).
 - The arguments of a call through a field (`s.f(x)`) or through a result (`mk()(x)`) have no
   check. The value takes the width of the parameter.
 - An integer goes into a float, and `float32 + float64` compiles. Go refuses both.
