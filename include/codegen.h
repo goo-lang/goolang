@@ -648,6 +648,8 @@ int codegen_generate_multi_assign(CodeGenerator* codegen, TypeChecker* checker, 
 // The storage of `pkg.Name`, unloaded. NULL if the selector does not name a variable of
 // a package that is compiled from source.
 ValueInfo* codegen_package_variable(TypeChecker* checker, ASTNode* expr);
+// The error that the runtime holds under `symbol` (shim_error_value_symbol), a constant.
+ValueInfo* codegen_fixed_error_value(CodeGenerator* codegen, const char* symbol, Type* error_type);
 // Address of an assignable lvalue (identifier/field/index), unloaded.
 ValueInfo* codegen_emit_lvalue_address(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 #if LLVM_AVAILABLE

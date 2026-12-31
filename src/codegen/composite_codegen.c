@@ -658,7 +658,7 @@ static LLVMValueRef fixed_value_address(CodeGenerator* codegen, const char* symb
 }
 
 // An error of the runtime as a value of type `error`.
-static ValueInfo* fixed_error_value(CodeGenerator* codegen, const char* symbol, Type* error_type) {
+ValueInfo* codegen_fixed_error_value(CodeGenerator* codegen, const char* symbol, Type* error_type) {
     LLVMValueRef fields[2] = {codegen_nullable_flag_const(codegen, 0), fixed_value_address(codegen, symbol)};
     return value_info_new(NULL, LLVMConstStructInContext(codegen->context, fields, 2, 0), error_type);
 }
@@ -751,7 +751,7 @@ ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* c
         }
         const char* fixed_error = shim_error_value_symbol(dispatch_pkg, selector->selector);
         if (fixed_error) {
-            return fixed_error_value(codegen, fixed_error, expr->node_type);
+            return codegen_fixed_error_value(codegen, fixed_error, expr->node_type);
         }
         // P4.6 (packages-C, C1): time.{Nanosecond,Microsecond,Millisecond,
         // Second} — Duration-typed constants, same math.Pi-style intercept

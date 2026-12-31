@@ -2,6 +2,7 @@
 #include "comptime.h"
 #include "value_scope.h"
 #include "goo_assert.h"
+#include "shim_signatures.h"
 #include "src/codegen/alloc.h"
 #include "src/codegen/coerce.h"
 #include "src/codegen/constant_strings.h"
@@ -2364,6 +2365,17 @@ static int store_initial_value(CodeGenerator* codegen, const VarDeclSite* site,
 // Returns 0 after a message.
 static int generate_var_initializer(CodeGenerator* codegen, TypeChecker* checker,
                                     const VarDeclSite* site, const VarStorage* storage) {
+    // The runtime returns io.EOF from C. The variable `EOF` of the package io gets that
+    // object and not a second one, or `err == io.EOF` would be false for a file.
+    const char* fixed_error = (codegen->current_function || !checker->current_package) ? NULL
+        : shim_error_value_symbol(checker->current_package->import_path, storage->name);
+    if (fixed_error) {
+        ValueInfo* error = codegen_fixed_error_value(codegen, fixed_error, site->type);
+        LLVMSetInitializer(storage->slot, error->llvm_value);
+        value_info_free(error);
+        return 1;
+    }
+
     // Task 2 / var-init cluster: a module-scope initializer that
     // global_init_should_defer flags (anything but a bare
     // literal/nil or an all-constant composite, plus any non-nil
