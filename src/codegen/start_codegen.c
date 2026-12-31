@@ -199,6 +199,22 @@ static int fill_start_function(CodeGenerator* codegen, TypeChecker* checker,
     return ok;
 }
 
+bool codegen_value_calls_nothing(const ASTNode* value) {
+    if (value->type == AST_CALL_EXPR) { return ((const CallExprNode*)value)->converts_nil; }
+    return (value->type == AST_STRUCT_LITERAL) && !((const StructLiteralNode*)value)->field_values;
+}
+
+// Marks the first initial value of the package that can apply a gate. A gate is a call.
+static void note_package_values(CodeGenerator* codegen) {
+    for (size_t i = 0; i < codegen->deferred_global_init_count; i++) {
+        const DeferredGlobalInit* entry = &codegen->deferred_global_inits[i];
+        if (!codegen_value_calls_nothing(entry->expr)) {
+            note_hidden_start(codegen, entry->pos);
+            return;
+        }
+    }
+}
+
 int codegen_finish_package_start(CodeGenerator* codegen, TypeChecker* checker, LLVMValueRef* start) {
     *start = NULL;
     const bool has_vars = codegen->deferred_global_init_count > 0U;
@@ -209,9 +225,7 @@ int codegen_finish_package_start(CodeGenerator* codegen, TypeChecker* checker, L
         codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Internal error: a package has no name");
         return 0;
     }
-    const Position pos = has_vars ? codegen->deferred_global_inits[0].pos
-                                  : codegen->init_functions[0].pos;
-    note_hidden_start(codegen, pos);
+    note_package_values(codegen);
     *start = add_start_function(codegen, symbol);
     LLVMSetLinkage(*start, LLVMInternalLinkage);
     const int ok = fill_start_function(codegen, checker, *start, symbol);

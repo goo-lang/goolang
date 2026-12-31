@@ -643,6 +643,38 @@ goo_valgrind_probe(
     },
 )
 
+# io, copied from Go. A buffer that goes to a Read or a Write through an interface stays,
+# because the compiler does not see if the callee keeps it. So Copy leaves its 32 KB, and
+# CopyBuffer with a buffer of the caller leaves nothing. A smaller number is a repair of the
+# compiler: write the new number here.
+goo_valgrind_probe(
+    name = "io_heap_probe",
+    script = "//:scripts/heap_growth_probe.sh",
+    args = [
+        "tests/probes/io_heap.goo",
+        "read_full=0",
+        "copy_buffer=0",
+        "section=0",
+        "tee=0",
+        "multi_writer=0",
+        "write_string=1",
+        "copy=1",
+        "copy_n=2",
+        "discard=1",
+        "read_all=2",
+        "limit=1",
+        "new_section=1",
+        "new_tee=1",
+        "nop_closer=1",
+        "new_multi_writer=3",
+        "new_multi_reader=3",
+    ],
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "heap": ("io_heap.goo", "on", []),
+    },
+)
+
 # A program that reads and writes a file all day must not grow. Open leaves the File,
 # because ARC does not free a local whose type has methods.
 goo_valgrind_probe(

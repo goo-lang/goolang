@@ -99,6 +99,16 @@ generics, HKT, type-level programming, protocol-oriented programming) are
 NOT in `bin/goo` (unlinked in P5.6, kept only behind standalone test
 targets) — do not describe them as shipped features.
 
+## Package variables with no start code
+
+Most initial values of a package variable run in the start code, before `main`. These
+forms do not, so a freestanding object and a quantum circuit can have them:
+
+- a literal and a composite literal of constants
+- `errors.New(text)` with a constant text: the error is data of the program, as `io.EOF`
+  is, and it takes no heap block. Two such errors with one text are two errors.
+- `var _ I = T{}` and `var _ I = (*T)(nil)`, which only ask the type checker a question
+
 ## Imports and package names
 
 The name of a package is not unique in a program. Its import path is.

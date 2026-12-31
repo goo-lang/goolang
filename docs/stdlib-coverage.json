@@ -4,18 +4,18 @@
   "api_coverage": {
     "note": "symbols a golden fixture or goostd test calls, per scripts/check_stdlib_coverage.sh (gate T-4)",
     "linux_amd64": {
-      "covered": 274,
+      "covered": 296,
       "total": 8433
     },
     "application": {
-      "covered": 274,
+      "covered": 296,
       "total": 3516
     }
   },
   "overall": {
-    "supported_symbols": 241,
+    "supported_symbols": 285,
     "total_symbols": 8433,
-    "pct": 2.86,
+    "pct": 3.38,
     "packages_touched": 18,
     "packages_total": 177
   },
@@ -81,6 +81,61 @@
       "pct": 100.0,
       "symbols": [
         "HostLayout"
+      ]
+    },
+    {
+      "package": "io",
+      "status": "partial",
+      "supported": 46,
+      "total": 52,
+      "pct": 88.5,
+      "symbols": [
+        "ByteReader",
+        "ByteScanner",
+        "ByteWriter",
+        "Closer",
+        "Copy",
+        "CopyBuffer",
+        "CopyN",
+        "Discard",
+        "EOF",
+        "ErrClosedPipe",
+        "ErrNoProgress",
+        "ErrShortBuffer",
+        "ErrShortWrite",
+        "ErrUnexpectedEOF",
+        "LimitReader",
+        "LimitedReader",
+        "MultiReader",
+        "MultiWriter",
+        "NewOffsetWriter",
+        "NewSectionReader",
+        "NopCloser",
+        "OffsetWriter",
+        "ReadAll",
+        "ReadAtLeast",
+        "ReadCloser",
+        "ReadFull",
+        "ReadSeekCloser",
+        "ReadSeeker",
+        "ReadWriteCloser",
+        "ReadWriteSeeker",
+        "ReadWriter",
+        "Reader",
+        "ReaderAt",
+        "ReaderFrom",
+        "RuneReader",
+        "RuneScanner",
+        "SectionReader",
+        "Seeker",
+        "StringWriter",
+        "TeeReader",
+        "WriteCloser",
+        "WriteSeeker",
+        "WriteString",
+        "Writer",
+        "WriterAt",
+        "WriterTo"
       ]
     },
     {
@@ -410,17 +465,6 @@
         "Getenv",
         "Open",
         "OpenFile"
-      ]
-    },
-    {
-      "package": "io",
-      "status": "partial",
-      "supported": 2,
-      "total": 52,
-      "pct": 3.8,
-      "symbols": [
-        "WriteString",
-        "Writer"
       ]
     }
   ]

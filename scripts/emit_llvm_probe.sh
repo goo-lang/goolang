@@ -77,4 +77,40 @@ fi
 if [ -e emit_llvm_default.out ] || [ -e emit_llvm_default.out.ll ]; then
     fail "--emit-llvm still produced executable-path artifacts"
 fi
-echo "emit-llvm-probe: PASS (IR only, exact -o naming, <stem>.ll default)"
+
+# A value of no size: no load and no store. The address sanitizer reads the byte before the
+# address of such an access, and reports an error or not, as the linker placed the globals.
+cat > empty.goo <<'GOO'
+package main
+
+import "fmt"
+
+type namer interface{ name() string }
+
+type empty struct{}
+
+func (empty) name() string { return "empty" }
+
+type pair struct {
+	none  empty
+	count int
+}
+
+func main() {
+	var n namer = empty{}
+	p := &pair{count: 1}
+	p.none = empty{}
+	m := map[string]empty{"a": empty{}}
+	c := make(chan empty, 1)
+	c <- m["a"]
+	fmt.Println(n.name(), p.none.name(), (<-c).name(), p.count)
+}
+GOO
+"$COMPILER" --emit-llvm empty.goo -o empty.ll >empty.log 2>&1 || { cat empty.log; fail "empty.goo does not compile"; }
+grep -q '^%empty = type {}$' empty.ll || fail "empty.goo has no type of no size, so the next check reads nothing"
+if grep -nE '^ +(store|%[^ ]+ = load) (%empty|\{\}|\[0 x )' empty.ll; then
+    fail "an access of 0 bytes, see above"
+fi
+"$COMPILER" empty.goo -o empty.bin >empty.log 2>&1 || { cat empty.log; fail "empty.goo does not link"; }
+[ "$(./empty.bin)" = "empty empty empty 1" ] || fail "empty.goo prints: $(./empty.bin)"
+echo "emit-llvm-probe: PASS (IR only, exact -o naming, <stem>.ll default, no access of 0 bytes)"

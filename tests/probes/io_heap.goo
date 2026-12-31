@@ -1,0 +1,98 @@
+// io_heap.goo: the blocks that the functions of io leave behind for one call. The gate is
+// //tests/probes:io_heap_probe, and scripts/heap_growth_probe.sh explains the numbers.
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+)
+
+// text gives the bytes of data, one time.
+type text struct {
+	data []byte
+	at   int
+}
+
+func (t *text) Read(p []byte) (int, error) {
+	if t.at == len(t.data) {
+		return 0, io.EOF
+	}
+	n := copy(p, t.data[t.at:])
+	t.at += n
+	return n, nil
+}
+
+func (t *text) ReadAt(p []byte, off int64) (int, error) {
+	return copy(p, t.data[off:]), nil
+}
+
+// sink counts bytes.
+type sink struct{ n int }
+
+func (s *sink) Write(p []byte) (int, error) {
+	s.n += len(p)
+	return len(p), nil
+}
+
+var kept []byte
+
+func main() {
+	kind := os.Args[1]
+	n, err := strconv.Atoi(os.Args[2])
+	if err != nil {
+		os.Exit(2)
+	}
+	source := &text{data: []byte("twelve bytes")}
+	target := &sink{}
+	buffer := make([]byte, 12)
+	section := io.NewSectionReader(source, 0, 12)
+	tee := io.TeeReader(source, target)
+	both := io.MultiWriter(target, target)
+	done := 0
+	for i := 0; i < n; i++ {
+		source.at = 0
+		switch kind {
+		case "control":
+			kept = make([]byte, 16+i%2)
+		case "read_full":
+			io.ReadFull(source, buffer)
+		case "write_string":
+			io.WriteString(target, "text")
+		case "copy_buffer":
+			io.CopyBuffer(target, source, buffer)
+		case "copy":
+			io.Copy(target, source)
+		case "copy_n":
+			io.CopyN(target, source, 5)
+		case "discard":
+			io.Copy(io.Discard, source)
+		case "read_all":
+			kept, _ = io.ReadAll(source)
+		case "limit":
+			io.ReadFull(io.LimitReader(source, 12), buffer)
+		case "section":
+			section.Seek(0, io.SeekStart)
+			section.Read(buffer)
+		case "new_section":
+			io.NewSectionReader(source, 0, 12).Read(buffer)
+		case "tee":
+			tee.Read(buffer)
+		case "new_tee":
+			io.TeeReader(source, target).Read(buffer)
+		case "multi_writer":
+			both.Write(buffer)
+		case "new_multi_writer":
+			io.MultiWriter(target, target).Write(buffer)
+		case "new_multi_reader":
+			io.MultiReader(source, source).Read(buffer)
+		case "nop_closer":
+			io.NopCloser(source).Close()
+		default:
+			os.Exit(2)
+		}
+		done++
+	}
+	fmt.Println(done)
+}

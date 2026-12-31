@@ -108,6 +108,7 @@ _GOLDEN_PKG_DIRS = {
     "method_value_arena": ["methodvaluefiles"],
     "multifile_probe": ["multifile"],
     "phase4_capstone_probe": ["p4pkg"],
+    "package_error_constant_probe": ["errorconsts"],
     "package_const_value_probe": ["constother", "constvalue"],
     "pkg_alias_fmt": ["stdnames"],
     "pkg_const_probe": ["constpkg"],
