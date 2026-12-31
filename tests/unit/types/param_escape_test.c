@@ -863,6 +863,24 @@ static FreshRow fresh_rows[] = {
         { { "viaLocal", true, false, true }, { "direct", true, false, true },
           { "viewOf", false, false, false } }, 3
     },
+    {
+        35, "returns_fresh: string(b) and string(r) are fresh, a part of one is not (#826)",
+        // The release of a part would free from the middle of the block.
+        "package main\n"
+        "func viaLocal(b []byte, none bool) string {\n"
+        "    if none { return \"\" }\n"
+        "    t := string(b)\n"
+        "    return t\n"
+        "}\n"
+        "func ofRune(r rune) string {\n"
+        "    return string(r)\n"
+        "}\n"
+        "func part(b []byte) string {\n"
+        "    return string(b)[1:]\n"
+        "}\n",
+        { { "viaLocal", true, false, true }, { "ofRune", true, false, true },
+          { "part", false, false, false } }, 3
+    },
 };
 
 static void run_fresh_row(const FreshRow* row) {

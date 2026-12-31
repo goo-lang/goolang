@@ -1505,6 +1505,11 @@ static bool agree_on_integer_type(TypeChecker* checker, ASTNode* left, ASTNode* 
 // large"); collapsing both onto this one diagnostic is deliberate v1 scope.
 static int check_const_shift_count(TypeChecker* checker, ASTNode* count_expr,
                                    Position pos) {
+    // `^z >> 63` for a `const z uint = 0` is 1, and the fold below reads it as -1.
+    GooConstInt typed;
+    if (goo_fold_typed_const_int(checker, count_expr, &typed) && typed.bits <= (uint64_t)INT64_MAX) {
+        return 1;
+    }
     uint64_t folded;
     if (goo_fold_const_int_ctx(checker, count_expr, &folded) &&
         (int64_t)folded < 0) {

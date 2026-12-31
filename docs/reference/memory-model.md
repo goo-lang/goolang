@@ -488,6 +488,18 @@ does not fail is no proof that its releases are correct.
   free function always gets its own.
 - **An unbound temporary has no release site at all.** `return
   len(strings.ToUpper(x))` leaks 32 bytes with release OFF and ON.
+- **`string(b)` and `string(r)` give new memory** (`goo_call_makes_string`,
+  `nonretaining.c`, #826). Three analyses ask it, because each had its own wrong
+  answer: `binding_is_owned` (the result belongs to nobody), `returns_fresh` (the
+  caller does not own it) and `call_taint` (b escapes into it, so b leaked too).
+  The answer needs the checked type of the operand. A conversion from a string
+  type copies nothing in Go, and the release of such a result would free the
+  operand. The checker refuses that form today. When a type with a string below
+  it is accepted (`string(name)`), it must stay outside this rule or copy.
+  STILL LEAKS, by the rule above: a conversion with no name in `len(string(b))`,
+  `f(string(b))`, `string(b) == s`, `switch string(b)`, and `m[string(b)]` as a
+  read. Three places do release one with no name: an operand of a concatenation,
+  the key of a map store, and an element of a slice that owns its elements.
 - **A map copies the bytes of a string key** (`goo_strkey_copy`), so a store
   takes nothing from the program, and a local that is a key is released as any
   other local. The owning setter frees a string key AT THE STORE. Codegen may

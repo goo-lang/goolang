@@ -406,6 +406,12 @@ typedef struct Variable {
     // so the cache keeps it. GOO_CONST_SIGN_UNKNOWN means an intermediate
     // result left the representable range, so only the bits are valid.
     int const_int_sign;
+    // The value of a constant such as `const m = ^uint(0)`, whose expression has a type
+    // and wraps at its width. Only the count of a shift reads it: each other fold of
+    // constants calculates with no types, and `^m` would then be a negative number.
+    bool has_typed_const_value;
+    uint64_t typed_const_value;
+    int typed_const_sign;
     // Function generics Task 4: marks this Variable as a generic function
     // TEMPLATE (its FuncDeclNode has type_params != NULL). Set by
     // declare_function_signature alongside registration. generic_decl is the

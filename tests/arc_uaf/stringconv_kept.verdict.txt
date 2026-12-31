@@ -1,0 +1,40 @@
+[arc?] tail: b -> RELEASE_NO_NO_BINDING
+[arc?] tail: t -> RELEASE_NO_ESCAPES
+[arc?] branch: b -> RELEASE_NO_NO_BINDING
+[arc?] branch: k -> RELEASE_NO_NO_BINDING
+[arc?] branch: t -> RELEASE_NO_ESCAPES
+[arc?] inBox: b -> RELEASE_NO_NO_BINDING
+[arc?] inBox: t -> RELEASE_NO_ESCAPES
+[arc?] toGlobal: b -> RELEASE_NO_NO_BINDING
+[arc?] toGlobal: t -> RELEASE_NO_ESCAPES
+[arc?] toGlobal: k -> RELEASE_OK
+[arc] toGlobal: will release k at function exit (field=0, dtor=none)
+[arc?] captured: b -> RELEASE_NO_NO_BINDING
+[arc?] captured: t -> RELEASE_NO_ESCAPES
+[arc?] __goo_lit_0: t -> RELEASE_NO_NO_BINDING
+[arc?] collect: b -> RELEASE_NO_NO_BINDING
+[arc?] collect: out -> RELEASE_NO_ESCAPES
+[arc?] collect: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] collect: t -> RELEASE_NO_ESCAPES
+[arc?] boxed: b -> RELEASE_NO_NO_BINDING
+[arc?] boxed: t -> RELEASE_NO_ESCAPES
+[arc?] boxed: a -> RELEASE_NO_ESCAPES
+[arc?] sent: b -> RELEASE_NO_NO_BINDING
+[arc?] sent: c -> RELEASE_NO_NO_BINDING
+[arc?] sent: t -> RELEASE_NO_ESCAPES
+[arc?] main: b -> RELEASE_OK
+[arc] main: will release b at function exit (field=0, dtor=none)
+[arc?] main: x -> RELEASE_NO_NOT_OWNED
+[arc?] main: y -> RELEASE_OK
+[arc] main: will release y at function exit (field=0, dtor=none)
+[arc?] main: z -> RELEASE_OK
+[arc] main: will release z at function exit (field=0, dtor=none)
+[arc?] main: h -> RELEASE_OK
+[arc] main: will release h at function exit (field=-1, dtor=none)
+[arc?] main: f -> RELEASE_NO_NOT_OWNED
+[arc?] main: all -> RELEASE_NO_NOT_OWNED
+[arc?] main: a -> RELEASE_NO_NOT_OWNED
+[arc?] main: c -> RELEASE_NO_NOT_OWNED
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] main: n -> RELEASE_OK
+[arc] main: will release n at scope exit (field=0, dtor=none)

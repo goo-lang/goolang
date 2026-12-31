@@ -586,7 +586,7 @@ static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
     const bool callee_is_user = callee || callee_is_local || call->callee_is_declared;
     bool whitelisted = !callee_is_user
                        && !selector_base_is_local(ctx, call->function)
-                       && goo_callee_is_non_retaining(call->function);
+                       && (goo_callee_is_non_retaining(call->function) || goo_call_makes_string(call));
 
     // `append` DOES NOT RETAIN ITS SLICE ARGUMENT, and until this arm it was
     // treated as an unregistered callee, so arg 0 was marked escaping and every

@@ -2956,17 +2956,19 @@ static bool check_comptime_int_const(CodeGenerator* codegen, TypeChecker* checke
 // already in scope (avoids a duplicate). "In scope" is the const's OWN
 // scope: a local that shadows an outer const must be registered too, or a
 // later const that names it folds the outer value.
-static void mirror_constant(TypeChecker* checker, const char* name, Type* type, Position pos) {
-    Variable* tcv = variable_new(name, type, pos);
+static void mirror_constant(TypeChecker* checker, const char* name, Type* type, const ConstDeclNode* decl) {
+    Variable* tcv = variable_new(name, type, decl->base.pos);
     if (tcv) {
         tcv->is_initialized = 1;
+        goo_cache_typed_const_int(checker, tcv, decl->values);
         scope_add_variable(checker->current_scope, tcv);
     }
 }
 
 // Emits one name of a constant declaration from the value of its initializer.
-static bool emit_value_name(CodeGenerator* codegen, TypeChecker* checker, Position pos,
+static bool emit_value_name(CodeGenerator* codegen, TypeChecker* checker, const ConstDeclNode* decl,
                             const char* name, ValueInfo* const_value) {
+    const Position pos = decl->base.pos;
     // Get the constant's type. A package-level const has a persisted
     // type-checker Variable; a LOCAL const (inside a function body) does not
     // — its type-check scope was torn down after that function was checked —
@@ -3006,7 +3008,7 @@ static bool emit_value_name(CodeGenerator* codegen, TypeChecker* checker, Positi
     }
 
     if (!var) {
-        mirror_constant(checker, name, const_type, pos);
+        mirror_constant(checker, name, const_type, decl);
     }
     return true;
 }
@@ -3022,7 +3024,7 @@ static bool emit_value_const(CodeGenerator* codegen, TypeChecker* checker, const
 
     bool emitted = true;
     for (size_t i = 0; emitted && i < decl->name_count; i++) {
-        emitted = emit_value_name(codegen, checker, decl->base.pos, decl->names[i], const_value);
+        emitted = emit_value_name(codegen, checker, decl, decl->names[i], const_value);
     }
 
     value_info_free(const_value);

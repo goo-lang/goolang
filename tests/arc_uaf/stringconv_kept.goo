@@ -1,0 +1,87 @@
+// A string from string(b) or string(r) that somebody still reads after the
+// function returns, or after the next turn of the loop. Each local here must NOT
+// be released early (#826). Expected output is from `go run` of the same program.
+package main
+
+import "fmt"
+
+type box struct{ s string }
+
+var kept string
+var table = map[string]string{}
+
+func tail(b []byte) string {
+	t := string(b)
+	return t[2:]
+}
+
+func branch(b []byte, k int) string {
+	t := "none"
+	if k > 0 {
+		t = string(b[:k])
+	}
+	if k > 2 {
+		return t
+	}
+	return string(rune(65 + k))
+}
+
+func inBox(b []byte) *box {
+	t := string(b)
+	return &box{s: t}
+}
+
+func toGlobal(b []byte) {
+	t := string(b)
+	kept = t[1:]
+	k := string(b[:2])
+	table[k] = string(b[2:])
+}
+
+func captured(b []byte) func() string {
+	t := string(b)
+	return func() string { return t + "!" }
+}
+
+func collect(b []byte) []string {
+	out := []string{}
+	for i := 0; i < len(b); i++ {
+		t := string(b[i:])
+		if i%2 == 0 {
+			out = append(out, t)
+			out = append(out, string(b[:i+1]))
+		}
+	}
+	return out
+}
+
+func boxed(b []byte) any {
+	t := string(b)
+	var a any = t
+	return a
+}
+
+func sent(b []byte, c chan string) {
+	t := string(b)
+	c <- t
+}
+
+func main() {
+	b := []byte("abcdef")
+	x, y, z := tail(b), branch(b, 4), branch(b, 1)
+	h := inBox(b)
+	toGlobal(b)
+	f := captured(b)
+	all := collect(b)
+	a := boxed(b)
+	c := make(chan string, 1)
+	sent(b, c)
+	// The strings must not share the memory of b, and new blocks must not hit them.
+	for i := 0; i < len(b); i++ {
+		b[i] = 'z'
+		n := string(b)
+		_ = n
+	}
+	fmt.Println(x, y, z, h.s, kept, table["ab"])
+	fmt.Println(f(), len(all), all[0], all[1], all[4], all[5], a, <-c)
+}

@@ -93,6 +93,7 @@ _GOLDEN_PKG_DIRS = {
     "embed_pkg_iface_probe": ["embedpkg"],
     "extern_c_pkg_probe": ["externpkg"],
     "const_string_probe": ["conststr"],
+    "const_shift_count_pkg": ["shiftpkg"],
     "exported_variables": ["exportvars"],
     "exported_variables_memory": ["exportvars"],
     "goopkg_probe": ["goopkg"],
