@@ -2356,16 +2356,47 @@ static int store_initial_value(CodeGenerator* codegen, const VarDeclSite* site,
     return 1;
 }
 
+// The error that a package variable holds from the start with no work at run time: an
+// error of the runtime, or errors.New of a constant text. NULL for each other value.
+static ValueInfo* package_error_constant(CodeGenerator* codegen, TypeChecker* checker,
+                                         const VarDeclSite* site, const char* name) {
+    // The runtime returns io.EOF from C. The variable `EOF` of the package io gets that
+    // object and not a second one, or `err == io.EOF` would be false for a file.
+    const char* fixed = checker->current_package
+        ? shim_error_value_symbol(checker->current_package->import_path, name) : NULL;
+    if (fixed) { return codegen_fixed_error_value(codegen, fixed, site->type); }
+
+    const ASTNode* value = site->node->values;
+    if (!type_is_error(site->type) || !value || value->type != AST_CALL_EXPR) { return NULL; }
+    const CallExprNode* call = (const CallExprNode*)value;
+    if (!call->function || call->function->type != AST_SELECTOR_EXPR) { return NULL; }
+    const SelectorExprNode* callee = (const SelectorExprNode*)call->function;
+    if (!callee->package_path || strcmp(callee->package_path, "errors") != 0 ||
+        strcmp(callee->selector, "New") != 0) {
+        return NULL;
+    }
+    char* text = NULL;
+    size_t length = 0;
+    if (!goo_fold_const_string_ctx(checker, call->args, &text, &length)) { return NULL; }
+    ValueInfo* error = codegen_constant_error_value(codegen, text, length, site->type);
+    free(text);
+    return error;
+}
+
 // Emits the initializer of one name now, or queues it for the start code.
 // Returns 0 after a message.
 static int generate_var_initializer(CodeGenerator* codegen, TypeChecker* checker,
                                     const VarDeclSite* site, const VarStorage* storage) {
-    // The runtime returns io.EOF from C. The variable `EOF` of the package io gets that
-    // object and not a second one, or `err == io.EOF` would be false for a file.
-    const char* fixed_error = (codegen->current_function || !checker->current_package) ? NULL
-        : shim_error_value_symbol(checker->current_package->import_path, storage->name);
-    if (fixed_error) {
-        ValueInfo* error = codegen_fixed_error_value(codegen, fixed_error, site->type);
+    // `var _ I = T{}` and `var _ I = (*T)(nil)` ask the type checker a question. Nothing
+    // reads the variable, and a freestanding object can have this declaration.
+    if (!codegen->current_function && (strcmp(storage->name, "_") == 0) &&
+        codegen_value_calls_nothing(site->node->values)) {
+        return 1;
+    }
+
+    ValueInfo* error = codegen->current_function ? NULL
+        : package_error_constant(codegen, checker, site, storage->name);
+    if (error) {
         LLVMSetInitializer(storage->slot, error->llvm_value);
         value_info_free(error);
         return 1;

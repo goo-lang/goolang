@@ -1,0 +1,68 @@
+// A package variable that holds errors.New of a constant text is data of the program. The
+// first form of this rule must keep the identity of each error, a later assignment and the
+// text. Expected output: `go run` of the same program (Go 1.27.5).
+package main
+
+import (
+	"./errorconsts/limits"
+	"errors"
+	"fmt"
+)
+
+const name = "main"
+
+var errPlain = errors.New("plain")
+var errJoined error = errors.New(name + ": " + "joined")
+var errEmptyText = errors.New("")
+var errUnicode = errors.New("héllo ☺")
+var errA = errors.New("pair")
+var errB = errors.New("pair")
+var errMade = errors.New(text())
+var errCopy = errPlain
+var errNil error
+var held any = errPlain
+
+var (
+	errFirst  = errors.New("first")
+	errSecond = fmt.Errorf("second: %w", errFirst)
+)
+
+func text() string { return "made" }
+
+func pick(n int) error {
+	switch n {
+	case 0:
+		return errPlain
+	case 1:
+		return errSecond
+	}
+	return nil
+}
+
+func replace() string {
+	old := errPlain
+	errPlain = errors.New("replaced " + text())
+	s := errPlain.Error()
+	errPlain = old
+	return s
+}
+
+func main() {
+	fmt.Println(errPlain, errJoined, errEmptyText.Error() == "", errUnicode, errMade, errNil)
+	fmt.Println(errA == errB, errA == errA, errCopy == errPlain, limits.ErrFull == limits.ErrSame)
+	fmt.Println(limits.Check(10), limits.Check(0), limits.Check(5))
+	fmt.Println(limits.Check(10) == limits.ErrFull, errors.Is(errSecond, errFirst), errors.Is(errFirst, errSecond))
+	for i := 0; i < 3; i++ {
+		fmt.Println(pick(i))
+	}
+	for i := 0; i < 3; i++ {
+		fmt.Println(replace(), errPlain, errCopy == errPlain)
+	}
+	e, ok := held.(error)
+	fmt.Println(ok, e == errPlain, e)
+	s := errJoined.Error()
+	errJoined = nil
+	fmt.Println(s, len(s), errJoined == nil)
+	wrapped := fmt.Errorf("outer: %w", limits.ErrEmpty)
+	fmt.Println(wrapped, errors.Unwrap(wrapped) == limits.ErrEmpty)
+}

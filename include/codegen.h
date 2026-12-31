@@ -653,6 +653,8 @@ int codegen_collect_init_functions(CodeGenerator* codegen, TypeChecker* checker,
 void codegen_defer_global_init(CodeGenerator* codegen, const TypeChecker* checker,
                                LLVMValueRef global, ASTNode* expr, Type* declared_type,
                                Position pos);
+// True for `T{}`, `(*T)(nil)` and `T(nil)`. False says only that the value has another form.
+bool codegen_value_calls_nothing(const ASTNode* value);
 // Sets *start to the start function of the package, or to NULL when it needs none.
 int codegen_finish_package_start(CodeGenerator* codegen, TypeChecker* checker, LLVMValueRef* start);
 // Runs `package_start` after those of the earlier calls, and before the code of main.
@@ -672,6 +674,10 @@ int codegen_generate_multi_assign(CodeGenerator* codegen, TypeChecker* checker, 
 ValueInfo* codegen_package_variable(TypeChecker* checker, ASTNode* expr);
 // The error that the runtime holds under `symbol` (shim_error_value_symbol), a constant.
 ValueInfo* codegen_fixed_error_value(CodeGenerator* codegen, const char* symbol, Type* error_type);
+// The error of errors.New(text) as a constant in the data of the program. Each call makes
+// a different error.
+ValueInfo* codegen_constant_error_value(CodeGenerator* codegen, const char* text, size_t len,
+                                        Type* error_type);
 // Address of an assignable lvalue (identifier/field/index), unloaded.
 ValueInfo* codegen_emit_lvalue_address(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 #if LLVM_AVAILABLE
