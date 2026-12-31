@@ -16,13 +16,14 @@ import "unicode/utf8"
 
 // Clone returns a fresh copy of s.
 //
-// Go uses unsafe.String here (internal/stringslite), which Goo does not have,
-// so each of the two conversions makes a copy.
+// Go uses unsafe.String here (internal/stringslite), which Goo does not have.
+// A concatenation always copies. string([]byte(s)) copies twice, and Goo does
+// not free the first copy.
 func Clone(s string) string {
 	if len(s) == 0 {
 		return ""
 	}
-	return string([]byte(s))
+	return s + ""
 }
 
 // Compare returns an integer comparing two strings lexicographically.
