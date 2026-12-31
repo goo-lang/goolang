@@ -210,7 +210,7 @@ fi
 #   (e) a SARIF with 21 runs (the GitHub limit is 20) -> RED, task 18.
 #   (f) a suppressed result is annotated, still schema-valid, and still
 #       present in the file, task 18.
-#   (g) the cppcheck lane on the runtime units, at -j1, forward and with the
+#   (g) the cppcheck lane on the runtime units, at -j4, forward and with the
 #       database reversed: any (rule, file) count that differs -> RED, task
 #       17b. About 7s; the only case that runs a real analyser.
 # The real merged file is gated by //tests/probes:findings_probe, not here.
@@ -449,7 +449,7 @@ print(lanes_stamp.signature(sys.argv[2]))" "$SR/tools" "$SR/db.json" 2>&1 || tru
 		fail=1
 	fi
 
-	# (g) repeatability, task 17b: the cppcheck lane, run twice at -j1 on the
+	# (g) repeatability, task 17b: the cppcheck lane, run twice at -j4 on the
 	# REAL runtime units, the second time with the database order reversed,
 	# must give the same count for every (rule, file). misra.py's CTU pass
 	# keys a cross-unit finding (an unused macro, rule 2.5, among others) by
@@ -457,8 +457,11 @@ print(lanes_stamp.signature(sys.argv[2]))" "$SR/tools" "$SR/db.json" 2>&1 || tru
 	# and that order follows -j's completion order. A name defined in two
 	# files therefore moved its finding between them from run to run, which
 	# made the shrink-only gate red with no change, and could make it green
-	# over a real regression. -j1 makes the order the database order, so
-	# reversing the database is a repeatable stand-in for -j's reordering.
+	# over a real regression. docs/misra/tools/misra_sorted.py sorts the
+	# summaries now, so neither the jobs nor a reversed database can move one.
+	# Two files with one macro name (order_a.c, order_b.c) prove that the
+	# control can fail. cppcheck 2.13 reports no cross-unit finding at all, so
+	# there the control compares only the findings inside each unit.
 	# RED before the GOO_PLATFORM_* names got one definition site
 	# (include/runtime.h 4 + src/runtime/platform.h 6, reversed: platform.h 10).
 	# REORDER_SCOPE widens the scan (for example to "src/"); the default is
@@ -470,11 +473,17 @@ print(lanes_stamp.signature(sys.argv[2]))" "$SR/tools" "$SR/db.json" 2>&1 || tru
 		exit 1
 	fi
 	python3 - "$W/cc-full.json" "$reorder_scope" "$W/cc-fwd.json" "$W/cc-rev.json" <<'PYEOF'
-import json, sys
+import json, os, sys
 full, scope, fwd, rev = sys.argv[1:5]
 units = [e for e in json.load(open(full)) if e["file"].startswith(scope)]
 if len(units) < 2:
     sys.exit("repeatability control: %d unit(s) under %r, need at least 2 to reorder" % (len(units), scope))
+# Two more units define one macro name, so a result that follows the order always shows.
+for name in ("order_a.c", "order_b.c"):
+    path = os.path.join(os.path.dirname(fwd), name)
+    with open(path, "w") as f:
+        f.write("#define GOO_ORDER_CONTROL 1\nint %s(void);\nint %s(void) { return 1; }\n" % ((name[:-2],) * 2))
+    units.append(dict(units[0], file=path, arguments=["cc", "-c", path]))
 json.dump(units, open(fwd, "w"))
 json.dump(units[::-1], open(rev, "w"))
 PYEOF
@@ -483,8 +492,8 @@ PYEOF
 	# Report it as what it is, with the lane's own lines.
 	rc_fwd=0
 	rc_rev=0
-	bash "$REPO_ROOT/scripts/analyzer_lanes_probe.sh" --cppcheck-lane "$W/cc-fwd.json" "$W/cppcheck-fwd" 1 >"$W/g-fwd.log" 2>&1 || rc_fwd=$?
-	bash "$REPO_ROOT/scripts/analyzer_lanes_probe.sh" --cppcheck-lane "$W/cc-rev.json" "$W/cppcheck-rev" 1 >"$W/g-rev.log" 2>&1 || rc_rev=$?
+	bash "$REPO_ROOT/scripts/analyzer_lanes_probe.sh" --cppcheck-lane "$W/cc-fwd.json" "$W/cppcheck-fwd" 4 >"$W/g-fwd.log" 2>&1 || rc_fwd=$?
+	bash "$REPO_ROOT/scripts/analyzer_lanes_probe.sh" --cppcheck-lane "$W/cc-rev.json" "$W/cppcheck-rev" 4 >"$W/g-rev.log" 2>&1 || rc_rev=$?
 	if [ "$rc_fwd" -ne 0 ] || [ "$rc_rev" -ne 0 ]; then
 		echo "$SELF: FAIL (the cppcheck lane itself failed in the repeatability control on $reorder_scope: forward rc=$rc_fwd, reversed rc=$rc_rev; no repeatability verdict)"
 		for g_log in "$W/g-fwd.log" "$W/g-rev.log"; do
@@ -517,7 +526,7 @@ sys.exit(1 if moved else 0)
 PYEOF
 )" || rc_g=$?
 		if [ "$rc_g" -eq 0 ]; then
-			echo "    ok: the cppcheck lane gives the same (rule, file) counts with the $reorder_scope database reversed at -j1"
+			echo "    ok: the cppcheck lane gives the same (rule, file) counts with the $reorder_scope database reversed at -j4"
 			echo "        ${out_g##*$'\n'}"
 		else
 			echo "$SELF: FAIL (the cppcheck lane is not repeatable on $reorder_scope: a reversed database order changes the counts)"

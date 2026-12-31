@@ -100,8 +100,8 @@ GENERATED_MAKE_PATHS = {
     "src/parser/gen/parser.tab.h": "src/parser/parser.tab.h",
 }
 
-# The cppcheck lane runs at -j1, as the Make lane does (CPPCHECK_JOBS): the
-# order of misra.py's CTU summaries then follows the database order.
+# NOT 4 yet: cppcheck 2.13, the version of CI, loses 1,068 of 2,734 findings with -j4 and
+# prints no error (measured 2026-12-31). It needs one process for each part of the database.
 CPPCHECK_JOBS = 1
 
 GooAnalysisInfo = provider(
@@ -335,8 +335,7 @@ def _cppcheck_project_impl(ctx):
     infos = [t[GooAnalysisInfo] for t in ctx.attr.targets]
     entries = depset(transitive = [i.entries for i in infos]).to_list()
 
-    # Sorted by file, like tools/gen_compile_commands.sh (LC_ALL=C sort): at
-    # -j1 the database order is the order of misra.py's CTU summaries.
+    # Sorted by file, like tools/gen_compile_commands.sh (LC_ALL=C sort).
     entries = sorted(entries, key = lambda e: json.decode(e)["file"])
     files = [json.decode(e)["file"] for e in entries]
     for i in range(1, len(files)):

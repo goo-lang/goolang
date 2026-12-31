@@ -285,6 +285,9 @@ JOBS="${JOBS:-$(nproc)}"
 # shrink-only gate. It does not remove every nondeterminism: a reviewer saw
 # one 5.8 pair change between two -j1 runs of the same input (cause unknown;
 # 6fb103ee removed its trigger). Cost: see task-17b-report.md, fix round 1.
+# docs/misra/tools/misra_sorted.py removes the class for each number of jobs, and
+# the Bazel lane runs with 4 (tools/analysis.bzl). The default here stays 1,
+# because cppcheck 2.13 with more jobs leaves its .ctu-info files next to the sources.
 CPPCHECK_JOBS="${CPPCHECK_JOBS:-1}"
 COMPILE_COMMANDS_GEN="${COMPILE_COMMANDS_GEN:-$REPO_ROOT/tools/gen_compile_commands.sh}"
 COMPILE_COMMANDS_OUT="${COMPILE_COMMANDS_OUT:-$REPO_ROOT/build/compile_commands.json}"

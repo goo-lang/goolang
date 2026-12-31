@@ -95,6 +95,7 @@ filegroup(
         "docs/misra/misra-suppressions.txt",
         "docs/misra/tools/aggregate.py",
         "docs/misra/tools/misra.json",
+        "docs/misra/tools/misra_sorted.py",
         "docs/misra/tools/scan.sh",
     ],
     visibility = ["//tools/analysis:__pkg__", "//tests/probes:__pkg__"],
