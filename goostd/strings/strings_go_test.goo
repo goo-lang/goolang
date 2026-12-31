@@ -1041,6 +1041,26 @@ func TestIndexFirstWindow(t *testing.T) {
 	}
 }
 
+// FieldsFunc scans a second time for the fields after the first 32.
+func TestFieldsFuncManyFields(t *testing.T) {
+	for _, count := range []int{31, 32, 33, 34, 100} {
+		s := Repeat(" \u263a \xff", count)
+		a := FieldsFunc(s, isSpaceTest)
+		if len(a) != 2*count {
+			t.Fatalf("FieldsFunc gave %d fields, want %d", len(a), 2*count)
+		}
+		for i, field := range a {
+			want := "\u263a"
+			if i%2 == 1 {
+				want = "\xff"
+			}
+			if field != want {
+				t.Errorf("count %d, field %d = %s, want %s", count, i, field, want)
+			}
+		}
+	}
+}
+
 func equalStrings(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
