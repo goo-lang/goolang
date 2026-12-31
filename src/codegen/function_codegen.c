@@ -298,7 +298,7 @@ ValueInfo* codegen_generate_func_lit(CodeGenerator* codegen, TypeChecker* checke
     // still be "visible" here — invalid IR across a function boundary.
     if (lit->captured_count > 0) {
         LLVMTypeRef vp = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
-        LLVMTypeRef* env_fields = malloc(sizeof(LLVMTypeRef) * lit->captured_count);
+        LLVMTypeRef* env_fields = xmalloc(sizeof(LLVMTypeRef) * lit->captured_count);
         for (size_t i = 0; i < lit->captured_count; i++) env_fields[i] = vp;
         LLVMTypeRef env_ty = LLVMStructTypeInContext(codegen->context, env_fields,
                                                      (unsigned)lit->captured_count, 0);
@@ -382,7 +382,7 @@ ValueInfo* codegen_generate_func_lit(CodeGenerator* codegen, TypeChecker* checke
     LLVMTypeRef vp = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
     LLVMValueRef env_ptr = LLVMConstNull(vp);
     if (lit->captured_count > 0) {
-        LLVMTypeRef* env_fields = malloc(sizeof(LLVMTypeRef) * lit->captured_count);
+        LLVMTypeRef* env_fields = xmalloc(sizeof(LLVMTypeRef) * lit->captured_count);
         for (size_t i = 0; i < lit->captured_count; i++) env_fields[i] = vp;
         LLVMTypeRef env_ty = LLVMStructTypeInContext(codegen->context, env_fields,
                                                      (unsigned)lit->captured_count, 0);
@@ -731,7 +731,7 @@ static bool lower_param_types(CodeGenerator* codegen, TypeChecker* checker, Func
 
     if (signature && signature->data.function.param_count > 0) {
         emission->param_count = signature->data.function.param_count;
-        emission->param_types = malloc(sizeof(LLVMTypeRef) * emission->param_count);
+        emission->param_types = xmalloc(sizeof(LLVMTypeRef) * emission->param_count);
 
         for (int i = 0; i < emission->param_count; i++) {
             emission->param_types[i] = codegen_type_to_llvm(codegen, signature->data.function.param_types[i]);
