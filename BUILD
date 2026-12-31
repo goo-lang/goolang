@@ -513,6 +513,7 @@ test_suite(
         "//tools:gen_probe_targets_test",
         "//tools:ci_packages_test",
         "//tools:ci_shard_test",
+        "//tools:cppcheck_parts_test",
         "//tools:family_ci_test",
         "//tools:function_length_selftest",
         "//tools:function_length_test",

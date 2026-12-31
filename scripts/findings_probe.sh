@@ -386,7 +386,7 @@ sys.exit(0 if len(r) == 1 and r[0]['suppressions'] == [{'kind': 'external', 'jus
 	# reads no file of the real one.
 	SR="$W/srepo"
 	mkdir -p "$SR/tools" "$SR/scripts" "$SR/docs/misra/tools/__pycache__" "$SR/src"
-	for f in tools/gen_compile_commands.sh tools/cppcheck_xml_to_sarif.py tools/cppcheck_lane_check.py \
+	for f in tools/gen_compile_commands.sh tools/cppcheck_xml_to_sarif.py tools/cppcheck_lane_check.py tools/cppcheck_parts.py \
 		scripts/analyzer_lanes_probe.sh Makefile docs/misra/misra-suppressions.txt docs/misra/tools/misra.json; do
 		echo "$f v1" >"$SR/$f"
 	done

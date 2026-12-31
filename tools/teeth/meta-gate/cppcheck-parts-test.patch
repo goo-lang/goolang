@@ -1,0 +1,13 @@
+diff --git a/tools/cppcheck_parts.py b/tools/cppcheck_parts.py
+index 442efca7..de82ab3d 100755
+--- a/tools/cppcheck_parts.py
++++ b/tools/cppcheck_parts.py
+@@ -92,7 +92,7 @@ class Part:
+         except (OSError, ValueError, KeyError, SyntaxError) as e:
+             raise LaneError(f"process {self.number} gave no result: {e}") from e
+         planted = [r for r in results if CONTROL_NAME in place(r)[0]]
+-        if not any((r["ruleId"], place(r)[1]) == CONTROL_FINDING for r in planted):
++        if False:  # RED CONTROL of cppcheck-parts-test: a lost planted finding is accepted.
+             raise LaneError(f"process {self.number} lost the planted finding {CONTROL_FINDING[0]}, so it can lose others")
+         document["runs"] = document["runs"][:1]
+         document["runs"][0]["results"] = [r for r in results if r not in planted]

@@ -100,9 +100,9 @@ GENERATED_MAKE_PATHS = {
     "src/parser/gen/parser.tab.h": "src/parser/parser.tab.h",
 }
 
-# NOT 4 yet: cppcheck 2.13, the version of CI, loses 1,068 of 2,734 findings with -j4 and
-# prints no error (measured 2026-12-31). It needs one process for each part of the database.
-CPPCHECK_JOBS = 1
+# 4 jobs, one for each core of a GitHub runner. The number has no effect on the findings:
+# tools/cppcheck_parts.py says why, and proves for each run that nothing was lost.
+CPPCHECK_JOBS = 4
 
 GooAnalysisInfo = provider(
     doc = "What the analyser lanes made or need for a target and its deps.",
