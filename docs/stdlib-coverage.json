@@ -4,18 +4,18 @@
   "api_coverage": {
     "note": "symbols a golden fixture or goostd test calls, per scripts/check_stdlib_coverage.sh (gate T-4)",
     "linux_amd64": {
-      "covered": 208,
+      "covered": 251,
       "total": 8433
     },
     "application": {
-      "covered": 208,
+      "covered": 251,
       "total": 3516
     }
   },
   "overall": {
-    "supported_symbols": 175,
+    "supported_symbols": 241,
     "total_symbols": 8433,
-    "pct": 2.08,
+    "pct": 2.86,
     "packages_touched": 18,
     "packages_total": 177
   },
@@ -164,6 +164,61 @@
       ]
     },
     {
+      "package": "strings",
+      "status": "partial",
+      "supported": 46,
+      "total": 61,
+      "pct": 75.4,
+      "symbols": [
+        "Builder",
+        "Clone",
+        "Compare",
+        "Contains",
+        "ContainsAny",
+        "ContainsFunc",
+        "ContainsRune",
+        "Count",
+        "Cut",
+        "CutLast",
+        "CutPrefix",
+        "CutSuffix",
+        "EqualFold",
+        "Fields",
+        "FieldsFunc",
+        "HasPrefix",
+        "HasSuffix",
+        "Index",
+        "IndexAny",
+        "IndexByte",
+        "IndexFunc",
+        "IndexRune",
+        "Join",
+        "LastIndex",
+        "LastIndexAny",
+        "LastIndexByte",
+        "LastIndexFunc",
+        "Map",
+        "Repeat",
+        "Replace",
+        "ReplaceAll",
+        "Split",
+        "SplitAfter",
+        "SplitAfterN",
+        "SplitN",
+        "ToLower",
+        "ToUpper",
+        "ToValidUTF8",
+        "Trim",
+        "TrimFunc",
+        "TrimLeft",
+        "TrimLeftFunc",
+        "TrimPrefix",
+        "TrimRight",
+        "TrimRightFunc",
+        "TrimSuffix"
+      ]
+    },
+    {
       "package": "sort",
       "status": "partial",
       "supported": 14,
@@ -187,6 +242,55 @@
       ]
     },
     {
+      "package": "bytes",
+      "status": "partial",
+      "supported": 40,
+      "total": 65,
+      "pct": 61.5,
+      "symbols": [
+        "Buffer",
+        "Clone",
+        "Compare",
+        "Contains",
+        "ContainsAny",
+        "ContainsFunc",
+        "ContainsRune",
+        "Count",
+        "Cut",
+        "CutLast",
+        "CutPrefix",
+        "CutSuffix",
+        "Equal",
+        "HasPrefix",
+        "HasSuffix",
+        "Index",
+        "IndexAny",
+        "IndexByte",
+        "IndexFunc",
+        "IndexRune",
+        "Join",
+        "LastIndex",
+        "LastIndexAny",
+        "LastIndexByte",
+        "LastIndexFunc",
+        "Map",
+        "Repeat",
+        "Replace",
+        "ReplaceAll",
+        "Runes",
+        "ToValidUTF8",
+        "Trim",
+        "TrimFunc",
+        "TrimLeft",
+        "TrimLeftFunc",
+        "TrimPrefix",
+        "TrimRight",
+        "TrimRightFunc",
+        "TrimSpace",
+        "TrimSuffix"
+      ]
+    },
+    {
       "package": "unicode/utf8",
       "status": "partial",
       "supported": 6,
@@ -199,34 +303,6 @@
         "RuneLen",
         "RuneStart",
         "ValidRune"
-      ]
-    },
-    {
-      "package": "strings",
-      "status": "partial",
-      "supported": 19,
-      "total": 61,
-      "pct": 31.1,
-      "symbols": [
-        "Builder",
-        "Contains",
-        "Count",
-        "EqualFold",
-        "Fields",
-        "HasPrefix",
-        "HasSuffix",
-        "Index",
-        "Join",
-        "Repeat",
-        "Replace",
-        "ReplaceAll",
-        "Split",
-        "ToLower",
-        "ToUpper",
-        "TrimLeft",
-        "TrimPrefix",
-        "TrimRight",
-        "TrimSuffix"
       ]
     },
     {
@@ -345,16 +421,6 @@
       "symbols": [
         "WriteString",
         "Writer"
-      ]
-    },
-    {
-      "package": "bytes",
-      "status": "partial",
-      "supported": 1,
-      "total": 65,
-      "pct": 1.5,
-      "symbols": [
-        "Buffer"
       ]
     }
   ]
