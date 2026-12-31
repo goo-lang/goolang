@@ -156,12 +156,27 @@ static const Variable* untyped_int_const(TypeChecker* checker, ASTNode* n) {
     return is_untyped ? var : NULL;
 }
 
+static unsigned untyped_int_shape(TypeChecker* checker, ASTNode* n, int for_float_context);
+
+// `min(a, b)` of untyped constants is an untyped constant. It has no literal to stamp, and
+// so the callers treat it as a constant with a name.
+static bool is_constant_minmax(TypeChecker* checker, ASTNode* n) {
+    ASTNode* args = goo_minmax_args(checker, n);
+    if (!args || !is_constant_int(checker, n)) { return false; }
+    for (ASTNode* a = args; a; a = a->next) {
+        if (untyped_int_shape(checker, a, 0) == 0U) { return false; }
+    }
+    return true;
+}
+
 static unsigned untyped_int_shape(TypeChecker* checker, ASTNode* n, int for_float_context) {
     if (!n) { return 0U; }
     if (n->type == AST_LITERAL && ((LiteralNode*)n)->literal_type == TOKEN_INT) {
         return INT_SHAPE_ROOTED;
     }
-    if (untyped_int_const(checker, n) != NULL) { return INT_SHAPE_ROOTED | INT_SHAPE_NAMED; }
+    if (untyped_int_const(checker, n) != NULL || is_constant_minmax(checker, n)) {
+        return INT_SHAPE_ROOTED | INT_SHAPE_NAMED;
+    }
     if (n->type == AST_UNARY_EXPR) {
         // Unary -/+/^ result type is the operand's type, so `-1`, `^0` are
         // untyped-rooted through the operand (lets a negative literal arg like
@@ -214,6 +229,9 @@ static bool has_rune_kind(TypeChecker* checker, ASTNode* n) {
         BinaryExprNode* b = (BinaryExprNode*)n;
         const bool is_shift = b->operator == TOKEN_LSHIFT || b->operator == TOKEN_RSHIFT;
         return has_rune_kind(checker, b->left) || (!is_shift && has_rune_kind(checker, b->right));
+    }
+    for (ASTNode* a = goo_minmax_args(checker, n); a; a = a->next) {
+        if (has_rune_kind(checker, a)) { return true; }
     }
     const Variable* named = untyped_int_const(checker, n);
     return named != NULL && named->type->kind == TYPE_INT32;
@@ -400,7 +418,9 @@ bool untyped_const_store_int(TypeChecker* checker, ASTNode* value, Type* target)
         folded.sign == GOO_CONST_SIGN_UNKNOWN) {
         return false;
     }
-    if (!*slot && !checker->in_codegen) {
+    // The context can ask for another type than the one that the operation had alone.
+    if (!checker->in_codegen && (!*slot || (*slot)->node_type != target)) {
+        ast_node_free(*slot);
         *slot = goo_int_literal_of(&folded, target, value->pos);
     }
     return true;
@@ -455,6 +475,17 @@ int untyped_const_adapt_int(TypeChecker* checker, ASTNode* n, Type* target,
 // binary_ops.c's is_float_literal_node duplicates this exact shape
 // (cross-referenced by comment rather than shared through a header edit —
 // see task-2 brief for the rationale) — change them together.
+int untyped_const_take_int(TypeChecker* checker, ASTNode* n, Type* target) {
+    if (!type_is_integer(target) || !untyped_const_is_int(checker, n)) { return 0; }
+    if (untyped_const_is_int_rooted(checker, n, 0) || !is_constant_int(checker, n)) {
+        return untyped_const_adapt_int(checker, n, target, 0, 1) ? 1 : -1;
+    }
+    if (untyped_const_check_int_fits(checker, n, target) < 0) { return -1; }
+    if (!untyped_const_store_int(checker, n, target)) { return 0; }
+    n->node_type = target;
+    return 1;
+}
+
 int untyped_const_is_float_rooted(ASTNode* n) {
     if (!n) { return 0; }
     if (n->type == AST_LITERAL && ((LiteralNode*)n)->literal_type == TOKEN_FLOAT) {

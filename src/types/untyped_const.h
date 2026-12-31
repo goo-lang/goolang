@@ -14,6 +14,10 @@ int untyped_const_is_float_rooted(ASTNode* n);
 // Is `n` an integer constant with no type of its own? Named constants and bitwise operators
 // count, which untyped_const_is_int_rooted leaves out. `const k int = 1` has a type.
 bool untyped_const_is_int(TypeChecker* checker, ASTNode* n);
+// Give the untyped integer constant `n` the integer type of its context, also when it has a
+// name or is the result of min or max. Returns 1, 0 if `n` is no such constant, or -1 after a
+// message, because the value does not fit.
+int untyped_const_take_int(TypeChecker* checker, ASTNode* n, Type* target);
 // The type that untyped integer constants have together when no context gives them one, as
 // in `a + b` and `min(a, b)`. For one constant it is the default type. The result is `rune`
 // if a character literal is in one of them, uint64 if a value is above the range of int64,

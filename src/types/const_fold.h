@@ -29,6 +29,10 @@ bool goo_fold_typed_const_int(TypeChecker* checker, ASTNode* expr, GooConstInt* 
 // read. The checker and the code generator each bind a constant, and a later shift reads the last binding.
 void goo_cache_typed_const_int(TypeChecker* checker, Variable* var, ASTNode* value);
 
+// The arguments of `n` if it is a call to the builtin min or max, and NULL if not. Such a call
+// is constant when its arguments are.
+ASTNode* goo_minmax_args(TypeChecker* checker, const ASTNode* n);
+
 // Checker-aware sibling of goo_fold_const_int: additionally resolves
 // AST_IDENTIFIER by looking the name up in checker's scope chain and using
 // its cached Variable->const_int_value (set by type_check_const_decl), and

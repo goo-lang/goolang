@@ -612,6 +612,7 @@ static void ast_node_free_one(ASTNode* node) {
             // ELEMENTS, which alias the type checker's Type objects) — free
             // it outright, no ownership caveat needed.
             free(call->comptime_value_args);
+            ast_node_free(call->constant);
             break;
         }
         case AST_SWITCH_STMT: {
@@ -650,6 +651,7 @@ ASTNode** ast_constant_slot(ASTNode* node) {
         case AST_SELECTOR_EXPR: return &((SelectorExprNode*)node)->constant;
         case AST_UNARY_EXPR:    return &((UnaryExprNode*)node)->constant;
         case AST_BINARY_EXPR:   return &((BinaryExprNode*)node)->constant;
+        case AST_CALL_EXPR:     return &((CallExprNode*)node)->constant;
         default:                return NULL;
     }
 }

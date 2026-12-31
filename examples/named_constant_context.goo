@@ -1,0 +1,98 @@
+// An untyped constant with a name takes the type of its context, as a literal does: in min and
+// max, in a switch case, as an argument of a type parameter, and in a range that assigns
+// (#844). Expected output: `go run`.
+package main
+
+import "fmt"
+
+const L = 'a'
+const N = 100
+const Q = max(L, 3)
+
+type level int
+
+const High level = 9
+
+func two[T any](a, b T) { fmt.Println(a, b, kind(a), kind(b)) }
+func kind(v any) string {
+	switch v.(type) {
+	case rune:
+		return "rune"
+	case int:
+		return "int"
+	case byte:
+		return "byte"
+	case float64:
+		return "float64"
+	case level:
+		return "level"
+	}
+	return "other"
+}
+func take(n int) int { return n }
+
+func main() {
+	x := 97
+	var r rune = 'b'
+	var b byte = 'c'
+	var lv level = 5
+	var f float64 = 1.5
+	fmt.Println(int64(-('a' - 'a' - 2147483647 - 1)), -('a'-'a'-2147483647-1) > 0)
+	const a = 'a'
+	var y uint64 = -(a - a - 2147483647 - 1)
+	fmt.Println(y)
+	fmt.Println(max(x, L), max(L, x), min(x, L+5), max(r, N), max(N, r), max(b, L), max(lv, L), max(High, L))
+	fmt.Println(max(f, L), max(1.5, L), max(L, N), kind(max(L, N)), max(x+1, L), max(len("ab"), L), max(x, -L), max(x, L|1))
+	switch x {
+	case L:
+		fmt.Println("x is L")
+	}
+	switch r {
+	case L:
+		fmt.Println("no")
+	case N - 2:
+		fmt.Println("r is N-2")
+	}
+	switch lv {
+	case High:
+		fmt.Println("high")
+	case L - 92, L:
+		fmt.Println("five")
+	}
+	two(x, 'a')
+	two('a', x)
+	two(1, 'a')
+	two(N, L)
+	two(L, N)
+	two(r, N)
+	two(N, b)
+	two(lv, L)
+	two(1, f)
+	two(1, 2)
+	two(L, 2.5)
+	fmt.Println(x == max(L, 3), max(L, 3) == x, x+max(L, 3), r+max(L, 3), max(L, 3) == 'a')
+	var v int = max(L, 3)
+	var w int = Q
+	var z int64 = max(L, 1<<40)
+	var q rune = max(1, 2)
+	var u byte = min(L, N, 98)
+	fmt.Println(v, w, z, q, u, take(max(L, 3)), take(Q), kind(Q), kind(max('a', 1)), kind(max(1, 2)))
+	for x = range L - 90 {
+	}
+	fmt.Println(x)
+	for x = range 'c' {
+	}
+	fmt.Println(x)
+	for r = range 5 {
+	}
+	fmt.Println(r)
+	for i := range L - 95 {
+		fmt.Println(i, kind(i))
+	}
+	n := 2
+	fmt.Println(max(x, L<<n), max(r, L<<n))
+	xs := []int{4, 5}
+	fmt.Println(max(xs[0], L), xs[max(0, 1)], max(xs[1], 'a', N))
+	var e any = -(L + 2147483551)
+	fmt.Println(kind(e), e)
+}

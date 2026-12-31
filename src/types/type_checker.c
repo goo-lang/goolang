@@ -4282,7 +4282,14 @@ int type_check_for_stmt(TypeChecker* checker, ASTNode* stmt) {
                 scope_pop(checker);
                 return 0;
             }
+            // `for x = range 5` gives an untyped constant the type of x.
             key_type = range_type;
+            if (for_stmt->key_target) {
+                Type* target = type_check_expression(checker, for_stmt->key_target);
+                const int taken = target ? untyped_const_take_int(checker, for_stmt->range_expr, target) : -1;
+                if (taken < 0) { scope_pop(checker); return 0; }
+                if (taken > 0) { key_type = target; }
+            }
         } else if (range_type->kind == TYPE_POINTER
                    && range_type->data.pointer.pointee_type
                    && range_type->data.pointer.pointee_type->kind == TYPE_ARRAY) {
@@ -4962,9 +4969,9 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
                     untyped_const_stamp_int(checker, e, tag_type);
                     continue;
                 }
-                const int shift_adapted = untyped_const_adapt_shift(checker, e, tag_type);
-                if (shift_adapted < 0) { ok = 0; }
-                if (shift_adapted != 0) { continue; }
+                const int taken = untyped_const_take_int(checker, e, tag_type);
+                if (taken < 0) { ok = 0; }
+                if (taken != 0) { continue; }
                 // Non-constant int-kind mismatch (e.g. a typed int64
                 // variable used as a case value against a rune/int32 tag):
                 // only an untyped constant adapts (Go representability

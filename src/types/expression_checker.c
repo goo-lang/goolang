@@ -2002,7 +2002,8 @@ Type* type_check_unary_expr(TypeChecker* checker, ASTNode* expr) {
             type_error(checker, expr->pos, "Unknown unary operator");
             return NULL;
     }
-    
+
+    if (result_type) { result_type = untyped_const_settle_rune(checker, expr, result_type); }
     expr->node_type = result_type;
     return result_type;
 }
@@ -2253,6 +2254,51 @@ static int type_check_capture_comptime_arg(TypeChecker* checker,
     return 1;
 }
 
+// Give the untyped integer constant `a` the type of its type parameter `param`. False after
+// a message.
+static bool take_bound_type(TypeChecker* checker, ASTNode* a, const Type* param, Type* bound, Position pos) {
+    const int taken = untyped_const_take_int(checker, a, bound);
+    if (taken != 0) { return taken > 0; }
+    const Type* type = untyped_const_to_float(checker, a, a->node_type, bound);
+    if (!type) { return false; }
+    if (!type_equals(bound, type)) {
+        type_error(checker, pos,
+                   "cannot infer %s: conflicting types %s and %s",
+                   param->data.type_param.name ? param->data.type_param.name : "type parameter",
+                   type_to_string(bound), type_to_string(type));
+        return false;
+    }
+    return true;
+}
+
+// The arguments that are untyped integer constants, after the other arguments. They take the
+// type that another argument gave the type parameter. If there is none, they give it their
+// common type: T is a rune in `f(1, 'a')`. False after a message.
+static bool bind_untyped_arguments(TypeChecker* checker, const CallExprNode* call, const Type* signature,
+                                   Type** bindings, size_t binding_count, Position pos) {
+    ASTNode** constants = xmalloc((signature->data.function.param_count + (size_t)1) * sizeof(ASTNode*));
+    bool ok = true;
+    for (size_t t = 0; ok && t < binding_count; t++) {
+        const Type* param = NULL;
+        size_t count = 0;
+        size_t k = 0;
+        for (ASTNode* a = call->args; a; a = a->next, k++) {
+            const Type* declared = signature->data.function.param_types[k];
+            if (declared && declared->kind == TYPE_PARAM && (size_t)declared->data.type_param.index == t &&
+                untyped_const_is_int(checker, a)) {
+                param = declared;
+                constants[count++] = a;
+            }
+        }
+        if (count > 0 && !bindings[t]) { bindings[t] = untyped_const_common_int(checker, constants, count); }
+        for (size_t i = 0; ok && i < count; i++) {
+            ok = take_bound_type(checker, constants[i], param, bindings[t], pos);
+        }
+    }
+    free(constants);
+    return ok;
+}
+
 // Task C (explicit generic instantiation, f[T](...)): shared core behind
 // BOTH type_check_generic_call (inference-only, `f(7, 8)`) and
 // type_check_generic_call_explicit (`f[int](7, 8)`) below. `preseeded_
@@ -2425,41 +2471,20 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
             return NULL;
         }
 
+        // An argument with a type binds T first, also when it comes later: bind_untyped_arguments.
+        if (pt && pt->kind == TYPE_PARAM && untyped_const_is_int(checker, a)) { continue; }
+
         if (pt && pt->kind == TYPE_PARAM) {
             int idx = pt->data.type_param.index;
-            // Task C — explicit-instantiation widening: `f[float64](7)`
-            // pre-binds T=float64 (idx 0) before this loop ever runs, but
-            // the literal `7` was just checked (type_check_expression
-            // above) at ITS OWN default type, int64 — inference alone never
-            // needs this step (a binding there always came FROM an earlier
-            // argument's own checked type, so a later mismatch is always a
-            // genuine conflict), but an explicit binding is independent of
-            // every argument and legitimately wider than an untyped
-            // literal's default width/kind. Adapt the literal node in
-            // place — the SAME untyped_const_is_int_rooted/adapt_untyped_int_
-            // operand pair the ordinary call-argument check uses
-            // further down this file (adapt_constant_argument) for a
-            // non-generic parameter — so `at` reflects the adapted type
-            // before the conflict check below runs. A non-literal argument
-            // (a variable, a call result, ...) is never int-rooted and
-            // falls through unchanged, keeping the ordinary
-            // conflicting-types rejection for a genuine mismatch
-            // (`f[int]("hello")`).
+            // `f[float32](7.5)` binds T before this loop, and the literal has its default
+            // type, so it takes the type of T here. A variable or the result of a call does
+            // not, and the check below refuses it (`f[int]("hello")`).
             if (explicit_inst && idx >= 0 && (size_t)idx < n && bindings[idx] &&
                 !type_equals(bindings[idx], at)) {
-                Type* bt = bindings[idx];
-                if (type_is_integer(bt) && untyped_const_is_int_rooted(checker, a, 0)) {
-                    if (!untyped_const_adapt_int(checker, a, bt, 0, 1)) {
-                        free(bindings);
-                        return NULL;
-                    }
-                    at = bt;
-                } else {
-                    at = untyped_const_to_float(checker, a, at, bt);
-                    if (!at) {
-                        free(bindings);
-                        return NULL;
-                    }
+                at = untyped_const_to_float(checker, a, at, bindings[idx]);
+                if (!at) {
+                    free(bindings);
+                    return NULL;
                 }
             }
             if (idx >= 0 && (size_t)idx < n && bindings[idx] &&
@@ -2479,6 +2504,11 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
             free(bindings);
             return NULL;
         }
+    }
+
+    if (!bind_untyped_arguments(checker, call, gsig, bindings, n, expr->pos)) {
+        free(bindings);
+        return NULL;
     }
 
     for (size_t i = 0; i < n; i++) {
@@ -2740,7 +2770,7 @@ static Type* type_check_minmax_call(TypeChecker* checker, ASTNode* expr,
         }
         if (type_is_integer(t)) {
             any_numeric = 1;
-            if (!untyped_const_is_int_rooted(checker, nodes[i], 0)) {
+            if (!untyped_const_is_int(checker, nodes[i])) {
                 if (concrete_int && concrete_int->kind != t->kind) {
                     type_error(checker, expr->pos, "%s: mismatched types %s and %s",
                                name, type_to_string(concrete_int), type_to_string(t));
@@ -2811,21 +2841,15 @@ static Type* type_check_minmax_call(TypeChecker* checker, ASTNode* expr,
                 }
                 continue;
             }
-            if (type_is_integer(t) && untyped_const_is_int_rooted(checker, node, 1)) {
-                if (!untyped_const_adapt_int(checker, node, target, 0, 1)) {
-                    free(nodes); free(types);
-                    return NULL;
-                }
-                continue;
+            if (type_is_integer(t) && untyped_const_is_int(checker, node)) {
+                const Type* taken = untyped_const_to_float(checker, node, t, target);
+                if (!taken) { free(nodes); free(types); return NULL; }
+                if (type_is_float(taken)) { continue; }
             }
-        } else if (type_is_integer(target)) {
-            if (type_is_integer(t) && untyped_const_is_int_rooted(checker, node, 0)) {
-                if (!untyped_const_adapt_int(checker, node, target, 0, 1)) {
-                    free(nodes); free(types);
-                    return NULL;
-                }
-                continue;
-            }
+        } else {
+            const int taken = untyped_const_take_int(checker, node, target);
+            if (taken < 0) { free(nodes); free(types); return NULL; }
+            if (taken > 0) { continue; }
         }
         type_error(checker, expr->pos, "%s: mismatched types %s and %s",
                    name, type_to_string(t), type_to_string(target));

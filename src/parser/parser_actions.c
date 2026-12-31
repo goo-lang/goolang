@@ -532,6 +532,7 @@ ASTNode* range_assign_desugar(ASTNode* targets, ASTNode* range_expr, ASTNode* bo
     for_node->value_name = value_name;
     for_node->range_expr = range_expr;
     for_node->body = body;
+    for_node->key_target = (assigned[0] != NULL) ? tv[0] : NULL;
     return (ASTNode*)for_node;
 }
 
@@ -680,6 +681,7 @@ ASTNode* call_expr_new(ASTNode* function, ASTNode* args, int has_spread) {
     call->make_len_known = false;
     call->callee_is_declared = false;
     call->converts_nil = false;
+    call->constant = NULL;
     call->make_len = 0U;
     return (ASTNode*)call;
 }
