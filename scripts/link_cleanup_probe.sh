@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # link-cleanup-probe (Makefile recipe, P0-4): a failed link must not leave a
 # stray object file behind. Moved from the Make recipe; every assertion kept.
+# A build also changes no file except its output (#792): the object file was
+# NAME.o beside the output, so a build destroyed the user's own NAME.o.
 set -u
 
 fail() { echo "FAIL: $1"; exit 1; }
@@ -59,6 +61,30 @@ exit $rc'
     if run; then echo "$SELF: FAIL (stayed green after: the failed link is a crash, exit 139)"
          sed 's/^/        /' "$SW/out.log"; exit 1
     else echo "    ok: 'the failed link is a crash, exit 139' turns it red"; fi
+    # The defect of #792, as the compiler had it.
+    stub '"$REAL" "$@"; rc=$?
+if [ "$rc" -eq 0 ]; then
+    while [ $# -gt 0 ]; do [ "$1" = "-o" ] && rm -f "$2.o"; shift; done
+fi
+exit $rc'
+    if run; then echo "$SELF: FAIL (stayed green after: a build removes NAME.o of the user)"
+         sed 's/^/        /' "$SW/out.log"; exit 1
+    else echo "    ok: 'a build removes NAME.o of the user' turns it red"; fi
+
+    stub '"$REAL" "$@"; rc=$?; [ -d "${TMPDIR:-}" ] && : > "$TMPDIR/goo-left.o"; exit $rc'
+    if run; then echo "$SELF: FAIL (stayed green after: a build leaves a file in TMPDIR)"
+         sed 's/^/        /' "$SW/out.log"; exit 1
+    else echo "    ok: 'a build leaves a file in TMPDIR' turns it red"; fi
+
+    # The output must not depend on the name of the temporary file.
+    stub '"$REAL" "$@"; rc=$?
+if [ "$rc" -eq 0 ]; then
+    while [ $# -gt 0 ]; do [ "$1" = "-o" ] && echo "$$" >> "$2"; shift; done
+fi
+exit $rc'
+    if run; then echo "$SELF: FAIL (stayed green after: two builds differ)"
+         sed 's/^/        /' "$SW/out.log"; exit 1
+    else echo "    ok: 'two builds differ' turns it red"; fi
     echo "$SELF: PASS"
     exit 0
 fi
@@ -71,6 +97,10 @@ cd "$W" || fail "cannot enter scratch directory"
 printf 'package main\nfunc main() {}\n' > cleanup_probe.goo
 [ -s cleanup_probe.goo ] || fail "empty fixture"
 rm -f cleanup_probe.out.o
+# The linker also uses TMPDIR, and it must be empty after each build.
+mkdir tmp || fail "no directory for the temporary files"
+export TMPDIR="$W/tmp"
+tmp_is_empty() { [ -z "$(ls -A tmp)" ] || fail "$1 left in TMPDIR: $(ls -A tmp)"; }
 # The recipe ignores this exit status. STRICTER: the link must really fail,
 # else a compiler that never links would pass vacuously (R141; green on the
 # plain tree).
@@ -79,4 +109,33 @@ rc=$?
 [ "$rc" -ne 0 ] || fail "link against a missing runtime succeeded (exit 0)"
 [ "$rc" -lt 128 ] || fail "compiler stopped by a signal: exit $rc (R61(a))"
 [ -e cleanup_probe.out.o ] && fail ".o left behind"
+tmp_is_empty "a failed link"
+
+# With -o and with no -o, the user has an object file with the name that the
+# compiler used before #792. $1 = the name of the output, then the arguments.
+build_beside_object() {
+    local name="$1" dir="with_$1"; shift
+    mkdir "$dir" && cp cleanup_probe.goo "$dir" && cd "$dir" || fail "$dir: cannot prepare the directory"
+    echo "the object file of the user" > "$name.o"
+    "$COMPILER" build cleanup_probe.goo "$@" > ../build.log 2>&1 || { cat ../build.log; fail "$dir: the build failed"; }
+    [ "$(cat "$name.o" 2>&1)" = "the object file of the user" ] || fail "$dir: the build changed $name.o"
+    [ -x "$name" ] || fail "$dir: no executable $name"
+    [ "$(LC_ALL=C ls -A | wc -l)" -eq 3 ] || fail "$dir: the build wrote another file: $(ls -A | tr '\n' ' ')"
+    cd .. || fail "cannot leave $dir"
+    tmp_is_empty "$dir: a build"
+}
+build_beside_object app -o app
+build_beside_object cleanup_probe
+
+# Each build has a temporary file with another name, and the output is equal.
+for run in one two; do
+    mkdir "$run"
+    "$COMPILER" build cleanup_probe.goo -o "$run/app" > build.log 2>&1 || { cat build.log; fail "$run: the build failed"; }
+done
+cmp one/app two/app || fail "two builds of one program differ"
+
+TMPDIR="$W/absent" "$COMPILER" build cleanup_probe.goo -o absent.out > absent.log 2>&1
+rc=$?
+[ "$rc" -eq 1 ] || fail "TMPDIR is absent: exit $rc, expected 1"
+grep -qF "cannot create temporary file $W/absent/" absent.log || { cat absent.log; fail "TMPDIR is absent: no message with its name"; }
 echo "link-cleanup-probe: PASS"

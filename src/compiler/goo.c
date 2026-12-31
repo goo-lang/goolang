@@ -312,32 +312,6 @@ static void print_version(void) {
 #endif
 }
 
-// P5.3: `goo run` compiles to a unique temp binary (deleted after the run).
-// mkstemp creates the file 0600; the linker truncates it in place and
-// compile_file chmods it 0755 before it is executed.
-static char* make_temp_output_path(void) {
-    const char* tmpdir = getenv("TMPDIR");
-    if (!tmpdir || !*tmpdir) {
-        tmpdir = "/tmp";
-    }
-    const char template_tail[] = "/goo-run-XXXXXX";
-    char* path = malloc(strlen(tmpdir) + sizeof(template_tail));
-    if (!path) {
-        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "Out of memory");
-        return NULL;
-    }
-    sprintf(path, "%s%s", tmpdir, template_tail);
-    int fd = mkstemp(path);
-    if (fd < 0) {
-        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "cannot create temporary file %s: %s",
-                path, strerror(errno));
-        free(path);
-        return NULL;
-    }
-    close(fd);
-    return path;
-}
-
 // --sim limits. They repeat the ones in src/runtime/sim/sim_main.c, which
 // refuses a value outside them at run time; goo refuses it first, naming the
 // flag.
@@ -890,7 +864,10 @@ static bool set_default_output(CompilerOptions* options) {
             // it, propagate its exit status, then remove it. The test
             // binary is never an artifact the user asked for.
         case GOO_MODE_RUN:
-            options->output_file = make_temp_output_path();
+            // P5.3: `goo run` compiles to a temporary binary, deleted after the run. The
+            // file has mode 0600: the linker truncates it in place, and
+            // write_executable makes it 0755 before it is executed.
+            options->output_file = backend_make_temp_file("goo-run-XXXXXX", 0);
             if (!options->output_file) {
                 return false;
             }

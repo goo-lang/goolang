@@ -104,6 +104,29 @@ static char* codegen_join_argv(char* const argv[]) {
     return out;
 }
 
+char* backend_make_temp_file(const char* name_template, int suffix_length) {
+    const char* dir = getenv("TMPDIR");
+    if (!dir || (dir[0] == '\0')) {
+        dir = "/tmp";
+    }
+    size_t size = strlen(dir) + strlen(name_template) + 2U; // the '/' and the terminator
+    char* path = malloc(size);
+    if (!path) {
+        diag_emit(DIAG_ERROR, (Position){0}, NULL, NULL, "Out of memory");
+        return NULL;
+    }
+    (void)snprintf(path, size, "%s/%s", dir, name_template);
+    int fd = mkstemps(path, suffix_length);
+    if (fd < 0) {
+        diag_emit(DIAG_ERROR, (Position){0}, NULL, NULL, "cannot create temporary file %s: %s",
+                  path, strerror(errno));
+        free(path);
+        return NULL;
+    }
+    (void)close(fd);
+    return path;
+}
+
 #if LLVM_AVAILABLE
 // Make the module and the target machine ready for the object file. False: a message was given.
 static bool link_prepare_module(CodeGenerator* codegen) {
@@ -130,16 +153,9 @@ static bool link_prepare_module(CodeGenerator* codegen) {
     return true;
 }
 
-// Write the object file <filename>.o. Returns its name, which the caller owns,
-// or NULL after a message.
-static char* link_emit_object(CodeGenerator* codegen, const char* filename) {
-    char* object_filename = malloc(strlen(filename) + 3); // +2 for ".o", +1 for null terminator
-    if (!object_filename) {
-        codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Memory allocation failed");
-        return NULL;
-    }
-    sprintf(object_filename, "%s.o", filename);
-
+// Write the object file. Returns its name, or NULL after a message. The caller owns the
+// name and removes the file.
+static char* link_emit_object(CodeGenerator* codegen) {
     // Defensive backstop: the verify of link_prepare_module already rejects any
     // verifier-visible IR, and only codegen_remove_unused changes the module
     // between there and here. Know its limits: LLVMVerifyModule accepts some
@@ -153,18 +169,23 @@ static char* link_emit_object(CodeGenerator* codegen, const char* filename) {
                      "internal compiler error: generated invalid IR (please report): %s",
                      verify_error_message);
         LLVMDisposeMessage(verify_error_message);
-        free(object_filename);
         return NULL;
     }
     if (verify_error_message) {
         LLVMDisposeMessage(verify_error_message);
     }
 
+    // Not beside the output: NAME.o can be a file of the user.
+    char* object_filename = backend_make_temp_file("goo-XXXXXX.o", 2);
+    if (!object_filename) {
+        return NULL;
+    }
     char* error_message = NULL;
     if (LLVMTargetMachineEmitToFile(codegen->target_machine, codegen->module,
                                    object_filename, LLVMObjectFile, &error_message)) {
         codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Failed to emit object file: %s", error_message);
         LLVMDisposeMessage(error_message);
+        (void)remove(object_filename);
         free(object_filename);
         return NULL;
     }
@@ -479,7 +500,7 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
     if (!link_prepare_module(codegen)) {
         return 0;
     }
-    char* object_filename = link_emit_object(codegen, filename);
+    char* object_filename = link_emit_object(codegen);
     if (!object_filename) {
         return 0;
     }
