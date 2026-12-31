@@ -1,14 +1,16 @@
-diff --git a/src/types/embedding.c b/src/types/embedding.c
-index 979e8ef3..963466e1 100644
---- a/src/types/embedding.c
-+++ b/src/types/embedding.c
-@@ -62,6 +62,9 @@ static int embed_direct_member(TypeChecker* checker, Type* t, const char* name,
-     // them. Interface-in-interface embedding is already flattened into this
-     // list at declaration time, so one pass over it is complete.
-     if (t->kind == TYPE_INTERFACE) {
+diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
+index 13066ca4..fd76455c 100644
+--- a/src/types/expression_checker.c
++++ b/src/types/expression_checker.c
+@@ -5344,6 +5344,11 @@ Type* type_check_selector_expr(TypeChecker* checker, ASTNode* expr) {
+             }
+         }
+         EmbedResult er = embedding_resolve(checker, struct_type, selector->selector);
 +        /* RED CONTROL of embed-iface-probe: an embedded interface promotes no
-+         * method, so s.M() on a struct that embeds I is an undefined member. */
-+        return 0;
-         for (InterfaceMethod* im = t->data.interface.methods; im; im = im->next) {
-             if (im->name && strcmp(im->name, name) == 0 && im->type) {
-                 *member_type = im->type;   // receiver-less by construction
++         * method to a direct call, so s.M() on a struct that embeds I is an
++         * undefined member. The conversion of s to I stays correct: package io
++         * needs it, and each program that imports os compiles io. */
++        if (er.via_interface) { er.kind = EMBED_NOT_FOUND; }
+         if (er.kind == EMBED_FIELD || er.kind == EMBED_METHOD) {
+             selector->expr = embed_wrap_base(selector->expr, &er, expr->pos);
+             // Re-resolve: each inserted hop is a real (embedded) field, and
