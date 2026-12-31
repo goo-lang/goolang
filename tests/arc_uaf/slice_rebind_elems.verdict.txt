@@ -17,7 +17,7 @@
 [arc?] parallel: s -> RELEASE_NO_NO_BINDING
 [arc?] parallel: xs -> RELEASE_OK
 [arc] parallel: will release xs at function exit (field=0, dtor=none)
-[arc?] parallel: n -> RELEASE_OK
+[arc?] parallel: n -> RELEASE_NO_NOT_OWNED
 [arc] parallel: releases the array a self-append of xs replaced
 [arc?] boundCall: s -> RELEASE_NO_NO_BINDING
 [arc?] boundCall: xs -> RELEASE_OK
