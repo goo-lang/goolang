@@ -23,7 +23,7 @@
 [arc] spare: will release s at function exit (field=0, dtor=none)
 [arc] spare: releases the array a self-append of s replaced
 [arc] spare: releases the array a self-append of s replaced
-[arc?] spare: x -> RELEASE_OK
+[arc?] spare: x -> RELEASE_NO_NOT_OWNED
 [arc] spare: releases the array a self-append of s replaced
 [arc?] field: n -> RELEASE_NO_NO_BINDING
 [arc?] field: p -> RELEASE_OK
