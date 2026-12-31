@@ -141,6 +141,25 @@ type fieldSpan struct {
 	end   int
 }
 
+// nextField returns the bounds of the first field of s at or after pos, and the
+// position after the rune that ends the field. start is -1 if no field is left.
+func nextField(s string, pos int, f func(rune) bool) (start, end, next int) {
+	start = -1
+	for pos < len(s) {
+		r, size := utf8.DecodeRuneInString(s[pos:])
+		if f(r) {
+			if start >= 0 {
+				return start, pos, pos + size
+			}
+		} else if start < 0 {
+			start = pos
+		}
+		pos += size
+	}
+	// Last field might end at EOF.
+	return start, pos, pos
+}
+
 // FieldsFunc splits the string s at each run of Unicode code points c satisfying f(c)
 // and returns an array of slices of s. If all code points in s satisfy f(c) or the
 // string is empty, an empty slice is returned. Every element of the returned slice is
@@ -149,40 +168,40 @@ type fieldSpan struct {
 // FieldsFunc makes no guarantees about the order in which it calls f(c)
 // and assumes that f always returns the same value for a given c.
 func FieldsFunc(s string, f func(rune) bool) []string {
-	spans := make([]fieldSpan, 0, 32)
-
-	// Find the field start and end indices.
-	// Doing this in a separate pass (rather than slicing the string s
-	// and collecting the result substrings right away) is significantly
-	// more efficient, possibly due to cache effects.
-	start := -1 // valid span start if >= 0
-	for end := 0; end < len(s); {
-		r, size := utf8.DecodeRuneInString(s[end:])
-		if f(r) {
-			if start >= 0 {
-				spans = append(spans, fieldSpan{start, end})
-				// Set start to a negative value.
-				// Note: using -1 here consistently and reproducibly
-				// slows down this code by a several percent on amd64.
-				start = ^start
-			}
-		} else {
-			if start < 0 {
-				start = end
-			}
+	// Go collects the field bounds in a slice, and Goo does not free a local
+	// slice of a package function. An array on the stack holds the first 32
+	// fields. A second scan finds the fields after them, so f runs twice on that
+	// part of s only.
+	var spans [32]fieldSpan
+	n := 0
+	resume := 0 // where the second scan starts
+	pos := 0
+	for pos < len(s) {
+		start, end, next := nextField(s, pos, f)
+		if start < 0 {
+			break
 		}
-		end += size
-	}
-
-	// Last field might end at EOF.
-	if start >= 0 {
-		spans = append(spans, fieldSpan{start, len(s)})
+		if n < len(spans) {
+			spans[n] = fieldSpan{start, end}
+			resume = next
+		}
+		n++
+		pos = next
 	}
 
 	// Create strings from recorded field indices.
-	a := make([]string, len(spans))
-	for i, span := range spans {
+	a := make([]string, n)
+	i := 0
+	for i < n && i < len(spans) {
+		span := spans[i]
 		a[i] = s[span.start:span.end]
+		i++
+	}
+	for i < n {
+		start, end, next := nextField(s, resume, f)
+		a[i] = s[start:end]
+		resume = next
+		i++
 	}
 
 	return a
