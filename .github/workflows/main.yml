@@ -43,11 +43,12 @@ jobs:
       # stay equal to the job `bazel tests` of bazel.yml, or its action keys
       # differ and the cache that this job saves gives it no hits.
       - name: Install toolchain
+        uses: ./.github/actions/install-packages
+        with:
+          packages: gcc-14 bison clang valgrind cppcheck python3-jsonschema qemu-user
+          save-packages: 'true'
+      - name: Versions of the analysers
         run: |
-          { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            gcc-14 bison clang valgrind cppcheck python3-jsonschema qemu-user
           gcc-14 --version | head -1
           cppcheck --version
           python3 -c 'import jsonschema; print("jsonschema", jsonschema.__version__)'

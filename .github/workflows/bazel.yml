@@ -70,11 +70,11 @@ jobs:
       #   in qemu-arm and qemu-riscv64. The owner approved this one package
       #   (2026-12-24).
       - name: Install toolchain
+        uses: ./.github/actions/install-packages
+        with:
+          packages: gcc-14 bison clang valgrind cppcheck python3-jsonschema qemu-user
+      - name: Versions of the analysers
         run: |
-          { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            gcc-14 bison clang valgrind cppcheck python3-jsonschema qemu-user
           gcc-14 --version | head -1
           cppcheck --version
           python3 -c 'import jsonschema; print("jsonschema", jsonschema.__version__)'
@@ -209,11 +209,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install toolchain
+        uses: ./.github/actions/install-packages
+        with:
+          packages: gcc-14 bison clang valgrind cppcheck python3-jsonschema qemu-user
+      - name: Versions of the analysers
         run: |
-          { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            gcc-14 bison clang valgrind cppcheck python3-jsonschema qemu-user
           gcc-14 --version | head -1
           cppcheck --version
 
@@ -291,11 +291,11 @@ jobs:
 
       # The same packages as the job `bazel tests`, for the same reasons.
       - name: Install toolchain
+        uses: ./.github/actions/install-packages
+        with:
+          packages: gcc-14 bison clang valgrind cppcheck python3-jsonschema qemu-user
+      - name: Versions of the analysers
         run: |
-          { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            gcc-14 bison clang valgrind cppcheck python3-jsonschema qemu-user
           gcc-14 --version | head -1
           cppcheck --version
           python3 -c 'import jsonschema; print("jsonschema", jsonschema.__version__)'
@@ -422,11 +422,9 @@ jobs:
       # No libstdc++, zlib or zstd package: the sysroot holds them (see the
       # job `bazel tests`).
       - name: Install toolchain
-        run: |
-          { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            bison
+        uses: ./.github/actions/install-packages
+        with:
+          packages: bison
 
       # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
       - uses: ./.github/actions/setup-bazel-cached
@@ -473,11 +471,9 @@ jobs:
       # (tools/san), and under tsan with the host gcc of the runner image.
       # qemu-user: as in the job `bazel tests`.
       - name: Install toolchain
-        run: |
-          { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            bison clang qemu-user
+        uses: ./.github/actions/install-packages
+        with:
+          packages: bison clang qemu-user
 
       # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
       - uses: ./.github/actions/setup-bazel-cached
@@ -512,12 +508,9 @@ jobs:
       # and died on "cannot find -ljson-c". tests.yml installs the same set.
       # No llvm-dev: both sides link the LLVM 23.1.5 download.
       - name: Install toolchain
-        run: |
-          { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            make bison libstdc++-14-dev libzstd-dev \
-            libjson-c-dev libcurl4-openssl-dev zlib1g-dev
+        uses: ./.github/actions/install-packages
+        with:
+          packages: make bison libstdc++-14-dev libzstd-dev libjson-c-dev libcurl4-openssl-dev zlib1g-dev
 
       # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
       - uses: ./.github/actions/setup-bazel-cached

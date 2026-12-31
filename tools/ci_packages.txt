@@ -1,0 +1,18 @@
+# The Ubuntu packages that the CI jobs install, one on each line. The job that saves the cache
+# (main.yml) downloads all of them, so that every job finds its own in the cache.
+# tools/ci_packages.sh check-workflows compares this list with the workflows.
+bison
+clang
+cmake
+cppcheck
+gcc-14
+libblocksruntime-dev
+libcurl4-openssl-dev
+libjson-c-dev
+libstdc++-14-dev
+libzstd-dev
+make
+python3-jsonschema
+qemu-user
+valgrind
+zlib1g-dev
