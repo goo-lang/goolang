@@ -1,0 +1,20 @@
+package main
+
+import (
+	"./shiftpkg"
+	"fmt"
+)
+
+// The count of a shift is a constant of another package.
+
+const here = 1 << shiftpkg.Three
+
+func wide(k uint) uint { return k }
+
+func half(k uint16) uint16 { return k }
+
+func main() {
+	const local = 1 << (shiftpkg.All >> 62)
+	fmt.Println(wide(here), wide(local), half(shiftpkg.Bits))
+	fmt.Println(wide(1<<^shiftpkg.Most), half(shiftpkg.Bits-1))
+}
