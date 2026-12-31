@@ -6242,6 +6242,20 @@ goo_script_probe(
     ],
 )
 
+# The fluid demo: the flow and each frame have the bits that Go gives, and a frame allocates
+# nothing.
+goo_script_probe(
+    name = "fluid_demo_probe",
+    script = "//demos/fluid:check.sh",
+    # nosan: a sanitizer lane has no valgrind, and the demo uses very little of the runtime.
+    tags = ["nosan", "requires-valgrind"],
+    data = [
+        "//demos/fluid:expected.txt",
+        "//demos/fluid:fluid.go",
+        "//goostd:files",
+    ],
+)
+
 # Package far under --sim. The contract compares the model of the network with
 # NNG, so it also builds a program for the real transport.
 goo_script_probe(

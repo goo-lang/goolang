@@ -1,0 +1,13 @@
+diff --git a/demos/fluid/fluid.go b/demos/fluid/fluid.go
+index cc728363..a2d0de8c 100644
+--- a/demos/fluid/fluid.go
++++ b/demos/fluid/fluid.go
+@@ -119,7 +119,7 @@ func (f *flow) placeCylinder(centreX, centreY, diameter int) {
+ func (f *flow) arrive(d, i int) float64 {
+ 	from := i - dirY[d]*f.width - dirX[d]
+ 	if f.kind[from] == cellSolid {
+-		return f.now[opposite[d]*f.cells+i]
++		return f.now[d*f.cells+i] // CONTROL: the cylinder reflects nothing
+ 	}
+ 	return f.now[d*f.cells+from]
+ }
