@@ -86,9 +86,8 @@ static bool registry_add(Registry* reg, FuncDeclNode* decl) {
     }
     info->param_count = count;
     if (count > 0) {
-        info->param_names = calloc(count, sizeof(char*));
-        info->escapes = calloc(count, sizeof(bool));
-        if (!info->param_names || !info->escapes) return false;
+        info->param_names = xcalloc(count, sizeof(char*));
+        info->escapes = xcalloc(count, sizeof(bool));
         size_t idx = 0;
         for (ASTNode* p = decl->params; p; p = p->next) {
             if (p->type != AST_VAR_DECL) continue;
@@ -198,7 +197,7 @@ static size_t decl_slot(const ASTNode* decl, size_t count) {
 // and it is no argument.
 static bool call_arguments(bool is_method, const bool* escapes, size_t param_count,
                            const bool** out_escapes, size_t* out_count) {
-    const size_t first = is_method ? 1U : 0U;
+    const size_t first = is_method ? (size_t)1 : (size_t)0;
     if (param_count < first) { return false; }
     *out_escapes = (param_count > first) ? &escapes[first] : NULL;
     *out_count = param_count - first;

@@ -423,12 +423,7 @@ LocalEscapeResult* local_escape_analyze_files(ASTNode* const* files, size_t file
     result->count = 0;
     result->summaries = NULL;
     if (units.count > 0) {
-        result->summaries = calloc(units.count, sizeof(LocalEscapeSummary));
-        if (!result->summaries) {
-            free(result);
-            unit_list_free(&units);
-            return NULL;
-        }
+        result->summaries = xcalloc(units.count, sizeof(LocalEscapeSummary));
     }
 
     for (size_t i = 0; i < units.count; i++) {

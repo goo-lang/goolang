@@ -620,7 +620,7 @@ BlockEscapeResult* block_escape_analyze_files(ASTNode* const* files, size_t file
     UnitList units = {0};
 
     FuncCursor at = func_cursor(files, file_count);
-    for (const FuncDeclNode* fd = func_cursor_next(&at); fd; fd = func_cursor_next(&at)) {
+    for (FuncDeclNode* fd = func_cursor_next(&at); fd; fd = func_cursor_next(&at)) {
         if (!discover_stmt(fd->body, &units, BLOCK_ESCAPE_NO_UNIT)) {
             unit_list_free(&units);
             return NULL;
