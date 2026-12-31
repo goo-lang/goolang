@@ -69,6 +69,15 @@
 // not type-checked gets false for each package call.
 bool goo_callee_is_non_retaining(const ASTNode* call_function);
 
+// Is `call` the conversion `string(b)` of a []byte, or `string(r)` of an integer? Each makes
+// new memory (goo_cstr_from_bytes, goo_string_from_rune), so it keeps nothing of its operand
+// and its result belongs to the caller.
+//
+// The operand must have its type from the checker. A conversion of a string would copy no
+// bytes, and a release of its result would free the string of the operand. The checker
+// refuses that form today, and this answer does not depend on it.
+bool goo_call_makes_string(const CallExprNode* call);
+
 // Is `name` a builtin that the answer above knows by its name?
 bool goo_name_is_nonretaining_builtin(const char* name);
 

@@ -2556,6 +2556,108 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "xs", RELEASE_OK }, { "ys", RELEASE_OK } }, 2
     },
+    {
+        // goo_cstr_from_bytes allocates and copies, so t owns its string and shares nothing with b.
+        161, "t := string(b), b a parameter -> RELEASE, the conversion copies (#826)",
+        "package main\n"
+        "func f(b []byte) int {\n"
+        "    t := string(b)\n"
+        "    return len(t)\n"
+        "}\n",
+        "f", { { "t", RELEASE_OK } }, 1
+    },
+    {
+        // goo_string_from_rune always allocates.
+        162, "t := string(r) of a rune -> RELEASE",
+        "package main\n"
+        "func f(r rune) int {\n"
+        "    t := string(r)\n"
+        "    return len(t)\n"
+        "}\n",
+        "f", { { "t", RELEASE_OK } }, 1
+    },
+    {
+        // string(b) reads b and does not keep it. It was a call to an unknown callee, so b escaped.
+        163, "b := make([]byte, 4); t := string(b) -> both RELEASE",
+        "package main\n"
+        "func f() int {\n"
+        "    b := make([]byte, 4)\n"
+        "    t := string(b)\n"
+        "    return len(t)\n"
+        "}\n",
+        "f", { { "b", RELEASE_OK }, { "t", RELEASE_OK } }, 2
+    },
+    {
+        164, "t := string(b); return t, and a view of t -> refuse, ESCAPES",
+        "package main\n"
+        "func f(b []byte, whole bool) string {\n"
+        "    t := string(b)\n"
+        "    u := string(b)\n"
+        "    if whole {\n"
+        "        return t\n"
+        "    }\n"
+        "    return u[1:]\n"
+        "}\n",
+        "f", { { "t", RELEASE_NO_ESCAPES }, { "u", RELEASE_NO_ESCAPES } }, 2
+    },
+    {
+        165, "c := t; t = string(b) -> refuse, ALIASED: the store would free the string of c",
+        "package main\n"
+        "func f(b []byte) int {\n"
+        "    t := string(b)\n"
+        "    c := t\n"
+        "    t = string(b[1:])\n"
+        "    return len(t) + len(c)\n"
+        "}\n",
+        "f", { { "t", RELEASE_NO_ALIASED }, { "c", RELEASE_NO_NOT_OWNED } }, 2
+    },
+    {
+        166, "t = string(b) rebinds an owned slot -> RELEASE at the store",
+        "package main\n"
+        "func f(b []byte) int {\n"
+        "    t := \"\"\n"
+        "    for i := 0; i < 3; i++ {\n"
+        "        t = string(b[i:])\n"
+        "    }\n"
+        "    return len(t)\n"
+        "}\n",
+        "f", { { "t", RELEASE_OK } }, 1
+    },
+    {
+        167, "x := g(b), g is `return string(b)` -> RELEASE, the caller owns the copy",
+        "package main\n"
+        "func g(b []byte) string {\n"
+        "    return string(b)\n"
+        "}\n"
+        "func f(b []byte) int {\n"
+        "    x := g(b)\n"
+        "    return len(x)\n"
+        "}\n",
+        "f", { { "x", RELEASE_OK } }, 1
+    },
+    {
+        // The call gives back its argument, which the caller of f still reads.
+        168, "string := same; t := string(s), a VARIABLE with the name string -> refuse",
+        "package main\n"
+        "func same(s []byte) []byte { return s }\n"
+        "func f(s []byte) int {\n"
+        "    string := same\n"
+        "    t := string(s)\n"
+        "    return len(t)\n"
+        "}\n",
+        "f", { { "t", RELEASE_NO_NOT_OWNED } }, 1
+    },
+    {
+        // The same for a function of the program.
+        169, "func string(s []byte) []byte; t := string(s) -> refuse",
+        "package main\n"
+        "func string(s []byte) []byte { return s }\n"
+        "func f(s []byte) int {\n"
+        "    t := string(s)\n"
+        "    return len(t)\n"
+        "}\n",
+        "f", { { "t", RELEASE_NO_NOT_OWNED } }, 1
+    },
 };
 
 // =============================================================================
@@ -3537,6 +3639,28 @@ static ElemRow elem_rows[] = {
         "        n = n + len(p)\n"
         "    }\n"
         "    return n\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // A conversion is a fresh value (#826).
+        45, "append of string(b) and string(r) -> owns its elements",
+        "package main\n"
+        "func f(b []byte, r rune) int {\n"
+        "    p := []string{string(b)}\n"
+        "    p = append(p, string(r))\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", true
+    },
+    {
+        // A part of a conversion points into the middle of its block.
+        46, "append of string(b)[1:] -> does NOT own its elements",
+        "package main\n"
+        "func f(b []byte) int {\n"
+        "    p := []string{}\n"
+        "    p = append(p, string(b)[1:])\n"
+        "    return len(p)\n"
         "}\n",
         "f", "p", false
     },

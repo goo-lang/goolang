@@ -3,6 +3,7 @@
 
 #include "nonretaining.h"
 #include "shim_signatures.h"
+#include "types.h"
 #include <string.h>
 
 // Plain-identifier builtins that provably do not retain a pointer argument:
@@ -62,4 +63,17 @@ bool goo_callee_is_non_retaining(const ASTNode* call_function) {
     }
 
     return false;
+}
+
+bool goo_call_makes_string(const CallExprNode* call) {
+    if (!call || !call->function || call->function->type != AST_IDENTIFIER || call->callee_is_declared) {
+        return false;
+    }
+    const char* name = ((const IdentifierNode*)call->function)->name;
+    const ASTNode* operand = call->args;
+    if (!name || strcmp(name, "string") != 0 || !operand || operand->next) {
+        return false;
+    }
+    const Type* from = operand->node_type;
+    return from && (from->kind == TYPE_SLICE || from->kind == TYPE_CHAR || type_is_integer(from));
 }

@@ -137,6 +137,7 @@ cc_binary(
     visibility = ["//tests/probes:__pkg__"],
     deps = _GOO_DEPS + [
         "//include:local_escape_h",
+        "//include:nonretaining_h",
         "//include:param_escape_h",
         "//include:returns_fresh_h",
         "//include:shim_signatures_h",
