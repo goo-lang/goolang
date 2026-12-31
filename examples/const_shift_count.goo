@@ -1,0 +1,65 @@
+package main
+
+import "fmt"
+
+// A shift of a constant with no type has no type, also when its count has one. So each of
+// these values goes to a uint, to a uint16 and into the length of an array.
+
+const wordSize = 32 << (^uint(0) >> 63) // the form of math/bits and strconv
+const maxShift = wordSize - 4
+
+const plain = 1 << uint(5)
+const byName = 1 << three
+const byOther = 1 << topBit
+const byLength = 1 << len("four")
+const byNameLength = 1 << len(word)
+const narrow = 1 << (^uint8(250))
+const smaller = 1 << (uint8(9) - 4)
+const signed = 1 << (int(-2) + 6)
+const right = 4096 >> uint(3)
+const smallest = 1 << min(uint(3), 5)
+const ownType = 1 << count(4)
+const inverse = 1 << ^most
+
+const three = uint(3)
+const all = ^uint(0)
+const topBit = all >> 62
+const word = "abc"
+const most uint8 = 250
+
+type count uint
+
+var table [plain]uint8
+
+func wide(k uint) uint { return k }
+
+func half(k uint16) uint16 { return k }
+
+// The name in a count is the name of the place where the count stands.
+func shadow() uint {
+	const base = uint(1)
+	const outer = 1 << base
+	{
+		const base = uint(4)
+		const inner = 1 << base
+		return wide(outer) + wide(inner)
+	}
+}
+
+// A call looks like a conversion, and its result is not constant.
+func twice(k uint) uint { return 2 * k }
+
+// A shift of a value takes the type of the value.
+func ofValue(x uint8) uint8 { return x << (^uint(0) >> 63) }
+
+func main() {
+	fmt.Println(wide(wordSize), wide(maxShift), half(wordSize))
+	fmt.Println(wide(plain), half(plain), len(table))
+	fmt.Println(wide(byName), wide(byOther), wide(byLength), half(byNameLength))
+	fmt.Println(wide(narrow), wide(smaller), wide(signed), half(right))
+	fmt.Println(wide(smallest), wide(ownType), wide(1<<three), half(1<<(three+1)), wide(inverse))
+	fmt.Println(shadow(), ofValue(200), wide(1<<twice(3)))
+	var x uint = wordSize
+	x += 1 << uint(2)
+	fmt.Println(x, x&(wordSize-1), float64(wordSize)/3)
+}

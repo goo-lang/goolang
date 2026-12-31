@@ -314,6 +314,9 @@ void package_export_filter(Scope* pkg_scope, Scope* exports, struct Package* own
         copy->is_untyped_const = v->is_untyped_const;
         copy->is_untyped_int = v->is_untyped_int;
         copy->const_int_sign = v->const_int_sign;
+        copy->has_typed_const_value = v->has_typed_const_value;
+        copy->typed_const_value = v->typed_const_value;
+        copy->typed_const_sign = v->typed_const_sign;
         // The string twin: `pkg.K` for a string const has no other source.
         if (v->has_const_string_value &&
             !variable_set_const_string(copy, v->const_string_value, v->const_string_len)) {
@@ -3124,6 +3127,18 @@ static bool check_typed_const(TypeChecker* checker, ConstDeclNode* const_decl, T
     return untyped_const_to_float(checker, const_decl->values, value_type, declared_type) != NULL;
 }
 
+// Keeps the value of an integer constant on `var`. `folded` is NULL if the fold with no types
+// gives no value.
+static void cache_const_int(TypeChecker* checker, Variable* var, const GooConstInt* folded, ASTNode* value) {
+    if (folded == NULL) {
+        goo_cache_typed_const_int(checker, var, value);
+        return;
+    }
+    var->has_const_int_value = 1;
+    var->const_int_value = folded->bits;
+    var->const_int_sign = folded->sign;
+}
+
 int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
     if (!checker || !decl || decl->type != AST_CONST_DECL) return 0;
     
@@ -3278,9 +3293,7 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
         var->mutability = MUTABILITY_IMMUTABLE;
         var->is_initialized = 1;
         var->decl_node = (struct ASTNode*)const_decl;
-        var->has_const_int_value = has_const_int_value;
-        var->const_int_value = const_int.bits;
-        var->const_int_sign = const_int.sign;
+        cache_const_int(checker, var, has_const_int_value ? &const_int : NULL, const_decl->values);
         var->has_const_float_value = has_const_float_value;
         var->const_float_value = const_float_value;
         var->is_untyped_const = untyped != GOO_UNTYPED_NONE;
