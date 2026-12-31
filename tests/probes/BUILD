@@ -981,6 +981,7 @@ _ARENA_FREE_PROBE_NAMES = [
     "arena_go_args_probe",
     "arena_shadowed_probe",
     "arena_hidden_address_probe",
+    "arena_callee_is_variable",
 ]
 
 # They run on the -O0 builds of the golden corpus (//examples:golden_build__*):
