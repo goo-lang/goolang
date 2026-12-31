@@ -73,6 +73,9 @@ length while the block count holds. The figures in this section are for a progra
     counts as the worst case.
   - Codegen binds parameters and named results through `vscope_add_param`, which
     makes no release site.
+  - A call through a variable does not take the summary of the function with its
+    name (`callee_is_variable`). An `arena` block does not see the parameters and the
+    outer locals in its table, so the scope from the checker decides.
   - An `arena` block needs one more fact. The checker counts the arena blocks
     around each declaration (`Scope.arena_depth`), and `block_escape` accepts a
     local only if its declaration is inside the block. The release plan refuses a
