@@ -645,11 +645,12 @@ static bool apply_long_option(CompilerOptions* options, const char* name, const 
 }
 
 static bool apply_opt_level(CompilerOptions* options, const char* arg) {
-    options->opt_level = atoi(arg);
-    if (options->opt_level < 0 || options->opt_level > 3) {
+    // Exactly one digit. atoi reads "=2" and "abc" as 0, and "2x" as 2, with no error.
+    if ((arg[0] < '0') || (arg[0] > '3') || (arg[1] != '\0')) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "Invalid optimization level: %s", arg);
         return false;
     }
+    options->opt_level = arg[0] - '0';
     options->optimize = (options->opt_level > 0);
     return true;
 }
