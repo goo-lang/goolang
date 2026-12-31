@@ -980,7 +980,7 @@ static void emit_plan(JsonW* w, ReleasePlan* plan) {
     for (size_t i = 0; i < plan->count; i++) {
         ReleasePlanFunction* f = &plan->functions[i];
         jw_begin_object(w);
-        emit_str(w, "function", f->function_name);
+        emit_str(w, "function", f->decl->name);
         jw_key(w, "locals"); jw_begin_array(w);
         for (size_t j = 0; j < f->count; j++) {
             ReleaseDecision* d = &f->decisions[j];

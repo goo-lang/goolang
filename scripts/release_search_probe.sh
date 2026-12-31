@@ -41,7 +41,7 @@ sys.exit(status)
 STUB
     }
     # $1 is the compiler that the gate takes for the wrong one.
-    # Two cases are sufficient here: one that finds a release, and one that finds none. All ten
+    # Two cases are sufficient here: one that finds a release, and one that finds none. All
     # cases for each stub took 67 s on the 4 cores of a GitHub runner.
     run() {
         WRONG_COMPILER="$1" RELEASE_SEARCH_TOOL="$W/tool.py" \
@@ -67,7 +67,7 @@ STUB
     exit 0
 fi
 
-ALL_CASES="one-release one-release-O2 one-release-verbose one-release-simulated two-releases
+ALL_CASES="one-release one-release-O2 one-release-verbose one-release-simulated in-package two-releases
 correct-one correct-two large-array goroutines-without-a-seed goroutines-with-a-seed"
 CASES="${RELEASE_SEARCH_CASES:-$ALL_CASES}"
 
@@ -112,6 +112,12 @@ case_ one-release-simulated 0 "$WRONG_COMPILER" one_release.goo --sim-seed 1 <<E
 Releases in one_release.goo: 4
 The program fails with: $FREED
 $ONE
+END
+case_ in-package 0 "$WRONG_COMPILER" in_package.goo <<END &
+Releases in in_package.goo: 3
+The program fails with: invalid memory in a system call
+One release is sufficient for that:
+    2  sizes/size.go:7  goo_pkg__sizes__Size  kept  scope exit
 END
 case_ two-releases 0 "$WRONG_COMPILER" two_releases.goo <<END &
 Releases in two_releases.goo: 3

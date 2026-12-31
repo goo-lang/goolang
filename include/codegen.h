@@ -443,9 +443,9 @@ typedef struct {
 
 struct FunctionInfo {
     char* name;
-    // True for a plain function of package main. Only that name is a key of the release
-    // plan: the name of a method, an instance or a literal can equal the name of a function.
-    bool is_planned;
+    // The answers of the release plan for this function. NULL for a method, an instance, a
+    // literal and a function with comptime parameters, whose locals get no release.
+    const struct ReleasePlanFunction* release_plan;
     LLVMValueRef function;
     LLVMTypeRef function_type;
     Type* goo_type;

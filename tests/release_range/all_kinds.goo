@@ -1,11 +1,11 @@
 // One program with each kind of release that the compiler emits. release-range-probe
-// compares its list with all_kinds.list, and builds it with each prefix of the list.
+// compares its list with all_kinds.list, and builds it with each prefix of the list. It
+// imports no package with Goo code: the releases of that package would be in the list.
 package main
 
 import (
 	"fmt"
 	"os"
-	"strings"
 )
 
 // Scope exit: `a` ends with its function.
@@ -45,7 +45,7 @@ func grow(n int) int {
 
 // Slice elements: `fields` owns its strings.
 func words(line string) int {
-	fields := strings.Split(line, " ")
+	fields := []string{line + "!", line + "?"}
 	return len(fields)
 }
 

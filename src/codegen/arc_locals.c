@@ -7,9 +7,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-const char* codegen_plan_key(const CodeGenerator* codegen) {
+const ReleasePlanFunction* codegen_function_plan(const CodeGenerator* codegen) {
     const FunctionInfo* info = codegen->current_function_info;
-    return (info && info->is_planned) ? info->name : NULL;
+    return info ? info->release_plan : NULL;
 }
 
 #if LLVM_AVAILABLE
@@ -513,7 +513,7 @@ static void arc_debug_verdict(const CodeGenerator* codegen, const char* fn,
     fprintf(stderr, "[arc?] %s: %s -> %s (reasons=%s)\n", fn, name,
             release_verdict_name(verdict),
             escape_reason_names(
-                release_plan_diagnostic_reasons(codegen->release_plan, fn, name),
+                release_plan_diagnostic_reasons(codegen_function_plan(codegen), name),
                 why, sizeof why));
 }
 #endif
@@ -555,9 +555,9 @@ void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info) {
     // (loop scope), which `err` never reaches. See
     // docs/superpowers/specs/2026-07-31-arc-loop-scoped-release-design.md.
     arc_debug_verdict(codegen, fi->name, info->name,
-                      release_plan_verdict(codegen->release_plan, codegen_plan_key(codegen), info->name));
+                      release_plan_verdict(codegen_function_plan(codegen), info->name));
 
-    if (!release_plan_should_release(codegen->release_plan, codegen_plan_key(codegen), info->name)) {
+    if (!release_plan_should_release(codegen_function_plan(codegen), info->name)) {
         return;
     }
 
@@ -662,7 +662,7 @@ void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info) {
     // pointer to release at all.
     int64_t elem_stride = 0;
     if (info->goo_type && info->goo_type->kind == TYPE_SLICE && field == 0 &&
-        release_plan_slice_owns_elems(codegen->release_plan, codegen_plan_key(codegen), info->name)) {
+        release_plan_slice_owns_elems(codegen_function_plan(codegen), info->name)) {
         const Type* et = info->goo_type->data.slice.element_type;
         LLVMTypeRef ellvm = et ? codegen_type_to_llvm(codegen, et) : NULL;
         if (ellvm && et) {
