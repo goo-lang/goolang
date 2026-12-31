@@ -1,7 +1,7 @@
 name: main
 
 # The work that only main can do: save the caches that every other run
-# restores, and upload the findings to the Security tab.
+# restores, remove the old ones, and upload the findings to the Security tab.
 #
 # IT IS NOT A GATE. main moves only through the merge queue: the ruleset has no
 # bypass actor, and the queue pushes exactly the commit that its merge_group run
@@ -140,3 +140,38 @@ jobs:
           sarif_file: build/findings.sarif
           category: goolang-findings
           wait-for-processing: true
+
+  # Each merge saves a new disk cache, and a job restores only the newest one. On 2026-12-31
+  # 51 of them used 5.7 of the 10 GB that GitHub gives a repository. At the limit, GitHub
+  # removes caches by its own rule, and a cache that a job needs can be one of them.
+  # Two stay: a job that starts during a merge can still read the one before the newest.
+  # This is a job of its own because of its token: `actions: write` can also cancel a run, so
+  # no action of another owner and no build gets it.
+  prune:
+    needs: save
+    runs-on: ubuntu-24.04
+    name: remove the old disk caches
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Remove each disk cache but the newest two
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions/caches"
+          gh api --paginate "$api?per_page=100" --jq '.actions_caches[]' > "$RUNNER_TEMP/caches.json"
+          python3 -I tools/cache_prune.py --name bazel --keep 2 \
+            < "$RUNNER_TEMP/caches.json" > "$RUNNER_TEMP/old.tsv"
+          while IFS=$'\t' read -r id key; do
+            gh api --method DELETE "$api/$id"
+            echo "removed $key"
+          done < "$RUNNER_TEMP/old.tsv"
+          {
+            echo "### Caches: removed $(wc -l < "$RUNNER_TEMP/old.tsv") old disk caches"
+            gh api "repos/$GITHUB_REPOSITORY/actions/cache/usage" \
+              --jq '"Now \(.active_caches_count) caches, \(.active_caches_size_in_bytes / 1048576 | floor) MB. GitHub can need some minutes to count again."'
+          } | tee -a "$GITHUB_STEP_SUMMARY"

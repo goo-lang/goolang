@@ -39,6 +39,7 @@ block-scope-probe	fixture probe (golden)	//tests/probes:block_scope_probe	tools/
 break-nested-probe	fixture probe (golden)	//tests/probes:break_nested_probe	tools/teeth/fixture-probe-golden/break-nested-probe.patch
 break-probe	fixture probe (golden)	//tests/probes:break_probe	tools/teeth/fixture-probe-golden/break-probe.patch
 bytesconv-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:bytesconv_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
+cache-prune-test	meta-gate	//tools:cache_prune_test	tools/teeth/meta-gate/cache-prune-test.patch
 call-argtype-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:call_argtype_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 call-arity-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:call_arity_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 cap-probe	fixture probe (golden)	//tests/probes:cap_probe	tools/teeth/fixture-probe-golden/cap-probe.patch
