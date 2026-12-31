@@ -2330,9 +2330,9 @@ static void copy_go_calls(ReleasePlanFunction* pf, const LocalEscapeSummary* les
 // The sites that are fresh temporaries, in a new array of the caller. The plan needs the
 // answers now, because binding_is_owned reads `pe`, which the plan does not keep.
 static size_t owned_sites(Collected* c, const ParamEscapeResult* pe,
-                          ASTNode* const* sites, size_t count, ASTNode*** owned) {
+                          ASTNode* const* sites, size_t count, const ASTNode*** owned) {
     if (count == 0U) { return 0; }
-    *owned = calloc(count, sizeof(ASTNode*));
+    *owned = calloc(count, sizeof(const ASTNode*));
     if (!*owned) { return 0; }   // no site is owned, which is the safe answer
     size_t owned_count = 0;
     for (size_t i = 0; i < count; i++) {
@@ -2506,7 +2506,7 @@ static const ReleaseDecision* find_decision(const ReleasePlanFunction* fn, const
     return NULL;
 }
 
-static bool holds_node(ASTNode* const* nodes, size_t count, const ASTNode* wanted) {
+static bool holds_node(const ASTNode* const* nodes, size_t count, const ASTNode* wanted) {
     for (size_t i = 0; i < count; i++) {
         if (nodes[i] == wanted) { return true; }
     }
