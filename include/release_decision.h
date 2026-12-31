@@ -300,7 +300,7 @@ typedef struct ReleasePlanFunction {
     //
     // Condition 2's table, applied to a key instead of a binding. Nothing else
     // ever held the value, so exactly one owner exists and the map may be it.
-    ASTNode**         owned_keys;     // owned array, borrowed elements
+    const ASTNode**   owned_keys;     // owned array, borrowed elements
     size_t            owned_key_count;
 
     // Operands of a `+` that are FRESH TEMPORARIES, so the concat that consumes
@@ -309,7 +309,7 @@ typedef struct ReleasePlanFunction {
     // Condition 2's table again, applied to an operand. goo_string_concat COPIES
     // both operands into fresh memory, so an operand nothing else names is
     // unreachable the instant the call returns.
-    ASTNode**         owned_concat_operands;   // owned array, borrowed elements
+    const ASTNode**   owned_concat_operands;   // owned array, borrowed elements
     size_t            owned_concat_count;
 
     // Every `go` call of this function, with a flag for each entry of
