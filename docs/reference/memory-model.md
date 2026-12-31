@@ -496,9 +496,10 @@ does not fail is no proof that its releases are correct.
   type copies nothing in Go, and the release of such a result would free the
   operand. The checker refuses that form today. When a type with a string below
   it is accepted (`string(name)`), it must stay outside this rule or copy.
-  STILL LEAKS: a conversion with no name (`len(string(b))`, `f(string(b))`,
-  `string(b) == s`, `switch string(b)`, `m[string(b)]` as a read), by the rule
-  above.
+  STILL LEAKS, by the rule above: a conversion with no name in `len(string(b))`,
+  `f(string(b))`, `string(b) == s`, `switch string(b)`, and `m[string(b)]` as a
+  read. Three places do release one with no name: an operand of a concatenation,
+  the key of a map store, and an element of a slice that owns its elements.
 - **A map copies the bytes of a string key** (`goo_strkey_copy`), so a store
   takes nothing from the program, and a local that is a key is released as any
   other local. The owning setter frees a string key AT THE STORE. Codegen may

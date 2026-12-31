@@ -49,6 +49,7 @@ func collect(b []byte) []string {
 		t := string(b[i:])
 		if i%2 == 0 {
 			out = append(out, t)
+			out = append(out, string(b[:i+1]))
 		}
 	}
 	return out
@@ -82,5 +83,5 @@ func main() {
 		_ = n
 	}
 	fmt.Println(x, y, z, h.s, kept, table["ab"])
-	fmt.Println(f(), len(all), all[0], all[1], all[2], a, <-c)
+	fmt.Println(f(), len(all), all[0], all[1], all[4], all[5], a, <-c)
 }

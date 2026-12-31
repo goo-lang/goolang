@@ -2647,6 +2647,17 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "t", RELEASE_NO_NOT_OWNED } }, 1
     },
+    {
+        // The same for a function of the program.
+        169, "func string(s []byte) []byte; t := string(s) -> refuse",
+        "package main\n"
+        "func string(s []byte) []byte { return s }\n"
+        "func f(s []byte) int {\n"
+        "    t := string(s)\n"
+        "    return len(t)\n"
+        "}\n",
+        "f", { { "t", RELEASE_NO_NOT_OWNED } }, 1
+    },
 };
 
 // =============================================================================
@@ -3628,6 +3639,28 @@ static ElemRow elem_rows[] = {
         "        n = n + len(p)\n"
         "    }\n"
         "    return n\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // A conversion is a fresh value (#826).
+        45, "append of string(b) and string(r) -> owns its elements",
+        "package main\n"
+        "func f(b []byte, r rune) int {\n"
+        "    p := []string{string(b)}\n"
+        "    p = append(p, string(r))\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", true
+    },
+    {
+        // A part of a conversion points into the middle of its block.
+        46, "append of string(b)[1:] -> does NOT own its elements",
+        "package main\n"
+        "func f(b []byte) int {\n"
+        "    p := []string{}\n"
+        "    p = append(p, string(b)[1:])\n"
+        "    return len(p)\n"
         "}\n",
         "f", "p", false
     },

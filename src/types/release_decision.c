@@ -1604,9 +1604,9 @@ static bool binding_is_owned(Collected* c, const ParamEscapeResult* pe, ASTNode*
         // one. That is the whole difference from borrowView's `s[1:]`, which
         // returns a view and stays refused by AST_SLICE_INDEX_EXPR below.
         //
-        // WITHOUT THIS ARM THE STRING RELEASE IS WORTH NOTHING: the only owned
-        // string bindings left are a Goo call and a non-retaining shim, and
-        // concatenation is how ordinary Goo code builds a string.
+        // WITHOUT THIS ARM THE STRING RELEASE IS WORTH LITTLE: the only owned
+        // string bindings left are a Goo call, a non-retaining shim and a
+        // conversion, and concatenation is how ordinary Goo code builds a string.
         //
         // AN INTEGER `+` REACHES HERE TOO, and that is deliberate. This module is
         // pure AST and holds no type information, so it cannot tell the two
