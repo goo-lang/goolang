@@ -41,7 +41,12 @@ sys.exit(status)
 STUB
     }
     # $1 is the compiler that the gate takes for the wrong one.
-    run() { WRONG_COMPILER="$1" RELEASE_SEARCH_TOOL="$W/tool.py" "$0" >"$W/out.log" 2>&1; }
+    # Two cases are sufficient here: one that finds a release, and one that finds none. All ten
+    # cases for each stub took 67 s on the 4 cores of a GitHub runner.
+    run() {
+        WRONG_COMPILER="$1" RELEASE_SEARCH_TOOL="$W/tool.py" \
+            RELEASE_SEARCH_CASES="one-release correct-one" "$0" >"$W/out.log" 2>&1
+    }
 
     stub 'pass'
     if run "$WRONG_COMPILER"; then echo "    ok: control (pass-through stub) is GREEN"
@@ -62,10 +67,15 @@ STUB
     exit 0
 fi
 
+ALL_CASES="one-release one-release-O2 one-release-verbose one-release-simulated two-releases
+correct-one correct-two large-array goroutines-without-a-seed goroutines-with-a-seed"
+CASES="${RELEASE_SEARCH_CASES:-$ALL_CASES}"
+
 # case NAME STATUS COMPILER PROGRAM [OPTION...], with the exact output on stdin.
 # The path of the directory is cut from the output.
 case_() {
     local name="$1" want="$2" goo="$3" program="$4"; shift 4
+    case " ${CASES//$'\n'/ } " in *" $name "*) ;; *) return 0 ;; esac
     cat > "$W/$name.want"
     python3 "$TOOL" releases --goo "$goo" "$@" "$DIR/$program" > "$W/$name.raw" 2>&1
     local rc=$?
@@ -132,5 +142,5 @@ END
 wait
 
 [ ! -e "$W/failed" ] || { echo "release-search-probe: FAIL"; exit 1; }
-[ "$(ls "$W" | grep -c '\.got$')" -eq 10 ] || { echo "release-search-probe: FAIL (a case did not run)"; exit 1; }
+[ "$(ls "$W" | grep -c '\.got$')" -eq "$(wc -w <<<"$CASES")" ] || { echo "release-search-probe: FAIL (a case did not run)"; exit 1; }
 echo "release-search-probe: PASS"
