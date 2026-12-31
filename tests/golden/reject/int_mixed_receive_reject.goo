@@ -1,0 +1,12 @@
+// The store cut the value.
+package main
+
+import "fmt"
+
+func main() {
+	var a int8
+	c := make(chan int, 1)
+	c <- 1000
+	a = <-c
+	fmt.Println(a)
+}

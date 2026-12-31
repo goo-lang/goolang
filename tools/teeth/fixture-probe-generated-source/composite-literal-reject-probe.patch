@@ -1,16 +1,16 @@
 diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
-index a01285c7..0b4e2bb0 100644
+index 0cd146e0..bb71d5c1 100644
 --- a/src/types/expression_checker.c
 +++ b/src/types/expression_checker.c
-@@ -135,7 +135,10 @@ static int check_slice_elements(TypeChecker* checker, ASTNode* elements,
-             if (!check_interface_assign(checker, et, want_elem, e->pos)) {
+@@ -86,7 +86,10 @@ static int check_slice_elements(TypeChecker* checker, ASTNode* elements,
                  return 0;
              }
--        } else if (!type_compatible(et, want_elem)) {
-+        /* RED CONTROL of composite-literal-reject-probe: the element type of a
-+         * typed slice literal is no longer checked, so []string{1,2,3} and
-+         * []int{1,"two",3} compile instead of being rejected. */
-+        } else if (0 && !type_compatible(et, want_elem)) {
-             // type_compatible permits numeric widening (so []int64{1, 2} is
-             // fine) but rejects e.g. string vs int.
-             type_error(checker, e->pos,
+         } else {
+-            const int assignable = value_assignable(checker, e, et, want_elem);
++            /* RED CONTROL of composite-literal-reject-probe: the element type of a
++             * typed slice literal is no longer checked, so []string{1,2,3} and
++             * []int{1,"two",3} compile instead of being rejected. */
++            const int assignable = value_assignable(checker, e, et, want_elem) < 0 ? -1 : 1;
+             if (assignable == 0) {
+                 type_error(checker, e->pos,
+                            "Slice literal element %zu type '%s' is not "

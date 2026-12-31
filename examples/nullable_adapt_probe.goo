@@ -39,7 +39,7 @@ func main() {
 	if let v = w {
 		fmt.Println(v == float32(3.0))
 	}
-	var s ?int32 = n
+	var s ?int32 = int32(n)
 	if let v = s {
 		fmt.Println(int(v))
 	}

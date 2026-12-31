@@ -1,6 +1,6 @@
 // The legal forms of the integer width rule (gap 34). A struct field, a map
 // value, the value of a !T result and the value of a catch handler refuse an
-// integer of another width that is not a constant. Each form below stays
+// integer of another type that is not an untyped constant. Each form below stays
 // legal. The reject side is tests/golden/reject/int_width_*.
 package main
 
@@ -72,9 +72,10 @@ func fields() {
 	g := Narrow{b}
 	h := Signed{r}
 	fmt.Println(f.n, g.n, h.n)
-	// The same width with the other sign, and int64 with int.
-	j := Signed{u}
-	k := Unsigned{i}
+	// A conversion to the same width with the other sign, and int64 with int, which
+	// are one type in Goo.
+	j := Signed{int32(u)}
+	k := Unsigned{uint32(i)}
 	l := Wide{w}
 	fmt.Println(j.n, k.n, l.n)
 	n := 3
@@ -203,13 +204,13 @@ func statements() {
 	fmt.Println(errs)
 }
 
-// A `?T` field takes each integer. The value goes in with its own sign.
+// A `?T` field follows the rule of a T field.
 type OptInt struct{ n ?int }
 
 func nullableFields() {
 	var x uint8 = 200
-	keyed := OptInt{n: x}
-	positional := OptInt{x}
+	keyed := OptInt{n: int(x)}
+	positional := OptInt{int(x)}
 	if let v = keyed.n {
 		fmt.Println(v)
 	}

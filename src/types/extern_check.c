@@ -310,7 +310,8 @@ static bool check_fixed_argument(TypeChecker* checker, ASTNode* arg, Type* param
     }
     // A named constant, such as `const k = 5` for an int32: 1 if it fits, -1 if the
     // check reported that it does not.
-    const int fit = (!matches && type_is_integer(param)) ? untyped_const_check_int_fits(checker, arg, param) : 0;
+    const bool untyped = !matches && type_is_integer(param) && untyped_const_is_int(checker, arg);
+    const int fit = untyped ? untyped_const_check_int_fits(checker, arg, param) : 0;
     if (matches || (fit > 0)) {
         (void)untyped_const_store_int(checker, arg, param);
         return true;

@@ -1,0 +1,9 @@
+// The key 261 became the key 5.
+package main
+
+import "fmt"
+
+func main() {
+	k := 261
+	fmt.Println(len(map[int8]int{k: 42}))
+}

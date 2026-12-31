@@ -1,16 +1,16 @@
 diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
-index c8c331ff..93b11453 100644
+index 0cd146e0..2b49df15 100644
 --- a/src/types/expression_checker.c
 +++ b/src/types/expression_checker.c
-@@ -4292,7 +4292,10 @@ static Type* check_numeric_argument(TypeChecker* checker, ASTNode* arg, Type* ar
-     if (fit > 0) {
-         return param_type;
-     }
--    if (!same_kind || !same_width) {
-+    /* RED CONTROL of pkg-argcheck-probe: a numeric argument
-+     * of the wrong width is no longer rejected, so
-+     * pkgcheck.Half(int32 var) compiles. */
-+    if (0 && (!same_kind || !same_width)) {
-         type_error(checker, arg->pos,
-                    "argument %zu: cannot use %s as %s",
-                    index + 1,
+@@ -4302,7 +4302,10 @@ static Type* adapt_constant_argument(TypeChecker* checker, ASTNode* arg, Type* a
+ static Type* check_numeric_argument(TypeChecker* checker, ASTNode* arg, Type* arg_type,
+                                     Type* param_type, size_t index) {
+     if (type_is_integer(arg_type) && type_is_integer(param_type)) {
+-        const int mismatch = int_type_mismatch(checker, arg, arg_type, param_type);
++        /* RED CONTROL of pkg-argcheck-probe: a numeric argument
++         * of the wrong width is no longer rejected, so
++         * pkgcheck.Half(int32 var) compiles. */
++        const int mismatch = int_type_mismatch(checker, arg, arg_type, param_type) < 0 ? -1 : 0;
+         if (mismatch > 0) {
+             type_error(checker, arg->pos, "argument %zu: cannot use %s as %s", index + 1,
+                        type_to_string(arg_type), type_to_string(param_type));
