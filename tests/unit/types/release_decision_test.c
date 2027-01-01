@@ -370,7 +370,7 @@ static TestRow rows[] = {
         //
         // `a, b = mk(), mk()` must reach RELEASE_OK, because codegen's
         // multi-assign arm hangs a release-before-store on exactly this verdict
-        // (statement_codegen.c, pass 2). Until 2026-08-02 that call did not
+        // (multi_assign_codegen.c, pass 2). Until 2026-08-02 that call did not
         // exist and `a, b = x, y` leaked both previous values -- measured at
         // 44,999 bytes in 2,000 blocks on examples/arc_multi_assign_probe.goo,
         // which is what release-OFF leaks.
@@ -716,7 +716,7 @@ static TestRow rows[] = {
     //
     // THE FIX THAT WOULD RECOVER THE PRECISION is an entry-block zero store, the
     // shape defer_entry_store_zero already uses for a defer placed in a branch
-    // that is never taken (src/codegen/statement_codegen.c). Then an unexecuted
+    // that is never taken (src/codegen/defer_codegen.c). Then an unexecuted
     // declaration leaves NULL and goo_release no-ops. That is the NEXT increment,
     // deliberately not this one.
     {
