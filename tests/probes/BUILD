@@ -3991,7 +3991,7 @@ goo_fixture(
 # `var f func(int) int` is the {NULL,NULL} fat pointer, so `f == nil` reads
 # its fn-ptr word and is true; after `f = dbl` it is false and `f != nil` is
 # true, and the assigned value still calls. Exercises the typecheck exception
-# (operator_types.c) and the codegen fn-ptr compare (expression_codegen.c).
+# (operator_types.c) and the codegen fn-ptr compare (operator_codegen.c).
 # The probe panics on any wrong answer, so a clean rc=0 is the pass signal.
 #
 # funcval-nilcmp-probe: funcval == nil / != nil must be correct (exit 0)

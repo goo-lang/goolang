@@ -7,7 +7,7 @@ import "fmt"
 // struct-field selector used as an index (`arr[s.id]`) fed a pointer
 // (the field's address) into LLVMBuildSExt -> "SExt only operates on
 // integer" module-verifier crash. The write path already loaded an lvalue
-// index before widening (expression_codegen.c's AST_INDEX_EXPR lvalue arm);
+// index before widening (assignment_codegen.c's AST_INDEX_EXPR lvalue arm);
 // this probe pins the read path doing the same, plus a second independent
 // sink found during the arc's scope check: codegen_generate_slice_index_expr
 // widened `low`/`high` bounds the same unguarded way.

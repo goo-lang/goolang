@@ -75,7 +75,7 @@ func emitPackage(c *Checker, files []*Node, paths []string) *Emitter {
 		e.out = appendStr(e.out, "\\00\"\n")
 	}
 	e.out = append(e.out, '\n')
-	// bin/goo's messages, byte for byte (expression_codegen.c).
+	// bin/goo's messages, byte for byte (binary_ops.c and operator_codegen.c).
 	e.out = appendStr(e.out, "@goo0.divzero = private unnamed_addr constant [23 x i8] c\"integer divide by zero\\00\"\n")
 	e.out = appendStr(e.out, "@goo0.shneg = private unnamed_addr constant [37 x i8] c\"runtime error: negative shift amount\\00\"\n\n")
 	hasMain := false

@@ -3,7 +3,7 @@
 #
 # `a, b = x, y` wrote into two slots and freed neither previous value.
 # codegen_arc_release_before_store had exactly ONE caller -- the single-assign
-# arm in expression_codegen.c -- so the identical shape spelled with a comma
+# arm in assignment_codegen.c -- so the identical shape spelled with a comma
 # leaked. Carried unchanged across three handoffs as "untested rather than
 # proven absent"; this is the test.
 #

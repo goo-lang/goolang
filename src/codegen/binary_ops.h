@@ -2,7 +2,7 @@
 //
 // The first group makes the two operands agree, because an LLVM instruction refuses operands
 // of different widths. The second group emits the operations that need more than one
-// instruction. expression_codegen.c evaluates the operands and selects the operator.
+// instruction. operator_codegen.c evaluates the operands and selects the operator.
 #ifndef BINARY_OPS_H
 #define BINARY_OPS_H
 
