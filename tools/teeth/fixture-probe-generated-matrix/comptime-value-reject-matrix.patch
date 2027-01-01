@@ -1,7 +1,7 @@
-diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
---- a/src/types/expression_checker.c
-+++ b/src/types/expression_checker.c
-@@ -891,7 +891,11 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
+diff --git a/src/types/operator_checker.c b/src/types/operator_checker.c
+--- a/src/types/operator_checker.c
++++ b/src/types/operator_checker.c
+@@ -400,7 +400,11 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
              // TYPES, so the expression-carrying gate lives here (the
              // select-statement send comm has its own sibling gate in
              // type_check_select_stmt).

@@ -1,7 +1,7 @@
 diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
 --- a/src/types/expression_checker.c
 +++ b/src/types/expression_checker.c
-@@ -2496,7 +2496,8 @@ static Type* check_copy_call(TypeChecker* checker, CallExprNode* call, ASTNode*
+@@ -1920,7 +1920,8 @@ static Type* check_copy_call(TypeChecker* checker, CallExprNode* call, ASTNode*
      int ok = slice_or_string_assignable(src_t, dst_t);
      if (!ok) {
          type_error(checker, expr->pos,

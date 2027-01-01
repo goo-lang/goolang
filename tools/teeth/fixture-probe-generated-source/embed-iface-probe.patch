@@ -1,7 +1,7 @@
 diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
 --- a/src/types/expression_checker.c
 +++ b/src/types/expression_checker.c
-@@ -4434,6 +4434,11 @@ Type* type_check_selector_expr(TypeChecker* checker, ASTNode* expr) {
+@@ -3858,6 +3858,11 @@ Type* type_check_selector_expr(TypeChecker* checker, ASTNode* expr) {
              }
          }
          EmbedResult er = embedding_resolve(checker, struct_type, selector->selector);

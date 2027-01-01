@@ -7,19 +7,14 @@ d868cfce	expression_checker.c	%s expects at least one argument
 3db45fe5	expression_checker.c	%s has no method '%s'
 f8906dfa	expression_checker.c	%s is marked generic but has no function signature
 54d93129	expression_checker.c	%s is not generic; it cannot be explicitly instantiated with a type argument
-28e2f482	expression_checker.c	%s requires a numeric operand, got %s
 080cec26	expression_checker.c	%s: argument of type %s is not ordered (integer, float, or string required)
 682af24d	expression_checker.c	%s: cannot mix string and numeric arguments
 5297d318	expression_checker.c	%s: mismatched types %s and %s
 04326273	expression_checker.c	'%s' is not a variant of enum '%s'
 cd910274	expression_checker.c	Array index must be integer, got %s
-dd33eb60	expression_checker.c	Bitwise not requires integer type, got %s
 d38ad429	expression_checker.c	Cannot %s a receive-only channel (%s)
 854b1602	expression_checker.c	Cannot %s a send-only channel (%s)
-9396c435	expression_checker.c	Cannot assign %s to %s
-d07b2217	expression_checker.c	Cannot borrow moved variable '%s'
 1c4e9f3c	expression_checker.c	Cannot call non-function type %s
-82a91fdc	expression_checker.c	Cannot dereference non-pointer/reference type %s
 3b3a965c	expression_checker.c	Cannot index type %s
 235b4ff2	expression_checker.c	Cannot receive from non-channel type %s
 dca472df	expression_checker.c	Cannot send %s to channel of %s
@@ -27,10 +22,7 @@ bc07bc98	expression_checker.c	Cannot send to non-channel type %s
 71d74138	expression_checker.c	Cannot slice type %s (only a string, a slice, an array or a pointer to an array)
 559302fb	expression_checker.c	Channel capacity must be an integer
 fcfad9a3	expression_checker.c	Duplicate match arm for variant '%s'
-59816348	expression_checker.c	Invalid operation: mismatched types %s and %s (no implicit int/float conversion; use an explicit conversion)
-44523e95	expression_checker.c	Invalid operation: mismatched types %s and %s (use an explicit conversion)
 fb5fc078	expression_checker.c	Invalid type in make_chan
-b647fb5e	expression_checker.c	Logical not requires boolean type, got %s
 a9dfe44d	expression_checker.c	Map key type mismatch: expected %s, got %s
 48d2ac3d	expression_checker.c	Non-exhaustive match: variant '%s' not handled (add a case or `default:`)
 a64a3ba1	expression_checker.c	Package '%s' has no member '%s'
@@ -39,12 +31,9 @@ f05a1bff	expression_checker.c	Selector on non-struct, non-package type
 fe8db06d	expression_checker.c	Slice low bound must be integer, got %s
 84a6ec77	expression_checker.c	Struct has no field or method '%s'
 888d2f55	expression_checker.c	Too many bindings for variant '%s' (has %zu field(s))
-ef7b6968	expression_checker.c	Unary %s requires numeric type, got %s
 d7a87198	expression_checker.c	Undefined variable '%s'
-4ca68513	expression_checker.c	Unknown binary operator
 38b82e08	expression_checker.c	Unknown expression type
 a7ab266b	expression_checker.c	Unknown literal type
-89bb93c5	expression_checker.c	Unknown unary operator
 edfaf2ed	expression_checker.c	Use of moved variable '%s' (moved at %s:%d:%d)
 117800e2	expression_checker.c	Use of uninitialized variable '%s'
 d33a5314	expression_checker.c	[]T(x) conversion is only supported for []byte(string) in v1
@@ -63,7 +52,6 @@ d788b871	expression_checker.c	array index %lld must not be negative
 5b8557cd	expression_checker.c	array index %llu out of bounds [0:%zu]
 51237c76	expression_checker.c	call to %s: not enough arguments (have %zu, want at least %zu)
 2a7fc57c	expression_checker.c	call to %s: wrong number of arguments (have %zu, want %zu)
-c34fde40	expression_checker.c	cannot assign to a non-addressable expression
 5e432fae	expression_checker.c	cannot capture '%s' in a closure: declared via a form not yet supported for capture (multi-value ':=', an if-let binding, or a for-range loop variable) — bind it with a plain 'name := value' first
 221cd220	expression_checker.c	cannot capture loop variable '%s' in a closure (per-iteration capture semantics not yet supported; copy it to a local first: %s := %s)
 e37dbf08	expression_checker.c	cannot convert %s to %s
@@ -75,9 +63,6 @@ e58e2c2c	expression_checker.c	cannot convert %s to string (only integer-kind con
 e807eba8	expression_checker.c	cannot infer type parameter %zu of %s
 92b6e388	expression_checker.c	cannot slice an array that is not in a variable (type %s)
 83e32644	expression_checker.c	cannot spread %s into variadic parameter ...%s
-585f5e14	expression_checker.c	cannot take the address of a %s composite literal (only struct literals are supported)
-626916c2	expression_checker.c	cannot take the address of a %s literal (only struct literals are supported)
-723e91ba	expression_checker.c	cannot take the address of a map value (map values are not addressable)
 3e3013b8	expression_checker.c	cap expects exactly one argument
 98aa4c97	expression_checker.c	cap() is not defined for maps
 b4d0d6fa	expression_checker.c	cap: argument must be a slice or array, got %s
@@ -97,7 +82,6 @@ b7692838	expression_checker.c	copy expects exactly two arguments (dst, src)
 76b90345	expression_checker.c	delete expects exactly two arguments (map, key)
 597f3e92	expression_checker.c	delete() requires a map as its first argument
 7ad25a07	expression_checker.c	delete: cannot use %s as key of %s
-1ff74bd0	expression_checker.c	division by zero
 44872581	expression_checker.c	duplicate default arm in match
 9fb025ce	expression_checker.c	error expects exactly one string argument
 88cbf8aa	expression_checker.c	error() can only be used inside a function returning !T
@@ -111,7 +95,6 @@ aebba07d	expression_checker.c	fmt.%s: %s is not a writer (needs a Write([]byte) 
 ad39190f	expression_checker.c	fmt.Fprintf: the format must be a string
 46f91576	expression_checker.c	impossible type assertion: %s does not implement %s (%s method %s)
 1e213422	expression_checker.c	integer constant overflow
-caee9522	expression_checker.c	invalid negative shift count: %lld
 c731ac0b	expression_checker.c	invalid slice bounds: %llu is less than %llu
 8492db87	expression_checker.c	invalid type assertion: cannot resolve target type
 a34c7b60	expression_checker.c	invalid type assertion: operand is not an interface type
@@ -209,6 +192,24 @@ ba3bef24	literal_checker.c	missing key in map literal
 8cad2ba6	literal_checker.c	missing return
 45d22b2c	literal_checker.c	mixture of key: value and value elements in a map literal
 7185ea1a	literal_checker.c	used as value
+053267f1	operator_checker.c	%s requires a numeric operand, got %s
+71bcc24a	operator_checker.c	Bitwise not requires integer type, got %s
+23da654f	operator_checker.c	Cannot assign %s to %s
+c37d4583	operator_checker.c	Cannot borrow moved variable '%s'
+ca6aa8c6	operator_checker.c	Cannot dereference non-pointer/reference type %s
+83f69eb0	operator_checker.c	Invalid operation: mismatched types %s and %s (no implicit int/float conversion; use an explicit conversion)
+d9c5e881	operator_checker.c	Invalid operation: mismatched types %s and %s (use an explicit conversion)
+548d7013	operator_checker.c	Logical not requires boolean type, got %s
+fae9a523	operator_checker.c	Unary %s requires numeric type, got %s
+ba430fcb	operator_checker.c	Unknown binary operator
+1114dee3	operator_checker.c	Unknown unary operator
+ccfd3834	operator_checker.c	cannot assign to a non-addressable expression
+3ce95b77	operator_checker.c	cannot take the address of a %s composite literal (only struct literals are supported)
+f0a54972	operator_checker.c	cannot take the address of a %s literal (only struct literals are supported)
+f62dda62	operator_checker.c	cannot take the address of a map value (map values are not addressable)
+c5edb480	operator_checker.c	division by zero
+a4522f5e	operator_checker.c	invalid negative shift count: %lld
+53fe58c3	operator_checker.c	used as value
 f41cf61c	operator_types.c	Arithmetic operation requires numeric operands
 9748b56c	operator_types.c	Arithmetic operation requires numeric operands — error unions must be unwrapped before arithmetic — did you mean (try f()) + 1?
 4d362775	operator_types.c	Bitwise operation requires integer operands
