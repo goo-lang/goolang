@@ -144,7 +144,7 @@ static ASTNode* make_grouped_field(ASTNode* first, ASTNode* tail, ASTNode* type)
 %token <strlit> STRING_LITERAL "string literal"
 %token <integer> INT_LITERAL "integer literal"
 %token <real> FLOAT_LITERAL "float literal"
-%token <token> CHAR_LITERAL "character literal"
+%token <integer> CHAR_LITERAL "character literal"
 
 // Go Keywords
 %token BREAK "'break'" CASE "'case'" CHAN "'chan'" CONST "'const'" CONTINUE "'continue'" DEFAULT "'default'" DEFER "'defer'" ELSE "'else'" FALLTHROUGH "'fallthrough'"
@@ -3236,6 +3236,13 @@ literal:
         snprintf(int_str, sizeof(int_str), "%lld", $1);
         LiteralNode* lit = ast_literal_new(TOKEN_INT, int_str, POS(@1));
         if (lit) lit->int_overflow = bridge_int_literal_overflowed(@1.first_line, @1.first_column);
+        $$ = (ASTNode*)lit;
+    }
+    | CHAR_LITERAL {
+        char value[32];
+        snprintf(value, sizeof(value), "%lld", $1);
+        LiteralNode* lit = ast_literal_new(TOKEN_INT, value, POS(@1));
+        if (lit) lit->is_rune = true;
         $$ = (ASTNode*)lit;
     }
     | FLOAT_LITERAL {

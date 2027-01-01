@@ -23,6 +23,7 @@
 #include "src/codegen/values.h"
 #include "src/codegen/wasm.h"
 #include "src/types/const_fold.h"
+#include "src/types/untyped_const.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -2641,8 +2642,7 @@ typedef struct {
 } NamedConst;
 
 // The type of one name of a folded integer constant.
-static Type* folded_int_const_type(TypeChecker* checker, ConstDeclNode* decl, const Variable* known,
-                                   const GooConstInt* folded) {
+static Type* folded_int_const_type(TypeChecker* checker, ConstDeclNode* decl, const Variable* known) {
     Type* ct = known ? known->type : NULL;
     // Arc 11 (q): honor the DECLARED type before falling back
     // to the untyped default — a LOCAL typed const's checker
@@ -2655,12 +2655,10 @@ static Type* folded_int_const_type(TypeChecker* checker, ConstDeclNode* decl, co
         ct = type_from_ast(checker, decl->type);
     }
     if (!ct) {
-        // Untyped int const default type is `int` (int64 here);
+        // Untyped int const default type is `int` (int64 here) or `rune`;
         // a value past int64's signed range takes uint64.
         // Mirrors type_check_const_decl.
-        ct = goo_const_int_needs_uint64(folded, decl->values)
-                 ? type_checker_get_builtin(checker, TYPE_UINT64)
-                 : type_checker_get_builtin(checker, TYPE_INT64);
+        ct = untyped_const_common_int(checker, &decl->values, 1);
     }
     return ct;
 }
@@ -2745,7 +2743,7 @@ static bool emit_folded_int_name(CodeGenerator* codegen, TypeChecker* checker, C
     const Variable* known = const_decl_own_variable(codegen, checker, name);
     NamedConst named = { .name = name, .pos = decl->base.pos };
     named.is_untyped_int = decl->is_untyped_int;
-    named.type = folded_int_const_type(checker, decl, known, folded);
+    named.type = folded_int_const_type(checker, decl, known);
     named.llvm_type = codegen_type_to_llvm(codegen, named.type);
     if (!named.llvm_type) {
         codegen_error(codegen, named.pos,

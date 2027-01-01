@@ -111,24 +111,25 @@ static bool ci_fold_typed_call(TypeChecker* checker, const CallExprNode* call, G
     return names_a_type(checker, name) && ci_fold(checker, arg, CI_TYPED, out);
 }
 
-// min(a, b, ...) / max(a, b, ...) (Go 1.21): a call to the builtin, never a
-// user function of the same name. With no checker there is nothing to
-// consult for shadowing, so the context-free fold takes the call at face
-// value. A checker-aware caller resolves identifier and selector arguments
-// too. The comparison is exact when every sign is known and reads the raw
+// Never a user function of the same name. With no checker there is nothing to
+// consult for shadowing, so the context-free fold takes the call at face value.
+ASTNode* goo_minmax_args(TypeChecker* checker, const ASTNode* n) {
+    if (n->type != AST_CALL_EXPR) { return NULL; }
+    const CallExprNode* call = (const CallExprNode*)n;
+    if (!call->function || call->function->type != AST_IDENTIFIER) { return NULL; }
+    const char* name = ((const IdentifierNode*)call->function)->name;
+    if (strcmp(name, "min") != 0 && strcmp(name, "max") != 0) { return NULL; }
+    return name_is_user_shadowed(checker, name) ? NULL : call->args;
+}
+
+// min(a, b, ...) / max(a, b, ...) (Go 1.21). A checker-aware caller resolves
+// identifier and selector arguments too. The comparison is exact when every sign is known and reads the raw
 // bits as signed int64 otherwise (the old behaviour).
 static bool ci_fold_minmax(TypeChecker* checker, CallExprNode* call, CiMode mode, GooConstInt* out) {
-    if (!call->function || call->function->type != AST_IDENTIFIER) {
+    if (!goo_minmax_args(checker, (const ASTNode*)call)) {
         return false;
     }
-    const char* fname = ((IdentifierNode*)call->function)->name;
-    bool is_min = strcmp(fname, "min") == 0;
-    if (!is_min && strcmp(fname, "max") != 0) {
-        return false;
-    }
-    if (!call->args || name_is_user_shadowed(checker, fname)) {
-        return false;
-    }
+    const bool is_min = strcmp(((const IdentifierNode*)call->function)->name, "min") == 0;
     GooConstInt acc;
     if (!ci_fold(checker, call->args, mode, &acc)) {
         return false;
@@ -643,9 +644,10 @@ ASTNode* goo_int_literal_of(const GooConstInt* value, Type* type, Position pos) 
     if (!is_negative) {
         return literal;
     }
-    ASTNode* negation = (ASTNode*)ast_unary_expr_new(TOKEN_MINUS, literal, pos);
-    negation->node_type = type;
-    return negation;
+    UnaryExprNode* negation = ast_unary_expr_new(TOKEN_MINUS, literal, pos);
+    negation->base.node_type = type;
+    negation->takes_context_type = true;
+    return (ASTNode*)negation;
 }
 
 // A malloc'd copy of `len` bytes with a NUL after them, or NULL.

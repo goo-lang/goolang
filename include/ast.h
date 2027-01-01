@@ -478,6 +478,8 @@ typedef struct {
     struct ASTNode* range_expr;
     char* key_name;
     char* value_name;
+    // `for x = range e`: the node of x, which the first statement of the body owns.
+    struct ASTNode* key_target;
 } ForStmtNode;
 
 // Return statement
@@ -600,6 +602,8 @@ typedef struct {
     // TOKEN_INT only: the source value was above UINT64_MAX. The bridge
     // clamps it, so `value` alone cannot say so. The type checker refuses it.
     bool int_overflow;
+    // TOKEN_INT only: the source is a character literal, so the default type is rune.
+    bool is_rune;
 } LiteralNode;
 
 // Binary expression
@@ -679,6 +683,7 @@ typedef struct {
     // `(*T)(nil)` or `T(nil)`, where T names a type. The type checker sets it, because
     // the same form can be the call of a function.
     bool     converts_nil;
+    struct ASTNode* constant;  // see ast_constant_slot
 } CallExprNode;
 
 // Index expression
