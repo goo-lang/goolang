@@ -643,6 +643,62 @@ goo_valgrind_probe(
     },
 )
 
+# A function of an imported package frees nothing today, and the caller does not own its
+# result. These gates hold the number of blocks that stay for one call of each form, in three
+# layouts of one source (tests/package_release). In main the rows of the first group are 0,
+# and a package should give the same numbers. The second group are limits of main too. A
+# smaller number is a repair of the compiler: write the new number here.
+_PACKAGE_RELEASE_ROWS = {
+    # form: (main, package of one file, package of two files)
+    "local_slice": (0, 1, 1),
+    "local_string": (0, 1, 1),
+    "helper_string": (0, 1, 1),
+    "helper_reads": (0, 0, 1),
+    "argument": (0, 1, 1),
+    "new_string": (0, 1, 1),
+    "new_slice": (0, 1, 1),
+    "new_pointer": (0, 1, 1),
+    "string_or_error": (0, 1, 1),
+    "string_of_helper": (0, 1, 1),
+    "append_then_string": (0, 2, 2),
+    # Limits of main too.
+    "string_or_error_catch": (1, 1, 1),
+    "not_bound": (1, 1, 1),
+    "appended_slice": (1, 1, 1),
+    "parameter": (1, 1, 1),
+    "string_and_length": (1, 1, 1),
+    "string_and_nil": (1, 1, 1),
+    "struct_with_string": (1, 1, 1),
+    "slice_of_new": (2, 2, 2),
+    "pointer_calls_method": (1, 1, 1),
+    "string_in_method": (1, 1, 1),
+    "stored_in_global": (1, 1, 1),
+}
+
+[goo_valgrind_probe(
+    name = "package_release_%s_probe" % layout,
+    script = "//:scripts/heap_growth_probe.sh",
+    args = ["tests/package_release/driver.goo"] + [
+        "%s=%d" % (form, blocks[column])
+        for form, blocks in _PACKAGE_RELEASE_ROWS.items()
+    ],
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    prebuilt = {"heap": "//tests/package_release:" + layout},
+) for column, layout in enumerate([
+    "main",
+    "one_file",
+    "two_files",
+])]
+
+test_suite(
+    name = "package_release_probe",
+    tests = [
+        ":package_release_main_probe",
+        ":package_release_one_file_probe",
+        ":package_release_two_files_probe",
+    ],
+)
+
 # io, copied from Go. A buffer that goes to a Read or a Write through an interface stays,
 # because the compiler does not see if the callee keeps it. So Copy leaves its 32 KB, and
 # CopyBuffer with a buffer of the caller leaves nothing. A smaller number is a repair of the
