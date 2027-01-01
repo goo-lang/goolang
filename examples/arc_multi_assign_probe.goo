@@ -2,7 +2,7 @@
 //
 // `a, b = x, y` writes into two slots and frees neither previous value.
 // codegen_arc_release_before_store had ONE caller -- the single-assign path in
-// expression_codegen.c -- so the identical shape spelled with a comma leaked.
+// assignment_codegen.c -- so the identical shape spelled with a comma leaked.
 // A LEAK, never a use-after-free: nothing is freed too early, the old buffers
 // are simply never freed at all.
 //

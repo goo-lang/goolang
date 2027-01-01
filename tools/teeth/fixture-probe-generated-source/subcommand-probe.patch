@@ -1,8 +1,8 @@
-diff --git a/src/compiler/goo.c b/src/compiler/goo.c
-index ff3d2378..1a436b8d 100644
---- a/src/compiler/goo.c
-+++ b/src/compiler/goo.c
-@@ -497,7 +497,8 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
+diff --git a/src/compiler/options.c b/src/compiler/options.c
+index d65716ae..9b28ae17 100644
+--- a/src/compiler/options.c
++++ b/src/compiler/options.c
+@@ -601,7 +601,8 @@ static bool apply_mode_arguments(CompilerOptions* options, int argc, char* argv[
              // `--` that getopt consumed guards program flags). Borrowed
              // pointers into main's argv — no copies to free.
              options->run_args = &argv[optind + 1];

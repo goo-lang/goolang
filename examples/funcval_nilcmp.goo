@@ -3,7 +3,7 @@
 // so `f == nil` reads its fn-ptr word and is true; after assigning a real
 // function, `f == nil` is false and `f != nil` is true. Exercises both the
 // typecheck exception (expression_helpers.c) and the codegen fn-ptr compare
-// (expression_codegen.c). Compiled and run by the `funcval-nilcmp-probe`
+// (operator_codegen.c). Compiled and run by the `funcval-nilcmp-probe`
 // Makefile target, which asserts exit code 0 (all checks passed).
 package main
 

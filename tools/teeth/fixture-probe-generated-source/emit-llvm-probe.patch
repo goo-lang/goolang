@@ -1,7 +1,8 @@
-diff --git a/src/compiler/goo.c b/src/compiler/goo.c
---- a/src/compiler/goo.c
-+++ b/src/compiler/goo.c
-@@ -864,7 +864,7 @@
+diff --git a/src/compiler/options.c b/src/compiler/options.c
+index d65716ae..2c7843fb 100644
+--- a/src/compiler/options.c
++++ b/src/compiler/options.c
+@@ -693,7 +693,7 @@ static bool set_default_output(CompilerOptions* options) {
                                                         options->emit_qasm3 ? ".qasm"
                                                         : options->emit_mlir ? ".mlir"
                                                         : options->emit_sv ? ".sv"

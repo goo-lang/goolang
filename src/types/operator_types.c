@@ -224,7 +224,7 @@ Type* type_check_comparison_op(TypeChecker* checker, Type* left_type, Type* righ
     // DOCUMENT that ptr/chan identity comparison is intentional, not an
     // accidental byproduct — codegen has an explicit lowering for exactly
     // this case (icmp eq on the pointer word; see
-    // codegen_binary_equal in expression_codegen.c). A
+    // codegen_binary_equal in operator_codegen.c). A
     // mismatched pointee/element type (e.g. *int vs *string) does not
     // match this arm (left_type->kind == right_type->kind still holds, but
     // type_compatible fails) and falls through to the generic

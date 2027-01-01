@@ -6,7 +6,7 @@
 // the type-switch `case nil:` path (rtti_type_switch_any) with the direct
 // comparison operator. Typecheck exception lives in expression_helpers.c
 // (type_check_comparison_op); codegen compares the vtable+data words in
-// expression_codegen.c, mirroring the type-switch nil test.
+// operator_codegen.c, mirroring the type-switch nil test.
 package main
 
 import "fmt"

@@ -4,7 +4,7 @@ load("//tools:defs.bzl", "goo_cc_library")
 exports_files(["no_heap.c"])
 
 # Makefile CODEGEN_SRCS. This package is the whole LLVM surface of the compiler apart from
-# src/compiler/goo.c.
+# the compiler driver in src/compiler/.
 #
 # THE MODULES, from the bottom. Each target is one module: hdrs is its interface, a header in
 # srcs is private to it, and deps names the modules that it calls. Bazel refuses a cycle in deps,
@@ -651,14 +651,19 @@ goo_cc_library(
 goo_cc_library(
     name = "codegen",
     srcs = [
+        "assignment_codegen.c",
         "builtin_call_codegen.c",
         "call_codegen.c",
         "call_codegen_internal.h",
         "codegen.c",
+        "comma_ok_codegen.c",
+        "comma_ok_codegen.h",
         "composite_codegen.c",
+        "constant_codegen.c",
         "defer_codegen.c",
         "error_union_codegen.c",
         "expression_codegen.c",
+        "expression_codegen_internal.h",
         "extern_codegen.c",
         "format_codegen.c",
         "function_codegen.c",
@@ -670,6 +675,7 @@ goo_cc_library(
         "method_call_codegen.c",
         "monomorphize.c",
         "multi_assign_codegen.c",
+        "operator_codegen.c",
         "print_codegen.c",
         "return_codegen.c",
         "runtime_call_codegen.c",
@@ -680,6 +686,7 @@ goo_cc_library(
         "static_data.c",
         "static_data.h",
         "switch_codegen.c",
+        "variable_codegen.c",
     ],
     visibility = [
         "//src/compiler:__pkg__",
