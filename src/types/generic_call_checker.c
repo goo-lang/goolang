@@ -674,7 +674,8 @@ static Variable* instantiated_function(TypeChecker* checker, ASTNode* base, cons
     SelectorExprNode* selector = (SelectorExprNode*)base;
     const Package* package = type_checker_selector_package(checker, selector);
     *name = selector->selector;
-    Variable* function = package ? scope_lookup_variable(package->exports, selector->selector) : NULL;
+    Scope* exports = package ? package->exports : NULL;
+    Variable* function = exports ? scope_lookup_variable(exports, selector->selector) : NULL;
     if (function && function->is_generic) {
         // The caller does not check this selector as an expression, so it gets its types here.
         type_check_expression(checker, selector->expr);
