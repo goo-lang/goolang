@@ -328,6 +328,7 @@ int declare_function_signature(TypeChecker* checker, FuncDeclNode* func) {
             func_var->is_generic = 1;
             func_var->generic_decl = (struct ASTNode*)func;
             func_var->type_param_count = tpn;
+            func_var->generic_home = checker->current_package;
         }
         if (!scope_add_variable(checker->current_scope, func_var)) {
             type_error(checker, func->base.pos, "Function '%s' already declared", func->name);

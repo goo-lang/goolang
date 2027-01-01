@@ -171,15 +171,10 @@ static int generate_file(CodeGenerator* codegen, TypeChecker* checker, ASTNode* 
     // ordinary concrete function finds that callee's prototype already in
     // place.
     //
-    // MAIN PACKAGE ONLY: checker->instantiations accumulates across every
-    // package + main pass sharing this one TypeChecker (compile_resolved_
-    // packages, goo.c) — by the time main's generate_file call
-    // reaches here, every package has already been type-checked (and
-    // codegen'd), so the full instantiation list is already present. Gating
-    // on is_main_pass runs the worklist exactly once instead of once per package (the
-    // LLVMGetNamedFunction dedup inside codegen_monomorphize would make a
-    // repeat harmless, but there is no reason to redo the work).
-    if (is_main_pass && !codegen_monomorphize(codegen, checker)) {
+    // Each package needs this too, because its functions can call a generic one. The list has
+    // the calls of this package and of the packages before it, and the instances that are in
+    // the module already are skipped.
+    if (!codegen_monomorphize(codegen, checker)) {
         return 0;
     }
 

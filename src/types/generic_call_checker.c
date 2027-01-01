@@ -661,6 +661,27 @@ static Type* type_check_generic_call_explicit(TypeChecker* checker, ASTNode* exp
 // which cannot resolve the param and rejects with the standard
 // "must be a compile-time constant" diagnostic.
 
+// The function of `pkg.F[T](...)` comes from the exports of the package. NULL for each other
+// base, a field of a struct for example.
+static Variable* instantiated_function(TypeChecker* checker, ASTNode* base, const char** name) {
+    if (base->type == AST_IDENTIFIER) {
+        *name = ((const IdentifierNode*)base)->name;
+        return type_checker_lookup_variable(checker, *name);
+    }
+    if (base->type != AST_SELECTOR_EXPR) {
+        return NULL;
+    }
+    SelectorExprNode* selector = (SelectorExprNode*)base;
+    const Package* package = type_checker_selector_package(checker, selector);
+    *name = selector->selector;
+    Variable* function = package ? scope_lookup_variable(package->exports, selector->selector) : NULL;
+    if (function && function->is_generic) {
+        // The caller does not check this selector as an expression, so it gets its types here.
+        type_check_expression(checker, selector->expr);
+        base->node_type = function->type;
+    }
+    return function;
+}
 
 // Task C: explicit generic instantiation `f[T](...)` parses as
 // CallExpr(IndexExpr(f, T), args) — Go's own grammar shape (no parser work;
@@ -687,14 +708,14 @@ bool check_explicit_instance(TypeChecker* checker, CallExprNode* call, ASTNode* 
         return false;
     }
     IndexExprNode* idx_expr = (IndexExprNode*)call->function;
-    if (!idx_expr->expr || idx_expr->expr->type != AST_IDENTIFIER) {
+    if (!idx_expr->expr) {
         return false;
     }
-    const IdentifierNode* base_ident = (const IdentifierNode*)idx_expr->expr;
-    Variable* base_var = type_checker_lookup_variable(checker, base_ident->name);
+    const char* base_name = NULL;
+    Variable* base_var = instantiated_function(checker, idx_expr->expr, &base_name);
     if (base_var && base_var->is_generic) {
         init_order_use(checker, base_var);
-        *result = type_check_generic_call_explicit(checker, expr, call, base_var, base_ident->name,
+        *result = type_check_generic_call_explicit(checker, expr, call, base_var, base_name,
                                                    idx_expr->index);
         return true;
     }
@@ -710,7 +731,7 @@ bool check_explicit_instance(TypeChecker* checker, CallExprNode* call, ASTNode* 
         type_error(checker, expr->pos,
                    "%s is not generic; it cannot be explicitly "
                    "instantiated with a type argument",
-                   base_ident->name);
+                   base_name);
         *result = NULL;
         return true;
     }

@@ -1,3 +1,6 @@
 package main
 import "cpkg"
-func main() { _ = cpkg.GenFill(3, 5) }
+func main() {
+	n := 3
+	_ = cpkg.GenFill(n, 5)
+}

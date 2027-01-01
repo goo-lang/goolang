@@ -14,16 +14,10 @@
 # wall lift a comptime-CONST arg into a package function COMPILES, so this
 # case pins the surviving wall: a RUNTIME arg across the package boundary
 # still rejects with "must be a compile-time constant". The
-# package-generic-comptime case is a DIFFERENT wall:
-# `cpkg.GenFill[T any](comptime n int, x T) T` called cross-package as
-# `cpkg.GenFill(3, 5)` never reaches the comptime machinery at all. Generic
-# type-parameter inference for a package-qualified call does not unify `x T`
-# against the second argument, so it fails noisily-but-cleanly with a
-# generic-inference diagnostic ("argument 2: cannot use int64 as T") rather
-# than a comptime-specific one. Pinned as-observed (matches
-# call_checker.c's "argument %zu: cannot use %s as %s"), not as a
-# designed error message. Composed generic+comptime across a package boundary
-# is simply unimplemented, and this case is the tripwire for it.
+# package-generic-comptime case is the same wall for
+# `cpkg.GenFill[T any](comptime n int, x T) T`, whose call goes through the
+# inference of T. With a constant argument that call compiles:
+# examples/generic_pkg_comptime_probe.goo.
 #
 # Assertion table. Each check of the recipe, and where it lives here:
 #   R1 every compile exits non-zero ("compiled -- wall is down")        check_case
@@ -80,7 +74,7 @@ CASES=(
     "call-arg-mismatch-instance|length array parameter in comptime instance|error: cannot pass [2]-length array to [4]-length array parameter in comptime instance 'f__n2'"
     "var-init-mismatch-instance|length array in comptime instance|error: cannot initialize [4]-length array from [2]-length array in comptime instance 'f__n2'"
     "generic-typeparam-comptime-array|cannot bind a generic type parameter|error: comptime-length array cannot bind a generic type parameter (not yet supported)"
-    "package-generic-comptime|argument 2: cannot use int64 as T|error: argument 2: cannot use int64 as T"
+    "package-generic-comptime|must be a compile-time constant|error: argument to comptime parameter 'n' must be a compile-time constant"
 )
 
 if [ -n "${TEST_SRCDIR:-}" ]; then
@@ -206,7 +200,7 @@ STUB
     { msg method-declaration; echo 'module verification FAILED'; } > "$SW/msg.method-declaration"
     expect_red 'a verifier line in lower case beside the right message (grep -i)' method-declaration 'method-declaration: invalid IR reached the verifier'
     echo 'error: something else' > "$SW/msg.package-generic-comptime"
-    expect_red 'a wrong diagnostic' package-generic-comptime 'package-generic-comptime: missing diagnostic /argument 2'
+    expect_red 'a wrong diagnostic' package-generic-comptime 'package-generic-comptime: missing diagnostic /must be a compile-time constant'
     msg call-arg | tr 'a-z' 'A-Z' > "$SW/msg.call-arg"
     expect_red 'the right diagnostic in capitals (grep -E is case sensitive)' call-arg 'call-arg: missing diagnostic'
     echo "error: array index 3 out of bounds 0:2 in comptime instance 'pick__n2'" > "$SW/msg.const-index-oob-instance"

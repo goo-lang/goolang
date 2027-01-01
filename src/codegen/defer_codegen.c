@@ -7,7 +7,6 @@
 #include "src/codegen/alloc.h"
 #include "src/codegen/defer_frame.h"
 #include "src/codegen/function_frame.h"
-#include "src/codegen/instance_names.h"
 #include "src/codegen/values.h"
 #include <stdlib.h>
 #include <stdio.h>
@@ -107,7 +106,9 @@ static void defer_snapshot_free(DeferSnapshot* snap) {
 // non-selector callee the value-classification arm.
 static void defer_choose_snapshot(CodeGenerator* codegen, DeferSnapshot* snap) {
     CallExprNode* call = snap->call;
-    const IdentifierNode* named = codegen_call_ident_callee(call->function);
+    if (call->type_arg_count > 0U) {
+        return;  // a generic function, which only a declaration at the top level can be
+    }
     if (call->function && call->function->type == AST_SELECTOR_EXPR) {
         ASTNode* base = ((SelectorExprNode*)call->function)->expr;
         if (base && base->node_type && base->node_type->kind != TYPE_PACKAGE) {
@@ -115,31 +116,13 @@ static void defer_choose_snapshot(CodeGenerator* codegen, DeferSnapshot* snap) {
         }
         return;
     }
-    if (named && ((call->function->type == AST_IDENTIFIER) || (call->type_arg_count > 0))) {
-        // Identifier callee (bare `f(...)`, or Task C's explicit-
-        // instantiation `f[int](...)`). The `call->type_arg_count > 0`
-        // guard on the IndexExpr leg is load-bearing, not redundant: an
-        // ORDINARY index expression callee (`arr[i]()`, calling a
-        // function-slice element) is also IndexExpr-wrapping-an-identifier
-        // shaped, and MUST still fall to the function-typed-expression arm
-        // below to be snapshotted by VALUE (`arr` is a local whose slot
-        // does not exist inside the thunk — re-emitting it there unsnapshotted
-        // is exactly the "instruction in another function" ICE the CALLEE
-        // SNAPSHOT doc block above warns about) — only a checker-validated
-        // explicit generic instantiation ever sets call->type_arg_count > 0
-        // this way, and codegen_call_ident_callee unwraps straight to the
-        // base identifier without evaluating anything.
-        //
+    if (call->function && call->function->type == AST_IDENTIFIER) {
         // A NAMED top-level function is not in codegen's value table (it
         // lives in the type-checker's function registry and resolves to a
         // module-global symbol from any function — safe to re-emit in the
-        // thunk, including the explicit-instantiation shape, which
-        // call_codegen's own mirrored dispatch resolves identically to a
-        // bare call). A value-table hit whose type is a function is a
-        // func-typed local/param — a value that must be snapshotted; a
-        // generic function is never such a local (is_generic is set only
-        // for a top-level FuncDecl, declare_function_signature), so this
-        // lookup always misses for an explicit-instantiation callee.
+        // thunk). A value-table hit whose type is a function is a
+        // func-typed local/param — a value that must be snapshotted.
+        const IdentifierNode* named = (const IdentifierNode*)call->function;
         ValueInfo* cv = codegen_lookup_value(codegen, named->name);
         if (cv && cv->goo_type && cv->goo_type->kind == TYPE_FUNCTION) {
             snap->callee = call->function;

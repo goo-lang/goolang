@@ -43,6 +43,7 @@ Variable* variable_new(const char* name, Type* type, Position pos) {
     var->const_int_sign = GOO_CONST_SIGN_UNKNOWN;
     var->is_generic = 0;       // Function generics Task 4: set by declare_function_signature
     var->generic_decl = NULL;
+    var->generic_home = NULL;
     var->type_param_count = 0;
     var->func_decl_node = NULL;  // Comptime value params Task 2: set by declare_function_signature
 

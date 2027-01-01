@@ -1,0 +1,8 @@
+// A generic function with a small letter is private to its package.
+package main
+
+import "cmp"
+
+func main() {
+	println(cmp.isNaN(1.5))
+}

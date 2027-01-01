@@ -7,6 +7,7 @@
 #include "goo_assert.h"
 #include "src/codegen/call_arguments.h"
 #include "src/codegen/coerce.h"
+#include "src/codegen/generic_instance.h"
 #include "src/codegen/instance_names.h"
 #include "src/codegen/nullable.h"
 #include "src/codegen/symbols.h"
@@ -484,160 +485,33 @@ bool codegen_emit_call_args(CodeGenerator* codegen, TypeChecker* checker,
 
 #if LLVM_AVAILABLE
 
-// Function-generics Task 10 (Part B — call rewiring): a generic call
-// site (call->type_arg_count > 0, stamped by type_check_generic_call in
-// expression_checker.c only when the callee resolves to a generic
-// Variable) must dispatch to its MONOMORPHIZED INSTANCE symbol, never
-// the template's own bare name — codegen_generate_declaration
-// (codegen.c) skips emitting the generic template itself (Task 4), so
-// e.g. `Id` was never registered in this module; only instances like
-// `Id__int64` were, by codegen_monomorphize's worklist (Part A,
-// monomorphize.c) which ran to completion BEFORE any function body
-// (including this one) was emitted. This takes precedence over the
-// ordinary bare-name resolution in lower_function_call.
-//
-// type_substitute resolves each call->type_args[i] through
-// codegen->active_subst/active_subst_n: identity when this call site is
-// itself concrete (e.g. a call inside main — active_subst is NULL,
-// active_subst_n is 0, so the TYPE_PARAM case's bounds check never
-// fires and every arg is returned unchanged), or a full recursive
-// rewrite (TYPE_PARAM -> the enclosing instance's concrete binding, and
-// composite shapes like TYPE_SLICE/TYPE_POINTER/TYPE_FUNCTION rewritten
-// element-wise) when this call is being emitted INSIDE a generic body
-// that codegen_generate_function_instance is currently stamping (Part
-// A's nested-call discovery always pre-stamps that nested callee before
-// this body is ever emitted, so the instance looked up below is
-// guaranteed to already exist — this path only looks it up, it never
-// stamps). This MUST be the same recursive substitution Part A's
-// mono_instantiate uses to stamp the nested instance's mangled name
-// (monomorphize.c) — the single-level codegen_resolve_type only
-// rewrites a bare top-level TYPE_PARAM, so a composite type-arg like
-// `[]T` would keep its unbound element (`[]T` instead of `[]int`) and
-// mangle to a symbol Part A never stamped.
-// Comptime+generic composition (sub-project 2, Task 3): a call site can
-// carry BOTH axes at once (call->type_arg_count > 0 AND
-// call->comptime_value_arg_count > 0), e.g. `kernel[int64](4, arr)` where
-// `kernel` is declared `func kernel[T](comptime n int, arr [n]T)`. That
-// combined instance was stamped by the monomorphizer under
-// codegen_mangle_combined_instance's name (types first, then `__n<v>`
-// segments — instance_names.c), NOT under either single-axis mangling, so
-// it must be looked up FIRST, before either single-axis branch below gets
-// a chance to mangle-and-miss (a per-type-only or per-value-only lookup
-// against a combined symbol always fails, which is exactly the
-// `Undefined identifier` regression this three-way replaces). This is a
-// genuine three-way dispatch (if / else-if / else-if): combined, then
-// generic-only, then comptime-only — never more than one branch can fire
-// for a given call, so `func_val` is unambiguous going into the fallback
-// in lower_function_call.
-static bool resolve_instance_callee(CodeGenerator* codegen, TypeChecker* checker,
-                                    const CallExprNode* call, ValueInfo** instance) {
-    ValueInfo* func_val = NULL;
-    IdentifierNode* gid_base = codegen_call_ident_callee(call->function);
-    if (call->type_arg_count > 0 && call->comptime_value_arg_count > 0 &&
-        gid_base) {
-        IdentifierNode* gid = gid_base;
-        Type** concrete_args = malloc(sizeof(Type*) * call->type_arg_count);
-        if (!concrete_args) {
-            return false;
-        }
-        // Same substitution discipline as the generic-only branch below:
-        // when this call site sits inside an enclosing generic instance
-        // currently being stamped, its own type_args are still expressed in
-        // terms of the ENCLOSING instance's type params and must be resolved
-        // through codegen->active_subst before mangling, or the lookup below
-        // targets a symbol Part A (monomorphize.c) never stamped.
-        for (size_t i = 0; i < call->type_arg_count; i++) {
-            concrete_args[i] = type_substitute(call->type_args[i],
-                codegen->active_subst, codegen->active_subst_n);
-        }
-        char* sym = codegen_mangle_combined_instance(gid->name, concrete_args,
-            call->type_arg_count, call->comptime_value_args,
-            call->comptime_value_arg_count);
-        LLVMValueRef inst = sym ? LLVMGetNamedFunction(codegen->module, sym) : NULL;
-        free(sym);
-        if (inst) {
-            // Mirror the generic-only branch's substituted-signature
-            // discipline: downstream nullable-wrap / interface-box /
-            // numeric-width-coercion logic needs the concrete
-            // (post-type-substitution) parameter/return types the emitted
-            // LLVM function actually has, not the template's TYPE_PARAM-
-            // bearing signature. The comptime axis never changes the
-            // callee's TYPE (only which literal a `comptime` param resolves
-            // to inside the body), so only the type args need substituting
-            // here — exactly like the generic-only branch.
-            Variable* gvar = type_checker_lookup_variable(checker, gid->name);
-            Type* concrete_sig = gvar
-                ? type_substitute(gvar->type, concrete_args, call->type_arg_count)
-                : NULL;
-            func_val = value_info_new(gid->name, inst, concrete_sig);
-        }
-        free(concrete_args);
-    } else if (call->type_arg_count > 0 && gid_base) {
-        IdentifierNode* gid = gid_base;
-        Type** concrete_args = malloc(sizeof(Type*) * call->type_arg_count);
-        if (!concrete_args) {
-            return false;
-        }
-        for (size_t i = 0; i < call->type_arg_count; i++) {
-            concrete_args[i] = type_substitute(call->type_args[i],
-                codegen->active_subst, codegen->active_subst_n);
-        }
-        char* sym = codegen_mangle_instance(gid->name, concrete_args, call->type_arg_count);
-        LLVMValueRef inst = LLVMGetNamedFunction(codegen->module, sym);
-        free(sym);
-        if (inst) {
-            // The instance's REAL (post-substitution) signature — downstream
-            // nullable-wrap / interface-box / numeric-width-coercion logic
-            // below needs the concrete parameter/return types the emitted
-            // LLVM function actually has, not the template's own
-            // TYPE_PARAM-bearing signature.
-            Variable* gvar = type_checker_lookup_variable(checker, gid->name);
-            Type* concrete_sig = gvar
-                ? type_substitute(gvar->type, concrete_args, call->type_arg_count)
-                : NULL;
-            func_val = value_info_new(gid->name, inst, concrete_sig);
-        }
-        free(concrete_args);
-    } else if (call->comptime_value_arg_count > 0 &&
-               call->function->type == AST_IDENTIFIER) {
-        // Comptime value params Task 3 (call rewiring): a comptime call site
-        // (call->comptime_value_arg_count > 0, stamped by type_check_call_expr
-        // in expression_checker.c only for a plain identifier callee — see that
-        // function's recording-site doc comment) must dispatch to its
-        // MONOMORPHIZED INSTANCE symbol, never the template's own bare name:
-        // codegen_generate_declaration (codegen.c) skips emitting a plain
-        // comptime-param function's template directly, so e.g. `fill` is never
-        // registered in this module under its bare name — only instances like
-        // `fill__n4` are, by codegen_monomorphize's comptime worklist
-        // (monomorphize.c), which runs to completion BEFORE any function body
-        // (including this one) is emitted. Mirrors the generic-call rewiring
-        // above, one axis over: no type_substitute needed here, since a
-        // comptime value doesn't change the callee's TYPE (only which literal
-        // `n` resolves to inside its body) — the signature is just the plain
-        // Variable's own type, unchanged. Reached only when the combined
-        // branch above did NOT fire (call->type_arg_count == 0 here), by
-        // construction of this if/else-if/else-if chain.
-        IdentifierNode* cid = (IdentifierNode*)call->function;
-        char* sym = codegen_mangle_comptime_instance(cid->name,
-            call->comptime_value_args, call->comptime_value_arg_count);
-        LLVMValueRef inst = sym ? LLVMGetNamedFunction(codegen->module, sym) : NULL;
-        free(sym);
-        if (inst) {
-            Variable* cvar = type_checker_lookup_variable(checker, cid->name);
-            func_val = value_info_new(cid->name, inst, cvar ? cvar->type : NULL);
-        }
+// The instance that the call names, or NULL for a call of an ordinary function. The compiler
+// never emits the template of a generic function, or of one with a comptime parameter, so the
+// name alone finds nothing for these. codegen_monomorphize made the instances before.
+static ValueInfo* resolve_instance_callee(CodeGenerator* codegen, TypeChecker* checker,
+                                          const CallExprNode* call) {
+    if (call->type_arg_count > 0U) {
+        return codegen_generic_instance(codegen, checker, call);
     }
-    *instance = func_val;
-    return true;
+    if ((call->comptime_value_arg_count == 0U) || (call->function->type != AST_IDENTIFIER)) {
+        return NULL;
+    }
+    // A comptime value does not change the type of the function: the parameter stays one.
+    const IdentifierNode* callee = (const IdentifierNode*)call->function;
+    char* symbol = codegen_mangle_comptime_instance(callee->name, call->comptime_value_args,
+                                                    call->comptime_value_arg_count);
+    LLVMValueRef instance = symbol ? LLVMGetNamedFunction(codegen->module, symbol) : NULL;
+    free(symbol);
+    if (!instance) {
+        return NULL;
+    }
+    const Variable* function = type_checker_lookup_variable(checker, callee->name);
+    return value_info_new(callee->name, instance, function ? function->type : NULL);
 }
 
 static ValueInfo* lower_function_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
                                       CallExprNode* call) {
-    ValueInfo* func_val = NULL;
-    if (!resolve_instance_callee(codegen, checker, call, &func_val)) {
-        return NULL;
-    }
-
+    ValueInfo* func_val = resolve_instance_callee(codegen, checker, call);
     if (!func_val) {
         // See codegen_resolve_callee's comment: a bare identifier not
         // shadowed by a local variable/parameter resolves to the BARE LLVM
@@ -761,6 +635,10 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
     }
     if (codegen_is_extern_call(call)) {
         return codegen_generate_extern_call(codegen, checker, expr);
+    }
+
+    if (call->type_arg_count > 0U) {
+        return lower_function_call(codegen, checker, expr, call);
     }
 
     // Check for built-in functions first

@@ -234,6 +234,7 @@ c545d4f0	member_checker.c	Slice high bound must be integer, got %s
 1af89242	member_checker.c	array index %llu out of bounds [0:%zu]
 1ed68eb2	member_checker.c	cannot slice an array that is not in a variable (type %s)
 130cbf07	member_checker.c	extern \"C\": '%s' can only be called
+5156b24c	member_checker.c	generic function '%s' can only be called (not supported yet as a value)
 3e1fddf5	member_checker.c	invalid slice bounds: %llu is less than %llu
 92b5eb34	member_checker.c	method values on interface types are not supported in v1 (call the method directly, or bind from the concrete type)
 94569725	member_checker.c	method values on sync.%s are not supported in v1 (call %s directly)

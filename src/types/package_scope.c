@@ -20,6 +20,9 @@ PackageOuter type_checker_enter_package(TypeChecker* checker, Package* pkg) {
         checker->next_scope_id++;
         pkg->comptime_functions = xcalloc(1, sizeof(ComptimeFuncTable));
     }
+    if (!checker->current_package) {
+        checker->main_scope = checker->current_scope;
+    }
     checker->current_package = pkg;
     checker->current_scope = pkg->scope;
     checker->comptime_scope = pkg->scope;

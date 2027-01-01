@@ -1,0 +1,10 @@
+// A constraint of a package is no type of a value either.
+package main
+
+import "cmp"
+
+func f(x cmp.Ordered) {}
+
+func main() {
+	f(1)
+}

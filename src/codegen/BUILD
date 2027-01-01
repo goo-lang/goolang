@@ -283,6 +283,24 @@ goo_cc_library(
     ],
 )
 
+# The instance of a generic function that a call names, in this package or an imported one.
+goo_cc_library(
+    name = "generic_instance",
+    srcs = ["generic_instance.c"],
+    hdrs = ["generic_instance.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":instance_names",
+        ":symbols",
+        ":values",
+        "//include:ast_h",
+        "//include:codegen_h",
+        "//include:types_h",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
 # The value table of each package, and the change from one package to another.
 goo_cc_library(
     name = "package_values",
@@ -729,6 +747,7 @@ goo_cc_library(
         ":extern_decl",
         ":function_frame",
         ":function_values",
+        ":generic_instance",
         ":instance_names",
         ":interfaces",
         ":local_slots",

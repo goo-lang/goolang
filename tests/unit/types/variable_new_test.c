@@ -43,6 +43,7 @@ static TestRow rows[] = {
     FIELD(10, is_captured),
     FIELD(11, is_loop_var),
     FIELD(12, is_generic),
+    FIELD(13, generic_home),
 };
 
 int main(void) {

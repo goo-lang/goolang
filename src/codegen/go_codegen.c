@@ -4,6 +4,7 @@
 #include "types.h"
 #include "src/codegen/alloc.h"
 #include "src/codegen/arc_locals.h"
+#include "src/codegen/generic_instance.h"
 #include "src/codegen/instance_names.h"
 #include "src/codegen/release_calls.h"
 #include "src/codegen/values.h"
@@ -77,66 +78,6 @@ bool go_box_retain_held(CodeGenerator* codegen, const ASTNode* call, GoBox* box)
 
 // ---- The instance that a `go` call of a specialized function targets ----
 
-// The type arguments of `call` under the substitution that codegen is in. The
-// caller frees the array. NULL if it cannot be allocated.
-static Type** go_concrete_type_args(CodeGenerator* codegen, const CallExprNode* call) {
-    Type** concrete_args = malloc(sizeof(Type*) * call->type_arg_count);
-    if (!concrete_args) {
-        return NULL;
-    }
-    for (size_t i = 0; i < call->type_arg_count; i++) {
-        concrete_args[i] = type_substitute(call->type_args[i],
-            codegen->active_subst, codegen->active_subst_n);
-    }
-    return concrete_args;
-}
-
-// The function value of the instance `inst` of the generic function `name`.
-static ValueInfo* go_instance_value(TypeChecker* checker, const char* name, LLVMValueRef inst,
-                                    Type** concrete_args, size_t count) {
-    Variable* gvar = type_checker_lookup_variable(checker, name);
-    Type* concrete_sig = gvar ? type_substitute(gvar->type, concrete_args, count) : NULL;
-    return value_info_new(name, inst, concrete_sig);
-}
-
-// Type arguments and comptime values. `*out` stays NULL if there is no instance.
-static bool go_combined_instance(CodeGenerator* codegen, TypeChecker* checker,
-                                 const CallExprNode* call, const IdentifierNode* gid,
-                                 ValueInfo** out) {
-    Type** concrete_args = go_concrete_type_args(codegen, call);
-    if (!concrete_args) {
-        return false;
-    }
-    char* sym = codegen_mangle_combined_instance(gid->name, concrete_args,
-        call->type_arg_count, call->comptime_value_args,
-        call->comptime_value_arg_count);
-    LLVMValueRef inst = sym ? LLVMGetNamedFunction(codegen->module, sym) : NULL;
-    free(sym);
-    if (inst) {
-        *out = go_instance_value(checker, gid->name, inst, concrete_args, call->type_arg_count);
-    }
-    free(concrete_args);
-    return true;
-}
-
-// Type arguments only. `*out` stays NULL if there is no instance.
-static bool go_generic_instance(CodeGenerator* codegen, TypeChecker* checker,
-                                const CallExprNode* call, const IdentifierNode* gid,
-                                ValueInfo** out) {
-    Type** concrete_args = go_concrete_type_args(codegen, call);
-    if (!concrete_args) {
-        return false;
-    }
-    char* sym = codegen_mangle_instance(gid->name, concrete_args, call->type_arg_count);
-    LLVMValueRef inst = LLVMGetNamedFunction(codegen->module, sym);
-    free(sym);
-    if (inst) {
-        *out = go_instance_value(checker, gid->name, inst, concrete_args, call->type_arg_count);
-    }
-    free(concrete_args);
-    return true;
-}
-
 // Comptime value params Task 3 (fix round 2): `go fill(4, 10)` must
 // dispatch to the monomorphized instance symbol (`fill__n4`), never the
 // bare name — a plain comptime-param function's template is never
@@ -164,35 +105,17 @@ static ValueInfo* go_comptime_instance(CodeGenerator* codegen, TypeChecker* chec
     return value_info_new(cid->name, inst, cvar ? cvar->type : NULL);
 }
 
-// Comptime+generic composition (sub-project 2, Task 3): `go` targets a
-// monomorphized instance's mangled symbol exactly like an ordinary call
-// site (codegen_generate_call_expr, call_codegen.c) — a template is
-// never emitted under its bare name for ANY axis that specializes it, so
-// codegen_resolve_callee would misreport "Undefined identifier".
-// This mirrors call_codegen's three-way (combined / generic-only /
-// comptime-only) byte-for-byte, one call-site type over: the generic-only
-// case is NEW here (pre-existing gap — `go GenericFn(...)` previously had
-// no rewiring at all, only the comptime-only case existed), added
-// as required substrate for the combined case. `call->function` is
-// guaranteed non-NULL by the AST_CALL_EXPR check of the caller, but each
-// branch still guards it defensively like the pre-existing comptime-only
-// arm did.
-// `*out` stays NULL when the call names no instance. False on an
-// allocation failure.
-static bool go_resolve_instance(CodeGenerator* codegen, TypeChecker* checker,
-                                const CallExprNode* call, ValueInfo** out) {
-    const IdentifierNode* gid = codegen_call_ident_callee(call->function);
-    if (call->type_arg_count > 0 && call->comptime_value_arg_count > 0 && gid) {
-        return go_combined_instance(codegen, checker, call, gid, out);
+// The instance that the call names, as in resolve_instance_callee (call_codegen.c). NULL for a
+// call of an ordinary function.
+static ValueInfo* go_resolve_instance(CodeGenerator* codegen, TypeChecker* checker,
+                                      const CallExprNode* call) {
+    if (call->type_arg_count > 0U) {
+        return codegen_generic_instance(codegen, checker, call);
     }
-    if (call->type_arg_count > 0 && gid) {
-        return go_generic_instance(codegen, checker, call, gid, out);
+    if ((call->comptime_value_arg_count > 0U) && (call->function->type == AST_IDENTIFIER)) {
+        return go_comptime_instance(codegen, checker, call);
     }
-    if (call->comptime_value_arg_count > 0 && call->function &&
-        call->function->type == AST_IDENTIFIER) {
-        *out = go_comptime_instance(codegen, checker, call);
-    }
-    return true;
+    return NULL;
 }
 
 // ---- The spawn ----
@@ -461,14 +384,11 @@ int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     }
     CallExprNode* call = (CallExprNode*)go_stmt->call;
 
-    if (call_is_of_package(call)) {
+    if ((call->type_arg_count == 0U) && call_is_of_package(call)) {
         return go_package_function(codegen, checker, stmt, call);
     }
 
-    ValueInfo* func_val = NULL;
-    if (!go_resolve_instance(codegen, checker, call, &func_val)) {
-        return 0;
-    }
+    ValueInfo* func_val = go_resolve_instance(codegen, checker, call);
     // Resolve the target function value and its type. Task 2 (universal
     // fat-pointer function values): MUST go through codegen_resolve_callee
     // (call_codegen.c), NOT codegen_generate_expression directly. A bare

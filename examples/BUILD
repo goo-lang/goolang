@@ -97,6 +97,8 @@ _GOLDEN_PKG_DIRS = {
     "const_shift_count_pkg": ["shiftpkg"],
     "exported_variables": ["exportvars"],
     "exported_variables_memory": ["exportvars"],
+    "generic_pkg_comptime_probe": ["gencomptime"],
+    "generic_pkg_probe": ["genericpkg"],
     "goopkg_probe": ["goopkg"],
     "iface_target_pkg": ["ifacepkg"],
     "iface_target_wide": ["ifacewide"],

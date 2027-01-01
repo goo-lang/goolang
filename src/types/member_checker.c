@@ -418,7 +418,7 @@ static ASTNode* embed_wrap_base(ASTNode* base, const EmbedResult* r, Position po
 // The type of `pkg.Name`, or NULL after a message. A package with source has a Package
 // whose `exports` scope holds copies of its A-Z symbols with their real signatures, so
 // these come first. The table of the shims is for the names that have no source.
-static Type* package_member_type(TypeChecker* checker, SelectorExprNode* selector) {
+static Type* package_member_type(TypeChecker* checker, SelectorExprNode* selector, bool is_callee) {
     const char* name = selector->selector;
     const Position pos = selector->base.pos;
     Package* package = type_checker_selector_package(checker, selector);
@@ -426,6 +426,10 @@ static Type* package_member_type(TypeChecker* checker, SelectorExprNode* selecto
         const Variable* exp = scope_lookup_variable(package->exports, name);
         if (exp && exp->type && exp->type->kind == TYPE_FUNCTION && exp->type->data.function.extern_decl) {
             type_error(checker, pos, "extern \"C\": '%s' can only be called", name);
+            return NULL;
+        }
+        if (exp && exp->is_generic && !is_callee && !checker->in_codegen) {
+            type_error(checker, pos, "generic function '%s' can only be called (not supported yet as a value)", name);
             return NULL;
         }
         if (exp && exp->type) {
@@ -486,7 +490,7 @@ Type* type_check_selector_expr(TypeChecker* checker, ASTNode* expr) {
     }
 
     if (expr_type->kind == TYPE_PACKAGE && selector->expr->type == AST_IDENTIFIER) {
-        Type* member = package_member_type(checker, selector);
+        Type* member = package_member_type(checker, selector, is_call_callee);
         if (member) {
             expr->node_type = member;
         }
