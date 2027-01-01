@@ -12,7 +12,9 @@
 //     type Item Node
 //
 // The fields of Node are not known when `Item` needs them. Item is then a type with no
-// fields, on a list of the checker, until the check of Node has its result.
+// fields, on a list of the checker, until the check of Node has its result. That check
+// can name each type of the program, so it starts when no other type is half done
+// (check_awaited_types), and not at the declaration of Item.
 
 #include "goo_assert.h"
 #include "qir_ownership.h"
@@ -24,6 +26,7 @@
 struct WaitingType {
     Type* type;
     const Type* source;
+    const char* source_name;  // borrowed from the tree
     struct WaitingType* next;
 };
 
@@ -103,10 +106,30 @@ int check_defined_type(TypeChecker* checker, const TypeDeclNode* declaration) {
         return 1;
     }
     struct WaitingType* waiting = xmalloc(sizeof(*waiting));
-    *waiting = (struct WaitingType){.type = type, .source = source, .next = checker->waiting_types};
+    *waiting = (struct WaitingType){.type = type,
+                                    .source = source,
+                                    .source_name = source_name(declaration->type),
+                                    .next = checker->waiting_types};
     checker->waiting_types = waiting;
-    // No effect when the check of the source is in progress: its end gives the fields.
-    return check_pending_type(checker, source_name(declaration->type)) ? 1 : 0;
+    return 1;
+}
+
+bool check_awaited_types(TypeChecker* checker) {
+    while (checker->waiting_types) {
+        // The source can be a copy that waits too. Such a chain has an end, and the struct
+        // type there gives the fields to all of them.
+        const struct WaitingType* waiting = checker->waiting_types;
+        while (waiting && is_waiting(checker, waiting->source)) {
+            waiting = waiting->next;
+        }
+        GOO_ASSERT(waiting != NULL);
+        const Type* awaited = waiting->source;
+        if (!check_pending_type(checker, waiting->source_name)) {
+            return false;
+        }
+        GOO_ASSERT(awaited->data.struct_type.name != NULL);
+    }
+    return true;
 }
 
 // Takes one type that waits for `source` off the list. NULL if there is none.

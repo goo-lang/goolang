@@ -70,6 +70,10 @@ int check_defined_type(TypeChecker* checker, const TypeDeclNode* declaration);
 // them. Returns false when one of these types contains a value of itself.
 bool complete_defined_types(TypeChecker* checker, const Type* source);
 
+// Checks the struct types whose fields other types wait for. No check of a type can be
+// in progress: these fields can name that type. Returns false after a diagnostic.
+bool check_awaited_types(TypeChecker* checker);
+
 // Empties the list of the types that wait. A declaration that failed leaves one.
 void discard_waiting_types(TypeChecker* checker);
 

@@ -119,6 +119,15 @@ ASTNode* type_checker_declared_type_node(const TypeChecker* checker, const char*
     return NULL;
 }
 
+static bool type_check_in_progress(const struct DeclUnit* unit) {
+    size_t i = 0;
+    while ((i < unit->count) && ((unit->decls[i].state != DECL_ACTIVE) ||
+                                 (unit->decls[i].decl->type != AST_TYPE_DECL))) {
+        i++;
+    }
+    return i < unit->count;
+}
+
 // Check one declaration of the unit, once. Safe to call from inside the
 // check of another declaration: it runs in the package scope, under the
 // imports of the declaration's own file, with a clean function context, and
@@ -177,6 +186,9 @@ static int unit_check_decl(TypeChecker* checker, struct DeclUnit* unit, size_t i
         ok = record_value_decl(checker, entry->decl);
     }
     entry->state = ok ? DECL_DONE : DECL_FAILED;
+    if (ok && checker->waiting_types && !type_check_in_progress(unit)) {
+        return check_awaited_types(checker) ? 1 : 0;
+    }
     return ok;
 }
 

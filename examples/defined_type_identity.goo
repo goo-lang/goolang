@@ -55,6 +55,17 @@ type Ring struct {
 
 type Link Ring
 
+// The check of Crates and Chest is open while the fields of Crate are not known.
+type Crates []Chest
+type Chest Box
+type Box Crate
+
+type Crate struct {
+	in    Crates
+	chest *Chest
+	n     int
+}
+
 type Base struct{ n int }
 
 func (b Base) Get() int { return b.n }
@@ -129,6 +140,9 @@ func main() {
 	fmt.Println(i.Sum(), Node(*i).n, Node(*i).next.n)
 	r := Ring{link: &Link{n: 5}, n: 4}
 	fmt.Println(r.n, r.link.n, Ring(*r.link).n, r.link.link == nil)
+
+	c := Crate{in: Crates{Chest{n: 6}}, chest: &Chest{n: 7}}
+	fmt.Println(c.in[0].n, c.chest.n, len(c.chest.in), Crate(c.in[0]).n)
 
 	t := Top{Base{4}}
 	fmt.Println(t.Get(), t.n, Mid(t).Get())
