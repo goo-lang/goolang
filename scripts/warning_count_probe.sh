@@ -167,7 +167,9 @@ KEY="gcc-${GCC_MAJOR:-unknown}"
 # same line, for the verdict line only -- it is not enough on its own to
 # compile anything (no -I, no -include), so the self-test must use the full
 # value below, never FLAGS.
-FULL_CFLAGS_LINE="$(grep -E '^CFLAGS[[:space:]]*=' "$REPO_ROOT/Makefile" | head -n1 | sed 's/^CFLAGS[[:space:]]*=[[:space:]]*//')"
+MAKEFILES="$(python3 "$REPO_ROOT/tools/makefiles.py" "$REPO_ROOT")" || exit 1
+mapfile -t MAKEFILES <<<"$MAKEFILES"
+FULL_CFLAGS_LINE="$(grep -hE '^CFLAGS[[:space:]]*=' "${MAKEFILES[@]}" | head -n1 | sed 's/^CFLAGS[[:space:]]*=[[:space:]]*//')"
 # CFLAGS names $(WERROR) since Task 22. This probe COUNTS warnings, so it must
 # see them as warnings: drop the make variable from the standalone line here, and
 # pass WERROR= to the sandboxed make below.

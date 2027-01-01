@@ -37,7 +37,7 @@ sh_test(
     # examples: the census calls a gate "golden" when examples/<name>.expected.txt exists.
     data = [
         "census.txt",
-        "//:Makefile",
+        "//:makefiles",
         "//examples:all_fixtures",
         "//tools:parity.sh",
         "//tools:probe_census.sh",
@@ -60,7 +60,7 @@ sh_test(
     data = [
         "census.txt",
         "generated.bzl",
-        "//:Makefile",
+        "//:makefiles",
         "//tools:gen_probe_targets.py",
     ],
 )

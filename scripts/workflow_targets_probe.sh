@@ -37,7 +37,7 @@ else
 fi
 
 python3 - "$ROOT" "$PROBE" <<'PY'
-import os, pathlib, re, sys
+import os, pathlib, re, subprocess, sys
 
 root, probe = pathlib.Path(sys.argv[1]), sys.argv[2]
 wf_dir = root / ".github" / "workflows"
@@ -56,7 +56,9 @@ if not workflows:
 
 # Rule headers in the Makefile: text left of the first ':' that is not ':='.
 targets = set()
-for line in (root / "Makefile").read_text().split("\n"):
+make_files = subprocess.run([sys.executable, root / "tools/makefiles.py", root], check=True,
+                            stdout=subprocess.PIPE, text=True).stdout.split("\n")[:-1]
+for line in "\n".join(pathlib.Path(p).read_text() for p in make_files).split("\n"):
     m = re.match(r'^([A-Za-z0-9_./$()-]+)\s*:(?!=)', line)
     if m:
         targets.add(m.group(1))

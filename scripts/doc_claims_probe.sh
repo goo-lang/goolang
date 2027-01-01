@@ -53,6 +53,7 @@ if [ "${1:-}" = "--self-test" ]; then
 		cp "$ROOT/src/types/package_checker.c" "$t/src/types/"
 		cp "$ROOT/src/package/import_resolver.c" "$t/src/package/"
 		cp "$ROOT/Makefile" "$t/"
+		cp -rL "$ROOT/mk" "$t/"
 	}
 	run_on() { DOC_CLAIMS_ROOT="$1" "$0" >"$2" 2>&1; }
 
@@ -111,9 +112,9 @@ if [ "${1:-}" = "--self-test" ]; then
 	inject "make install regresses to a bare cp" \
 		'python3 - <<PY
 import io,re
-s=io.open("Makefile").read()
+s=io.open("mk/release.mk").read()
 s=re.sub(r"^install:.*?\n\n", "install: $(COMPILER)\n\tcp $(COMPILER) /usr/local/bin/\n\n", s, count=1, flags=re.S|re.M)
-io.open("Makefile","w").write(s)
+io.open("mk/release.mk","w").write(s)
 PY'
 
 	[ "$bad_self" -ne 0 ] && exit 1
@@ -207,7 +208,7 @@ fi
 # `cp $(COMPILER) /usr/local/bin/` and nothing else, which produced an
 # installation that only worked from the repository root (ADR 0006 defect 1).
 # A regression to a bare cp would pass every other gate in the tree.
-if ! sed -n '/^install:/,/^$/p' "$ROOT/Makefile" | grep -q 'package_toolchain.sh'; then
+if ! sed -n '/^install:/,/^$/p' "$ROOT/mk/release.mk" | grep -q 'package_toolchain.sh'; then
 	bad "make install no longer goes through package_toolchain.sh"
 	note "an install that copies only bin/goo cannot resolve goostd (ADR 0006 defect 1)"
 else

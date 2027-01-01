@@ -1,6 +1,10 @@
-# parity.sh reads the Makefile to enumerate the gate net, so the Makefile must
-# be an exported file that an sh_test can take as data.
-exports_files(["Makefile", "MODULE.bazel"])
+exports_files(["MODULE.bazel"])
+
+# Private on purpose: a target that reads the Makefile takes //:makefiles.
+exports_files(
+    ["Makefile"],
+    visibility = ["//visibility:private"],
+)
 
 # The committed table that diagnostics-drift-probe diffs against its extractor.
 exports_files(["catalogue/diagnostics.tsv"])
@@ -518,6 +522,7 @@ test_suite(
         "//tests/unit/types:release_decision_test",
         "//tests/unit:qsim_test",
         "//tools:gen_probe_targets_test",
+        "//tools:makefiles_test",
         "//tools:ci_packages_test",
         "//tools:cache_prune_test",
         "//tools:ci_shard_test",
@@ -533,4 +538,12 @@ test_suite(
         "//tools:no_heap_list_test",
         "//tools:run_probe_selftest",
     ],
+)
+
+# Makefile, the parts that it includes, and the tool that lists them. A target cannot
+# take Makefile alone (see exports_files above), because it would miss the parts.
+filegroup(
+    name = "makefiles",
+    srcs = ["Makefile", "//tools:makefiles.py"] + glob(["mk/*.mk"]),
+    visibility = ["//visibility:public"],
 )

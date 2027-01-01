@@ -387,10 +387,13 @@ sys.exit(0 if len(r) == 1 and r[0]['suppressions'] == [{'kind': 'external', 'jus
 	SR="$W/srepo"
 	mkdir -p "$SR/tools" "$SR/scripts" "$SR/docs/misra/tools/__pycache__" "$SR/src"
 	for f in tools/gen_compile_commands.sh tools/cppcheck_xml_to_sarif.py tools/cppcheck_lane_check.py tools/cppcheck_parts.py \
-		scripts/analyzer_lanes_probe.sh Makefile docs/misra/misra-suppressions.txt docs/misra/tools/misra.json; do
+		scripts/analyzer_lanes_probe.sh docs/misra/misra-suppressions.txt docs/misra/tools/misra.json; do
 		echo "$f v1" >"$SR/$f"
 	done
-	cp "$REPO_ROOT/tools/lanes_stamp.py" "$SR/tools/lanes_stamp.py"
+	cp "$REPO_ROOT/tools/lanes_stamp.py" "$REPO_ROOT/tools/makefiles.py" "$SR/tools/"
+	mkdir "$SR/mk"
+	echo 'MK_PARTS := mk/a.mk' >"$SR/Makefile"
+	echo 'v1' >"$SR/mk/a.mk"
 	echo 'int main(void){return 0;}' >"$SR/src/a.c"
 	echo '[{"directory":".","file":"src/a.c","arguments":["gcc","-c","src/a.c","-o","a.o"]}]' >"$SR/db.json"
 	stree() { MISRA_JSON="$SR/docs/misra/tools/misra.json" MISRA_SUPPRESSIONS="$SR/docs/misra/misra-suppressions.txt" \
@@ -402,6 +405,8 @@ sys.exit(0 if len(r) == 1 and r[0]['suppressions'] == [{'kind': 'external', 'jus
 	tree_chk="$(stree)"
 	echo 'changed' >>"$SR/src/a.c"
 	tree_src="$(stree)"
+	echo 'changed' >>"$SR/mk/a.mk"
+	tree_mk="$(stree)"
 	# (k) a __pycache__ file written after the stamp keeps the stamp valid.
 	if [ "${#tree0}" -eq 64 ] && [ "$tree_pyc" = "$tree0" ]; then
 		echo "    ok: a __pycache__/x.pyc written after the stamp does not change the tree hash"
@@ -415,6 +420,12 @@ sys.exit(0 if len(r) == 1 and r[0]['suppressions'] == [{'kind': 'external', 'jus
 		echo "    ok: a change to tools/cppcheck_lane_check.py changes the tree hash"
 	else
 		echo "$SELF: FAIL (tools/cppcheck_lane_check.py is not in the tree hash, or the hash never changes)"
+		fail=1
+	fi
+	if [ "$tree_mk" != "$tree_src" ] && [ "${#tree_mk}" -eq 64 ]; then
+		echo "    ok: a change to a part of the Makefile changes the tree hash"
+	else
+		echo "$SELF: FAIL (a part of the Makefile is not in the tree hash): $tree_mk"
 		fail=1
 	fi
 	# (m) a different CLANG_TIDY_CHECKS value changes the sig. Fixed version lines.

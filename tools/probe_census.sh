@@ -27,8 +27,10 @@ cd "$root"
 
 gates="$(./tools/parity.sh --list-make-gates)" || { echo "census: cannot read gates" >&2; exit 2; }
 
+makefiles="$(python3 tools/makefiles.py .)" || { echo "census: cannot read the recipes" >&2; exit 2; }
+mapfile -t makefiles <<<"$makefiles"
 recipe() {
-    awk -v p="^$1:" '$0~p{f=1;next} f&&/^[^\t]/{exit} f' Makefile
+    awk -v p="^$1:" '$0~p{f=1;next} f&&/^[^\t]/{exit} f' "${makefiles[@]}"
 }
 
 # The classification is written to a temp file and sorted afterwards rather

@@ -188,7 +188,7 @@ def scheduler_gates():
         script = "//:scripts/sim_probe.sh",
         args = ["--self-test"],
         data = [
-            "//:Makefile",
+            "//:makefiles",
             "//include:probe_headers",
             "//src/parser:parser.y",
             "//src/runtime:probe_sources",

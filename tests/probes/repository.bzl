@@ -18,7 +18,7 @@ def repository_gates():
         script = "//:scripts/workflow_targets_probe.sh",
         needs_compiler = False,
         data = [
-            "//:Makefile",
+            "//:makefiles",
             "//:workflow_files",
         ],
     )
@@ -84,7 +84,7 @@ def repository_gates():
         data = [
             "census.txt",
             "generated.bzl",
-            "//:Makefile",
+            "//:makefiles",
             "//tools:gen_probe_targets.py",
         ],
         needs_compiler = False,
@@ -198,7 +198,7 @@ def repository_gates():
     # not exist makes the Makefile build without LLVM flags, which the probe's
     # checks (an entry count and unique files) do not read.
     _COMPILE_COMMANDS_DATA = [
-        "//:Makefile",
+        "//:makefiles",
         "//:MODULE.bazel",
         "//src/ast:probe_sources",
         "//src/codegen:probe_sources",

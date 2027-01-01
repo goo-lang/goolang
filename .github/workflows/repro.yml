@@ -55,7 +55,7 @@ jobs:
           if [ "$n" -eq 0 ]; then
             echo "::error::scope: 0 changed files against $BASE; the diff is broken, not empty"; exit 1
           fi
-          hits=$(printf '%s\n' "$changed" | grep -E '^(Containerfile|Makefile|src/.*|scripts/(podman_build|repro_build_probe|record_toolchain|podman_image_probe)\.sh|\.github/workflows/repro\.yml|\.github/actions/setup-bazel-cached/action\.yml)$' || true)
+          hits=$(printf '%s\n' "$changed" | grep -E '^(Containerfile|Makefile|mk/.*|src/.*|scripts/(podman_build|repro_build_probe|record_toolchain|podman_image_probe)\.sh|\.github/workflows/repro\.yml|\.github/actions/setup-bazel-cached/action\.yml)$' || true)
           if [ -n "$hits" ]; then
             echo "scope: $n changed files, these can affect the build:"; printf '%s\n' "$hits" | sed 's/^/  /'
             echo "relevant=true" >> "$GITHUB_OUTPUT"

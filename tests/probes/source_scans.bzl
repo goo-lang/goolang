@@ -62,7 +62,7 @@ def source_scans_gates():
         size = "small",
         script = "//:scripts/fixed_tmp_lint.sh",
         data = [
-            "//:Makefile",
+            "//:makefiles",
             "//:probe_scripts",
             "//tools:shell_scripts",
             "//tools/analysis:shell_scripts",
@@ -194,7 +194,7 @@ def source_scans_gates():
         name = "doc_claims_probe",
         script = "//:scripts/doc_claims_probe.sh",
         data = SRC_PROBE_SOURCES + [
-            "//:Makefile",
+            "//:makefiles",
             "//:probe_scripts",
             "//goostd:files",
             "//tests/stdlib:tables",
@@ -369,7 +369,7 @@ def source_scans_gates():
         script = "//:scripts/findings_probe.sh",
         args = ["--self-test"],
         data = SRC_PROBE_SOURCES + [
-            "//:Makefile",
+            "//:makefiles",
             "//:cppcheck_lane_docs",
             "//:findings_probe_files",
             "//:probe_scripts",
@@ -438,7 +438,7 @@ def source_scans_gates():
         # The same tables as doc_claims_probe: mk_tree copies the ship list into
         # every control tree, and an undeclared file is absent from the sandbox.
         data = SRC_PROBE_SOURCES + [
-            "//:Makefile",
+            "//:makefiles",
             "//:probe_scripts",
             "//goostd:files",
             "//tests/stdlib:tables",
