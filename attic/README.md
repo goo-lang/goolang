@@ -131,6 +131,13 @@ tested, or shipped**, and none of it is part of the v1 surface.
   under `tests/` or `scripts/` includes them. A file here still finds its header
   with `-Iattic/include -Iinclude`.
 
+- `include/` (21 more headers, 7,921 lines) and `tests/` (22 more C files), moved
+  2027-01-01 — the headers were still in `include/` only because these tests include
+  them, and no BUILD file, Makefile, workflow or script named the tests. The code that
+  they test is here already, or is gone. `tests/runtime/test_map_get_ok.c` is deleted
+  and not moved: it called `goo_map_new_sv` with the old signature, and
+  `tests/unit/runtime/map_test.c` tests the same function.
+
 - `type_application` (removed from `src/types/types.c` and `include/types.h`
   2026-11-08, found by snare, CWE-131) — only `attic/src/types/hkt_auto_impl.c`
   called it. Its name-size count skipped the `", "` separator and the `"?"`

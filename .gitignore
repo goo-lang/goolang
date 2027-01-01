@@ -38,7 +38,6 @@ examples/*.out
 /runtime_optimization_demo
 /runtime_optimization_test
 /runtime_optimization_test_simple
-/structured_concurrency_test
 
 # Logs
 logs
