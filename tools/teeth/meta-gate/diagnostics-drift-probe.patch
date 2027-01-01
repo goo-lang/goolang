@@ -1,7 +1,7 @@
 diff --git a/catalogue/diagnostics.tsv b/catalogue/diagnostics.tsv
 --- a/catalogue/diagnostics.tsv
 +++ b/catalogue/diagnostics.tsv
-@@ -142,7 +142,6 @@
+@@ -121,7 +121,6 @@
  dd765f84	extern_check.c	wrong number of arguments to '%s': want %s%zu, got %zu
  54f1e032	generic_call_checker.c	%s declares %zu type parameters; explicit instantiation with a single bracketed type argument is only supported for single-type-parameter generic functions
  8a28d345	generic_call_checker.c	%s does not implement %s (%s method %s)

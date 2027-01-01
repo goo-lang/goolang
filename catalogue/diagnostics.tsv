@@ -69,36 +69,22 @@ d95d73f5	call_checker.c	spread argument requires a variadic function
 a690aa61	call_checker.c	used as value
 344da34d	const_range.c	constant %s%s overflows %s
 6c3e70e3	const_range.c	constant %s%s truncated to integer
-3db45fe5	expression_checker.c	%s has no method '%s'
 04326273	expression_checker.c	'%s' is not a variant of enum '%s'
-cd910274	expression_checker.c	Array index must be integer, got %s
 d38ad429	expression_checker.c	Cannot %s a receive-only channel (%s)
 854b1602	expression_checker.c	Cannot %s a send-only channel (%s)
-3b3a965c	expression_checker.c	Cannot index type %s
 235b4ff2	expression_checker.c	Cannot receive from non-channel type %s
 dca472df	expression_checker.c	Cannot send %s to channel of %s
 bc07bc98	expression_checker.c	Cannot send to non-channel type %s
-71d74138	expression_checker.c	Cannot slice type %s (only a string, a slice, an array or a pointer to an array)
 fcfad9a3	expression_checker.c	Duplicate match arm for variant '%s'
-a9dfe44d	expression_checker.c	Map key type mismatch: expected %s, got %s
 48d2ac3d	expression_checker.c	Non-exhaustive match: variant '%s' not handled (add a case or `default:`)
-a64a3ba1	expression_checker.c	Package '%s' has no member '%s'
-f05a1bff	expression_checker.c	Selector on non-struct, non-package type
-887a37e4	expression_checker.c	Slice high bound must be integer, got %s
-fe8db06d	expression_checker.c	Slice low bound must be integer, got %s
-84a6ec77	expression_checker.c	Struct has no field or method '%s'
 888d2f55	expression_checker.c	Too many bindings for variant '%s' (has %zu field(s))
 d7a87198	expression_checker.c	Undefined variable '%s'
 38b82e08	expression_checker.c	Unknown expression type
 a7ab266b	expression_checker.c	Unknown literal type
 edfaf2ed	expression_checker.c	Use of moved variable '%s' (moved at %s:%d:%d)
 117800e2	expression_checker.c	Use of uninitialized variable '%s'
-8fa93cc7	expression_checker.c	ambiguous selector '%s' (found via %s and %s)
-d788b871	expression_checker.c	array index %lld must not be negative
-5b8557cd	expression_checker.c	array index %llu out of bounds [0:%zu]
 5e432fae	expression_checker.c	cannot capture '%s' in a closure: declared via a form not yet supported for capture (multi-value ':=', an if-let binding, or a for-range loop variable) — bind it with a plain 'name := value' first
 221cd220	expression_checker.c	cannot capture loop variable '%s' in a closure (per-iteration capture semantics not yet supported; copy it to a local first: %s := %s)
-92b6e388	expression_checker.c	cannot slice an array that is not in a variable (type %s)
 5e962e05	expression_checker.c	catch can only be used with error union types, got %s
 25dd013a	expression_checker.c	catch handler value of type %s is not assignable to %s
 44872581	expression_checker.c	duplicate default arm in match
@@ -107,18 +93,11 @@ cc9fd316	expression_checker.c	expression nesting exceeds %d levels
 c78f5eed	expression_checker.c	floating-point constant overflow
 46f91576	expression_checker.c	impossible type assertion: %s does not implement %s (%s method %s)
 1e213422	expression_checker.c	integer constant overflow
-c731ac0b	expression_checker.c	invalid slice bounds: %llu is less than %llu
 8492db87	expression_checker.c	invalid type assertion: cannot resolve target type
 a34c7b60	expression_checker.c	invalid type assertion: operand is not an interface type
-026001c3	expression_checker.c	method values on interface types are not supported in v1 (call the method directly, or bind from the concrete type)
-73bc2cb0	expression_checker.c	method values on sync.%s are not supported in v1 (call %s directly)
-cd5d5062	expression_checker.c	slice bound %lld must not be negative
-373a9233	expression_checker.c	slice bound %llu out of range for an array of length %zu
-848bca85	expression_checker.c	slice bound is a constant that needs more than 64 bits
 9b8ce6d2	expression_checker.c	try can only be used with error union types, got %s
 b6e496c8	expression_checker.c	try operand error type %s does not match the enclosing function's error type %s
 9dc70cb8	expression_checker.c	try requires the enclosing function to return an error union (!T)
-becfcd8f	expression_checker.c	type parameter %s (constraint %s) has no method '%s'
 6ce08d33	expression_checker.c	used as value
 c58b3aeb	extern_check.c	'%s' already declared
 e67c47ed	extern_check.c	extern \"C\": %s %s %s, and C %s has 32 bits. Use %s%s32 or %s%s64.
@@ -193,6 +172,29 @@ ba3bef24	literal_checker.c	missing key in map literal
 8cad2ba6	literal_checker.c	missing return
 45d22b2c	literal_checker.c	mixture of key: value and value elements in a map literal
 7185ea1a	literal_checker.c	used as value
+0b08ad5d	member_checker.c	%s has no method '%s'
+76a451c9	member_checker.c	Array index must be integer, got %s
+9ae3b2ec	member_checker.c	Cannot index type %s
+ab94eb84	member_checker.c	Cannot slice type %s (only a string, a slice, an array or a pointer to an array)
+5b46dc08	member_checker.c	Map key type mismatch: expected %s, got %s
+4d193a13	member_checker.c	Package '%s' has no member '%s'
+094016f7	member_checker.c	Selector on non-struct, non-package type
+c545d4f0	member_checker.c	Slice high bound must be integer, got %s
+41bf5a5c	member_checker.c	Slice low bound must be integer, got %s
+7e16f697	member_checker.c	Struct has no field or method '%s'
+2e34fca6	member_checker.c	ambiguous selector '%s' (found via %s and %s)
+2d6c1cd6	member_checker.c	array index %lld must not be negative
+1af89242	member_checker.c	array index %llu out of bounds [0:%zu]
+1ed68eb2	member_checker.c	cannot slice an array that is not in a variable (type %s)
+130cbf07	member_checker.c	extern \"C\": '%s' can only be called
+3e1fddf5	member_checker.c	invalid slice bounds: %llu is less than %llu
+92b5eb34	member_checker.c	method values on interface types are not supported in v1 (call the method directly, or bind from the concrete type)
+94569725	member_checker.c	method values on sync.%s are not supported in v1 (call %s directly)
+03b7d462	member_checker.c	slice bound %lld must not be negative
+cc293b6d	member_checker.c	slice bound %llu out of range for an array of length %zu
+294c834b	member_checker.c	slice bound is a constant that needs more than 64 bits
+a95464e5	member_checker.c	type parameter %s (constraint %s) has no method '%s'
+d4b13870	member_checker.c	used as value
 053267f1	operator_checker.c	%s requires a numeric operand, got %s
 71bcc24a	operator_checker.c	Bitwise not requires integer type, got %s
 23da654f	operator_checker.c	Cannot assign %s to %s

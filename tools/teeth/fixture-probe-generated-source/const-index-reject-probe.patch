@@ -1,7 +1,7 @@
-diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
---- a/src/types/expression_checker.c
-+++ b/src/types/expression_checker.c
-@@ -483,7 +483,8 @@ Type* type_check_index_expr(TypeChecker* checker, ASTNode* expr) {
+diff --git a/src/types/member_checker.c b/src/types/member_checker.c
+--- a/src/types/member_checker.c
++++ b/src/types/member_checker.c
+@@ -92,7 +92,8 @@ Type* type_check_index_expr(TypeChecker* checker, ASTNode* expr) {
                  if (!expr_type->data.array.comptime_length &&
                      ci >= (uint64_t)expr_type->data.array.length) {
                      type_error(checker, index->index->pos,

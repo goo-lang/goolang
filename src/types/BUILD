@@ -422,6 +422,7 @@ goo_cc_library(
         "init_order.c",
         "lane_ownership.c",
         "literal_checker.c",
+        "member_checker.c",
         "operator_checker.c",
         "ownership_checker.c",
         "qir_ownership.c",
