@@ -5,5 +5,6 @@
 [arc] noise: released a nested concat operand
 [arc?] noise: x -> RELEASE_OK
 [arc] noise: will release x at scope exit (field=0, dtor=none)
-[arc?] main: src -> RELEASE_NO_ESCAPES
+[arc?] main: src -> RELEASE_OK
+[arc] main: will release src at function exit (field=0, dtor=none)
 [arc?] main: same -> RELEASE_NO_NOT_OWNED

@@ -30,7 +30,6 @@ static bool program_open(Program* p, const char* src) {
     if (!p->checker || !p->cg || !type_check_program(p->checker, ast_root)) { return false; }
     p->cg->param_escape = param_escape_analyze(ast_root);
     p->cg->local_escape = local_escape_analyze(ast_root, p->cg->param_escape);
-    p->cg->local_escape_program = ast_root;
     return p->cg->param_escape && p->cg->local_escape;
 }
 
@@ -196,11 +195,29 @@ static void check_nested(int number) {
     program_close(&p);
 }
 
+// The function comes from another package than the analysis, for example an instance of a
+// generic function. Nothing is known about its locals then.
+static void check_no_summary(int number) {
+    goo_check_row(number, "a function with no summary: heap");
+    Program p;
+    const bool open = program_open(&p, "package main\n"
+                                       "func f() int { x := 1; p := &x; return *p }\n");
+    goo_check(open, "the program compiles");
+    if (open) {
+        local_escape_result_free(p.cg->local_escape);
+        p.cg->local_escape = local_escape_analyze(NULL, p.cg->param_escape);
+        goo_check(p.cg->local_escape && p.cg->local_escape->count == 0U, "an analysis without f");
+        goo_check(compute_f(&p) && escape_prepass_promotes(p.cg, "x"), "x");
+    }
+    program_close(&p);
+}
+
 int main(void) {
     const int count = (int)(sizeof(rows) / sizeof(rows[0]));
-    goo_check_expect(count + 2);
+    goo_check_expect(count + 3);
     for (int i = 0; i < count; i++) { check_row(i + 1, &rows[i]); }
     check_full_table(count + 1);
     check_nested(count + 2);
+    check_no_summary(count + 3);
     return goo_check_done("the escape pre-pass");
 }

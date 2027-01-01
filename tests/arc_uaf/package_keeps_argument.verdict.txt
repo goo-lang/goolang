@@ -1,0 +1,50 @@
+[arc?] __goo_lit_0: b -> RELEASE_NO_NO_BINDING
+[arc?] __goo_lit_1: b -> RELEASE_NO_NO_BINDING
+[arc?] noise: n -> RELEASE_NO_NOT_OWNED
+[arc?] noise: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] noise: x -> RELEASE_OK
+[arc] noise: will release x at scope exit (field=0, dtor=none)
+[arc?] global: b -> RELEASE_NO_ESCAPES
+[arc?] partOf: b -> RELEASE_NO_ESCAPES
+[arc?] inStruct: b -> RELEASE_NO_ESCAPES
+[arc?] inMap: b -> RELEASE_NO_ESCAPES
+[arc?] inSlice: b -> RELEASE_NO_ESCAPES
+[arc?] inInterface: b -> RELEASE_NO_ESCAPES
+[arc?] inChannel: b -> RELEASE_NO_ESCAPES
+[arc?] inClosure: b -> RELEASE_NO_ESCAPES
+[arc?] byHelper: b -> RELEASE_NO_ESCAPES
+[arc?] byMethod: b -> RELEASE_NO_ESCAPES
+[arc?] byVariable: b -> RELEASE_NO_ESCAPES
+[arc?] direct: b -> RELEASE_NO_ESCAPES
+[arc?] byPackage: b -> RELEASE_NO_ESCAPES
+[arc?] byLocal: b -> RELEASE_NO_ESCAPES
+[arc?] same: b -> RELEASE_NO_ESCAPES
+[arc?] pick: first -> RELEASE_NO_NO_BINDING
+[arc?] pick: a -> RELEASE_NO_ESCAPES
+[arc?] pick: b -> RELEASE_NO_ESCAPES
+[arc?] second: a -> RELEASE_OK
+[arc] second: will release a at function exit (field=0, dtor=none)
+[arc?] second: b -> RELEASE_NO_ESCAPES
+[arc?] wrap: b -> RELEASE_NO_ESCAPES
+[arc?] fill: box -> RELEASE_NO_NO_BINDING
+[arc?] fill: b -> RELEASE_NO_ESCAPES
+[arc?] rest: a -> RELEASE_NO_ESCAPES
+[arc?] rest: b -> RELEASE_NO_ESCAPES
+[arc?] pointer: p -> RELEASE_NO_ESCAPES
+[arc?] deferred: b -> RELEASE_NO_ESCAPES
+[arc?] deferred.defer0_thunk: __goo_defer0_arg0 -> RELEASE_NO_NO_BINDING
+[arc?] started: done -> RELEASE_NO_NO_BINDING
+[arc?] started: b -> RELEASE_NO_ESCAPES
+[arc?] __goo_lit_2: b -> RELEASE_NO_NO_BINDING
+[arc?] __goo_lit_2: done -> RELEASE_NO_NO_BINDING
+[arc?] startedDirectly: b -> RELEASE_NO_ESCAPES
+[arc?] __goo_thunk_0: __goo_defer0_arg0 -> RELEASE_NO_NO_BINDING
+[arc?] count: b -> RELEASE_OK
+[arc] count: will release b at function exit (field=0, dtor=none)
+[arc?] main: s -> RELEASE_NO_NOT_OWNED
+[arc?] main: p1 -> RELEASE_NO_NOT_OWNED
+[arc?] main: p2 -> RELEASE_NO_NOT_OWNED
+[arc?] main: w -> RELEASE_NO_NOT_OWNED
+[arc?] main: box -> RELEASE_OK
+[arc] main: will release box at function exit (field=-1, dtor=none)
+[arc?] main: done -> RELEASE_NO_ESCAPES

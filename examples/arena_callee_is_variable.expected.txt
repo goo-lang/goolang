@@ -1,0 +1,8 @@
+parameter 1
+local 2
+result 3
+inner block 4
+function 6
+parameter in a package 41
+local in a package 42
+function in a package 43

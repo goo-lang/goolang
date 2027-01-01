@@ -9,23 +9,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-// One function, the way param_escape registered it: a top-level AST_FUNC_DECL
-// with a name, in declaration order. Index i matches pe->summaries[i].
-typedef struct {
-    const char*         name;   // borrowed from the AST
-    const FuncDeclNode* decl;   // borrowed from the AST
-} FreshFunc;
-
-typedef struct {
-    FreshFunc* items;
-    size_t     count;
-} FreshFuncs;
-
 // Any function with that name, a method included: a user `make` or `new`
 // shadows the builtin.
-static bool funcs_have_name(const FreshFuncs* funcs, const char* name) {
-    for (size_t i = 0; i < funcs->count; i++) {
-        if (strcmp(funcs->items[i].name, name) == 0) { return true; }
+static bool declares_function(const ParamEscapeResult* pe, const char* name) {
+    for (size_t i = 0; i < pe->count; i++) {
+        if (strcmp(pe->summaries[i].decl->name, name) == 0) { return true; }
     }
     return false;
 }
@@ -687,8 +675,8 @@ typedef struct {
 } FreshFacts;
 
 typedef struct {
-    const FreshFunc*          f;
-    const FreshFuncs*         funcs;
+    const FuncDeclNode*       f;
+    const ParamEscapeResult*  pe;       // the functions of the package
     const LocalEscapeSummary* locals;   // NULL when local_escape has none for f
     FreshScan*                scan;
     FreshFacts*               facts;
@@ -704,8 +692,8 @@ static bool name_in(const char* const* arr, size_t n, const char* name) {
 // A synthetic `_N` is the parser's name for an UNNAMED result and `_` is a
 // discard; neither is a variable, so neither counts, the same filter
 // param_escape's collect_result_names applies.
-static bool is_named_result(const FreshFunc* f, const char* name) {
-    for (const ASTNode* fld = result_list_fields(f->decl->return_type); fld; fld = fld->next) {
+static bool is_named_result(const FuncDeclNode* f, const char* name) {
+    for (const ASTNode* fld = result_list_fields(f->return_type); fld; fld = fld->next) {
         if (fld->type != AST_VAR_DECL) { continue; }
         const VarDeclNode* vd = (const VarDeclNode*)fld;
         for (size_t i = 0; vd->names && i < vd->name_count; i++) {
@@ -719,10 +707,10 @@ static bool is_named_result(const FreshFunc* f, const char* name) {
 
 // A parameter or a named result. Either one holds a value from outside F's own
 // allocations: the caller's argument, or a value the walk has no binding for.
-static bool is_param_or_result(const FreshFunc* f, const char* name) {
+static bool is_param_or_result(const FuncDeclNode* f, const char* name) {
     // Every parameter name, the receiver included: the parser splices it in as
     // the head of `params`.
-    for (const ASTNode* p = f->decl->params; p; p = p->next) {
+    for (const ASTNode* p = f->params; p; p = p->next) {
         if (p->type != AST_VAR_DECL) { continue; }
         const VarDeclNode* vd = (const VarDeclNode*)p;
         if (name_in((const char* const*)vd->names, vd->name_count, name)) { return true; }
@@ -734,7 +722,7 @@ static bool is_param_or_result(const FreshFunc* f, const char* name) {
 // stores v in the result, and the caller gets what the result holds after the
 // deferred calls. A closure or a pointer that reaches the result can replace
 // the value there, or keep it, so the returned expression proves nothing.
-static bool named_result_is_shared(const FreshFunc* f, const FreshScan* scan) {
+static bool named_result_is_shared(const FuncDeclNode* f, const FreshScan* scan) {
     for (size_t i = 0; i < scan->addr_count; i++) {
         if (is_named_result(f, scan->addr_taken[i])) { return true; }
     }
@@ -762,8 +750,7 @@ static bool is_method_call_on(const ASTNode* call_expr, const char* name) {
 
 const ASTNode* returns_fresh_only_value(FuncDeclNode* decl, const char* name) {
     if (!decl || !decl->body || !name) { return NULL; }
-    const FreshFunc f = { .name = decl->name, .decl = decl };
-    if (is_param_or_result(&f, name)) { return NULL; }
+    if (is_param_or_result(decl, name)) { return NULL; }
 
     FreshScan scan = {0};
     scan_stmts(&scan, decl->body, decl->return_type != NULL);
@@ -837,7 +824,7 @@ static void classify_value(FreshClassify* c, const ASTNode* v) {
         const char* name = ((const IdentifierNode*)fn)->name;
         if (names_a_variable(c, name)) { c->facts->borrowed = true; return; }
         bool builtin_alloc = strcmp(name, "new") == 0 || strcmp(name, "make") == 0;
-        if (builtin_alloc && !funcs_have_name(c->funcs, name)) { return; }
+        if (builtin_alloc && !declares_function(c->pe, name)) { return; }
         if (goo_call_makes_string((const CallExprNode*)v)) { return; }
         facts_add_callee(c->facts, name);
         return;
@@ -970,15 +957,15 @@ static bool multi_returns_distinct(const FreshClassify* c, size_t slots) {
     return ok;
 }
 
-static void collect_fresh_facts(const FreshFuncs* funcs, const FreshFunc* f,
+static void collect_fresh_facts(const ParamEscapeResult* pe, const FuncDeclNode* f,
                                 const LocalEscapeSummary* locals, FreshFacts* facts) {
     // No body means nothing to prove from.
-    if (!f->decl->body) { facts->borrowed = true; return; }
-    const size_t slots = result_slot_count(f->decl);
+    if (!f->body) { facts->borrowed = true; return; }
+    const size_t slots = result_slot_count(f);
 
     FreshScan scan = {0};
-    ASTNode* body = f->decl->body;
-    scan_stmts(&scan, body, f->decl->return_type != NULL);
+    ASTNode* body = f->body;
+    scan_stmts(&scan, body, f->return_type != NULL);
     if (scan.unreadable || scan.bare_return || named_result_is_shared(f, &scan)) {
         // A bare return gives the named results, which hold values from no
         // binding this walk records: their zero values, or a parameter.
@@ -987,7 +974,7 @@ static void collect_fresh_facts(const FreshFuncs* funcs, const FreshFunc* f,
         return;
     }
 
-    FreshClassify c = { .f = f, .funcs = funcs, .locals = locals, .scan = &scan, .facts = facts };
+    FreshClassify c = { .f = f, .pe = pe, .locals = locals, .scan = &scan, .facts = facts };
     if (slots > 1U && !multi_returns_distinct(&c, slots)) {
         facts->borrowed = true;
         scan_free(&scan);
@@ -1001,39 +988,16 @@ static void collect_fresh_facts(const FreshFuncs* funcs, const FreshFunc* f,
     scan_free(&scan);
 }
 
-// local_escape keeps one summary per function WITH A BODY, in declaration
-// order, and the registry keeps one per function. Pair them by walking both,
-// not by name: two methods can share a name. The name of each pair is checked,
-// and the first mismatch ends the pairing.
-static const LocalEscapeSummary** pair_local_summaries(const FreshFuncs* reg,
-                                                       const LocalEscapeResult* le) {
-    const LocalEscapeSummary** out = xcalloc(reg->count, sizeof(*out));   // count > 0: collect_funcs refuses 0
-    size_t li = 0;
-    for (size_t fi = 0; le && fi < reg->count; fi++) {
-        if (!reg->items[fi].decl->body) { continue; }
-        if (li >= le->count) { break; }
-        const LocalEscapeSummary* ls = &le->summaries[li++];
-        // Once one pair disagrees, every later pair may be shifted, and a
-        // shifted pair can still match by name when two methods share one.
-        // Leave this entry and all later ones NULL: those functions prove
-        // nothing about their locals.
-        if (!ls->function_name || strcmp(ls->function_name, reg->items[fi].name) != 0) { break; }
-        out[fi] = ls;
-    }
-    return out;
-}
-
-static void compute_over(const FreshFuncs* reg, ParamEscapeResult* result,
-                         const LocalEscapeResult* le) {
-    // collect_funcs refuses an empty program, so every array below has n > 0
-    // entries. n is read once: the arrays are sized from it, and the loops
-    // must use the same bound.
-    const size_t n = reg->count;
-    GOO_ASSERT(n > 0U);
-    const LocalEscapeSummary** locals = pair_local_summaries(reg, le);
+void returns_fresh_compute(ParamEscapeResult* pe, const LocalEscapeResult* le) {
+    // The early exit leaves returns_fresh false, which only leaks.
+    if (!pe || pe->fail_closed || !le || pe->count == 0U) { return; }
+    // Every array below has n > 0 entries. n is read once: the arrays are sized
+    // from it, and the loops must use the same bound.
+    const size_t n = pe->count;
     FreshFacts* facts = xcalloc(n, sizeof(*facts));
     for (size_t fi = 0; fi < n; fi++) {
-        collect_fresh_facts(reg, &reg->items[fi], locals[fi], &facts[fi]);
+        const FuncDeclNode* f = pe->summaries[fi].decl;
+        collect_fresh_facts(pe, f, local_escape_of_decl(le, f), &facts[fi]);
     }
 
     // may_borrow only rises, so this stops after at most n + 1 passes.
@@ -1052,8 +1016,8 @@ static void compute_over(const FreshFuncs* reg, ParamEscapeResult* result,
                 // variable, or a name this registry never saw.
                 bool found = false, borrowed = false;
                 for (size_t gj = 0; gj < n; gj++) {
-                    if (reg->items[gj].decl->receiver) { continue; }
-                    if (strcmp(reg->items[gj].name, callee) != 0) { continue; }
+                    if (pe->summaries[gj].is_method) { continue; }
+                    if (strcmp(pe->summaries[gj].decl->name, callee) != 0) { continue; }
                     found = true;
                     if (may_borrow[gj]) { borrowed = true; }
                 }
@@ -1066,41 +1030,11 @@ static void compute_over(const FreshFuncs* reg, ParamEscapeResult* result,
         }
     }
 
-    for (size_t fi = 0; fi < n && fi < result->count; fi++) {
-        result->summaries[fi].returns_fresh = !may_borrow[fi];
+    for (size_t fi = 0; fi < n; fi++) {
+        pe->summaries[fi].returns_fresh = !may_borrow[fi];
     }
 
     free(may_borrow);
     for (size_t fi = 0; fi < n; fi++) { free(facts[fi].callees); }
     free(facts);
-    free(locals);
-}
-
-// The functions param_escape_analyze registered, in its order. Returns false
-// when they do not line up with `pe` one for one, by count and by name: the
-// summaries then belong to some other program, and nothing is proved.
-static bool collect_funcs(ASTNode* program, const ParamEscapeResult* pe, FreshFuncs* out) {
-    out->items = NULL;
-    out->count = 0;
-    if (!program || program->type != AST_PROGRAM || pe->count == 0U) { return false; }
-    out->items = xcalloc(pe->count, sizeof(*out->items));
-    for (const ASTNode* d = ((ProgramNode*)program)->decls; d; d = d->next) {
-        if (d->type != AST_FUNC_DECL) { continue; }
-        const FuncDeclNode* fd = (const FuncDeclNode*)d;
-        if (!fd->name) { continue; }
-        if (out->count >= pe->count) { return false; }
-        const char* sname = pe->summaries[out->count].function_name;
-        if (!sname || strcmp(sname, fd->name) != 0) { return false; }
-        out->items[out->count++] = (FreshFunc){ .name = fd->name, .decl = fd };
-    }
-    return out->count == pe->count;
-}
-
-void returns_fresh_compute(ASTNode* program, ParamEscapeResult* pe,
-                           const LocalEscapeResult* le) {
-    // Every exit below leaves returns_fresh false, which only leaks.
-    if (!pe || pe->fail_closed || !le) { return; }
-    FreshFuncs funcs;
-    if (collect_funcs(program, pe, &funcs)) { compute_over(&funcs, pe, le); }
-    free(funcs.items);
 }

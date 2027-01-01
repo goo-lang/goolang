@@ -114,8 +114,8 @@ The program fails with: $FREED
 $ONE
 END
 case_ in-package 0 "$WRONG_COMPILER" in_package.goo <<END &
-Releases in in_package.goo: 3
-The program fails with: invalid memory in a system call
+Releases in in_package.goo: 4
+The program fails with: exit status, invalid memory in a system call, invalid read, reference count 0
 One release is sufficient for that:
     2  sizes/size.go:7  goo_pkg__sizes__Size  kept  scope exit
 END

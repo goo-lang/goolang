@@ -632,38 +632,14 @@ static bool escape_is_signature_name(const FuncDeclNode* fd, const char* name) {
     return false;
 }
 
-static bool program_declares(const ASTNode* program, const FuncDeclNode* fd) {
-    if (!program || program->type != AST_PROGRAM) { return false; }
-    for (const ASTNode* d = ((const ProgramNode*)program)->decls; d; d = d->next) {
-        if (d == (const ASTNode*)fd) { return true; }
-    }
-    return false;
-}
-
-// May the value of local `name` in `fd` outlive the function? local_escape
-// keys its summaries by bare function name, and two methods can share one, so
-// this unions every summary with that name. A miss anywhere answers true.
+// May the value of local `name` in `fd` outlive the function? Only the summary of this
+// declaration can say no. A generic function of an imported package is emitted with the
+// unit that uses it, and it has no summary there.
 static bool escape_local_may_escape(const CodeGenerator* codegen, const FuncDeclNode* fd,
                                     const char* name) {
-    const LocalEscapeResult* le = codegen->local_escape;
-    if (!le || !fd->name) { return true; }
-    // A monomorphised template from an imported package is emitted under this
-    // program's analysis. A same-named function here must not lend it a verdict.
-    if (!program_declares(codegen->local_escape_program, fd)) { return true; }
-    bool found = false;
-    for (size_t i = 0; i < le->count; i++) {
-        const LocalEscapeSummary* s = &le->summaries[i];
-        if (!s->function_name || strcmp(s->function_name, fd->name) != 0) { continue; }
-        bool local_found = false;
-        for (size_t j = 0; j < s->local_count; j++) {
-            if (!s->local_names[j] || strcmp(s->local_names[j], name) != 0) { continue; }
-            if (s->reasons[j] != ESCAPE_REASON_NONE) { return true; }
-            local_found = true;
-        }
-        if (!local_found) { return true; }
-        found = true;
-    }
-    return !found;
+    const LocalEscapeSummary* summary = local_escape_of_decl(codegen->local_escape, fd);
+    const size_t local = local_escape_local_index(summary, name);
+    return local == ESCAPE_NO_SLOT || summary->reasons[local] != ESCAPE_REASON_NONE;
 }
 
 static bool escape_loop_is_inside(int loop, int outer) {
@@ -701,16 +677,13 @@ static bool escape_holder_is_harmless(const char* holder, const EscapeDecl* sour
 
 static bool escape_is_held_past_iteration(const CodeGenerator* codegen, const FuncDeclNode* fd,
                                           const char* name, const EscapeDecl* source) {
-    const LocalEscapeResult* le = codegen->local_escape;
-    for (size_t i = 0; i < le->count; i++) {
-        const LocalEscapeSummary* s = &le->summaries[i];
-        if (!s->function_name || strcmp(s->function_name, fd->name) != 0) { continue; }
-        const size_t held = local_escape_local_index(s, name);
-        for (size_t j = 0; j < s->local_count; j++) {
-            if (local_escape_may_hold_at(s, j, held) &&
-                !escape_holder_is_harmless(s->local_names[j], source)) {
-                return true;
-            }
+    const LocalEscapeSummary* s = local_escape_of_decl(codegen->local_escape, fd);
+    if (!s) { return true; }
+    const size_t held = local_escape_local_index(s, name);
+    for (size_t j = 0; j < s->local_count; j++) {
+        if (local_escape_may_hold_at(s, j, held) &&
+            !escape_holder_is_harmless(s->local_names[j], source)) {
+            return true;
         }
     }
     return false;
