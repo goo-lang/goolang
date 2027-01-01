@@ -9,6 +9,6 @@
 
 // types.c
 
-char* str_dup(const char* str);
+char* types_str_dup(const char* str);
 
 #endif

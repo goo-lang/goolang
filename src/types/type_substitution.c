@@ -108,7 +108,7 @@ static Type* substitute_result_tuple(Type* t, Type** bindings, size_t n) {
     }
     for (size_t i = 0U; i < fc; i++) {
         fields[i] = t->data.struct_type.fields[i];
-        fields[i].name = t->data.struct_type.fields[i].name ? str_dup(t->data.struct_type.fields[i].name) : NULL;
+        fields[i].name = t->data.struct_type.fields[i].name ? types_str_dup(t->data.struct_type.fields[i].name) : NULL;
         fields[i].type = subs[i];
     }
     free(subs);

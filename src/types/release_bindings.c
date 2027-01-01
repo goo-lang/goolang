@@ -439,7 +439,7 @@ bool call_is_named(Collected* c, const CallExprNode* call, const char* pkg,
     }
     // A parameter or named result of that name shadows it too, and has no
     // record unless the body assigns it.
-    if (decl_binds_name(c->decl, want)) {
+    if (release_decl_binds_name(c->decl, want)) {
         return false;
     }
     const LocalRecord* shadow = find_record(c, want);
@@ -1030,7 +1030,7 @@ static bool var_decl_list_has(const ASTNode* list, const char* name) {
 
 // Is `name` a parameter (the receiver included) or a named result of `decl`?
 // No decl answers true, which refuses: the caller cannot rule the name out.
-bool decl_binds_name(const FuncDeclNode* decl, const char* name) {
+bool release_decl_binds_name(const FuncDeclNode* decl, const char* name) {
     if (!decl) return true;
     if (var_decl_list_has(decl->params, name)) return true;
     return var_decl_list_has(result_list_fields(decl->return_type), name);

@@ -283,14 +283,14 @@ void walk_stmts(WalkCtx* ctx, ASTNode* stmt);
 
 // Is `name` a parameter, the receiver or a named result of `decl`? True if `decl` is
 // NULL, because the caller cannot exclude the name.
-bool decl_binds_name(const FuncDeclNode* decl, const char* name);
+bool release_decl_binds_name(const FuncDeclNode* decl, const char* name);
 
 // Frees the records and the lists. The AST nodes in them are borrowed and stay.
 void collected_free(Collected* c);
 
 // release_ownership.c
 
-bool is_addr_of_composite(const ASTNode* expr);
+bool release_is_addr_of_composite(const ASTNode* expr);
 
 // Did the only binding of `name` give it a slice from a shim that allocates each
 // element?

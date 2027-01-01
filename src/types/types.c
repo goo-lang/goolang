@@ -10,7 +10,7 @@
 #include "src/types/types_internal.h"
 
 // Helper function to duplicate strings
-char* str_dup(const char* str) {
+char* types_str_dup(const char* str) {
     if (!str) return NULL;
     size_t len = strlen(str);
     char* dup = malloc(len + 1);
@@ -38,7 +38,7 @@ Type* type_void(void) {
     if (type) {
         type->size = 0;
         type->align = 1;
-        type->name = str_dup("void");
+        type->name = types_str_dup("void");
     }
     return type;
 }
@@ -48,7 +48,7 @@ Type* type_bool(void) {
     if (type) {
         type->size = 1;
         type->align = 1;
-        type->name = str_dup("bool");
+        type->name = types_str_dup("bool");
     }
     return type;
 }
@@ -62,7 +62,7 @@ Type* type_poison(void) {
     if (type) {
         type->size = 0;
         type->align = 1;
-        type->name = str_dup("<poisoned>");
+        type->name = types_str_dup("<poisoned>");
     }
     return type;
 }
@@ -96,7 +96,7 @@ Type* type_int(int bits, int is_signed) {
     if (type) {
         type->size = bits / 8;
         type->align = bits / 8;
-        type->name = str_dup(name);
+        type->name = types_str_dup(name);
     }
     return type;
 }
@@ -122,7 +122,7 @@ Type* type_float(int bits) {
     if (type) {
         type->size = bits / 8;
         type->align = bits / 8;
-        type->name = str_dup(name);
+        type->name = types_str_dup(name);
     }
     return type;
 }
@@ -132,7 +132,7 @@ Type* type_string_type(void) {
     if (type) {
         type->size = sizeof(void*);  // String is a pointer to data
         type->align = sizeof(void*);
-        type->name = str_dup("string");
+        type->name = types_str_dup("string");
     }
     return type;
 }
@@ -142,7 +142,7 @@ Type* type_char(void) {
     if (type) {
         type->size = 1;
         type->align = 1;
-        type->name = str_dup("char");
+        type->name = types_str_dup("char");
     }
     return type;
 }
@@ -349,7 +349,7 @@ Type* type_function(Type** param_types, size_t param_count, Type* return_type) {
             }
             type->name = name;
         } else {
-            type->name = str_dup("func");  // OOM fallback
+            type->name = types_str_dup("func");  // OOM fallback
         }
     }
     return type;
@@ -507,12 +507,12 @@ Type* type_concept(const char* name) {
     
     Type* type = type_new(TYPE_CONCEPT);
     if (type) {
-        type->data.concept.name = str_dup(name);
+        type->data.concept.name = types_str_dup(name);
         type->data.concept.type_params = NULL;
         type->data.concept.requirements = NULL;
         type->size = 0;  // Concepts are compile-time only
         type->align = 0;
-        type->name = str_dup(name);
+        type->name = types_str_dup(name);
     }
     return type;
 }
@@ -524,12 +524,12 @@ Type* type_param(const char* name, int index, Type* constraint) {
     
     Type* type = type_new(TYPE_PARAM);
     if (type) {
-        type->data.type_param.name = str_dup(name);
+        type->data.type_param.name = types_str_dup(name);
         type->data.type_param.index = index;
         type->data.type_param.constraint = constraint;
         type->size = 0;  // Type parameters are compile-time only
         type->align = 0;
-        type->name = str_dup(name);
+        type->name = types_str_dup(name);
     }
     return type;
 }
@@ -539,10 +539,10 @@ Type* type_param_hkt(const char* name, int index, size_t arity, const char* kind
     
     Type* type = type_new(TYPE_PARAM_HKT);
     if (type) {
-        type->data.hkt_param.name = str_dup(name);
+        type->data.hkt_param.name = types_str_dup(name);
         type->data.hkt_param.index = index;
         type->data.hkt_param.arity = arity;
-        type->data.hkt_param.kind_signature = str_dup(kind_signature ? kind_signature : "* -> *");
+        type->data.hkt_param.kind_signature = types_str_dup(kind_signature ? kind_signature : "* -> *");
         type->data.hkt_param.constraint = constraint;
         type->size = 0;  // Type parameters are compile-time only
         type->align = 0;
@@ -553,7 +553,7 @@ Type* type_param_hkt(const char* name, int index, size_t arity, const char* kind
             snprintf(display_name, strlen(name) + 10, "%s<_>", name);
             type->name = display_name;
         } else {
-            type->name = str_dup(name);
+            type->name = types_str_dup(name);
         }
     }
     return type;
@@ -564,14 +564,14 @@ Type* type_constructor(const char* name, size_t arity, const char* kind_signatur
     
     Type* type = type_new(TYPE_CONSTRUCTOR);
     if (type) {
-        type->data.constructor.name = str_dup(name);
+        type->data.constructor.name = types_str_dup(name);
         type->data.constructor.arity = arity;
         type->data.constructor.params = NULL;
         type->data.constructor.param_count = 0;
-        type->data.constructor.kind_signature = str_dup(kind_signature ? kind_signature : "*");
+        type->data.constructor.kind_signature = types_str_dup(kind_signature ? kind_signature : "*");
         type->size = 0;  // Type constructors are compile-time only
         type->align = 0;
-        type->name = str_dup(name);
+        type->name = types_str_dup(name);
     }
     return type;
 }
@@ -648,7 +648,7 @@ Type* type_copy(const Type* type) {
     if (!copy) return NULL;
     
     *copy = *type;
-    copy->name = str_dup(type->name);
+    copy->name = types_str_dup(type->name);
     
     // Deep copy type-specific data as needed
     // TODO: Implement deep copying for complex types

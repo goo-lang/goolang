@@ -18,7 +18,7 @@ Variable* variable_new(const char* name, Type* type, Position pos) {
     Variable* var = xcalloc(1, sizeof(Variable));
     if (!var) return NULL;
 
-    var->name = str_dup(name);
+    var->name = types_str_dup(name);
     var->type = type;
     var->ownership = OWNERSHIP_OWNED;  // Default ownership
     var->mutability = MUTABILITY_IMMUTABLE;  // Default immutable

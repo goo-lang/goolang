@@ -300,7 +300,7 @@ static bool value_holds_local(Collected* c, const ParamEscapeResult* pe, ASTNode
         default:
             break;
     }
-    if (is_addr_of_composite(v)) {
+    if (release_is_addr_of_composite(v)) {
         return value_holds_local(c, pe, ((UnaryExprNode*)v)->operand, name);
     }
     // A method value is fresh memory that holds its receiver, see has_alias.

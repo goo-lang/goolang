@@ -18,7 +18,7 @@ static bool is_new_call(ASTNode* expr) {
            strcmp(((IdentifierNode*)call->function)->name, "new") == 0;
 }
 
-bool is_addr_of_composite(const ASTNode* expr) {
+bool release_is_addr_of_composite(const ASTNode* expr) {
     if (!expr || expr->type != AST_UNARY_EXPR) return false;
     const UnaryExprNode* u = (const UnaryExprNode*)expr;
     return u->operator == TOKEN_BIT_AND && u->operand &&
@@ -44,7 +44,7 @@ static bool call_result_is_owned(Collected* c, const ParamEscapeResult* pe, ASTN
         const char* name = ((IdentifierNode*)call->function)->name;
         // A local, a parameter or a named result spelled like a function is a
         // func VALUE. Its call reaches whatever it holds, not the summary.
-        if (find_record(c, name) || decl_binds_name(c->decl, name)) return false;
+        if (find_record(c, name) || release_decl_binds_name(c->decl, name)) return false;
         // Owned only on a positive proof (finding C2). `!return_escapes` was
         // used here, and it says only that the result derives from no
         // PARAMETER: a callee returning a global, or a value it also stored in
@@ -203,7 +203,7 @@ bool is_method_value(const ASTNode* expr) {
 bool binding_is_owned(Collected* c, const ParamEscapeResult* pe, ASTNode* value) {
     if (!value) return false;
 
-    if (is_new_call(value) || is_addr_of_composite(value)) return true;
+    if (is_new_call(value) || release_is_addr_of_composite(value)) return true;
     if (is_owned_make(c, value)) {
         return true;
     }
@@ -380,6 +380,6 @@ bool is_composite_value(const ASTNode* v) {
         case AST_PAREN_EXPR:      // a map literal (MapLitNode)
             return true;
         default:
-            return is_addr_of_composite(v);
+            return release_is_addr_of_composite(v);
     }
 }
