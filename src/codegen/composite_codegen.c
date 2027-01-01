@@ -1,7 +1,7 @@
 #include "codegen.h"
 #include "value_scope.h"
 #include "goo_assert.h"
-#include "runtime.h"   // GOO_RC_IMMORTAL / GOO_OBJ_HEADER_SIZE, for the headered slice backing
+#include "object_layout.h"   // GOO_RC_IMMORTAL / GOO_OBJ_HEADER_SIZE, for the headered slice backing
 #include "shim_signatures.h"
 #include "src/codegen/alloc.h"
 #include "src/codegen/call_arguments.h"

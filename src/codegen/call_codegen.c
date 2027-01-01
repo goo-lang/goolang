@@ -2,7 +2,7 @@
 #include "extern_codegen.h"
 #include "embedding.h"
 #include "goo_assert.h"
-#include "runtime.h"
+#include "qir_sim_limits.h"
 #include "src/codegen/alloc.h"
 #include "src/codegen/call_arguments.h"
 #include "src/codegen/coerce.h"
