@@ -388,7 +388,7 @@ bazel test //tests/probes:fpga_equiv_probe
 
 ## Standard Library Coverage
 
-Goo covers a small part of Go's standard library. [`goostd/`](goostd/) holds packages in source form: `bytes`, `cmp`, `container/list`, `container/ring`, `encoding`, `io`, `math/bits`, `math/rand`, `path/filepath`, `sort`, `strconv`, `strings`, `structs`, `unicode/utf16` and `unicode/utf8`, and the Goo packages `lanes` and `quantum`. Some files are copies from Go, and others are a subset of the Go code or a version for Goo. The header of each file describes it. Nine more packages are part of the compiler and the runtime: `fmt`, `os`, `math`, `errors`, `sync`, `time`, `far`, `testing` and `qir`.
+Goo covers a small part of Go's standard library. [`goostd/`](goostd/) holds packages in source form: `bytes`, `cmp`, `container/list`, `container/ring`, `encoding`, `image/color`, `io`, `math/bits`, `math/rand`, `path/filepath`, `sort`, `strconv`, `strings`, `structs`, `unicode/utf16` and `unicode/utf8`, and the Goo packages `lanes` and `quantum`. Some files are copies from Go, and others are a subset of the Go code or a version for Goo. The header of each file describes it. Nine more packages are part of the compiler and the runtime: `fmt`, `os`, `math`, `errors`, `sync`, `time`, `far`, `testing` and `qir`.
 
 Coverage against Go's official API manifest (`$GOROOT/api/go1*.txt`) is continuously measured and gated by `make stdlib-coverage-drift` and the Bazel test `//tests/probes:stdlib_smoke_coverage`:
 

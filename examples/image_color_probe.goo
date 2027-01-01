@@ -1,0 +1,89 @@
+// image_color_probe: Go's package image/color, unchanged. The expected output is from Go 1.27.4.
+package main
+
+import (
+	"fmt"
+	"image/color"
+)
+
+// half is a color of this program: a Model of the package calls its method.
+type half struct{ level uint32 }
+
+func (h half) RGBA() (r, g, b, a uint32) { return h.level, h.level / 2, 0, 0x8000 }
+
+type named struct {
+	name  string
+	model color.Model
+}
+
+func invert(c color.Color) color.Color {
+	r, g, b, a := c.RGBA()
+	return color.RGBA64{uint16(a - r), uint16(a - g), uint16(a - b), uint16(a)}
+}
+
+func main() {
+	colors := []color.Color{
+		color.RGBA{1, 2, 3, 255}, color.RGBA{10, 20, 30, 40},
+		color.RGBA64{0x1234, 0x5678, 0x9abc, 0xffff}, color.NRGBA{200, 100, 50, 128},
+		color.NRGBA64{0xffff, 1, 0x8000, 0x7fff}, color.NRGBA{9, 9, 9, 0},
+		color.Alpha{77}, color.Alpha16{0xabcd}, color.Gray{200}, color.Gray16{0x1234},
+		color.YCbCr{100, 50, 200}, color.NYCbCrA{color.YCbCr{100, 50, 200}, 99},
+		color.CMYK{10, 20, 30, 40}, half{0x7000},
+		color.Black, color.White, color.Transparent, color.Opaque,
+	}
+	models := []named{
+		{"RGBA", color.RGBAModel}, {"RGBA64", color.RGBA64Model},
+		{"NRGBA", color.NRGBAModel}, {"NRGBA64", color.NRGBA64Model},
+		{"Alpha", color.AlphaModel}, {"Alpha16", color.Alpha16Model},
+		{"Gray", color.GrayModel}, {"Gray16", color.Gray16Model},
+		{"YCbCr", color.YCbCrModel}, {"NYCbCrA", color.NYCbCrAModel},
+		{"CMYK", color.CMYKModel}, {"invert", color.ModelFunc(invert)},
+	}
+	for _, c := range colors {
+		r, g, b, a := c.RGBA()
+		fmt.Println("color", r, g, b, a)
+		for _, m := range models {
+			r, g, b, a = m.model.Convert(c).RGBA()
+			fmt.Println(" ", m.name, r, g, b, a)
+		}
+	}
+
+	// A model is a pointer, so programs compare it.
+	m := color.GrayModel
+	fmt.Println(m == color.GrayModel, m == color.Gray16Model, color.ModelFunc(invert) == color.ModelFunc(invert))
+
+	// The type of the result.
+	gray, ok := color.GrayModel.Convert(color.White).(color.Gray)
+	fmt.Println(gray.Y, ok)
+	_, isRGBA := color.GrayModel.Convert(color.White).(color.RGBA)
+	fmt.Println(isRGBA)
+
+	palette := color.Palette{color.Black, color.White, color.RGBA{255, 0, 0, 255}, color.RGBA{0, 0, 255, 255}}
+	for _, c := range colors {
+		r, g, b, a := palette.Convert(c).RGBA()
+		fmt.Println(palette.Index(c), r, g, b, a)
+	}
+	var empty color.Palette
+	fmt.Println(empty.Convert(color.White) == nil)
+	var model color.Model = palette
+	fmt.Println(model.Convert(color.RGBA{250, 3, 3, 255}) == palette[2])
+
+	y, cb, cr := color.RGBToYCbCr(12, 200, 99)
+	r8, g8, b8 := color.YCbCrToRGB(y, cb, cr)
+	fmt.Println(y, cb, cr, r8, g8, b8)
+	c, m8, y8, k := color.RGBToCMYK(12, 200, 99)
+	r8, g8, b8 = color.CMYKToRGB(c, m8, y8, k)
+	fmt.Println(c, m8, y8, k, r8, g8, b8)
+
+	// Each step of the arithmetic wraps, so a sum over many values finds one wrong width.
+	var sum uint32
+	for i := 0; i < 256; i += 5 {
+		for j := 0; j < 256; j += 7 {
+			y, cb, cr = color.RGBToYCbCr(uint8(i), uint8(j), uint8(i^j))
+			r8, g8, b8 = color.YCbCrToRGB(uint8(i), uint8(j), uint8(i+j))
+			r, g, b, _ := color.YCbCr{uint8(j), uint8(i), uint8(i - j)}.RGBA()
+			sum = sum*31 + uint32(y) + uint32(cb)<<8 + uint32(cr)<<16 + uint32(r8) + uint32(g8)<<8 + uint32(b8)<<16 + r + g + b
+		}
+	}
+	fmt.Println(sum)
+}

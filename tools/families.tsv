@@ -234,6 +234,7 @@ map-work-probe	memory-tool probe (valgrind)	//tests/probes:map_work_probe	tools/
 map-work-selftest	self-test	//tests/probes:map_work_selftest	tools/teeth/self-test/map-work-selftest.patch
 mapkey-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:mapkey_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 match-probe	fixture probe (golden)	//tests/probes:match_probe	tools/teeth/fixture-probe-golden/match-probe.patch
+image-color-heap-probe	memory-tool probe (valgrind)	//tests/probes:image_color_heap_probe	tools/teeth/memory-tool-probe-valgrind/image-color-heap-probe.patch
 math-exact-heap-probe	memory-tool probe (valgrind)	//tests/probes:math_exact_heap_probe	tools/teeth/memory-tool-probe-valgrind/math-exact-heap-probe.patch
 math-float-bits-heap-probe	memory-tool probe (valgrind)	//tests/probes:math_float_bits_heap_probe	tools/teeth/memory-tool-probe-valgrind/math-float-bits-heap-probe.patch
 methods-probe	fixture probe (golden)	//tests/probes:methods_probe	tools/teeth/fixture-probe-golden/methods-probe.patch

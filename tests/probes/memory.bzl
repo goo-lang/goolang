@@ -134,6 +134,24 @@ def memory_gates():
         },
     )
 
+    # The functions of image/color on numbers, a model that returns its argument, and
+    # Palette.Index allocate nothing. Model.Convert leaves two blocks. The program says why.
+    goo_valgrind_probe(
+        name = "image_color_heap_probe",
+        script = "//:scripts/heap_growth_probe.sh",
+        args = [
+            "tests/probes/image_color_heap.goo",
+            "numbers",
+            "same",
+            "index",
+            "convert=2",
+        ],
+        data = ["//:scripts/prebuilt_fixture.sh"],
+        fixtures = {
+            "heap": ("image_color_heap.goo", "on", []),
+        },
+    )
+
     # container/list leaks, and this gate holds the number of blocks that stay for one call
     # of each operation. The program says where each block comes from. A number that becomes
     # smaller is a repair: write the new number here.

@@ -1,5 +1,6 @@
 cmp	-	package	go1.27.4
 container/heap	-	package	go1.27.4
+image/color	-	package	go1.27.4
 io	-	package	go1.27.4
 io	io.go	override	Go takes the buffer of Discard.ReadFrom from a sync.Pool, which Goo does not have: the copy allocates it. ErrClosedPipe is here, because pipe.go is not in the copy
 math	-	package	go1.27.4

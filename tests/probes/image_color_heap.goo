@@ -1,0 +1,105 @@
+package main
+
+import (
+	"fmt"
+	"image/color"
+	"os"
+	"strconv"
+)
+
+// A program of scripts/heap_growth_probe.sh: `image_color_heap KIND N` makes N calls and
+// prints N. The probe counts the blocks that the calls allocate.
+
+// control allocates in each call: Goo moves a variable whose address is taken to
+// the heap.
+func throughAddress(x int) int {
+	p := &x
+	return *p
+}
+
+func control(n int) int {
+	count := 0
+	for i := 0; i < n; i++ {
+		if throughAddress(i) == i {
+			count++
+		}
+	}
+	return count
+}
+
+// numbers has no interface.
+func numbers(n int) int {
+	count := 0
+	for i := 0; i < n; i++ {
+		y, cb, cr := color.RGBToYCbCr(uint8(i), 7, 9)
+		r, _, _ := color.YCbCrToRGB(y, cb, cr)
+		_, _, _, a := color.NRGBA{r, 1, 2, 3}.RGBA()
+		if a == 771 {
+			count++
+		}
+	}
+	return count
+}
+
+// convert gives a model a color of another type. The argument and the result are both an
+// interface, and each one leaves its block: the analysis cannot see the callee, which is a
+// func value in the model.
+func convert(n int) int {
+	count := 0
+	for i := 0; i < n; i++ {
+		_, _, _, a := color.GrayModel.Convert(color.RGBA{uint8(i), 2, 3, 255}).RGBA()
+		if a == 0xffff {
+			count++
+		}
+	}
+	return count
+}
+
+// same gives a model a color of its own type, which it returns as it is. The comparison of
+// an interface with a Gray puts the Gray on the stack.
+func same(n int) int {
+	var c color.Color = color.Gray{5}
+	count := 0
+	for i := 0; i < n; i++ {
+		if color.GrayModel.Convert(c) == c && c == (color.Gray{5}) {
+			count++
+		}
+	}
+	return count
+}
+
+// index finds a color that exists in a palette that exists.
+func index(n int) int {
+	palette := color.Palette{color.Black, color.White}
+	var c color.Color = color.Gray{250}
+	count := 0
+	for i := 0; i < n; i++ {
+		if palette.Index(c) == 1 {
+			count++
+		}
+	}
+	return count
+}
+
+func main() {
+	n, err := strconv.Atoi(os.Args[2])
+	if err != nil {
+		fmt.Println("bad count")
+		os.Exit(2)
+	}
+	switch os.Args[1] {
+	case "control":
+		fmt.Println(control(n))
+	case "numbers":
+		fmt.Println(numbers(n))
+	case "convert":
+		fmt.Println(convert(n))
+	case "same":
+		fmt.Println(same(n))
+	case "index":
+		fmt.Println(index(n))
+	default:
+		fmt.Println("unknown kind")
+		os.Exit(2)
+	}
+}
