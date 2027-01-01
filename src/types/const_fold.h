@@ -107,4 +107,9 @@ ASTNode* goo_int_literal_of(const GooConstInt* value, Type* type, Position pos);
 // where possible, because a diagnostic shows it: 1e+39, not 9.9999999999999994e+38.
 ASTNode* goo_float_literal_of(double value, Position pos);
 
+// A new literal with the exact value of the constant expression `expr` as a value of `type`: an
+// integer, a float or a string type. NULL when `expr` is not constant, or when the folds do not
+// know its value: a bool, and a float that has a type.
+ASTNode* goo_constant_literal_of(TypeChecker* checker, ASTNode* expr, Type* type);
+
 #endif // GOO_TYPES_CONST_FOLD_H

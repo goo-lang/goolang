@@ -662,6 +662,8 @@ goo_cc_library(
         "monomorphize.c",
         "start_codegen.c",
         "statement_codegen.c",
+        "static_data.c",
+        "static_data.h",
     ],
     visibility = [
         "//src/compiler:__pkg__",

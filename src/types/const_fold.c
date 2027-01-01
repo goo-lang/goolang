@@ -721,3 +721,44 @@ int goo_fold_const_string_ctx(TypeChecker* checker, ASTNode* expr, char** out, s
             return 0;
     }
 }
+
+// The typed fold is first: with `const B uint8 = 200`, the other one reads `^B` as -201 and not
+// as 55, and `(^B >> 1) + 101` is then a wrong value in the range of the type. The other fold
+// has the constants with a part above their type, `100000 * 100000 / 100000` as an int32.
+static ASTNode* constant_int_literal(TypeChecker* checker, ASTNode* expr, Type* type) {
+    GooConstInt value;
+    const bool folded = goo_fold_typed_const_int(checker, expr, &value) ||
+                        goo_fold_const_int_signed(checker, expr, &value);
+    return (folded && ci_in_range(&value, type)) ? goo_int_literal_of(&value, type, expr->pos) : NULL;
+}
+
+static ASTNode* constant_float_literal(TypeChecker* checker, ASTNode* expr) {
+    double value = 0.0;
+    return (goo_fold_untyped_const(checker, expr, &value) != GOO_UNTYPED_NONE)
+               ? goo_float_literal_of(value, expr->pos) : NULL;
+}
+
+static ASTNode* constant_string_literal(TypeChecker* checker, ASTNode* expr) {
+    char* bytes = NULL;
+    size_t length = 0;
+    if (!goo_fold_const_string_ctx(checker, expr, &bytes, &length)) {
+        return NULL;
+    }
+    ASTNode* literal = (ASTNode*)ast_string_literal_new(bytes, length, expr->pos);
+    free(bytes);
+    return literal;
+}
+
+ASTNode* goo_constant_literal_of(TypeChecker* checker, ASTNode* expr, Type* type) {
+    if (!type) {
+        return NULL;
+    }
+    ASTNode* literal = type_is_integer(type)        ? constant_int_literal(checker, expr, type)
+                       : type_is_float(type)        ? constant_float_literal(checker, expr)
+                       : (type->kind == TYPE_STRING) ? constant_string_literal(checker, expr)
+                                                    : NULL;
+    if (literal) {
+        literal->node_type = type;
+    }
+    return literal;
+}

@@ -20,6 +20,7 @@
 #include "src/codegen/nullable.h"
 #include "src/codegen/release_calls.h"
 #include "src/codegen/scope_exit.h"
+#include "src/codegen/static_data.h"
 #include "src/codegen/symbols.h"
 #include "src/codegen/values.h"
 #include "src/codegen/wasm.h"
@@ -298,7 +299,7 @@ ValueInfo* codegen_generate_func_lit(CodeGenerator* codegen, TypeChecker* checke
     // still be "visible" here — invalid IR across a function boundary.
     if (lit->captured_count > 0) {
         LLVMTypeRef vp = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
-        LLVMTypeRef* env_fields = malloc(sizeof(LLVMTypeRef) * lit->captured_count);
+        LLVMTypeRef* env_fields = xmalloc(sizeof(LLVMTypeRef) * lit->captured_count);
         for (size_t i = 0; i < lit->captured_count; i++) env_fields[i] = vp;
         LLVMTypeRef env_ty = LLVMStructTypeInContext(codegen->context, env_fields,
                                                      (unsigned)lit->captured_count, 0);
@@ -382,7 +383,7 @@ ValueInfo* codegen_generate_func_lit(CodeGenerator* codegen, TypeChecker* checke
     LLVMTypeRef vp = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
     LLVMValueRef env_ptr = LLVMConstNull(vp);
     if (lit->captured_count > 0) {
-        LLVMTypeRef* env_fields = malloc(sizeof(LLVMTypeRef) * lit->captured_count);
+        LLVMTypeRef* env_fields = xmalloc(sizeof(LLVMTypeRef) * lit->captured_count);
         for (size_t i = 0; i < lit->captured_count; i++) env_fields[i] = vp;
         LLVMTypeRef env_ty = LLVMStructTypeInContext(codegen->context, env_fields,
                                                      (unsigned)lit->captured_count, 0);
@@ -731,7 +732,7 @@ static bool lower_param_types(CodeGenerator* codegen, TypeChecker* checker, Func
 
     if (signature && signature->data.function.param_count > 0) {
         emission->param_count = signature->data.function.param_count;
-        emission->param_types = malloc(sizeof(LLVMTypeRef) * emission->param_count);
+        emission->param_types = xmalloc(sizeof(LLVMTypeRef) * emission->param_count);
 
         for (int i = 0; i < emission->param_count; i++) {
             emission->param_types[i] = codegen_type_to_llvm(codegen, signature->data.function.param_types[i]);
@@ -1161,163 +1162,6 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
 }
 
 #if LLVM_AVAILABLE
-// Task 2b: recursive all-constant-elements check over a composite literal's
-// element tree. Answers: will composite_codegen.c's module-scope
-// "all-constant fast path" handle every element builder-free? Constant
-// shapes:
-//   - any bare literal (int/float/string/bool/char/nil);
-//   - an identifier that resolves to a registered CONSTANT global (a
-//     package-level `const` — codegen_generate_const_decl registers these
-//     as is_lvalue=0 globals with LLVMSetGlobalConstant; identifier codegen
-//     then returns the INITIALIZER constant without any load, i.e.
-//     builder-free). This case is REQUIRED by the goostd lookup tables —
-//     utf8's `first`/`acceptRanges` and their like are composed of const
-//     identifiers (`as`, `xx`, `locb`, ...), and they must stay on the
-//     immediate path (bits/utf8 goldens are the guard). An identifier that
-//     resolves to a VAR needs an LLVMBuildLoad2 — not constant;
-//   - a keyed element `k: v` whose key folds via goo_fold_const_int and
-//     whose value is recursively constant;
-//   - a nested composite (incl. the elided `{locb, hicb}` form) whose
-//     elements are all recursively constant.
-// Everything else — var identifiers, calls (incl. conversions: deferral
-// evaluates them correctly, so no special exemption is needed), binary and
-// unary expressions, selectors, indexing — is NOT constant, so the
-// enclosing composite defers to the start code (start_codegen.c).
-//
-// An identifier is constant only when its const is ALREADY generated, so the
-// const and var declarations must be generated in dependency order
-// (codegen_generate_unit_value_decls).
-// The type of the place in `composite` that gets the element `index`, or NULL when
-// the type is not known here.
-static const Type* composite_slot_type(const ASTNode* composite, const Type* type, size_t index) {
-    if (!type) {
-        return NULL;
-    }
-    if (type->kind == TYPE_SLICE) {
-        return type->data.slice.element_type;
-    }
-    if (type->kind == TYPE_ARRAY) {
-        return type->data.array.element_type;
-    }
-    if (type->kind != TYPE_STRUCT || composite->type != AST_STRUCT_LITERAL) {
-        return NULL;
-    }
-    const StructLiteralNode* literal = (const StructLiteralNode*)composite;
-    const StructField* fields = type->data.struct_type.fields;
-    if (!literal->field_names) {
-        return (index < type->data.struct_type.field_count) ? fields[index].type : NULL;
-    }
-    for (size_t i = 0; literal->field_names[index] && i < type->data.struct_type.field_count; i++) {
-        if (strcmp(fields[i].name, literal->field_names[index]) == 0) {
-            return fields[i].type;
-        }
-    }
-    return NULL;
-}
-
-// True when `e` gets a method table and a box on its way into `slot`. Only the start
-// code can make these. A nil interface is all zero, and it is a constant.
-static bool needs_interface_box(const ASTNode* e, const Type* slot) {
-    const bool is_nil = (e->type == AST_LITERAL) &&
-                        (((const LiteralNode*)e)->literal_type == TOKEN_NIL);
-    return slot && slot->kind == TYPE_INTERFACE && !is_nil;
-}
-
-static int global_init_elem_is_const(CodeGenerator* codegen, ASTNode* e, const Type* slot);
-
-static int global_init_elems_are_const(CodeGenerator* codegen, const ASTNode* composite,
-                                       ASTNode* elements, const Type* slot) {
-    const Type* type = composite->node_type ? composite->node_type : slot;
-    size_t index = 0;
-    for (ASTNode* e = elements; e; e = e->next) {
-        if (!global_init_elem_is_const(codegen, e, composite_slot_type(composite, type, index))) {
-            return 0;
-        }
-        index++;
-    }
-    return 1;
-}
-
-static int global_init_elem_is_const(CodeGenerator* codegen, ASTNode* e, const Type* slot) {
-    if (!e || needs_interface_box(e, slot)) return 0;
-    switch (e->type) {
-        case AST_LITERAL:
-            return 1;
-        case AST_IDENTIFIER: {
-            ValueInfo* vi = codegen_lookup_value(codegen, ((IdentifierNode*)e)->name);
-            if (!vi || vi->is_lvalue || !vi->llvm_value) return 0;
-            if (!LLVMIsAGlobalVariable(vi->llvm_value) ||
-                !LLVMIsGlobalConstant(vi->llvm_value)) return 0;
-            // Mirror identifier codegen's builder-free const fast path
-            // exactly: it substitutes the initializer, so one must exist.
-            LLVMValueRef init = LLVMGetInitializer(vi->llvm_value);
-            return init && LLVMIsConstant(init);
-        }
-        case AST_KEYED_ELEMENT: {
-            KeyedElementNode* ke = (KeyedElementNode*)e;
-            uint64_t k;
-            if (!goo_fold_const_int(ke->key, &k)) return 0;
-            return global_init_elem_is_const(codegen, ke->value, slot);
-        }
-        case AST_SLICE_EXPR:
-            return global_init_elems_are_const(codegen, e, ((SliceLitNode*)e)->elements, slot);
-        case AST_ARRAY_LITERAL:
-            return global_init_elems_are_const(codegen, e, ((ArrayLitNode*)e)->elements, slot);
-        case AST_STRUCT_LITERAL:
-            return global_init_elems_are_const(codegen, e, ((StructLiteralNode*)e)->field_values, slot);
-        default:
-            return 0;
-    }
-}
-
-// Task 2 / var-init cluster: module-scope initializer classification. Can
-// `expr` (a package-level var's initializer) be evaluated NOW, with no
-// positioned LLVM builder, as a true module constant? Trusted to skip the
-// builder entirely: a bare literal (or nil), and a composite literal whose
-// element tree is recursively all-constant (global_init_elem_is_const —
-// the goostd lookup-table shape, handled by composite_codegen.c's constant
-// fast path). Everything else — identifiers, calls, binary/unary
-// expressions, selectors, indexing, composites with any non-constant
-// element (Task 2b fix: `var t = []int{a}` used to SIGSEGV on this path) —
-// is deferred to the start code, which has a real positioned builder and
-// runs before user main. This subsumes the old call-rejection guard: a
-// call is now deferred rather than cleanly rejected — fixing the SIGSEGV
-// root cause (module-scope codegen_generate_expression touching an
-// unpositioned builder), since we never attempt generation for these
-// shapes at module scope at all.
-//
-// Nullable carve-out (Task 2b widened, review m4): ANY non-nil initializer
-// into a `?T` global defers — not just cross-KIND literals. The module-
-// scope nullable-wrap fallback is a bare InsertValue with no coercion, so
-// a literal whose LLVM type mismatches the base slot in WIDTH alone
-// (`var g ?float32 = 2.5`: double into float; `var h ?int32 = 5`: i64 into
-// i32) built a malformed constant that died in the LLVM emitter with a
-// location-less "invalid number of bytes". Deferral routes these through
-// codegen_create_nullable_with_value, which width- and kind-coerces first.
-// `?T = nil` stays immediate: the nil intercept in codegen_generate_var_decl
-// builds the {has_value=0, zero} constant without the builder.
-static int global_init_should_defer(CodeGenerator* codegen, ASTNode* expr, Type* var_type) {
-    if (!expr) return 0;
-
-    if (expr->type == AST_LITERAL &&
-        ((LiteralNode*)expr)->literal_type == TOKEN_NIL) {
-        return 0;
-    }
-
-    if (var_type && var_type->kind == TYPE_NULLABLE) return 1;
-    if (needs_interface_box(expr, var_type)) return 1;
-
-    if (expr->type == AST_ARRAY_LITERAL || expr->type == AST_SLICE_EXPR ||
-        expr->type == AST_STRUCT_LITERAL) {
-        // All-constant composites stay immediate: a lookup table (bits, utf8)
-        // is then data in the object, with no work at start, and a
-        // freestanding object can have one.
-        return !global_init_elem_is_const(codegen, expr, var_type);
-    }
-
-    return expr->type != AST_LITERAL;
-}
-
 // Shared local-scope initializer pipeline (DRY: previously inlined four
 // times — once per transform — at the bottom of codegen_generate_var_decl's
 // per-name loop; #101's reviews flagged the duplication risk of copying it
@@ -1328,7 +1172,7 @@ static int global_init_should_defer(CodeGenerator* codegen, ASTNode* expr, Type*
 // width-coerce. Pure code-motion extraction — behavior (including the
 // module-scope constant-rebuild arms of steps 2 and 4, reachable only via a
 // STALE positioned builder left by an earlier function, since a fresh
-// module-scope caller is now filtered out by global_init_should_defer
+// module-scope caller is now filtered out by codegen_value_is_static_data
 // before ever reaching this helper) is unchanged from the pre-extraction
 // inline code. On failure, init_value is freed and 0 is returned — callers
 // must not free it again. On success, returns 1 with init_value mutated in
@@ -2406,17 +2250,11 @@ static int generate_var_initializer(CodeGenerator* codegen, TypeChecker* checker
         return 1;
     }
 
-    // Task 2 / var-init cluster: a module-scope initializer that
-    // global_init_should_defer flags (anything but a bare
-    // literal/nil or an all-constant composite, plus any non-nil
-    // nullable init) cannot be safely generated now — see that
-    // function's header comment for the SIGSEGV root cause. Queue
-    // it for the start code of the unit (start_codegen.c), which has
-    // a real positioned builder and runs before user main. The
-    // order of checker->value_decl_order becomes the evaluation
-    // order, and init_order.c made it the order of Go.
+    // A value that is not data goes to the start code of the unit (start_codegen.c), which
+    // runs before main. The order of checker->value_decl_order becomes the order of
+    // evaluation, and init_order.c made it the order of Go.
     if (!codegen->current_function &&
-        global_init_should_defer(codegen, site->node->values, site->type)) {
+        !codegen_value_is_static_data(codegen, checker, site->node->values, site->type)) {
         return queue_global_initializer(codegen, checker, site, storage);
     }
 
