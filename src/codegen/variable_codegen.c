@@ -16,7 +16,7 @@
 #include "src/types/const_fold.h"
 #include <stdlib.h>
 #include <string.h>
-#include "src/codegen/function_codegen_internal.h"
+#include "src/codegen/comma_ok_codegen.h"
 
 #if LLVM_AVAILABLE
 

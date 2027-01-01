@@ -1,6 +1,6 @@
-// The functions that the files of the declaration lowering share. It is private to them.
-#ifndef GOO_FUNCTION_CODEGEN_INTERNAL_H
-#define GOO_FUNCTION_CODEGEN_INTERNAL_H
+// The interface of comma_ok_codegen.c. It is private to the declaration lowering.
+#ifndef GOO_COMMA_OK_CODEGEN_H
+#define GOO_COMMA_OK_CODEGEN_H
 
 #include "codegen.h"
 

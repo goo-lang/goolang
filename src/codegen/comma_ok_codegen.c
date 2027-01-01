@@ -3,7 +3,7 @@
 #include "src/codegen/interfaces.h"
 #include "src/codegen/map_slots.h"
 #include "src/codegen/values.h"
-#include "src/codegen/function_codegen_internal.h"
+#include "src/codegen/comma_ok_codegen.h"
 
 #if LLVM_AVAILABLE
 
