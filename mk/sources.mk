@@ -101,6 +101,10 @@ CODEGEN_SRCS = \
 	$(SRCDIR)/codegen/codegen_context.c \
 	$(SRCDIR)/codegen/coerce.c \
 	$(SRCDIR)/codegen/composite_codegen.c \
+	$(SRCDIR)/codegen/fixed_values.c \
+	$(SRCDIR)/codegen/index_codegen.c \
+	$(SRCDIR)/codegen/match_codegen.c \
+	$(SRCDIR)/codegen/selector_codegen.c \
 	$(SRCDIR)/codegen/constant_strings.c \
 	$(SRCDIR)/codegen/defer_frame.c \
 	$(SRCDIR)/codegen/element_access.c \
