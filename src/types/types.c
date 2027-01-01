@@ -1069,11 +1069,9 @@ const InterfaceMethod* type_interface_missing(const Type* have, const Type* want
     return NULL;
 }
 
-// Go assigns a struct type literal to a declared struct with the same fields,
-// and the reverse. Two declared structs are never assignable.
-static bool struct_literal_matches(const Type* a, const Type* b) {
-    const bool declared = a->data.struct_type.name && b->data.struct_type.name;
-    if (declared || type_is_result_list(a) || type_is_result_list(b) ||
+bool type_struct_fields_equal(const Type* a, const Type* b) {
+    GOO_ASSERT((a->kind == TYPE_STRUCT) && (b->kind == TYPE_STRUCT));
+    if (type_is_result_list(a) || type_is_result_list(b) ||
         (a->data.struct_type.field_count != b->data.struct_type.field_count)) {
         return false;
     }
@@ -1086,6 +1084,13 @@ static bool struct_literal_matches(const Type* a, const Type* b) {
         }
     }
     return true;
+}
+
+// Go assigns a struct type literal to a declared struct with the same fields,
+// and the reverse. Two declared structs are never assignable.
+static bool struct_literal_matches(const Type* a, const Type* b) {
+    const bool declared = a->data.struct_type.name && b->data.struct_type.name;
+    return !declared && type_struct_fields_equal(a, b);
 }
 
 int type_compatible(const Type* from, const Type* to) {
