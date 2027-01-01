@@ -45,6 +45,64 @@ var greeting string = "hello"
 var str int32 = 51
 var slice_lit int32 = 52
 
+// Each of these values is constant, so it is data in the object. The compiler refuses this
+// file if one of them needs code at start.
+const unit = 4
+const label = "boot"
+const limit uint16 = 300
+const ready = true
+
+type Level int8
+
+type Range struct {
+	lo   uint16
+	hi   uint16
+	step int32
+}
+
+var level int8 = -5
+var scaled int32 = 100000 * 100000 / 100000
+var page_size uint64 = 4 * 1024
+var page_mask uint32 = ^uint32(4095)
+var lowest int64 = -1 << 63
+var above uint64 = unit - (-9223372036854775807)
+var own_level Level = Level(unit) - 7
+var letter rune = 'a' + 1
+var banner string = label + " loader"
+var alias string = label
+var ranges []Range = []Range{{0x41, 'Z', 1}, {unit, 1 << 8, -unit}, {lo: limit, step: -2147483648}}
+var offsets [4]int32 = [4]int32{-1, unit * 2, 3: int32(len(label))}
+var rows [][]int16 = [][]int16{{-1, unit}, {1 << 14}}
+var words []string = []string{label, "a" + "b"}
+
+// No function reads these three. They are here because the compiler must not refuse them.
+var ratios []float64 = []float64{-1.5, 1.0 / 3, unit}
+var flags []bool = []bool{ready, false}
+var half = unit/8 + 0.5
+
+// The sum of all of them. Then it writes to the tables, because they are variables.
+func tables_sum() int64 {
+	total := int64(scaled) + int64(own_level) + int64(letter) + int64(len(banner)) + int64(len(alias))
+	for i := range ranges {
+		total += int64(ranges[i].lo) + int64(ranges[i].hi) + int64(ranges[i].step)
+		ranges[i].step = 0
+	}
+	for i := range offsets {
+		total += int64(offsets[i])
+		offsets[i] = 0
+	}
+	for i := range rows {
+		for j := range rows[i] {
+			total += int64(rows[i][j])
+			rows[i][j] = 0
+		}
+	}
+	for i := range words {
+		total += int64(len(words[i]))
+	}
+	return total
+}
+
 func frames_init() {
 	for i := range bitmap {
 		bitmap[i] = 0

@@ -114,6 +114,9 @@ void* goo_realloc(void* ptr, size_t size) {
         return NULL;
     }
 
+    // A constant table is data of the program, and malloc did not make it.
+    GOO_ASSERT(ptr == NULL || goo_obj_refcount(ptr) != GOO_RC_IMMORTAL);
+
     if (size > SIZE_MAX - GOO_OBJ_HEADER_SIZE) {
         goo_panic("Out of memory");
     }
