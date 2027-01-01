@@ -115,15 +115,15 @@ static const struct {
     const char* symbol;
     ValueInfo* (*generate)(CodeGenerator*, TypeChecker*, const ASTNode*, const char*);
 } OS_ERROR_CALLS[] = {
-    { "WriteFile", "goo_os_write_file", generate_error_call },
-    { "Rename", "goo_os_rename", generate_error_call },
-    { "fileOpen", "goo_os_file_open", generate_int_error_call },
-    { "fileWrite", "goo_os_file_write_all", generate_int_error_call },
-    { "fileReadAt", "goo_os_file_read_at", generate_int_error_call },
-    { "fileWriteAt", "goo_os_file_write_at", generate_int_error_call },
-    { "fileTruncate", "goo_os_file_truncate", generate_error_call },
-    { "fileSync", "goo_os_file_sync", generate_error_call },
-    { "fileClose", "goo_os_file_close", generate_error_call },
+    { "WriteFile", "goo_os_write_file", codegen_generate_error_call },
+    { "Rename", "goo_os_rename", codegen_generate_error_call },
+    { "fileOpen", "goo_os_file_open", codegen_generate_int_error_call },
+    { "fileWrite", "goo_os_file_write_all", codegen_generate_int_error_call },
+    { "fileReadAt", "goo_os_file_read_at", codegen_generate_int_error_call },
+    { "fileWriteAt", "goo_os_file_write_at", codegen_generate_int_error_call },
+    { "fileTruncate", "goo_os_file_truncate", codegen_generate_error_call },
+    { "fileSync", "goo_os_file_sync", codegen_generate_error_call },
+    { "fileClose", "goo_os_file_close", codegen_generate_error_call },
 };
 
 static bool lower_os_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
@@ -224,9 +224,9 @@ static bool lower_math_or_qsim_call(CodeGenerator* codegen, TypeChecker* checker
                                     const SelectorExprNode* sel, const char* dispatch_pkg,
                                     ValueInfo** result) {
     if (strcmp(dispatch_pkg, "math") == 0) {
-        const FloatBitsCall* bits = find_float_bits_call(sel->selector);
+        const FloatBitsCall* bits = codegen_find_float_bits_call(sel->selector);
         if (bits) {
-            *result = generate_float_bits_call(codegen, checker, expr, bits);
+            *result = codegen_generate_float_bits_call(codegen, checker, expr, bits);
             return true;
         }
     }
@@ -969,8 +969,8 @@ static bool lower_qir_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode
 // each known call to its runtime backing. This is the deliberate
 // shortcut for M7-stdlib-expansion: no multi-file compilation yet,
 // so package method calls become direct runtime intrinsic emits.
-bool lower_package_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
-                        CallExprNode* call, const SelectorExprNode* sel, ValueInfo** result) {
+bool codegen_lower_package_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                CallExprNode* call, const SelectorExprNode* sel, ValueInfo** result) {
     const char* dispatch_pkg = sel->package_path;
     // stdlib Phase 0 (Task 5): a call into a source-compiled package
     // (exports emitted as goo_pkg__<path>__<name>) routes here FIRST. If
@@ -982,7 +982,7 @@ bool lower_package_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* e
             codegen, checker, expr, sel, &handled);
         if (handled) { *result = pv; return true; }
     }
-    if (lower_fmt_call(codegen, checker, expr, sel, dispatch_pkg, result)) {
+    if (codegen_lower_fmt_call(codegen, checker, expr, sel, dispatch_pkg, result)) {
         return true;
     }
     if (lower_testing_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) {

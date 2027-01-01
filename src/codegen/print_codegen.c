@@ -128,9 +128,9 @@ static ValueInfo* lower_fmt_fprint(CodeGenerator* codegen, TypeChecker* checker,
                           type_checker_get_builtin(checker, TYPE_VOID));
 }
 
-bool lower_fmt_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
-                    const SelectorExprNode* sel, const char* dispatch_pkg,
-                    ValueInfo** result) {
+bool codegen_lower_fmt_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                            const SelectorExprNode* sel, const char* dispatch_pkg,
+                            ValueInfo** result) {
     if (strcmp(dispatch_pkg, "fmt") == 0 && strcmp(sel->selector, "Println") == 0) {
         // fmt.Println(arg) ≡ println(arg) for now (single-arg subset).
         *result = codegen_generate_println_call(codegen, checker, expr);

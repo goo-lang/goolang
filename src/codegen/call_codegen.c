@@ -18,8 +18,8 @@
 // Branch to a cold block that calls a no-argument noreturn runtime panic when
 // `bad` is true, and continue in a fresh block otherwise. Returns 0 on a
 // codegen error (already reported), 1 on success.
-int make_emit_panic_branch(CodeGenerator* codegen, LLVMValueRef bad, const char* panic_name,
-                           const char* bad_label, const char* ok_label, Position pos) {
+int codegen_make_emit_panic_branch(CodeGenerator* codegen, LLVMValueRef bad, const char* panic_name,
+                                   const char* bad_label, const char* ok_label, Position pos) {
     LLVMValueRef panic_fn = LLVMGetNamedFunction(codegen->module, panic_name);
     if (!panic_fn) {
         codegen_error(codegen, pos, "make: runtime panic function unavailable");
@@ -501,7 +501,7 @@ bool codegen_emit_call_args(CodeGenerator* codegen, TypeChecker* checker,
     return true;
 }
 
-const FloatBitsCall* find_float_bits_call(const char* name) {
+const FloatBitsCall* codegen_find_float_bits_call(const char* name) {
     static const FloatBitsCall calls[] = {
         { "Float64bits",     TYPE_FLOAT64, TYPE_UINT64 },
         { "Float64frombits", TYPE_UINT64,  TYPE_FLOAT64 },
@@ -516,8 +516,8 @@ const FloatBitsCall* find_float_bits_call(const char* name) {
     return NULL;
 }
 
-ValueInfo* generate_float_bits_call(CodeGenerator* codegen, TypeChecker* checker,
-                                    const ASTNode* expr, const FloatBitsCall* bits) {
+ValueInfo* codegen_generate_float_bits_call(CodeGenerator* codegen, TypeChecker* checker,
+                                            const ASTNode* expr, const FloatBitsCall* bits) {
     ASTNode* arg = ((const CallExprNode*)expr)->args;
     Type* from = type_checker_get_builtin(checker, bits->from);
     Type* to = type_checker_get_builtin(checker, bits->to);
@@ -813,7 +813,7 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
     // Check for built-in functions first
     if (call->function->type == AST_IDENTIFIER) {
         ValueInfo* result = NULL;
-        if (lower_identifier_call(codegen, checker, expr, call, &result)) {
+        if (codegen_lower_identifier_call(codegen, checker, expr, call, &result)) {
             return result;
         }
     }
@@ -821,14 +821,14 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
     if (call->function->type == AST_SELECTOR_EXPR) {
         SelectorExprNode* sel = (SelectorExprNode*)call->function;
         ValueInfo* result = NULL;
-        if (sel->package_path && lower_package_call(codegen, checker, expr, call, sel, &result)) {
+        if (sel->package_path && codegen_lower_package_call(codegen, checker, expr, call, sel, &result)) {
             return result;
         }
     }
 
     if (call->function->type == AST_SELECTOR_EXPR) {
         ValueInfo* result = NULL;
-        if (lower_method_call(codegen, checker, expr, call, &result)) {
+        if (codegen_lower_method_call(codegen, checker, expr, call, &result)) {
             return result;
         }
     }

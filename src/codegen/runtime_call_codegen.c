@@ -438,8 +438,8 @@ static LLVMValueRef error_of_runtime(CodeGenerator* codegen, TypeChecker* checke
 }
 
 // A function of the runtime library that gives an error: NULL, or one for the caller.
-ValueInfo* generate_error_call(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
-                               const char* runtime_symbol) {
+ValueInfo* codegen_generate_error_call(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
+                                       const char* runtime_symbol) {
     LLVMValueRef error = emit_runtime_call(codegen, checker, expr, runtime_symbol, NULL);
     return error ? value_info_new(NULL, error_of_runtime(codegen, checker, error), type_checker_error_type(checker))
                  : NULL;
@@ -447,8 +447,8 @@ ValueInfo* generate_error_call(CodeGenerator* codegen, TypeChecker* checker, con
 
 // A function of the runtime library with the results (int, error). C gives the error
 // through its last parameter.
-ValueInfo* generate_int_error_call(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
-                                   const char* runtime_symbol) {
+ValueInfo* codegen_generate_int_error_call(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
+                                           const char* runtime_symbol) {
     LLVMTypeRef pointer = LLVMPointerTypeInContext(codegen->context, 0);
     LLVMValueRef slot = codegen_create_entry_alloca(codegen, pointer, "err_slot");
     LLVMValueRef number = emit_runtime_call(codegen, checker, expr, runtime_symbol, slot);

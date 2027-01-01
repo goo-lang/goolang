@@ -755,8 +755,8 @@ static bool lower_shim_type_method_call(CodeGenerator* codegen, TypeChecker* che
 // with the receiver prepended as the first argument. Non-method
 // selectors (unmatched packages) leave fn NULL and fall through to the
 // generic path in lower_function_call.
-bool lower_method_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
-                       CallExprNode* call, ValueInfo** result) {
+bool codegen_lower_method_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                               CallExprNode* call, ValueInfo** result) {
     SelectorExprNode* msel = (SelectorExprNode*)call->function;
     Type* recv_type = type_check_expression(checker, msel->expr);
 

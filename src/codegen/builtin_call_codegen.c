@@ -402,8 +402,8 @@ static ValueInfo* lower_make(CodeGenerator* codegen, TypeChecker* checker, ASTNo
         LLVMValueRef zero64 = LLVMConstInt(LLVMInt64TypeInContext(codegen->context), 0, 1);
         LLVMValueRef len_neg = LLVMBuildICmp(codegen->builder, LLVMIntSLT,
                                              len64, zero64, "make_len_neg");
-        if (!make_emit_panic_branch(codegen, len_neg, "goo_panic_makeslice_len",
-                                    "make.len_bad", "make.len_ok", expr->pos)) {
+        if (!codegen_make_emit_panic_branch(codegen, len_neg, "goo_panic_makeslice_len",
+                                            "make.len_bad", "make.len_ok", expr->pos)) {
             return NULL;
         }
         LLVMValueRef cap_neg = LLVMBuildICmp(codegen->builder, LLVMIntSLT,
@@ -412,8 +412,8 @@ static ValueInfo* lower_make(CodeGenerator* codegen, TypeChecker* checker, ASTNo
                                                 len64, cap64, "make_len_gt_cap");
         LLVMValueRef cap_bad = LLVMBuildOr(codegen->builder, cap_neg, len_gt_cap,
                                            "make_cap_bad");
-        if (!make_emit_panic_branch(codegen, cap_bad, "goo_panic_makeslice_cap",
-                                    "make.cap_bad", "make.cap_ok", expr->pos)) {
+        if (!codegen_make_emit_panic_branch(codegen, cap_bad, "goo_panic_makeslice_cap",
+                                            "make.cap_bad", "make.cap_ok", expr->pos)) {
             return NULL;
         }
         // Allocate CAP elements (not len) so writes within capacity
@@ -877,8 +877,8 @@ static ValueInfo* lower_min_max(CodeGenerator* codegen, TypeChecker* checker, AS
     return value_info_new(NULL, acc, result_t);
 }
 
-bool lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
-                           CallExprNode* call, ValueInfo** result) {
+bool codegen_lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                   CallExprNode* call, ValueInfo** result) {
     IdentifierNode* func_name = (IdentifierNode*)call->function;
     if (strcmp(func_name->name, "make_chan") == 0) {
         *result = codegen_generate_make_chan_call(codegen, checker, expr);

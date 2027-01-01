@@ -20,8 +20,8 @@ typedef struct {
 
 // Calls the noreturn runtime function `panic_name` when `bad` is true. Returns 1
 // with the insert point on the other path, or 0 after a diagnostic.
-int make_emit_panic_branch(CodeGenerator* codegen, LLVMValueRef bad, const char* panic_name,
-                           const char* bad_label, const char* ok_label, Position pos);
+int codegen_make_emit_panic_branch(CodeGenerator* codegen, LLVMValueRef bad, const char* panic_name,
+                                   const char* bad_label, const char* ok_label, Position pos);
 #if LLVM_AVAILABLE
 
 // Gives the pointer and the length of a Goo string. `str_val` is the loaded string
@@ -57,20 +57,20 @@ int codegen_emit_fixed_call_arg(CodeGenerator* codegen, TypeChecker* checker,
                                 LLVMTypeRef param_llvm, LLVMValueRef* out);
 
 // The math bit-cast function with this name, or NULL.
-const FloatBitsCall* find_float_bits_call(const char* name);
+const FloatBitsCall* codegen_find_float_bits_call(const char* name);
 
 // Lowers the call `expr` of the function that `bits` describes. NULL on failure.
-ValueInfo* generate_float_bits_call(CodeGenerator* codegen, TypeChecker* checker,
-                                    const ASTNode* expr, const FloatBitsCall* bits);
+ValueInfo* codegen_generate_float_bits_call(CodeGenerator* codegen, TypeChecker* checker,
+                                            const ASTNode* expr, const FloatBitsCall* bits);
 
 // print_codegen.c
 #if LLVM_AVAILABLE
 
 // Lowers a function of fmt. `dispatch_pkg` is the package path of `sel`. Returns
 // false when the call is not one. If true, `*result` is NULL after a failure.
-bool lower_fmt_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
-                    const SelectorExprNode* sel, const char* dispatch_pkg,
-                    ValueInfo** result);
+bool codegen_lower_fmt_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                            const SelectorExprNode* sel, const char* dispatch_pkg,
+                            ValueInfo** result);
 
 // Prints the loaded value `val` with no newline. Start with `depth` 0. `stringer_ok`
 // is 0 where Go cannot call String(). Returns 0 after a diagnostic.
@@ -126,13 +126,13 @@ ValueInfo* codegen_generate_far_result_call(CodeGenerator* codegen, TypeChecker*
 #if LLVM_AVAILABLE
 
 // For a runtime function that returns NULL or an error. The result is an `error`.
-ValueInfo* generate_error_call(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
-                               const char* runtime_symbol);
+ValueInfo* codegen_generate_error_call(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
+                                       const char* runtime_symbol);
 
 // For a runtime function that returns a number and gives the error through its last
 // parameter. `expr->node_type` is the type of the two results.
-ValueInfo* generate_int_error_call(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
-                                   const char* runtime_symbol);
+ValueInfo* codegen_generate_int_error_call(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
+                                           const char* runtime_symbol);
 #endif
 
 // Calls `runtime_symbol` with the arguments of `expr`. `return_kind` is the Goo type
@@ -146,8 +146,8 @@ ValueInfo* codegen_generate_stdlib_call(CodeGenerator* codegen, TypeChecker* che
 
 // Lowers a call with a package path. Returns false when no package claims it. If
 // true, `*result` is NULL after a failure.
-bool lower_package_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
-                        CallExprNode* call, const SelectorExprNode* sel, ValueInfo** result);
+bool codegen_lower_package_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                CallExprNode* call, const SelectorExprNode* sel, ValueInfo** result);
 #endif
 
 // builtin_call_codegen.c
@@ -155,8 +155,8 @@ bool lower_package_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* e
 
 // The callee must be an identifier. Returns false when the call is not a builtin or
 // a conversion. If true, `*result` is NULL after a failure.
-bool lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
-                           CallExprNode* call, ValueInfo** result);
+bool codegen_lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                   CallExprNode* call, ValueInfo** result);
 #endif
 
 // method_call_codegen.c
@@ -164,8 +164,8 @@ bool lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode
 
 // The callee must be a selector. Returns false when it names no method. If true,
 // `*result` is NULL after a failure.
-bool lower_method_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
-                       CallExprNode* call, ValueInfo** result);
+bool codegen_lower_method_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                               CallExprNode* call, ValueInfo** result);
 #endif
 
 #endif
