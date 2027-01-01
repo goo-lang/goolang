@@ -1,0 +1,116 @@
+package main
+
+import "fmt"
+
+// A local gets a new literal that holds its own old value. The store must not
+// release the old value, because the new one still reads it.
+
+type Node struct {
+	val  int
+	next *Node
+}
+
+type Box struct {
+	val  int
+	held any
+}
+
+type Tree struct {
+	val  int
+	kids []Tree
+}
+
+type Dict struct {
+	val int
+	sub map[string]Dict
+}
+
+type Line struct {
+	words []string
+	last  string
+}
+
+func list() int {
+	head := &Node{val: 100}
+	head = &Node{val: 1, next: head}
+	head = &Node{val: 2, next: head}
+	return head.val + head.next.val + head.next.next.val
+}
+
+func declared() int {
+	var head *Node
+	for i := 1; i < 4; i++ {
+		head = &Node{val: i, next: head}
+	}
+	return head.val*100 + head.next.val*10 + head.next.next.val
+}
+
+func inside() int {
+	total := 0
+	for i := 0; i < 3; i++ {
+		n := &Node{val: i}
+		n = &Node{val: 1, next: n}
+		total += n.next.val
+	}
+	return total
+}
+
+func tail() int {
+	head := &Node{val: 1, next: &Node{val: 7}}
+	head = &Node{val: 2, next: head.next}
+	return head.next.val
+}
+
+func deep() int {
+	head := &Node{val: 7}
+	head = &Node{val: 1, next: &Node{val: 2, next: head}}
+	return head.next.next.val
+}
+
+func boxed() int {
+	head := &Box{val: 100}
+	head = &Box{val: 1, held: head}
+	return head.held.(*Box).val
+}
+
+func tree() int {
+	xs := []Tree{Tree{val: 7}}
+	xs = []Tree{Tree{val: 1, kids: xs}}
+	return xs[0].kids[0].val
+}
+
+func part() int {
+	xs := []Tree{Tree{val: 6}, Tree{val: 7}}
+	xs = []Tree{Tree{val: 1, kids: xs[1:]}}
+	return xs[0].kids[0].val
+}
+
+func dict() int {
+	m := map[string]Dict{"a": Dict{val: 7}}
+	m = map[string]Dict{"b": Dict{sub: m, val: 1}}
+	return m["b"].sub["a"].val
+}
+
+func pair() int {
+	n := 0
+	head := &Node{val: 7}
+	head, n = &Node{val: 1, next: head}, n+1
+	return head.next.val + n
+}
+
+func words(w string) string {
+	xs := []string{w + "1", w + "2"}
+	xs = []string{xs[1], xs[0]}
+	return xs[0] + xs[1]
+}
+
+func line(w string) string {
+	l := &Line{words: []string{w + "1"}, last: w + "2"}
+	l = &Line{words: l.words, last: l.last}
+	return l.words[0] + l.last
+}
+
+func main() {
+	fmt.Println(list(), declared(), inside(), tail(), deep(), boxed())
+	fmt.Println(tree(), part(), dict(), pair(), words("w"), line("v"))
+}

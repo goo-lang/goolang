@@ -1,0 +1,8 @@
+[arc?] add: a -> RELEASE_NO_NO_BINDING
+[arc?] add: b -> RELEASE_NO_NO_BINDING
+[arc?] number: p -> RELEASE_OK
+[arc] number: will release p at function exit (field=-1, dtor=none)
+[arc?] number: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] slice: xs -> RELEASE_OK
+[arc] slice: will release xs at function exit (field=0, dtor=none)
+[arc?] slice: i -> RELEASE_NO_LOOP_SCOPE

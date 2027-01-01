@@ -2715,6 +2715,46 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "s", RELEASE_OK } }, 1
     },
+    {
+        // CONDITION 7 FOR THE LOCAL ITSELF. has_alias skipped each value of the local,
+        // so the second store freed the node that the new node holds: the program
+        // printed 5 and not 103. Fixture tests/arc_uaf/own_literal_rebind.goo.
+        175, "head = &Node{next: head} -> refuse, the new node holds the old one",
+        "package main\n"
+        "type Node struct {\n    val int\n    next *Node\n}\n"
+        "func f() int {\n"
+        "    head := &Node{val: 100}\n"
+        "    head = &Node{val: 1, next: head}\n"
+        "    return head.next.val\n"
+        "}\n",
+        "f", { { "head", RELEASE_NO_ALIASED } }, 1
+    },
+    {
+        // The old value is deeper in the literal.
+        176, "xs = []T{T{kids: xs[1:]}} -> refuse",
+        "package main\n"
+        "type T struct {\n    val int\n    kids []T\n}\n"
+        "func f() int {\n"
+        "    xs := []T{T{val: 6}, T{val: 7}}\n"
+        "    xs = []T{T{val: 1, kids: xs[1:]}}\n"
+        "    return xs[0].kids[0].val\n"
+        "}\n",
+        "f", { { "xs", RELEASE_NO_ALIASED } }, 1
+    },
+    {
+        // A literal that reads a number of the old value keeps nothing of it.
+        177, "p = &P{x: p.x + 1} -> RELEASE, the literal holds a number only",
+        "package main\n"
+        "type P struct {\n    x int\n    next *P\n}\n"
+        "func f(n int) int {\n"
+        "    p := &P{x: 1}\n"
+        "    for i := 0; i < n; i++ {\n"
+        "        p = &P{x: p.x + 1}\n"
+        "    }\n"
+        "    return p.x\n"
+        "}\n",
+        "f", { { "p", RELEASE_OK } }, 1
+    },
 };
 
 // =============================================================================

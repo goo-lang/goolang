@@ -1,0 +1,33 @@
+package main
+
+import "fmt"
+
+// The opposite of own_literal_rebind: the new literal reads the old value and
+// holds nothing of it. So the store must still release the old value.
+
+type Point struct {
+	x, y int
+	name string
+}
+
+func add(a int, b int) int { return a + b }
+
+func number() int {
+	p := &Point{x: 1}
+	for i := 0; i < 5; i++ {
+		p = &Point{x: p.x + 1, y: add(p.x, p.y)}
+	}
+	return p.x*1000 + p.y
+}
+
+func slice() int {
+	xs := []int{1, 2, 3}
+	for i := 0; i < 5; i++ {
+		xs = []int{xs[2], xs[0], len(xs)}
+	}
+	return xs[0]*100 + xs[1]*10 + xs[2]
+}
+
+func main() {
+	fmt.Println(number(), slice())
+}
