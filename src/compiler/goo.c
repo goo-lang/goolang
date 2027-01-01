@@ -38,7 +38,6 @@ static const Position kNoPos = {0};
 #include "src/codegen/no_heap.h"
 #include "src/codegen/package_values.h"
 // #include "errors/error.h"  // TODO: Update to use new error API
-#include "runtime.h"
 #include "import_resolver.h"
 #include "test_discovery.h"
 #include "sim_driver.h"

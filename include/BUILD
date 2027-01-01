@@ -97,17 +97,36 @@ cc_library(
     visibility = ["//visibility:public"],
 )
 
+# The two headers that the compiler shares with the runtime. They are not in :runtime_h, so
+# that src/codegen does not compile again after a change of runtime.h.
+cc_library(
+    name = "object_layout_h",
+    hdrs = ["object_layout.h"],
+    includes = ["."],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "qir_sim_limits_h",
+    hdrs = ["qir_sim_limits.h"],
+    includes = ["."],
+    visibility = ["//visibility:public"],
+)
+
 cc_library(
     name = "runtime_h",
     hdrs = [
         "far_transport.h",
         "float_format.h",
-        "qir_sim_limits.h",
         "runtime.h",
     ],
     includes = ["."],
     visibility = ["//visibility:public"],
-    deps = [":platform_detect_h"],
+    deps = [
+        ":object_layout_h",
+        ":platform_detect_h",
+        ":qir_sim_limits_h",
+    ],
 )
 
 # The OS seam (deterministic-simulation task 1). Two implementations, never
@@ -443,7 +462,6 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":ast_h",
-        ":runtime_h",
         ":types_h",
     ],
 )

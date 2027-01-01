@@ -1,5 +1,5 @@
 #include "src/codegen/constant_strings.h"
-#include "runtime.h"   // GOO_RC_IMMORTAL and GOO_OBJ_HEADER_SIZE
+#include "object_layout.h"   // GOO_RC_IMMORTAL and GOO_OBJ_HEADER_SIZE
 
 LLVMValueRef codegen_const_string_value(CodeGenerator* codegen, const char* bytes, size_t len) {
     // Emit an ARC OBJECT — { header, bytes } — as a private global constant,
