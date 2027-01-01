@@ -23,7 +23,8 @@ Variable* codegen_generic_callee(TypeChecker* checker, const CallExprNode* call)
         // file, which is not current while the monomorphizer runs.
         const SelectorExprNode* selector = (const SelectorExprNode*)callee;
         const Package* package = type_checker_find_package(checker, selector->package_path);
-        function = package ? scope_lookup_variable(package->exports, selector->selector) : NULL;
+        Scope* exports = package ? package->exports : NULL;
+        function = exports ? scope_lookup_variable(exports, selector->selector) : NULL;
     }
     return (function && function->is_generic) ? function : NULL;
 }
@@ -47,7 +48,8 @@ ValueInfo* codegen_generic_instance(CodeGenerator* codegen, TypeChecker* checker
     // In the body of another instance, the arguments name the type parameters of that one.
     Type** type_args = xmalloc(sizeof(Type*) * call->type_arg_count);
     for (size_t i = 0; i < call->type_arg_count; i++) {
-        type_args[i] = type_substitute(call->type_args[i], codegen->active_subst, codegen->active_subst_n);
+        Type* type_arg = call->type_args[i];
+        type_args[i] = type_substitute(type_arg, codegen->active_subst, codegen->active_subst_n);
     }
     char* symbol = codegen_generic_symbol(function, type_args, call->type_arg_count,
                                           call->comptime_value_args, call->comptime_value_arg_count);
@@ -55,8 +57,9 @@ ValueInfo* codegen_generic_instance(CodeGenerator* codegen, TypeChecker* checker
     free(symbol);
     ValueInfo* result = NULL;
     if (instance) {
+        Type* generic_type = function->type;
         result = value_info_new(function->name, instance,
-                                type_substitute(function->type, type_args, call->type_arg_count));
+                                type_substitute(generic_type, type_args, call->type_arg_count));
     }
     free(type_args);
     return result;

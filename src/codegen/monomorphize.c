@@ -206,7 +206,8 @@ static Variable* nested_callee(TypeChecker* checker, const CallExprNode* call) {
     if (call->type_arg_count > 0U) {
         return codegen_generic_callee(checker, call);
     }
-    const IdentifierNode* callee = codegen_call_ident_callee(call->function);
+    ASTNode* function = call->function;
+    const IdentifierNode* callee = codegen_call_ident_callee(function);
     return callee ? type_checker_lookup_variable(checker, callee->name) : NULL;
 }
 
