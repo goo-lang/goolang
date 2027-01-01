@@ -435,6 +435,12 @@ does not fail is no proof that its releases are correct.
   still read NOT_OWNED after an assignment. And `returns_fresh` does not know
   the declaration, so the caller of a function that returns its `var out []T`
   does not release the result. `out := []T{}` has no such limit.
+- **A local that only ever holds literals and nil slices is not released**
+  (`holds_no_memory`, release_decision.c). A release of such a value does
+  nothing, but the call to `goo_release` is in the program: a `//goo:noheap`
+  function was refused for `s := "a"; s = "b"`, and a freestanding object got
+  an undefined symbol. The verdict is NOT_OWNED. A self-append counts as
+  memory, because no recorded value names its array.
 - **A slice owns its elements only if nothing else can write its array.**
   The exit walk of a slice's elements (`owns_elems`) frees every slot, so a
   value any other path put there is freed with it. Until fix/arc-elem-store

@@ -327,6 +327,15 @@ func same_label(id int32) bool {
 	return Label{text: "cpu", id: 1} == Label{text: "cpu", id: id}
 }
 
+// Two literals reach s, and the object must not need goo_release for it.
+func label_size(id int32) uint64 {
+	s := "cpu"
+	if id > 1 {
+		s = "timer"
+	}
+	return uint64(len(s))
+}
+
 func compare_bytes(a *uint8, b *uint8, n uint64) int32 {
 	return memcmp(a, b, n)
 }
