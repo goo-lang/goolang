@@ -162,7 +162,7 @@ b3e164ea	function_checker.c	comptime parameter type cannot be a type parameter (
 59eeee00	function_checker.c	variadic parameter must be the final parameter
 54f1e032	generic_call_checker.c	%s declares %zu type parameters; explicit instantiation with a single bracketed type argument is only supported for single-type-parameter generic functions
 8a28d345	generic_call_checker.c	%s does not implement %s (%s method %s)
-6e9b2d9f	generic_call_checker.c	%s does not satisfy %s
+aaf47532	generic_call_checker.c	%s does not satisfy %s%s
 aa1d4fe7	generic_call_checker.c	%s is marked generic but has no function signature
 f3a98b51	generic_call_checker.c	%s is not generic; it cannot be explicitly instantiated with a type argument
 c956e6d4	generic_call_checker.c	argument to comptime parameter '%s' must be a compile-time constant
@@ -171,8 +171,10 @@ b4efc4d0	generic_call_checker.c	cannot infer type arguments for %s: argument %zu
 6ba3c91a	generic_call_checker.c	cannot infer type parameter %zu of %s
 34cacb85	generic_call_checker.c	comptime-length array cannot bind a generic type parameter (not yet supported)
 3848e5df	generic_call_checker.c	out of memory recording comptime argument '%s'
+08222f03	generic_call_checker.c	spread argument requires a variadic function
 9fa765b3	generic_call_checker.c	type parameter %s (constraint %s) does not satisfy %s
 0d5232ad	generic_call_checker.c	wrong number of arguments to %s: expected %zu, got %zu
+48942544	generic_call_checker.c	wrong number of arguments to %s: expected at least %zu, got %zu
 0bfe922c	init_functions.c	cannot declare init - must be func
 f1b7ec9a	init_functions.c	func init must have no arguments and no return values
 a7b6673c	init_functions.c	func init must have no type parameters

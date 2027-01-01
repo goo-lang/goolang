@@ -1,0 +1,8 @@
+// One slice gives all the values.
+package main
+
+func f[T any](xs ...T) {}
+
+func main() {
+	f(1, []int{2}...)
+}

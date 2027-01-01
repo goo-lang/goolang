@@ -1,0 +1,8 @@
+// comparable gives == and not <.
+package main
+
+func lt[T comparable](a, b T) bool { return a < b }
+
+func main() {
+	println(lt(1, 2))
+}

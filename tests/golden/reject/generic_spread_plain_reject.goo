@@ -1,0 +1,8 @@
+// Only a variadic parameter takes a slice as its values.
+package main
+
+func f[T any](x T) {}
+
+func main() {
+	f([]int{1}...)
+}

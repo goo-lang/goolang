@@ -1,0 +1,50 @@
+// generic_variadic_probe: the constraint comparable, and a generic function with a variadic
+// parameter. Each value for `vals ...T` binds T, and so does the slice of `vals...`.
+// The expected output is from Go 1.27.4.
+package main
+
+import "fmt"
+
+type pair struct {
+	name string
+	n    int
+}
+
+// The function Or of Go's package cmp.
+func or[T comparable](vals ...T) T {
+	var zero T
+	for _, val := range vals {
+		if val != zero {
+			return val
+		}
+	}
+	return zero
+}
+
+func outer[T comparable](a, b T) T     { return or(a, b) }
+func pass[T comparable](xs ...T) T     { return or(xs...) }
+func after[T, U any](sep U, xs ...T) int { return len(xs) }
+func show[T any](xs ...T)              { fmt.Println(len(xs), xs) }
+
+func main() {
+	fmt.Println(or(0, 3, 4), or("", "b"), or(0), or(0.0, 2.5), or(false, true))
+	fmt.Println(or(pair{}, pair{"x", 1}), or(pair{}) == pair{})
+
+	// An untyped constant takes the type of another argument.
+	var i int8
+	i = 5
+	fmt.Println(or(0, i), or(0, 2.5))
+
+	words := []string{"", "q"}
+	var none []int
+	fmt.Println(or(words...), or(none...))
+	fmt.Println(outer("", "z"), pass(0, 7), pass[string]()+"|", or[int]())
+	fmt.Println(after("s", 1, 2), after(1, "a"))
+
+	p := &pair{"a", 1}
+	fmt.Println(or(p, p) == p)
+
+	defer show(1, 2, 3)
+	defer show[string]()
+	show("a")
+}

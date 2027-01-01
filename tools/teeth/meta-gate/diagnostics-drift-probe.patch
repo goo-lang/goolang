@@ -3,7 +3,7 @@
 @@ -163,7 +163,6 @@ b3e164ea	function_checker.c	comptime parameter type cannot be a type parameter (
  54f1e032	generic_call_checker.c	%s declares %zu type parameters; explicit instantiation with a single bracketed type argument is only supported for single-type-parameter generic functions
  8a28d345	generic_call_checker.c	%s does not implement %s (%s method %s)
- 6e9b2d9f	generic_call_checker.c	%s does not satisfy %s
+ aaf47532	generic_call_checker.c	%s does not satisfy %s%s
 -aa1d4fe7	generic_call_checker.c	%s is marked generic but has no function signature
  f3a98b51	generic_call_checker.c	%s is not generic; it cannot be explicitly instantiated with a type argument
  c956e6d4	generic_call_checker.c	argument to comptime parameter '%s' must be a compile-time constant

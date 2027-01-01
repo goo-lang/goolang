@@ -1,0 +1,7 @@
+// comparable is a constraint, and no value has it as its type.
+package main
+
+func main() {
+	var x comparable
+	_ = x
+}

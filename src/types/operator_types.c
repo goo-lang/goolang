@@ -2,8 +2,33 @@
 
 #include "src/types/type_set.h"
 
-static const char* ordering_symbol(TokenType op) {
-    return op == TOKEN_LT ? "<" : op == TOKEN_LE ? "<=" : op == TOKEN_GT ? ">" : ">=";
+static const char* comparison_symbol(TokenType op) {
+    switch (op) {
+        case TOKEN_EQ: return "==";
+        case TOKEN_NE: return "!=";
+        case TOKEN_LT: return "<";
+        case TOKEN_LE: return "<=";
+        case TOKEN_GT: return ">";
+        default: return ">=";
+    }
+}
+
+bool type_check_parameter_comparison(TypeChecker* checker, const Type* left_type,
+                                     const Type* right_type, TokenType op, Position pos) {
+    const Type* parameter = (left_type->kind == TYPE_PARAM) ? left_type : right_type;
+    if (parameter->kind != TYPE_PARAM) {
+        return true;
+    }
+    const Type* constraint = parameter->data.type_param.constraint;
+    const bool is_equality = (op == TOKEN_EQ) || (op == TOKEN_NE);
+    if (is_equality ? type_set_is_comparable(constraint) : type_set_is_ordered(constraint)) {
+        return true;
+    }
+    type_error(checker, pos,
+               "operator %s is not defined on %s: its constraint %s permits a type without it",
+               comparison_symbol(op), type_to_string(parameter),
+               constraint ? type_to_string(constraint) : "any");
+    return false;
 }
 
 Type* type_check_arithmetic_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos) {
@@ -116,18 +141,6 @@ Type* type_check_comparison_op(TypeChecker* checker, Type* left_type, Type* righ
         (type_is_float(left_type) && type_is_integer(right_type))) {
         type_error(checker, pos, "Cannot compare incompatible types %s and %s",
                    type_to_string(left_type), type_to_string(right_type));
-        return NULL;
-    }
-
-    // Each type argument must have the operator, so the constraint decides.
-    const bool is_equality = (op == TOKEN_EQ) || (op == TOKEN_NE);
-    const Type* parameter = (left_type->kind == TYPE_PARAM) ? left_type : right_type;
-    if (!is_equality && (parameter->kind == TYPE_PARAM) &&
-        !type_set_is_ordered(parameter->data.type_param.constraint)) {
-        const Type* constraint = parameter->data.type_param.constraint;
-        type_error(checker, pos,
-                   "operator %s is not defined on %s: its constraint %s permits a type without it",
-                   ordering_symbol(op), type_to_string(parameter), type_to_string(constraint));
         return NULL;
     }
 
@@ -288,7 +301,7 @@ Type* type_check_comparison_op(TypeChecker* checker, Type* left_type, Type* righ
         // generate binary operation" (no ordering lowering exists for a
         // {i1,T} struct).
         if (op != TOKEN_EQ && op != TOKEN_NE) {
-            const char* op_str = ordering_symbol(op);
+            const char* op_str = comparison_symbol(op);
             Type* nullable_operand = type_is_nullable(left_type) ? left_type : right_type;
             type_error(checker, pos, "operator %s not defined on nullable type %s",
                       op_str, type_to_string(nullable_operand));

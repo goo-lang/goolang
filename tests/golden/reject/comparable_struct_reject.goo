@@ -1,0 +1,10 @@
+// A struct has == only when each field has it.
+package main
+
+func eq[T comparable](a, b T) bool { return a == b }
+
+type box struct{ xs []int }
+
+func main() {
+	eq(box{}, box{})
+}

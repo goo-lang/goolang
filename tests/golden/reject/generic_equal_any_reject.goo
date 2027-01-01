@@ -1,0 +1,8 @@
+// With the constraint any, T can be a slice.
+package main
+
+func same[T any](a, b T) bool { return a == b }
+
+func main() {
+	println(same(1, 1))
+}
