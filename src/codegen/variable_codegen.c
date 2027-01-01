@@ -461,13 +461,13 @@ static bool check_error_union_destructure(CodeGenerator* codegen, TypeChecker* c
 static ValueInfo* generate_struct_source(CodeGenerator* codegen, TypeChecker* checker,
                                          const VarDeclSite* site) {
     ValueInfo* rhs = NULL;
-    if (!generate_comma_ok_map(codegen, checker, site, &rhs)) {
+    if (!codegen_generate_comma_ok_map(codegen, checker, site, &rhs)) {
         return NULL;
     }
-    if (!generate_comma_ok_assert(codegen, checker, site, &rhs)) {
+    if (!codegen_generate_comma_ok_assert(codegen, checker, site, &rhs)) {
         return NULL;
     }
-    if (!generate_comma_ok_receive(codegen, checker, site, &rhs)) {
+    if (!codegen_generate_comma_ok_receive(codegen, checker, site, &rhs)) {
         return NULL;
     }
     // No comma-ok form: generic struct-return destructure (e.g. `a, b := f()`).

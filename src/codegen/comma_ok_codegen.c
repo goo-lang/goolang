@@ -68,8 +68,8 @@ static LLVMValueRef build_comma_ok_map_lookup(CodeGenerator* codegen, TypeChecke
 // generic ExtractValue of each name can bind name0→V and name1→ok without any
 // special per-name logic. Sets *rhs only for this form. Returns false after a
 // failure.
-bool generate_comma_ok_map(CodeGenerator* codegen, TypeChecker* checker,
-                           const VarDeclSite* site, ValueInfo** rhs) {
+bool codegen_generate_comma_ok_map(CodeGenerator* codegen, TypeChecker* checker,
+                                   const VarDeclSite* site, ValueInfo** rhs) {
     VarDeclNode* var_decl = site->node;
     if (var_decl->name_count != 2 || !var_decl->is_short_decl ||
         var_decl->values->type != AST_INDEX_EXPR) {
@@ -211,8 +211,8 @@ static LLVMValueRef build_concrete_assert(CodeGenerator* codegen, TypeChecker* c
 // type switch). Pack {v, ok} into the same {V, i1} aggregate
 // the generic ExtractValue of each name binds name0→v, name1→ok.
 // Sets *rhs only for this form. Returns false after a failure.
-bool generate_comma_ok_assert(CodeGenerator* codegen, TypeChecker* checker,
-                              const VarDeclSite* site, ValueInfo** rhs) {
+bool codegen_generate_comma_ok_assert(CodeGenerator* codegen, TypeChecker* checker,
+                                      const VarDeclSite* site, ValueInfo** rhs) {
     VarDeclNode* var_decl = site->node;
     if (var_decl->name_count != 2 || !var_decl->is_short_decl ||
         var_decl->values->type != AST_TYPE_ASSERT) {
@@ -311,8 +311,8 @@ static LLVMValueRef build_receive_call(CodeGenerator* codegen, ValueInfo* channe
 // alloca/call/load sequence at this destructuring site keeps that
 // path untouched — the same trade-off the map/type-assert forms
 // already made. Sets *rhs only for this form. Returns false after a failure.
-bool generate_comma_ok_receive(CodeGenerator* codegen, TypeChecker* checker,
-                               const VarDeclSite* site, ValueInfo** rhs) {
+bool codegen_generate_comma_ok_receive(CodeGenerator* codegen, TypeChecker* checker,
+                                       const VarDeclSite* site, ValueInfo** rhs) {
     VarDeclNode* var_decl = site->node;
     if (var_decl->name_count != 2 || !var_decl->is_short_decl ||
         var_decl->values->type != AST_UNARY_EXPR ||
