@@ -1,0 +1,94 @@
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"os"
+	"strconv"
+)
+
+// A program of scripts/heap_growth_probe.sh: `cmp_heap KIND N` makes N calls and
+// prints N. The probe counts the blocks that the calls allocate.
+
+// control allocates in each call: Goo moves a variable whose address is taken to
+// the heap.
+func throughAddress(x int) int {
+	p := &x
+	return *p
+}
+
+func control(n int) int {
+	count := 0
+	for i := 0; i < n; i++ {
+		if throughAddress(i) == i {
+			count++
+		}
+	}
+	return count
+}
+
+func compare(n int) int {
+	count := 0
+	for i := 0; i < n; i++ {
+		if cmp.Compare(i, n) < 0 && cmp.Compare(float64(i), 0.5) != 0 && cmp.Compare("a", "b") < 0 {
+			count++
+		}
+	}
+	return count
+}
+
+func less(n int) int {
+	count := 0
+	for i := 0; i < n; i++ {
+		if cmp.Less(i, n) && cmp.Less("a", "b") {
+			count++
+		}
+	}
+	return count
+}
+
+// or has a variadic parameter, and each call makes the slice of its arguments.
+func or(n int) int {
+	count := 0
+	for i := 0; i < n; i++ {
+		if cmp.Or(0, i, 7) != 0 {
+			count++
+		}
+	}
+	return count
+}
+
+// orSpread gives a slice that exists, and the call makes none.
+func orSpread(n int) int {
+	values := []int{0, 0, 7}
+	count := 0
+	for i := 0; i < n; i++ {
+		if cmp.Or(values...) == 7 {
+			count++
+		}
+	}
+	return count
+}
+
+func main() {
+	n, err := strconv.Atoi(os.Args[2])
+	if err != nil {
+		fmt.Println("bad count")
+		os.Exit(2)
+	}
+	switch os.Args[1] {
+	case "control":
+		fmt.Println(control(n))
+	case "compare":
+		fmt.Println(compare(n))
+	case "less":
+		fmt.Println(less(n))
+	case "or":
+		fmt.Println(or(n))
+	case "orSpread":
+		fmt.Println(orSpread(n))
+	default:
+		fmt.Println("unknown kind")
+		os.Exit(2)
+	}
+}

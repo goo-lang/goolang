@@ -178,7 +178,7 @@ def build_canonical(api_dir):
 
 # --- numerator: symbols Goo supports ----------------------------------------
 
-SRC_FUNC = re.compile(r"^func ([A-Z][A-Za-z0-9_]*)\s*\(")
+SRC_FUNC = re.compile(r"^func ([A-Z][A-Za-z0-9_]*)\s*[\[(]")
 SRC_TYPE = re.compile(r"^type ([A-Z][A-Za-z0-9_]*)\b")
 SRC_CONST = re.compile(r"^const ([A-Z][A-Za-z0-9_]*)\b")
 SRC_VAR = re.compile(r"^var ([A-Z][A-Za-z0-9_]*)\b")

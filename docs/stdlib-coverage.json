@@ -4,22 +4,35 @@
   "api_coverage": {
     "note": "symbols a golden fixture or goostd test calls, per scripts/check_stdlib_coverage.sh (gate T-4)",
     "linux_amd64": {
-      "covered": 296,
+      "covered": 300,
       "total": 8433
     },
     "application": {
-      "covered": 296,
+      "covered": 300,
       "total": 3516
     }
   },
   "overall": {
-    "supported_symbols": 285,
+    "supported_symbols": 289,
     "total_symbols": 8433,
-    "pct": 3.38,
-    "packages_touched": 18,
+    "pct": 3.43,
+    "packages_touched": 19,
     "packages_total": 177
   },
   "packages": [
+    {
+      "package": "cmp",
+      "status": "complete",
+      "supported": 4,
+      "total": 4,
+      "pct": 100.0,
+      "symbols": [
+        "Compare",
+        "Less",
+        "Or",
+        "Ordered"
+      ]
+    },
     {
       "package": "container/heap",
       "status": "complete",

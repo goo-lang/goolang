@@ -18,6 +18,7 @@ sort             goostd/sort             go
 path/filepath    goostd/filepath         go
 io               goostd/io               go
 bytes            goostd/bytes            go
+cmp              goostd/cmp              go
 container/heap   goostd/container/heap   go
 container/list   goostd/container/list   go
 container/ring   goostd/container/ring   go

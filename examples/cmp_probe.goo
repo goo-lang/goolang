@@ -1,0 +1,76 @@
+// cmp_probe: Go's package cmp, unchanged. The first part is the examples of the package
+// (src/cmp/cmp_test.go of Go 1.27.4), with a loop in the place of slices.SortFunc, which Goo
+// does not have. The expected output is from Go 1.27.4.
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"math"
+	"strings"
+)
+
+type Order struct {
+	Product  string
+	Customer string
+	Price    float64
+}
+
+type Celsius float64
+type Level int8
+
+func smallest[T cmp.Ordered](first T, rest ...T) T {
+	for _, x := range rest {
+		if cmp.Less(x, first) {
+			first = x
+		}
+	}
+	return first
+}
+
+func compareOrders(a, b Order) int {
+	return cmp.Or(
+		strings.Compare(a.Customer, b.Customer),
+		strings.Compare(a.Product, b.Product),
+		cmp.Compare(b.Price, a.Price),
+	)
+}
+
+var level = cmp.Or(Level(0), Level(3))
+
+func main() {
+	userInput1 := ""
+	userInput2 := "some text"
+	fmt.Println(cmp.Or(userInput1, "default"))
+	fmt.Println(cmp.Or(userInput2, "default"))
+	fmt.Println(cmp.Or(userInput1, userInput2, "default"))
+
+	orders := []Order{
+		{"foo", "alice", 1.00},
+		{"bar", "bob", 3.00},
+		{"baz", "carol", 4.00},
+		{"foo", "alice", 2.00},
+		{"bar", "carol", 1.00},
+		{"foo", "bob", 4.00},
+	}
+	for i := 1; i < len(orders); i++ {
+		for j := i; j > 0 && compareOrders(orders[j], orders[j-1]) < 0; j-- {
+			orders[j], orders[j-1] = orders[j-1], orders[j]
+		}
+	}
+	for _, order := range orders {
+		fmt.Println(order.Product, order.Customer, order.Price)
+	}
+
+	fmt.Println(cmp.Less(1, 2), cmp.Less("a", "aa"))
+	fmt.Println(cmp.Less(1.0, math.NaN()), cmp.Less(math.NaN(), 1.0))
+	fmt.Println(cmp.Compare(1, 2), cmp.Compare("a", "aa"), cmp.Compare(1.5, 1.5), cmp.Compare(math.NaN(), 1.0))
+
+	// Each integer width, a declared type, an explicit type argument, and a generic caller.
+	var a uint8 = 200
+	var b uint8 = 100
+	fmt.Println(cmp.Compare(a, b), cmp.Compare(int8(-56), int8(100)), cmp.Compare(uint64(1)<<63, 1))
+	fmt.Println(cmp.Compare(Celsius(3), Celsius(2)), cmp.Compare[float64](1, 2), level)
+	fmt.Println(smallest(3, 1, 2), smallest("b", "a"), smallest(Celsius(4)))
+	fmt.Println(cmp.Or[string]() == "", cmp.Or(Order{}, orders[0]).Product)
+}

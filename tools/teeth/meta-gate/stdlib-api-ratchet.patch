@@ -1,6 +1,5 @@
-diff --git a/tests/stdlib/api-floor.txt b/tests/stdlib/api-floor.txt
 --- a/tests/stdlib/api-floor.txt
 +++ b/tests/stdlib/api-floor.txt
 @@ -1 +1 @@
--linux-amd64 296 application 296
-+linux-amd64 297 application 296
+-linux-amd64 300 application 300
++linux-amd64 301 application 300
