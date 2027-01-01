@@ -2,7 +2,10 @@ load("//tools:defs.bzl", "goo_cc_library")
 
 # //src/compiler:goo_wrong_release compiles a copy of this file with one wrong rule.
 exports_files(
-    ["release_decision.c"],
+    [
+        "release_decision.c",
+        "release_decision_internal.h",
+    ],
     visibility = ["//src/compiler:__pkg__"],
 )
 
@@ -153,7 +156,13 @@ goo_cc_library(
 
 goo_cc_library(
     name = "release_decision",
-    srcs = ["release_decision.c"],
+    srcs = [
+        "release_bindings.c",
+        "release_decision.c",
+        "release_decision_internal.h",
+        "release_holders.c",
+        "release_ownership.c",
+    ],
     visibility = ["//tests/unit/types:__pkg__"],
     deps = [
         ":local_escape",

@@ -1,8 +1,7 @@
-diff --git a/src/types/release_decision.c b/src/types/release_decision.c
-index 26fa3b58..a338aa74 100644
---- a/src/types/release_decision.c
-+++ b/src/types/release_decision.c
-@@ -1667,7 +1667,14 @@ static void note_elem_writes(Collected* c, const LocalEscapeSummary* les) {
+diff --git a/src/types/release_holders.c b/src/types/release_holders.c
+--- a/src/types/release_holders.c
++++ b/src/types/release_holders.c
+@@ -86,7 +86,14 @@
          for (size_t i = 0; i < c->count; i++) {
              LocalRecord* t = &c->items[i];
              bool unknown = false;

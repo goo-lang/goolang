@@ -9,7 +9,7 @@
 # `file:line:col: severity: message` shape, snippet and caret.
 # T4 teeth. scripts/release_decision_teeth.sh deletes one condition at a time
 # and asserts that a row goes RED. verify-core runs it, so it must NEVER write
-# to the tracked tree: a killed run that left src/types/release_decision.c
+# to the tracked tree: a killed run that left a file of the release decision
 # mutated would make the next build compile the mutant silently. So the script
 # writes each mutant to a scratch directory and points RELEASE_DECISION_SRC at
 # it, and the rules below compile that copy in place of the normal object.
@@ -17,7 +17,10 @@
 # The binary is DELIBERATELY not release_decision_test. Under `make -j` the
 # ordinary suite can run at the same time, and it must never find a mutant
 # behind its own name.
-RELEASE_DECISION_SRC ?= $(SRCDIR)/types/release_decision.c
+#
+# The release decision has four files. RELEASE_TEETH_FILE names the one that the mutant replaces.
+RELEASE_TEETH_FILE ?= release_decision
+RELEASE_DECISION_SRC ?= $(SRCDIR)/types/$(RELEASE_TEETH_FILE).c
 
 # Where every teeth object AND every teeth test binary goes. Each mutation
 # harness passes its own private TEETH_DIR, so the three harnesses can run at the
@@ -31,7 +34,7 @@ TEETH_DIR ?= $(BUILDDIR)/teeth
 # No DEPFLAGS here, unlike every other object rule. A .d file would record the
 # scratch source path, and the next build would die once that path is gone.
 # Nothing -includes this object's dependencies (see the -include line above).
-$(TEETH_DIR)/release_decision.o: $(RELEASE_DECISION_SRC) | $(BUILDDIR)
+$(TEETH_DIR)/$(RELEASE_TEETH_FILE).o: $(RELEASE_DECISION_SRC) | $(BUILDDIR)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(LLVM_CFLAGS) -c $< -o $@
 
@@ -41,8 +44,8 @@ $(TEETH_DIR)/release_decision.o: $(RELEASE_DECISION_SRC) | $(BUILDDIR)
 release_decision_teeth_test: $(TEETH_DIR)/release_decision_teeth_test
 
 $(TEETH_DIR)/release_decision_teeth_test: $(TEST_UNIT_DIR)/types/release_decision_test.c \
-                             $(TEETH_DIR)/release_decision.o \
-                             $(filter-out $(BUILDDIR)/types/release_decision.o,$(SRC_OBJS))
+                             $(TEETH_DIR)/$(RELEASE_TEETH_FILE).o \
+                             $(filter-out $(BUILDDIR)/types/$(RELEASE_TEETH_FILE).o,$(SRC_OBJS))
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(LLVM_CFLAGS) -o $@ $^ $(LDFLAGS) $(LLVM_LDFLAGS)
 

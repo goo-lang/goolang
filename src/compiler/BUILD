@@ -134,7 +134,10 @@ planted_source(
 cc_binary(
     name = "goo_wrong_release",
     testonly = True,
-    srcs = _GOO_SRCS + [":wrong_release_decision"],
+    srcs = _GOO_SRCS + [
+        ":wrong_release_decision",
+        "//src/types:release_decision_internal.h",
+    ],
     copts = _GOO_COPTS,
     local_defines = GOO_VERSION_DEFINES,
     tags = ["manual"],

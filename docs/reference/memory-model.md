@@ -314,7 +314,7 @@ does not fail is no proof that its releases are correct.
   2026-12-12).** `g := t.get` heap-allocates a cell holding the receiver (a
   pointer, or a COPY of T for a value receiver), and until this fix nothing
   freed it: 1,000 iterations with two method values left 2,000 blocks. A
-  method value is now an OWNED binding (release_decision.c,
+  method value is now an OWNED binding (release_ownership.c,
   is_method_value, which mirrors codegen's field-versus-method test, so a
   func-typed FIELD read `s.cb` is never owned), and the release frees FIELD 1
   of the `{ thunk, env }` pair. Calling g never hands the cell anywhere: the
@@ -457,7 +457,7 @@ does not fail is no proof that its releases are correct.
   fields of a p that has a field address taken.
 - **`var xs []T` starts as an owned slice**, the same as `xs := []T{}`: a
   release of the nil slice does nothing. The record holds the declaration
-  itself as the first value (`declares_nil_slice`, release_decision.c). A NULL
+  itself as the first value (`declares_nil_slice`, release_bindings.c). A NULL
   value still means "not readable" and refuses, because a `select` or a type
   switch binds a real value that way.
   LIMITS: only slices do this. `var s string`, `var p *T` and `var m map[K]V`
@@ -504,7 +504,7 @@ does not fail is no proof that its releases are correct.
   holder), not only its elements, because a self-append that outgrows the
   array would free memory the pointer still names.
 - **Each value that a slice variable receives must bring owned elements**
-  (`bound_elems_are_owned`, release_decision.c). Until #698 only the elements of
+  (`bound_elems_are_owned`, release_ownership.c). Until #698 only the elements of
   the FIRST literal counted, so `xs = []string{s}` or `xs := g()` and then an
   append of a fresh value freed s, or the elements of g. nil, a literal with
   fresh elements and a shim with a `returns_owned_elems` row are readable. Any
