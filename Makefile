@@ -584,7 +584,7 @@ goo: $(COMPILER)
 # THE VERSION. One source: src/compiler/version.bzl, which Bazel reads too.
 # Override for a release: make GOO_VERSION=0.2.0 lexer. The override reaches
 # Bazel as --//src/compiler:version, so both builds stamp the same string, and
-# src/compiler/goo.c has no fallback literal that could drift.
+# src/compiler/options.c has no fallback literal that could drift.
 #
 # DELIBERATELY NOT DERIVED FROM `git describe`. The reproducible-build gate
 # builds `git archive HEAD`, which carries no .git, so anything derived inside
@@ -1407,7 +1407,7 @@ dist: $(COMPILER) $(RUNTIME_LIB)
 # A GOO_DEBUG compiler, built by the legacy rules in its OWN object directory
 # and never into bin/goo (scripts/assert_corpus.sh reads it). Its own BUILDDIR,
 # because the objects in build/ are up to date for Make and would be linked
-# without GOO_DEBUG; only goo.c, compiled on the link line, would carry it,
+# without GOO_DEBUG; only COMPILER_SRCS, compiled on the link line, would carry it,
 # and `goo --version` would then report "asserts: on" for a build whose
 # asserts are mostly compiled out. Output: $(DEBUG_BUILDDIR)/legacy/bin/goo.
 DEBUG_BUILDDIR ?= $(BUILDDIR)/debug
@@ -1760,7 +1760,7 @@ escape-arm-coverage-selftest: $(COMPILER) $(SRC_OBJS)
 #
 # The link set is deliberately SMALL -- lexer, parser, ast, errors. No type
 # checker, no codegen, no LLVM. parse_input() is self-contained (it owns its
-# lexer and resets disambiguation state on entry, see src/compiler/goo.c:549),
+# lexer and resets disambiguation state on entry, see src/compiler/package_graph.c),
 # so nothing had to be refactored to reach it.
 #
 # NOT in verify-core: a fuzz run has no fixed duration. What verify-core holds

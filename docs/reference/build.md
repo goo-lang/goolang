@@ -87,7 +87,7 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   `/usr/bin/gcc`; CI: `/usr/bin/gcc-14`), as the Makefile does.
 - The version has ONE source: `src/compiler/version.bzl`. The Makefile reads
   it, Bazel takes it as the default of `//src/compiler:version`, and
-  `src/compiler/goo.c` has no fallback literal. `make GOO_VERSION=0.2.0 lexer`
+  `src/compiler/options.c` has no fallback literal. `make GOO_VERSION=0.2.0 lexer`
   stamps 0.2.0.
 - `make lexer-legacy` - the previous Make compile rules. It writes
   `build/legacy/bin/goo` and `build/legacy/lib/libgoo_runtime.a`

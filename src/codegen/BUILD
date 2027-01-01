@@ -4,7 +4,7 @@ load("//tools:defs.bzl", "goo_cc_library")
 exports_files(["no_heap.c"])
 
 # Makefile CODEGEN_SRCS. This package is the whole LLVM surface of the compiler apart from
-# src/compiler/goo.c.
+# the compiler driver in src/compiler/.
 #
 # THE MODULES, from the bottom. Each target is one module: hdrs is its interface, a header in
 # srcs is private to it, and deps names the modules that it calls. Bazel refuses a cycle in deps,
