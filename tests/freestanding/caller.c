@@ -55,6 +55,7 @@ uint64_t size_of_c(uint64_t n);
 uint64_t size_constant(void);
 int32_t triple(int32_t x);
 bool same_label(int32_t id);
+uint64_t label_size(int32_t id);
 int32_t compare_bytes(const uint8_t *a, const uint8_t *b, uint64_t n);
 void stop(int32_t code);
 #ifdef CALL_SLICE
@@ -258,6 +259,8 @@ _Noreturn void run(void) {
     signed_show("triple", triple(-5));
     show("same label", same_label(1));
     show("other label", same_label(2));
+    show("label size", label_size(1));
+    show("other label size", label_size(2));
     show("equal bytes", (uint64_t)compare_bytes((const uint8_t *)"abc", (const uint8_t *)"abd", 2));
     show("other bytes", compare_bytes((const uint8_t *)"abc", (const uint8_t *)"abd", 3) < 0);
     show("large local", large_local(599));

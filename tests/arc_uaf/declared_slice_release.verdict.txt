@@ -20,8 +20,7 @@
 [arc] words: releases the array a self-append of xs replaced
 [arc] words: releases the array a self-append of xs replaced
 [arc?] neverFilled: fill -> RELEASE_NO_NO_BINDING
-[arc?] neverFilled: xs -> RELEASE_OK
-[arc] neverFilled: will release xs at function exit (field=0, dtor=none)
+[arc?] neverFilled: xs -> RELEASE_NO_NOT_OWNED
 [arc?] neverFilled: ys -> RELEASE_OK
 [arc] neverFilled: will release ys at function exit (field=0, dtor=none)
 [arc] neverFilled: releases the array a self-append of ys replaced

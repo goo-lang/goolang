@@ -123,6 +123,9 @@ MUTATIONS=(
 # CONDITION 2'. One borrowed value among the recorded ones must refuse the whole
 # local, because the store cannot tell the values apart at run time. Row 42.
 "values-release-safe	        if (!all_values_release_safe((Collected*)c, pe, r)) return RELEASE_NO_NOT_OWNED;	        if (!all_values_release_safe((Collected*)c, pe, r) && false) return RELEASE_NO_NOT_OWNED;"
+# A slot that only held literals and nil slices gets no release, but the array of a
+# self-append is not one of the recorded values. Row 174.
+"no-memory-append	    if (r->self_appended) { return false; }"
 # CONDITION 7, the one nothing else provides. `p := last` holds a second pointer
 # without making the value outlive the function, so local_escape reports nothing
 # and condition 1 passes. Row 41.
@@ -167,7 +170,7 @@ MUTATIONS=(
 # them run. A gate whose work can shrink to nothing while its verdict holds
 # still is not a gate. Change this number in the same commit that adds or
 # removes a mutation, and give the reason in the message.
-EXPECTED_MUTATIONS=20
+EXPECTED_MUTATIONS=21
 [ "${#MUTATIONS[@]}" -eq "$EXPECTED_MUTATIONS" ] \
     || die "mutation table holds ${#MUTATIONS[@]} entries, expected $EXPECTED_MUTATIONS"
 

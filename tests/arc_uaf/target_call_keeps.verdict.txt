@@ -15,7 +15,7 @@
 [arc?] compound: p -> RELEASE_NO_ESCAPES
 [arc?] method: p -> RELEASE_NO_ESCAPES
 [arc?] pair: p -> RELEASE_NO_ESCAPES
-[arc?] pair: x -> RELEASE_OK
+[arc?] pair: x -> RELEASE_NO_NOT_OWNED
 [arc?] element: p -> RELEASE_NO_ESCAPES
 [arc?] stack: v -> RELEASE_NO_ESCAPES
 [arc?] store: i -> RELEASE_NO_NO_BINDING
