@@ -290,7 +290,7 @@ typedef struct ReleaseGoCall {
 } ReleaseGoCall;
 
 typedef struct ReleasePlanFunction {
-    char*             function_name;  // owned
+    const FuncDeclNode* decl;         // borrowed
     ReleaseDecision*  decisions;      // owned, one per local of this function
     size_t            count;
 
@@ -300,7 +300,7 @@ typedef struct ReleasePlanFunction {
     //
     // Condition 2's table, applied to a key instead of a binding. Nothing else
     // ever held the value, so exactly one owner exists and the map may be it.
-    ASTNode**         owned_keys;     // owned array, borrowed elements
+    const ASTNode**   owned_keys;     // owned array, borrowed elements
     size_t            owned_key_count;
 
     // Operands of a `+` that are FRESH TEMPORARIES, so the concat that consumes
@@ -309,7 +309,7 @@ typedef struct ReleasePlanFunction {
     // Condition 2's table again, applied to an operand. goo_string_concat COPIES
     // both operands into fresh memory, so an operand nothing else names is
     // unreachable the instant the call returns.
-    ASTNode**         owned_concat_operands;   // owned array, borrowed elements
+    const ASTNode**   owned_concat_operands;   // owned array, borrowed elements
     size_t            owned_concat_count;
 
     // Every `go` call of this function, with a flag for each entry of
@@ -320,7 +320,7 @@ typedef struct ReleasePlanFunction {
 } ReleasePlanFunction;
 
 typedef struct ReleasePlan {
-    ReleasePlanFunction* functions;   // one per user-defined function/method
+    ReleasePlanFunction* functions;   // one per plain function, none for a method
     size_t               count;
 } ReleasePlan;
 
@@ -333,14 +333,19 @@ ReleasePlan* release_plan_analyze(ASTNode* program);
 ReleasePlan* release_plan_analyze_after(ASTNode* program, ParamEscapeResult* earlier);
 void         release_plan_free(ReleasePlan* plan);
 
+// The record of one function, or NULL. The declaration finds it and not the name: a method, or
+// a function of another package, can have the name of this function. A question about no record
+// (NULL) gets the safe answer.
+const ReleasePlanFunction* release_plan_find(const ReleasePlan* plan, const FuncDeclNode* decl);
+
 // True ONLY when all four conditions hold. Conservative on every miss -- an
 // unknown function or an unknown local returns false, because the caller frees
 // on a true.
-bool release_plan_should_release(const ReleasePlan* plan, const char* fn, const char* local);
+bool release_plan_should_release(const ReleasePlanFunction* fn, const char* local);
 
 // The verdict, for a plan dump or a test that asserts the cause. Returns
 // RELEASE_NO_NO_BINDING on an unknown function or local.
-ReleaseVerdict release_plan_verdict(const ReleasePlan* plan, const char* fn, const char* local);
+ReleaseVerdict release_plan_verdict(const ReleasePlanFunction* fn, const char* local);
 
 // Stable, human-readable name for a verdict. Never NULL.
 const char* release_verdict_name(ReleaseVerdict v);
@@ -361,8 +366,7 @@ const char* release_verdict_name(ReleaseVerdict v);
 // Conservative on every miss: an unknown function or an unrecorded node returns
 // false, and false means the key stays borrowed, which is what every program
 // did before key ownership existed.
-bool release_plan_key_is_owned(const ReleasePlan* plan, const char* fn,
-                               const ASTNode* key_expr);
+bool release_plan_key_is_owned(const ReleasePlanFunction* fn, const ASTNode* key_expr);
 
 // Does this local's slice own its ELEMENTS, so releasing the buffer should
 // release each of them first?
@@ -374,8 +378,7 @@ bool release_plan_key_is_owned(const ReleasePlan* plan, const char* fn,
 //
 // Conservative on every miss. False means the elements stay, which is what
 // every program did before this existed.
-bool release_plan_slice_owns_elems(const ReleasePlan* plan, const char* fn,
-                                   const char* local);
+bool release_plan_slice_owns_elems(const ReleasePlanFunction* fn, const char* local);
 
 // WHY the escape passes marked this local, for GOO_ARC_DEBUG only.
 //
@@ -387,8 +390,7 @@ bool release_plan_slice_owns_elems(const ReleasePlan* plan, const char* fn,
 //
 // Returns ESCAPE_REASON_ALL on a miss, matching local_escape's fail-closed
 // contract, so an unknown local never reads as "escapes for no reason".
-EscapeReasons release_plan_diagnostic_reasons(const ReleasePlan* plan,
-                                              const char* fn, const char* local);
+EscapeReasons release_plan_diagnostic_reasons(const ReleasePlanFunction* fn, const char* local);
 
 // May the concat that consumes this operand release it?
 //
@@ -415,8 +417,7 @@ EscapeReasons release_plan_diagnostic_reasons(const ReleasePlan* plan,
 // uses, and the two must agree or one of them frees live memory.
 bool release_decision_is_self_append(const char* target, ASTNode* rhs);
 
-bool release_plan_concat_operand_is_owned(const ReleasePlan* plan, const char* fn,
-                                          const ASTNode* operand);
+bool release_plan_concat_operand_is_owned(const ReleasePlanFunction* fn, const ASTNode* operand);
 
 // Must the goroutine that this `go` call starts hold its own reference to
 // `local`? True when an argument of the call may hold the local's value.
@@ -428,7 +429,7 @@ bool release_plan_concat_operand_is_owned(const ReleasePlan* plan, const char* f
 // THE SAFE ANSWER IS TRUE, unlike every other lookup here: a reference too many
 // keeps an object until the goroutine ends, a reference too few frees it under
 // the goroutine. So an unknown function, call or local answers true.
-bool release_plan_go_call_holds(const ReleasePlan* plan, const char* fn,
-                                const ASTNode* call, const char* local);
+bool release_plan_go_call_holds(const ReleasePlanFunction* fn, const ASTNode* call,
+                                const char* local);
 
 #endif // RELEASE_DECISION_H

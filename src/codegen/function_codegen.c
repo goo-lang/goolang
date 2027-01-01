@@ -2,6 +2,7 @@
 #include "comptime.h"
 #include "value_scope.h"
 #include "goo_assert.h"
+#include "release_decision.h"
 #include "shim_signatures.h"
 #include "src/codegen/alloc.h"
 #include "src/codegen/coerce.h"
@@ -797,15 +798,17 @@ static bool declare_function(CodeGenerator* codegen, const TypeChecker* checker,
 
 static bool create_function_info(CodeGenerator* codegen, const TypeChecker* checker, FunctionEmission* emission) {
     const FuncDeclNode* func_decl = emission->decl;
-    // The release plan finds a plain function of package main by its name in the source.
-    const bool is_planned = !checker->current_package && !func_decl->receiver && !codegen->symbol_override;
-    emission->func_info = function_info_new(is_planned ? emission->emit_name : emission->symbol_name,
+    // GOO_ARC_DEBUG prints this name, and a function of package main has the one of the source.
+    const bool is_plain = !func_decl->receiver && !codegen->symbol_override;
+    const bool has_source_name = is_plain && !checker->current_package;
+    emission->func_info = function_info_new(has_source_name ? emission->emit_name : emission->symbol_name,
                                             emission->function, emission->return_type);
     if (!emission->func_info) {
         codegen_error(codegen, func_decl->base.pos, "Failed to create function info");
         return false;
     }
-    emission->func_info->is_planned = is_planned;
+    // An instance has the declaration of its generic function, and other types.
+    if (is_plain) { emission->func_info->release_plan = release_plan_find(codegen->release_plan, func_decl); }
     return true;
 }
 

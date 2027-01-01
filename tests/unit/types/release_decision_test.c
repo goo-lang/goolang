@@ -3835,6 +3835,15 @@ static const ASTNode* nth_go_call(const ASTNode* program, const char* fn, int n)
     return NULL;
 }
 
+// The plan of the plain function with this name in the source.
+static const ReleasePlanFunction* plan_of(const ReleasePlan* plan, const char* name) {
+    for (size_t i = 0; i < plan->count; i++) {
+        const FuncDeclNode* decl = plan->functions[i].decl;
+        if (strcmp(decl->name, name) == 0) { return release_plan_find(plan, decl); }
+    }
+    return NULL;
+}
+
 int main(void) {
     // Four row populations, not one: verdicts, map keys, slice elements, and
     // `go` calls. The declaration adds all four, so dropping a loop reports BROKEN
@@ -3871,7 +3880,7 @@ int main(void) {
         }
 
         for (int j = 0; j < row->expect_count; j++) {
-            ReleaseVerdict got = release_plan_verdict(plan, row->fn, row->expect[j].local);
+            ReleaseVerdict got = release_plan_verdict(plan_of(plan, row->fn), row->expect[j].local);
             ReleaseVerdict want = row->expect[j].verdict;
             snprintf(ctx, sizeof(ctx), "row %d: local '%s' verdict=%s, expected %s",
                      row->row, row->expect[j].local,
@@ -3880,7 +3889,7 @@ int main(void) {
 
             // The boolean and the verdict must never disagree, or a caller and a
             // test could read different answers from the same plan.
-            bool should = release_plan_should_release(plan, row->fn, row->expect[j].local);
+            bool should = release_plan_should_release(plan_of(plan, row->fn), row->expect[j].local);
             snprintf(ctx, sizeof(ctx),
                      "row %d: local '%s' should_release=%d disagrees with verdict %s",
                      row->row, row->expect[j].local, (int)should, release_verdict_name(want));
@@ -3889,7 +3898,7 @@ int main(void) {
 
         // A miss must be conservative, checked once per row rather than assumed.
         snprintf(ctx, sizeof(ctx), "row %d: unknown function returned should_release=true", row->row);
-        goo_check(!release_plan_should_release(plan, "__no_such_function__", "x"), ctx);
+        goo_check(!release_plan_should_release(NULL, "x"), ctx);
 
         release_plan_free(plan);
         if (checker) type_checker_free(checker);
@@ -3922,15 +3931,9 @@ int main(void) {
             continue;
         }
 
-        size_t got = 0;
-        int found_fn = 0;
-        for (size_t j = 0; j < plan->count; j++) {
-            if (strcmp(plan->functions[j].function_name, row->fn) == 0) {
-                got = plan->functions[j].owned_key_count;
-                found_fn = 1;
-                break;
-            }
-        }
+        const ReleasePlanFunction* fn = plan_of(plan, row->fn);
+        const int found_fn = fn != NULL;
+        const size_t got = fn ? fn->owned_key_count : 0U;
 
         // One check, two ways to fail: the function must be in the plan AND
         // carry the expected count. Kept as one so the count matches the
@@ -3948,7 +3951,7 @@ int main(void) {
         // false on an unknown function" is the property the whole two-layer
         // guard leans on.
         snprintf(ctx, sizeof(ctx), "key row %d: unknown function returned key_is_owned=true", row->row);
-        goo_check(!release_plan_key_is_owned(plan, "__no_such_function__", (ASTNode*)plan), ctx);
+        goo_check(!release_plan_key_is_owned(NULL, (ASTNode*)plan), ctx);
 
         release_plan_free(plan);
         if (checker) type_checker_free(checker);
@@ -3981,14 +3984,14 @@ int main(void) {
             continue;
         }
 
-        bool got = release_plan_slice_owns_elems(plan, row->fn, row->local);
+        bool got = release_plan_slice_owns_elems(plan_of(plan, row->fn), row->local);
         snprintf(ctx, sizeof(ctx), "elem row %d: local '%s' owns_elems=%d, expected %d",
                  row->row, row->local, (int)got, (int)row->expect_owns_elems);
         goo_check(got == row->expect_owns_elems, ctx);
 
         // A miss must be conservative, asserted on every row.
         snprintf(ctx, sizeof(ctx), "elem row %d: unknown function returned owns_elems=true", row->row);
-        goo_check(!release_plan_slice_owns_elems(plan, "__no_such_function__", row->local), ctx);
+        goo_check(!release_plan_slice_owns_elems(NULL, row->local), ctx);
 
         release_plan_free(plan);
         if (checker) type_checker_free(checker);
@@ -4016,7 +4019,7 @@ int main(void) {
         const ASTNode* call = nth_go_call(ast_root, "f", row->call);
         goo_check(plan != NULL && call != NULL, "the plan and the fixture's go call exist");
         if (plan && call) {
-            bool got = release_plan_go_call_holds(plan, "f", call, row->local);
+            bool got = release_plan_go_call_holds(plan_of(plan, "f"), call, row->local);
             snprintf(ctx, sizeof(ctx), "go row %d: call %d holds '%s'=%d, expected %d",
                      row->row, row->call, row->local, (int)got, (int)row->expect_holds);
             goo_check(got == row->expect_holds, ctx);
@@ -4024,9 +4027,9 @@ int main(void) {
             // A miss must read as HOLDS: codegen retains on true, and a retain
             // too few is the use-after-free.
             snprintf(ctx, sizeof(ctx), "go row %d: a miss answered 'does not hold'", row->row);
-            goo_check(release_plan_go_call_holds(plan, "f", ast_root, row->local)
-                      && release_plan_go_call_holds(plan, "f", call, "__no_such_local__")
-                      && release_plan_go_call_holds(plan, "__no_such_function__", call, row->local),
+            goo_check(release_plan_go_call_holds(plan_of(plan, "f"), ast_root, row->local)
+                      && release_plan_go_call_holds(plan_of(plan, "f"), call, "__no_such_local__")
+                      && release_plan_go_call_holds(NULL, call, row->local),
                       ctx);
         }
 

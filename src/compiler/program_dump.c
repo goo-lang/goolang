@@ -967,7 +967,7 @@ static void emit_type_table(JsonW* w) {
 
 // ---- plan ----------------------------------------------------------------
 
-static void emit_pos_list(JsonW* w, const char* key, ASTNode** nodes, size_t count) {
+static void emit_pos_list(JsonW* w, const char* key, const ASTNode* const* nodes, size_t count) {
     jw_key(w, key); jw_begin_array(w);
     for (size_t i = 0; i < count; i++) {
         jw_begin_array(w); jw_int(w, nodes[i]->pos.line); jw_int(w, nodes[i]->pos.column); jw_int(w, nodes[i]->pos.offset); jw_end_array(w);
@@ -980,7 +980,7 @@ static void emit_plan(JsonW* w, ReleasePlan* plan) {
     for (size_t i = 0; i < plan->count; i++) {
         ReleasePlanFunction* f = &plan->functions[i];
         jw_begin_object(w);
-        emit_str(w, "function", f->function_name);
+        emit_str(w, "function", f->decl->name);
         jw_key(w, "locals"); jw_begin_array(w);
         for (size_t j = 0; j < f->count; j++) {
             ReleaseDecision* d = &f->decisions[j];

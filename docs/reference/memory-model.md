@@ -97,7 +97,8 @@ The search uses `--arc-releases`, an option for work on the compiler:
 
 - `goo --arc-releases=list PROGRAM` prints one row for each release: number, file, line, function,
   local and kind, with a tab between them. It writes no program. The list also has the releases of
-  package functions that the program does not call.
+  package functions that the program does not call. The function column has the symbol there
+  (`goo_pkg__strings__ToValidUTF8`), and the packages have the first numbers.
 - `--arc-releases=A..B` emits only these releases, and `none` (or `1..0`) emits none. Each other
   text is an error.
 - **A number is valid for one source, one compiler and one set of options.** It is the order in
@@ -118,6 +119,14 @@ does not fail is no proof that its releases are correct.
 
 ### What is NOT reclaimed
 
+- **A function of an imported package releases its own locals, and three things stay.** The caller
+  does not own the result of the function, so a new string or slice stays. The caller does not see
+  what the function does with an argument, so the argument stays. And a function of one file does
+  not know a helper in another file of its package, so what goes through that helper stays.
+  `package_release_probe` holds the number of blocks for each form (`_PACKAGE_RELEASE_ROWS`,
+  tests/probes/BUILD). Codegen finds the plan of a function by its declaration
+  (`release_plan_find`): a method, an instance of a generic function and a function literal have
+  no plan, in `main` and in a package.
 - **Reference cycles leak.** ADR 0002 names this as the real cost, with no
   cheap fix. Swift ships the same way.
 - **A loop variable whose address a function literal takes leaks one slot for
