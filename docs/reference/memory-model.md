@@ -82,6 +82,19 @@ length while the block count holds. The figures in this section are for a progra
     name when ANY declaration of it is in an arena, because an arena object has no
     header.
 
+### Packages
+
+A function of an imported package leaves the same blocks as the same function in `main`:
+
+- The files of a package are one unit for the analyses (`codegen_analyze_unit`), so a function
+  sees the helpers in the other files.
+- The summaries of each package stay for the packages after it. So the caller of `pkg.F` releases
+  an argument that F does not keep, and a result that F proves to be new (`returns_fresh`).
+
+`package_release_probe` counts the blocks that stay for each form of call, with one number for
+`main`, a package of one file and a package of two files (`_PACKAGE_RELEASE_ROWS`,
+tests/probes/BUILD). It has the forms that leak in all three.
+
 ### Find a wrong release
 
 A wrong release frees an object that the program still reads. To find the call:
@@ -122,14 +135,9 @@ does not fail is no proof that its releases are correct.
 
 ### What is NOT reclaimed
 
-- **The caller does not own the result of a function of an imported package**, so a new string or
-  slice stays. The function releases its own locals, and the caller releases an argument that the
-  function does not keep. The files of a package are one unit for the analyses
-  (`codegen_analyze_unit`), and the summaries of each package stay for the packages after it.
-  `package_release_probe` holds the number of blocks for each form (`_PACKAGE_RELEASE_ROWS`,
-  tests/probes/BUILD). Codegen finds the plan of a function by its declaration
-  (`release_plan_find`): a method, an instance of a generic function and a function literal have
-  no plan, in `main` and in a package.
+- **A method, an instance of a generic function and a function literal have no release plan**, in
+  `main` and in a package, so their locals leak. Codegen finds the plan of a function by its
+  declaration (`release_plan_find`).
 - **Reference cycles leak.** ADR 0002 names this as the real cost, with no
   cheap fix. Swift ships the same way.
 - **A loop variable whose address a function literal takes leaks one slot for

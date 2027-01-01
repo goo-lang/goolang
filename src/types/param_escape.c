@@ -554,17 +554,33 @@ bool param_escape_method_keeps_receiver(const ParamEscapeResult* result, const A
     return !s || !s->is_method || s->param_count == 0U || s->escapes[0] || s->return_escapes;
 }
 
+// The summary of `decl` in this package or in an earlier one, or NULL.
+static const ParamEscapeSummary* summary_in_packages(const ParamEscapeResult* result,
+                                                     const ASTNode* decl) {
+    const ParamEscapeSummary* s = NULL;
+    for (const ParamEscapeResult* r = result; r && !s; r = r->earlier) {
+        s = param_escape_of_decl(r, decl);
+    }
+    return s;
+}
+
 bool param_escape_call_arguments(const ParamEscapeResult* result, const ASTNode* decl,
                                  const bool** out_escapes, size_t* out_count,
                                  bool* out_return_escapes) {
-    for (const ParamEscapeResult* r = result; r; r = r->earlier) {
-        const ParamEscapeSummary* s = param_escape_of_decl(r, decl);
-        if (s) {
-            *out_return_escapes = s->return_escapes;
-            return call_arguments(s->is_method, s->escapes, s->param_count, out_escapes, out_count);
-        }
-    }
-    return false;
+    const ParamEscapeSummary* s = summary_in_packages(result, decl);
+    if (!s) { return false; }
+    *out_return_escapes = s->return_escapes;
+    return call_arguments(s->is_method, s->escapes, s->param_count, out_escapes, out_count);
+}
+
+bool param_escape_function_returns_fresh(const ParamEscapeResult* result, const ASTNode* decl) {
+    const ParamEscapeSummary* s = summary_in_packages(result, decl);
+    return s && !s->is_method && s->returns_fresh;
+}
+
+bool param_escape_function_result_is_owned(const ParamEscapeResult* result, const ASTNode* decl) {
+    const ParamEscapeSummary* s = summary_in_packages(result, decl);
+    return s && !s->is_method && s->returns_fresh && !s->return_escapes;
 }
 
 // Every summary a bare call `fn()` could mean must pass `want_owned`'s test.

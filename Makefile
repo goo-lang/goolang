@@ -182,6 +182,14 @@ TYPES_SRCS = \
 	$(SRCDIR)/types/tc_fctx.c \
 	$(SRCDIR)/types/terminating_stmt.c \
 	$(SRCDIR)/types/type_checker.c \
+	$(SRCDIR)/types/declaration_checker.c \
+	$(SRCDIR)/types/defined_type.c \
+	$(SRCDIR)/types/function_checker.c \
+	$(SRCDIR)/types/interface_checker.c \
+	$(SRCDIR)/types/package_checker.c \
+	$(SRCDIR)/types/statement_checker.c \
+	$(SRCDIR)/types/switch_checker.c \
+	$(SRCDIR)/types/type_syntax.c \
 	$(SRCDIR)/types/type_identity.c \
 	$(SRCDIR)/types/types.c \
 	$(SRCDIR)/types/untyped_const.c \
@@ -346,6 +354,14 @@ GOO_TYPES_SRCS = \
 	$(SRCDIR)/types/tc_fctx.c \
 	$(SRCDIR)/types/terminating_stmt.c \
 	$(SRCDIR)/types/type_checker.c \
+	$(SRCDIR)/types/declaration_checker.c \
+	$(SRCDIR)/types/defined_type.c \
+	$(SRCDIR)/types/function_checker.c \
+	$(SRCDIR)/types/interface_checker.c \
+	$(SRCDIR)/types/package_checker.c \
+	$(SRCDIR)/types/statement_checker.c \
+	$(SRCDIR)/types/switch_checker.c \
+	$(SRCDIR)/types/type_syntax.c \
 	$(SRCDIR)/types/type_identity.c \
 	$(SRCDIR)/types/types.c \
 	$(SRCDIR)/types/untyped_const.c \
@@ -865,7 +881,7 @@ stencil-kernel-bench: $(COMPILER) $(RUNTIME_LIB)
 	echo "stencil-kernel-bench: PASS (8-lane and serial compiled, ran, and produced bit-identical output)"
 
 # NOTE: the empty-interface type-switch guard that used to live here
-# (type_check_type_switch_stmt, src/types/type_checker.c) was lifted by the
+# (type_check_type_switch_stmt, src/types/switch_checker.c) was lifted by the
 # RTTI concrete-type-switch plan Task 2 — per-type vtable identity
 # (post-#132) makes the empty-interface case safe for concrete switch cases
 # now, same as the assert-side lift in Task 1 (see the NOTE that used to

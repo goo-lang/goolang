@@ -1,0 +1,11 @@
+// Two defined struct types are two types, also when one copies the other (#855).
+package main
+
+type Point struct{ x int }
+type Spot Point
+
+func main() {
+	s := Spot{1}
+	var p Point = s
+	println(p.x)
+}

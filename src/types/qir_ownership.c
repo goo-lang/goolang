@@ -45,7 +45,7 @@ typedef struct {
 
 // --- Type predicates -------------------------------------------------------
 
-static int type_is_qir_qubit(const Type* t) {
+int type_is_qir_qubit(const Type* t) {
     if (!t || t->kind != TYPE_STRUCT) return 0;
     if (!t->owner_package || !t->owner_package->import_path) return 0;
     if (strcmp(t->owner_package->import_path, "qir") != 0) return 0;
