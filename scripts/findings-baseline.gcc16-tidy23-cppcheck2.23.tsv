@@ -14,7 +14,7 @@
 # IMPROVEMENT. A count above what is recorded here is a REGRESSION and fails
 # the gate. Suppressed rows (docs/misra/findings-suppressions.tsv) never
 # appear here at all. Never edit by hand.
-# 3656 accepted findings, from ../../../../../../goofix.TyR1/modules/rows.J7YC/host.sarif.
+# 3632 accepted findings, from ../../../../../../goofix.TyR1/modules/rows.Y74e/host.sarif.
 Cppcheck	arrayIndexOutOfBoundsCond	src/lexer/token.c	253	27	Either the condition 'type<TOKEN_COUNT' is redundant or the array 'token_strings[137]' is accessed at index 137, which is out of bounds.	f0d9cd535ec173191eac1a2523305a1d4a4f6b15452c3309bfb296c8a5825be5
 Cppcheck	constParameterCallback	src/runtime/concurrency.c	182	23	Parameter 'info' can be declared as pointer to const. However it seems that 'goo_segv_handler' is a callback function, if 'info' is declared with const you might also need to cast function pointer(s).	98d75cc91551456569cf62e303453e64621e06c76f09f83ddafba121d2f0ec81
 Cppcheck	constParameterCallback	src/runtime/concurrency.c	256	56	Parameter 'arg' can be declared as pointer to const. However it seems that 'scheduler_main_loop' is a callback function, if 'arg' is declared with const you might also need to cast function pointer(s).	2cf337c93eec47d0e0e6667ce1f6e72dbf8ace2add8c8cb3fed21e662c7c19bb
@@ -48,7 +48,7 @@ Cppcheck	constParameterPointer	src/codegen/runtime_integration.c	775	58	Paramete
 Cppcheck	constParameterPointer	src/codegen/statement_codegen.c	655	68	Parameter 'checker' can be declared as pointer to const	442bc2732abede7f50c29be7c61b2396d2b9cddf4303e30716859eb1f6698bb4
 Cppcheck	constParameterPointer	src/codegen/type_mapping.c	15	49	Parameter 'codegen' can be declared as pointer to const	2085c38e5c555547700df0b84ef0b8c034f4c91f36290086f4d540e5fa19704c
 Cppcheck	constParameterPointer	src/codegen/value_scope.c	12	36	Parameter 'codegen' can be declared as pointer to const	1e11f1ea11875cdd25e69b281d51065cce72fbb90b5ad2166c79fc3ac7d8f82e
-Cppcheck	constParameterPointer	src/compiler/goo.c	774	43	Parameter 'g' can be declared as pointer to const	d1bfa78b8e920028bafd2907d3e165b1935f64f90630dbdf4686c6e55bd2741e
+Cppcheck	constParameterPointer	src/compiler/package_graph.c	33	43	Parameter 'g' can be declared as pointer to const	195d18110332da32884d36b56b02a2630ab2770b94db14c6dae7482dd122451b
 Cppcheck	constParameterPointer	src/compiler/program_dump.c	112	36	Parameter 't' can be declared as pointer to const	95254440fe40f38217aa7084bfbb312c6887665c6584199d0ae2cf8ac4427ce4
 Cppcheck	constParameterPointer	src/comptime/comptime_intrinsics.c	110	60	Parameter 'ctx' can be declared as pointer to const	97468a77fda40ceb8f0a8670900947db08b765346678d1714fa14f3dbc9946c9
 Cppcheck	constParameterPointer	src/comptime/comptime_intrinsics.c	141	91	Parameter 'template' can be declared as pointer to const	979806e1937feb4faef370a09abf1d4d9d1ee73a9487d1f9285089805e9000e2
@@ -183,7 +183,7 @@ Cppcheck	constVariablePointer	src/codegen/switch_codegen.c	79	19	Variable 'c' ca
 Cppcheck	constVariablePointer	src/codegen/type_mapping.c	259	22	Variable 'field' can be declared as pointer to const	92621cb07cff6ee29e7773e288e193a249ad18ac04d9071f7503599452c9d70b
 Cppcheck	constVariablePointer	src/codegen/variable_codegen.c	344	11	Variable 'err_arm_type' can be declared as pointer to const	6affc4253466a77d6786e9935e39ad9f0cfdb228b294644abc5402e94bc35ad9
 Cppcheck	constVariablePointer	src/codegen/variable_codegen.c	600	11	Variable 'base_type' can be declared as pointer to const	0ca526efc8bfd946180f380dc290cbf47709b67adace8b79d0173dc005241463
-Cppcheck	constVariablePointer	src/compiler/goo.c	943	25	Variable 'spec' can be declared as pointer to const	2fbcbc165241126127c17a0cf193f5420734aa84e441ab1835be40f1ff0c988e
+Cppcheck	constVariablePointer	src/compiler/package_graph.c	184	15	Variable 'existing' can be declared as pointer to const	c50793a93ebd1558e964c7552812fd9cc575799ef4d6ba82f2ab7b1b4d7991eb
 Cppcheck	constVariablePointer	src/compiler/program_dump.c	971	30	Variable 'd' can be declared as pointer to const	59a7ff3ae5a54b904dd33fde98ba719d1fe4d33886f98a3167f3c995ad7e56f7
 Cppcheck	constVariablePointer	src/comptime/comptime.c	1003	26	Variable 'func_node' can be declared as pointer to const	602280b14067938b94917ce33dc2ab3117d8754a09a6e04027c263442d2db623
 Cppcheck	constVariablePointer	src/comptime/comptime.c	267	20	Variable 'operand_val' can be declared as pointer to const	396a4752cfa3bcf9b3f6467b69e866d5a4cccd012b3c2f138b5af620b99a768e
@@ -402,8 +402,8 @@ Cppcheck	knownConditionTrueFalse	src/codegen/monomorphize.c	663	9	Condition '!sn
 Cppcheck	knownConditionTrueFalse	src/codegen/monomorphize.c	698	35	Condition 'nn' is always true	4796c7892e7594301df4bf19fa2bab425077a7e25299e59f00973abfecf30ea5
 Cppcheck	knownConditionTrueFalse	src/codegen/monomorphize.c	848	9	Condition '!sn' is always false	38813e802d211bcd3bd884d3acbdbd5eecc424e607fe49131a13207f46db8007
 Cppcheck	knownConditionTrueFalse	src/codegen/nullable_codegen.c	247	17	Condition 'else_result' is always true	280cd6f175dd7d0304f06b17549666c5d7763f5fee15c357f0730e944ae53a3d
-Cppcheck	knownConditionTrueFalse	src/compiler/goo.c	289	9	Condition '!options' is always false	db96950171e3490b0c11cdb2925d76012d00dd697a8c53a4a3cba34dd6df9dae
-Cppcheck	knownConditionTrueFalse	src/compiler/goo.c	792	9	Condition '!e' is always false	21b4895b54734f2cdd679097592bbf2a5ab2382282488bdb3569263927b3400d
+Cppcheck	knownConditionTrueFalse	src/compiler/options.c	710	9	Condition '!options' is always false	6a917d71002937a6daf0c7386c10bf766d3b5cf3b794dc143074849138b57221
+Cppcheck	knownConditionTrueFalse	src/compiler/package_graph.c	51	9	Condition '!e' is always false	613372f3fd03233fa6dac258122678ebfe7cc7f92079063fc32e3dec0f9c9a2d
 Cppcheck	knownConditionTrueFalse	src/compiler/test_discovery.c	90	9	Condition '!copy' is always false	19dee5527e58e1d94a824eb4a5f17b26da13a98880894f5fa3a2f3b128cf2bfb
 Cppcheck	knownConditionTrueFalse	src/comptime/comptime_intrinsics.c	543	9	Condition '!pipeline' is always false	8bb167f983350b4b4b1c7779a2711c1f4d9a7946924fb76ac8959d33d4899258
 Cppcheck	knownConditionTrueFalse	src/comptime/comptime_types.c	116	9	Condition '!result' is always false	d62449b62202fd427d5d20a0c37411914e3c755bbcc60e27d4a461afacf3dcd8
@@ -773,25 +773,18 @@ Cppcheck	misra-c2012-10.4	src/codegen/variable_codegen.c	253	42	misra violation 
 Cppcheck	misra-c2012-10.4	src/codegen/variable_codegen.c	267	50	misra violation (use --rule-texts=<file> to get proper output)	f95b9f4c252db42bb9c4a8ebac95865953596d0f3a89198cba392dd40a06f6ab
 Cppcheck	misra-c2012-10.4	src/codegen/variable_codegen.c	439	30	misra violation (use --rule-texts=<file> to get proper output)	4d5f6242de1040190625a4964f81152d79514f76c90c601c3bce477de577da8d
 Cppcheck	misra-c2012-10.4	src/codegen/variable_codegen.c	513	30	misra violation (use --rule-texts=<file> to get proper output)	ff9fedd4a71a78a5c9b0a8d46c0cbf751e4df94a4be5991ccf68dd3803cddeed
-Cppcheck	misra-c2012-10.4	src/compiler/goo.c	1063	27	misra violation (use --rule-texts=<file> to get proper output)	d9e703564062dc14819e07c30d258593909fc099f1a99a7eb52ebb281f463dc5
-Cppcheck	misra-c2012-10.4	src/compiler/goo.c	1209	31	misra violation (use --rule-texts=<file> to get proper output)	442a84e94b9cbc0ffcb8a131a64c387653ffa19d96126a45aa02439a0c21cae0
-Cppcheck	misra-c2012-10.4	src/compiler/goo.c	1213	13	misra violation (use --rule-texts=<file> to get proper output)	16eac9bd02e333bc6ef13eea9ae179ea172dd2ebffd485d2d94df71faad1aa3d
-Cppcheck	misra-c2012-10.4	src/compiler/goo.c	1214	41	misra violation (use --rule-texts=<file> to get proper output)	5e7ea4d3fa3facd575d678ee2ead987fe18f31e05786ddae483bb3dc9c27b939
-Cppcheck	misra-c2012-10.4	src/compiler/goo.c	1226	16	misra violation (use --rule-texts=<file> to get proper output)	c113429870de90ec7e78225ca2186c550a0c7381a5e1ed5714cfe7e9f3e0a169
-Cppcheck	misra-c2012-10.4	src/compiler/goo.c	1227	16	misra violation (use --rule-texts=<file> to get proper output)	98fd5ea2696e938d0201f28a3235a6f39984cb82e3c96b1e075d483c37d6b81f
-Cppcheck	misra-c2012-10.4	src/compiler/goo.c	1469	57	misra violation (use --rule-texts=<file> to get proper output)	aa900a201b022a39fde40f5845272cd4fc102678435e0c70fa2c1e738f49d858
-Cppcheck	misra-c2012-10.4	src/compiler/goo.c	1471	72	misra violation (use --rule-texts=<file> to get proper output)	946da09f3b1fc5529317c94b399b3412f9d58c48b8f0e09c30c8b20b4d558a2f
-Cppcheck	misra-c2012-10.4	src/compiler/goo.c	1473	69	misra violation (use --rule-texts=<file> to get proper output)	25a2a97a9a5b0aee04fdad3417261616c12430814c3b14d7345cdf1a99e88bdc
-Cppcheck	misra-c2012-10.4	src/compiler/goo.c	1509	35	misra violation (use --rule-texts=<file> to get proper output)	269e7f2621e15d5df9745b70a912f281a1d6b6406ae94f9420a9f270cae1ad7a
-Cppcheck	misra-c2012-10.4	src/compiler/goo.c	1844	51	misra violation (use --rule-texts=<file> to get proper output)	0f66545d8321a7ec7249fe32107061a91bbc14a2067822b957f93abbc3661e60
-Cppcheck	misra-c2012-10.4	src/compiler/goo.c	432	74	misra violation (use --rule-texts=<file> to get proper output)	1d176fa1c4723ce1270289e198e8e8d42863fb49c1cd6fa31fad0c2905969b46
-Cppcheck	misra-c2012-10.4	src/compiler/goo.c	689	55	misra violation (use --rule-texts=<file> to get proper output)	e978c26356de72cdf04d0b3862198fb7fe4c343e90f0f3f2beeead30c4047d9f
-Cppcheck	misra-c2012-10.4	src/compiler/goo.c	720	28	misra violation (use --rule-texts=<file> to get proper output)	bc9b2406510ae33ca7af76e3dce05e3867e19a71b92aa7d07474ef0f889eb137
-Cppcheck	misra-c2012-10.4	src/compiler/goo.c	721	35	misra violation (use --rule-texts=<file> to get proper output)	1f79eec96cb10169a0a0172bae94e6cf74d131b62c5379778cc66fa7a1b377fc
-Cppcheck	misra-c2012-10.4	src/compiler/goo.c	785	54	misra violation (use --rule-texts=<file> to get proper output)	f59648f064c4f5763ea16920e885b799b9b36780ce988b1bcabb415366976bc8
-Cppcheck	misra-c2012-10.4	src/compiler/goo.c	803	56	misra violation (use --rule-texts=<file> to get proper output)	a12ec9034f77c7d39ff129c2b12913f8ea5fbfd4799fb9aaf13087c13d746a2e
-Cppcheck	misra-c2012-10.4	src/compiler/goo.c	816	62	misra violation (use --rule-texts=<file> to get proper output)	28e420881f6c00839ff1f17aab1e8515011975e2d54355ac02e8f29fdf46ad37
-Cppcheck	misra-c2012-10.4	src/compiler/goo.c	989	21	misra violation (use --rule-texts=<file> to get proper output)	db9061dffe800d158a0c9a87698ff933196e6a3029236841dc5d03de79fcbd59
+Cppcheck	misra-c2012-10.4	src/compiler/goo.c	191	28	misra violation (use --rule-texts=<file> to get proper output)	bc9b2406510ae33ca7af76e3dce05e3867e19a71b92aa7d07474ef0f889eb137
+Cppcheck	misra-c2012-10.4	src/compiler/goo.c	192	35	misra violation (use --rule-texts=<file> to get proper output)	1f79eec96cb10169a0a0172bae94e6cf74d131b62c5379778cc66fa7a1b377fc
+Cppcheck	misra-c2012-10.4	src/compiler/goo.c	291	31	misra violation (use --rule-texts=<file> to get proper output)	442a84e94b9cbc0ffcb8a131a64c387653ffa19d96126a45aa02439a0c21cae0
+Cppcheck	misra-c2012-10.4	src/compiler/goo.c	295	13	misra violation (use --rule-texts=<file> to get proper output)	16eac9bd02e333bc6ef13eea9ae179ea172dd2ebffd485d2d94df71faad1aa3d
+Cppcheck	misra-c2012-10.4	src/compiler/goo.c	296	41	misra violation (use --rule-texts=<file> to get proper output)	5e7ea4d3fa3facd575d678ee2ead987fe18f31e05786ddae483bb3dc9c27b939
+Cppcheck	misra-c2012-10.4	src/compiler/options.c	517	74	misra violation (use --rule-texts=<file> to get proper output)	39c266ba17355023e303ffc5f81b1da50b233b5a46fcaf98a39c50e77f8eb73c
+Cppcheck	misra-c2012-10.4	src/compiler/options.c	753	55	misra violation (use --rule-texts=<file> to get proper output)	0c4e5b321bd3d760b8f7f471b4509c03af784859c689a86b6d1f1fdad94d6528
+Cppcheck	misra-c2012-10.4	src/compiler/package_graph.c	210	21	misra violation (use --rule-texts=<file> to get proper output)	023f9a483359f06d9b9aa8d221de01516652fe1fa025dda6edad441ac81313a9
+Cppcheck	misra-c2012-10.4	src/compiler/package_graph.c	284	27	misra violation (use --rule-texts=<file> to get proper output)	0bbd637f57d22768b3a7f4430841499391025e3a9975c7ff790e9cc7f9dbd271
+Cppcheck	misra-c2012-10.4	src/compiler/package_graph.c	44	54	misra violation (use --rule-texts=<file> to get proper output)	534efc90cc36f03d8a1404acc42e84f45a29c36793803a38801ae751199f0f4e
+Cppcheck	misra-c2012-10.4	src/compiler/package_graph.c	62	56	misra violation (use --rule-texts=<file> to get proper output)	8db691e374e07c93e052bfe33349fe1ec5ab08f4803e8438e687b7f28ff84a8d
+Cppcheck	misra-c2012-10.4	src/compiler/package_graph.c	75	62	misra violation (use --rule-texts=<file> to get proper output)	edbf875413a104670807c3001f35658481e9ab8790c98666f68ae7bf863fbd8c
 Cppcheck	misra-c2012-10.4	src/compiler/program_dump.c	119	46	misra violation (use --rule-texts=<file> to get proper output)	5c47b275d6321921554e456a1d807c943269560e9158ba3c2f4254cb2f484be5
 Cppcheck	misra-c2012-10.4	src/compiler/program_dump.c	137	46	misra violation (use --rule-texts=<file> to get proper output)	aa82e061d174912663f5424dd8099b7005c8fe8ee26f212c9d2d42e4578df2cb
 Cppcheck	misra-c2012-10.4	src/compiler/program_dump.c	265	49	misra violation (use --rule-texts=<file> to get proper output)	afeff108fc15e2ffd711b3933c6e26181fedc778d1d5018b30ff9a4e18290aae
@@ -801,9 +794,16 @@ Cppcheck	misra-c2012-10.4	src/compiler/program_dump.c	710	102	misra violation (u
 Cppcheck	misra-c2012-10.4	src/compiler/program_dump.c	91	24	misra violation (use --rule-texts=<file> to get proper output)	196126beab17f479df4ea304bcc26faeca59a5c0664728b8428fd034cc68d948
 Cppcheck	misra-c2012-10.4	src/compiler/program_dump.c	92	31	misra violation (use --rule-texts=<file> to get proper output)	b5aed2764a8e0b9aae5f27b8797a175267a26f08dedcece215bb08aa360f619f
 Cppcheck	misra-c2012-10.4	src/compiler/program_dump.c	96	39	misra violation (use --rule-texts=<file> to get proper output)	dbca20c9e5e5c9ff737e186693ee9c53cf9e5c32f9cedcb9f09b8c907917f33f
+Cppcheck	misra-c2012-10.4	src/compiler/run_program.c	30	51	misra violation (use --rule-texts=<file> to get proper output)	26ba22fa215231431fc437179ad105951acce6d93f4e431c7036ba0d72bcf445
 Cppcheck	misra-c2012-10.4	src/compiler/test_discovery.c	150	22	misra violation (use --rule-texts=<file> to get proper output)	d17c00f243967a5bfeff7cf825e84cb58f6a12d569b04613e4e6003ce53c83dc
 Cppcheck	misra-c2012-10.4	src/compiler/test_discovery.c	152	18	misra violation (use --rule-texts=<file> to get proper output)	5197783f379ebd0fb679f4ea8f3a62876077aff07ede113397f1585a4a65b62b
 Cppcheck	misra-c2012-10.4	src/compiler/test_discovery.c	85	48	misra violation (use --rule-texts=<file> to get proper output)	09fe95626200201dc6f090282586942edd436fda583ea7a366b759c68cefbaa9
+Cppcheck	misra-c2012-10.4	src/compiler/test_program.c	150	59	misra violation (use --rule-texts=<file> to get proper output)	9cfbd1065df156791381aef6af2d3f42ec849c5d5871492a2decc64190c2f6fb
+Cppcheck	misra-c2012-10.4	src/compiler/test_program.c	154	74	misra violation (use --rule-texts=<file> to get proper output)	e02efdd21cac6ee18026dfd7521963123b43140d5a0bad5e5299550a03fe238a
+Cppcheck	misra-c2012-10.4	src/compiler/test_program.c	158	71	misra violation (use --rule-texts=<file> to get proper output)	fa636acf91a9fe15dea941d11512dff93658a8b4300ee16e7d1961da27c97a49
+Cppcheck	misra-c2012-10.4	src/compiler/test_program.c	199	37	misra violation (use --rule-texts=<file> to get proper output)	0159f0a154b6949e770e1c928cf52fce5a770afca221455895e610a13fc43641
+Cppcheck	misra-c2012-10.4	src/compiler/test_program.c	23	16	misra violation (use --rule-texts=<file> to get proper output)	77a5433b9d124ee8aaa4e63a2eab4733265fada1d4fa5c59e1b5939e4e0dff48
+Cppcheck	misra-c2012-10.4	src/compiler/test_program.c	24	16	misra violation (use --rule-texts=<file> to get proper output)	6c023470a7031225d4953a8227572e92af5b92d1e4d37a36e51c18c2730e6cdd
 Cppcheck	misra-c2012-10.4	src/comptime/comptime.c	117	76	misra violation (use --rule-texts=<file> to get proper output)	e347f8261358a0d7b5c065ea7c4f69853cc25abf4fe45f364fe9c8be1359c3ed
 Cppcheck	misra-c2012-10.4	src/comptime/comptime.c	389	40	misra violation (use --rule-texts=<file> to get proper output)	6bdd6db5917dcd148e87109229613c0703829ef075767e22e23e5b73cc5dfb14
 Cppcheck	misra-c2012-10.4	src/comptime/comptime.c	412	38	misra violation (use --rule-texts=<file> to get proper output)	90d8167bcc4ed6fbc72ac321c3c6724417921403a9906edc8e445b40e7270fee
@@ -1175,8 +1175,8 @@ Cppcheck	misra-c2012-10.8	src/codegen/qasm3_codegen.c	369	45	misra violation (us
 Cppcheck	misra-c2012-10.8	src/codegen/qasm3_codegen.c	372	25	misra violation (use --rule-texts=<file> to get proper output)	52a2ec1d24360cf4d2b8f794aac14ce67e9fda888308e3d969578ed0252dd409
 Cppcheck	misra-c2012-10.8	src/codegen/qasm3_codegen.c	373	44	misra violation (use --rule-texts=<file> to get proper output)	47a2c004ee12b0e702a681a25d326317b66516b1fe7d3afe1950e8ab6f98aedc
 Cppcheck	misra-c2012-10.8	src/codegen/qasm3_codegen.c	82	28	misra violation (use --rule-texts=<file> to get proper output)	9b2ed1e103789464e5221bd2ae30e5b208b36db69195b21780a46d43bad58951
-Cppcheck	misra-c2012-10.8	src/compiler/goo.c	1212	18	misra violation (use --rule-texts=<file> to get proper output)	6ac14bb21f40d0f825be4b59222c101c7389ef993e3dd6978a7ea4d1c23be8c8
-Cppcheck	misra-c2012-10.8	src/compiler/goo.c	988	34	misra violation (use --rule-texts=<file> to get proper output)	da79487bd2866e5c5ae232efc2570e8ba13520b3dd4ab702f18c06db05d473a1
+Cppcheck	misra-c2012-10.8	src/compiler/goo.c	294	18	misra violation (use --rule-texts=<file> to get proper output)	6ac14bb21f40d0f825be4b59222c101c7389ef993e3dd6978a7ea4d1c23be8c8
+Cppcheck	misra-c2012-10.8	src/compiler/package_graph.c	209	34	misra violation (use --rule-texts=<file> to get proper output)	8cde9b09251246a3d5e2f50b46bf17fa5115c0c050f74c6fb8d1203431a11731
 Cppcheck	misra-c2012-10.8	src/runtime/arena.c	49	40	misra violation (use --rule-texts=<file> to get proper output)	49dda0f50ffea2ababbeca6636d1fcce1b0264a5fb6175934e2dd7cb72b3987a
 Cppcheck	misra-c2012-10.8	src/runtime/arena.c	50	11	misra violation (use --rule-texts=<file> to get proper output)	ea8c246a0fbf9bd35d5a13d3fd94a336fe9b4a92dda0118191a5e197bde4e993
 Cppcheck	misra-c2012-10.8	src/runtime/arena.c	64	33	misra violation (use --rule-texts=<file> to get proper output)	4754cffb6878a707d5c7ed137388492bd2b4844d1fd830ce3c33bf2f31cf1e65
@@ -1211,7 +1211,7 @@ Cppcheck	misra-c2012-11.8	src/codegen/lowlevel_codegen.c	374	63	misra violation 
 Cppcheck	misra-c2012-11.8	src/codegen/lowlevel_codegen.c	375	52	misra violation (use --rule-texts=<file> to get proper output)	d7b04839cb713d6e8f47135a5723f3f6584bc1e282693ff6152b6d0df546c951
 Cppcheck	misra-c2012-11.8	src/codegen/method_call_codegen.c	785	17	misra violation (use --rule-texts=<file> to get proper output)	719bbf2290d420efb30763a8f749e9d38558b8532255d9cb0ce5e4597ad8ceeb
 Cppcheck	misra-c2012-11.8	src/codegen/statement_codegen.c	672	48	misra violation (use --rule-texts=<file> to get proper output)	b146604ba2e1615447bb06d88d18c0160e0eaae632516800151a88e333c7ffe7
-Cppcheck	misra-c2012-11.8	src/compiler/goo.c	1849	21	misra violation (use --rule-texts=<file> to get proper output)	59a5b0d47c0b58ce8bbc22223ce57f4550b54727e8009fc0e16f5ebe6989884f
+Cppcheck	misra-c2012-11.8	src/compiler/run_program.c	35	21	misra violation (use --rule-texts=<file> to get proper output)	1ca3cee05c006227f16406499a72de816bc71e83a0fe444c23bab3099bbbd18d
 Cppcheck	misra-c2012-11.8	src/errors/error.c	156	14	misra violation (use --rule-texts=<file> to get proper output)	965d4de4ec4e2ffdd7ad95549f9ee833ee90d5622ee40772d7f9470c2828fabe
 Cppcheck	misra-c2012-11.8	src/errors/error.c	157	14	misra violation (use --rule-texts=<file> to get proper output)	548b290ecce5937c8043878b3c4a22d8bc026494e0a7fe940c202fd26cda899e
 Cppcheck	misra-c2012-11.8	src/errors/error.c	40	14	misra violation (use --rule-texts=<file> to get proper output)	965d4de4ec4e2ffdd7ad95549f9ee833ee90d5622ee40772d7f9470c2828fabe
@@ -1251,8 +1251,8 @@ Cppcheck	misra-c2012-12.2	src/types/local_escape.c	488	16	misra violation (use -
 Cppcheck	misra-c2012-12.2	src/types/release_decision.c	2469	40	misra violation (use --rule-texts=<file> to get proper output)	9aabd8ebe2e956812fdb305635601e86f58494ce824c93998c0dea1a8e2abcd4
 Cppcheck	misra-c2012-12.2	src/types/release_decision.c	2478	16	misra violation (use --rule-texts=<file> to get proper output)	3a8703571aefb4f490535db40449b8e74ca35952cdd79543c6953cf3e9286f04
 Cppcheck	misra-c2012-12.2	src/types/release_decision.c	2480	12	misra violation (use --rule-texts=<file> to get proper output)	3a8703571aefb4f490535db40449b8e74ca35952cdd79543c6953cf3e9286f04
-Cppcheck	misra-c2012-13.4	src/compiler/goo.c	1293	27	misra violation (use --rule-texts=<file> to get proper output)	edd8b7d3ff259f38d413b36a5b1ec270ea1bde73b50edb14878beb18df1fbffc
-Cppcheck	misra-c2012-13.4	src/compiler/goo.c	327	17	misra violation (use --rule-texts=<file> to get proper output)	7bd98206c8ef6177f73926739788a555f315c49e70a892e3c80e04b63764f808
+Cppcheck	misra-c2012-13.4	src/compiler/goo.c	328	19	misra violation (use --rule-texts=<file> to get proper output)	da26e93ab477cd3ebff3ab0c4cf32f5db14108805975cfccb4824fa492cfd224
+Cppcheck	misra-c2012-13.4	src/compiler/options.c	482	17	misra violation (use --rule-texts=<file> to get proper output)	fa89be2a2c23213bc966cf520e0aef3590eb5bdcad7da015c420cd7c88c5b027
 Cppcheck	misra-c2012-13.4	src/package/import_resolver.c	195	19	misra violation (use --rule-texts=<file> to get proper output)	6027a800b7bb3dd0b724746d38b358710ee58ce3ffbd89ca53e763b6dd0462fc
 Cppcheck	misra-c2012-13.4	src/runtime/io.c	258	15	misra violation (use --rule-texts=<file> to get proper output)	4d08b2ddaef25a133019979af7204188deb6336b850db8dc03cc8ecd35475f90
 Cppcheck	misra-c2012-13.4	src/types/block_escape.c	101	29	misra violation (use --rule-texts=<file> to get proper output)	46359e236ac7fc644913792ce2724dfdd28b9adbbe209553f2289061e1bfc995
@@ -2073,46 +2073,24 @@ Cppcheck	misra-c2012-15.6	src/codegen/wasm.c	32	5	misra violation (use --rule-te
 Cppcheck	misra-c2012-15.6	src/codegen/wasm.c	51	5	misra violation (use --rule-texts=<file> to get proper output)	fa48be945140c790f57c1dfa575ca08e89d9471a560d5b2ae54e12188277dad3
 Cppcheck	misra-c2012-15.6	src/codegen/wasm.c	7	5	misra violation (use --rule-texts=<file> to get proper output)	602bb22d324ede27a15173efe2bf4872832cfdf767cad176b1eeef0098428fa7
 Cppcheck	misra-c2012-15.6	src/codegen/wasm.c	72	5	misra violation (use --rule-texts=<file> to get proper output)	fa48be945140c790f57c1dfa575ca08e89d9471a560d5b2ae54e12188277dad3
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	1073	9	misra violation (use --rule-texts=<file> to get proper output)	645199eb766b8aa279c7688a837941d61674a47527dea4ee4af620a94839d470
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	1075	9	misra violation (use --rule-texts=<file> to get proper output)	4806082a96b665be165c76cf4f424b8e559101a91bf9145ca5892df209806889
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	1209	5	misra violation (use --rule-texts=<file> to get proper output)	223eefdabc7f68a2004fa17e17eafcc73fdd72036e75216b67095e1f4597ae6f
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	1214	5	misra violation (use --rule-texts=<file> to get proper output)	d3decb53de511579db077e67fbec93b39e779b82724abcc85a65fb6aac1460f1
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	1224	5	misra violation (use --rule-texts=<file> to get proper output)	8f32e4983175e3ffca693a146f3942bc41143e1fce2332552be82f1e475e63e7
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	1263	219	misra violation (use --rule-texts=<file> to get proper output)	abac457db57489acf3071eddf3a6845817622a35e92d5b45fd52ca5654a4abc6
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	1285	9	misra violation (use --rule-texts=<file> to get proper output)	95fda0347d4774d0369aad28d72df9b6a88090d5fae4ca0c0efbf0d102aaac7a
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	1298	13	misra violation (use --rule-texts=<file> to get proper output)	0c4349af8b7aa8904e208b221e4e0b92f256ed167f66c95027b69a85263812d3
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	1304	9	misra violation (use --rule-texts=<file> to get proper output)	4afac09b69556036107183453f6d53ef15a4eeb0e8b92038b43b98b3a092d52e
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	1348	13	misra violation (use --rule-texts=<file> to get proper output)	0a7dcece83fb19ec6b6f546ecce037cdd38fefed0fd9e4341c836b5754047f38
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	1380	13	misra violation (use --rule-texts=<file> to get proper output)	c30149b3a53cc77c0211142aec443c8fc9dec790d57e247077ab597558f2c6d4
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	1424	13	misra violation (use --rule-texts=<file> to get proper output)	8f60170e0013bf83a4f09771308fe636b57db9f4bd5c8a8c1b8ed92041585687
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	1426	17	misra violation (use --rule-texts=<file> to get proper output)	6473ac3774a8f0e65b926bf884e792f19c9c14ff3e867a02ea402de6ff6318d5
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	1428	17	misra violation (use --rule-texts=<file> to get proper output)	93b573a389835145e495dc93c26d212fdf6c81d2adb35946357928814082beab
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	1470	9	misra violation (use --rule-texts=<file> to get proper output)	2c28b7d1c9e5fc6c1ff4ed8e9d2347a4460bad3292df73ff087dd30cf430c6f5
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	1472	9	misra violation (use --rule-texts=<file> to get proper output)	1213cbe6198eb6c19483be2dde27f1dd201303a05a70314fdf70f935e4133dc5
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	1474	9	misra violation (use --rule-texts=<file> to get proper output)	72eed735d5858e5d94dfbdc8889be11a8130d1aa7f9a3e2089e2f2c0cbac0fc4
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	1699	13	misra violation (use --rule-texts=<file> to get proper output)	e1f927e622e1b84b6f450a6637f85b79d1b1e578754412fe827468c64c5466b0
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	1702	9	misra violation (use --rule-texts=<file> to get proper output)	e8d9d65616af613d7633a2dc2c33d0d7aed5f70686c0d461b4eb8da3b9fac3a0
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	581	25	misra violation (use --rule-texts=<file> to get proper output)	cc63bb32390a2052a6eb4030feb32ff0cfc70ae29caabe5d7e29db8699ca6453
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	718	5	misra violation (use --rule-texts=<file> to get proper output)	c13e82a098a1f4e6a3ccbb700753e0c5b13c3325fd1385342650291ac1404a32
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	721	5	misra violation (use --rule-texts=<file> to get proper output)	5f0c66bea6e027965d3a9f7da7e6796385946b35b8dd89490459cf18567e51bf
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	787	9	misra violation (use --rule-texts=<file> to get proper output)	992491c521e0d8d079f8044f1a4b43d12ebfdea33dcf96d1942005dd625be160
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	792	5	misra violation (use --rule-texts=<file> to get proper output)	879fdd8a835dbcd276586bd5359299b330d01165804357bda7fa3d3614121acc
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	805	9	misra violation (use --rule-texts=<file> to get proper output)	024953a0a9e1dc1af28c078669c887b9ea906099089bff4543983f456e6609a4
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	817	5	misra violation (use --rule-texts=<file> to get proper output)	024953a0a9e1dc1af28c078669c887b9ea906099089bff4543983f456e6609a4
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	826	9	misra violation (use --rule-texts=<file> to get proper output)	4fadd526a7e569fda662604c0107e9dd2587a84561757aab435d2baf74747e39
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	831	13	misra violation (use --rule-texts=<file> to get proper output)	5805fd30ee0360ee0225f0efd3890c17a56021cd1c51c08828a3c83f719d9349
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	832	13	misra violation (use --rule-texts=<file> to get proper output)	1182c7473cfe77313cfd57c2c6c1aadbc5c9c4b91dbb1e6d5114121734b72652
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	843	5	misra violation (use --rule-texts=<file> to get proper output)	336df2b62b383b3fece11981c1e73fd7e2d6e9c6a9ff9ec588d159b712006cc3
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	883	9	misra violation (use --rule-texts=<file> to get proper output)	9d8678d2d3dfa76cde227f42242a8d8779ebe7e00aaba74aa6048de9b4f5b9f1
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	904	9	misra violation (use --rule-texts=<file> to get proper output)	5d8b6c5a111e1d551912bc891f54e65a9cb6a7beb10cdc093dbd327efc33229f
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	906	9	misra violation (use --rule-texts=<file> to get proper output)	000aae984e3ea4c5d131cd3e63965871c3baf2dce705a6f26c51772fd64fc9a1
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	911	9	misra violation (use --rule-texts=<file> to get proper output)	a2563b7f70f224244deee13aefeacefbeef9b846aea2716f3a7339bd79e91c9e
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	942	9	misra violation (use --rule-texts=<file> to get proper output)	5d8b6c5a111e1d551912bc891f54e65a9cb6a7beb10cdc093dbd327efc33229f
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	944	9	misra violation (use --rule-texts=<file> to get proper output)	15b755acbed09311eebf3752015cc23c973cecc01a13c7d015c4bf270a777ef5
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	945	9	misra violation (use --rule-texts=<file> to get proper output)	6806e0028bf37509122aaba67bbdb07be66c5158bf9d64aa51484b6ba38a888c
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	946	9	misra violation (use --rule-texts=<file> to get proper output)	d0708696046158b17f96519b68d38ac96364dbf386f7d9595297b7a0935d82cd
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	960	9	misra violation (use --rule-texts=<file> to get proper output)	5df8d3439dbe47357352cc164ea962d93f601ca86ef9c1a534414aab6cdf4595
-Cppcheck	misra-c2012-15.6	src/compiler/goo.c	961	9	misra violation (use --rule-texts=<file> to get proper output)	9c0b262c203f5941b3d407a24b4f504ab9733ad5993c75a34fb7555404dfee63
+Cppcheck	misra-c2012-15.6	src/compiler/goo.c	189	5	misra violation (use --rule-texts=<file> to get proper output)	c13e82a098a1f4e6a3ccbb700753e0c5b13c3325fd1385342650291ac1404a32
+Cppcheck	misra-c2012-15.6	src/compiler/goo.c	192	5	misra violation (use --rule-texts=<file> to get proper output)	5f0c66bea6e027965d3a9f7da7e6796385946b35b8dd89490459cf18567e51bf
+Cppcheck	misra-c2012-15.6	src/compiler/goo.c	291	5	misra violation (use --rule-texts=<file> to get proper output)	223eefdabc7f68a2004fa17e17eafcc73fdd72036e75216b67095e1f4597ae6f
+Cppcheck	misra-c2012-15.6	src/compiler/goo.c	296	5	misra violation (use --rule-texts=<file> to get proper output)	d3decb53de511579db077e67fbec93b39e779b82724abcc85a65fb6aac1460f1
+Cppcheck	misra-c2012-15.6	src/compiler/package_graph.c	101	5	misra violation (use --rule-texts=<file> to get proper output)	049cd4fe7d492fd4e10fddbfd4d966a3c10d57cc454f8ca23c9529a5918047d8
+Cppcheck	misra-c2012-15.6	src/compiler/package_graph.c	169	9	misra violation (use --rule-texts=<file> to get proper output)	f4c6010d6cae826d9f0bf6df7878848f87327b60b20c408135351ef5e8377808
+Cppcheck	misra-c2012-15.6	src/compiler/package_graph.c	173	9	misra violation (use --rule-texts=<file> to get proper output)	05c78312c683637ca9c36d0458fb408e378c880ed1a429ee39033a9d71952502
+Cppcheck	misra-c2012-15.6	src/compiler/package_graph.c	175	9	misra violation (use --rule-texts=<file> to get proper output)	cc981261d6985121f4a0019df46d8a4ea242a79755f05479aba15ec0a9838b06
+Cppcheck	misra-c2012-15.6	src/compiler/package_graph.c	186	9	misra violation (use --rule-texts=<file> to get proper output)	c6804e07dd642fa14167624dae46284f66dee08d80ebe2e1a834de3f3a420085
+Cppcheck	misra-c2012-15.6	src/compiler/package_graph.c	298	9	misra violation (use --rule-texts=<file> to get proper output)	33c836b869fcc879df2aa4bab34d8a3e7146becee9e3efaa4c7d8ce9dce1a31d
+Cppcheck	misra-c2012-15.6	src/compiler/package_graph.c	300	9	misra violation (use --rule-texts=<file> to get proper output)	4e768b425a1472dd31368e60b9b1bc5006cbcf60b3826ffc20761889df21c824
+Cppcheck	misra-c2012-15.6	src/compiler/package_graph.c	46	9	misra violation (use --rule-texts=<file> to get proper output)	a2079dcac3769094eae3606d09579914364a4faf9de0b007248aca786e868af4
+Cppcheck	misra-c2012-15.6	src/compiler/package_graph.c	51	5	misra violation (use --rule-texts=<file> to get proper output)	5355108270dcba8309e593db3b9f2019b5f5a40451e016efd2363466782dec45
+Cppcheck	misra-c2012-15.6	src/compiler/package_graph.c	64	9	misra violation (use --rule-texts=<file> to get proper output)	6f32a4be6ad6195b2e0a3fe2d7fb23319cdda97e187f0b48c487523f1a472785
+Cppcheck	misra-c2012-15.6	src/compiler/package_graph.c	76	5	misra violation (use --rule-texts=<file> to get proper output)	6f32a4be6ad6195b2e0a3fe2d7fb23319cdda97e187f0b48c487523f1a472785
+Cppcheck	misra-c2012-15.6	src/compiler/package_graph.c	85	9	misra violation (use --rule-texts=<file> to get proper output)	62deab81ded7833ab0a7ceed5c1a89e0f76e64d0936ebd53993f6ea1df725a5f
+Cppcheck	misra-c2012-15.6	src/compiler/package_graph.c	90	13	misra violation (use --rule-texts=<file> to get proper output)	1b21a3acb60e5282dc2fb45fcf14aee1365afbc48f86839de67e2997d7c1bc59
+Cppcheck	misra-c2012-15.6	src/compiler/package_graph.c	91	13	misra violation (use --rule-texts=<file> to get proper output)	3983b917189d86e4f7bdebf2d3eb30961c6391e45b4359a3895f2235886f164d
 Cppcheck	misra-c2012-15.6	src/compiler/program_dump.c	1006	5	misra violation (use --rule-texts=<file> to get proper output)	7ab0d8340116d679e62fe337e992012f3cea8f2dd8241d5458b3d47f62117722
 Cppcheck	misra-c2012-15.6	src/compiler/program_dump.c	1018	9	misra violation (use --rule-texts=<file> to get proper output)	9c99ae89cad876e20536e67a1d12777709aa8afa1bb0ab946cafea70bf2ac03c
 Cppcheck	misra-c2012-15.6	src/compiler/program_dump.c	113	5	misra violation (use --rule-texts=<file> to get proper output)	952c3c2aa64a656b2f4b8f19ebfb2a016b3266bb2c9d0640e3d04b173e083d0a
@@ -2164,6 +2142,7 @@ Cppcheck	misra-c2012-15.6	src/compiler/test_discovery.c	78	5	misra violation (us
 Cppcheck	misra-c2012-15.6	src/compiler/test_discovery.c	86	5	misra violation (use --rule-texts=<file> to get proper output)	df16cd76e8d71decee2da121b01e97753e83df8202827b053ab26cc8de711ef7
 Cppcheck	misra-c2012-15.6	src/compiler/test_discovery.c	90	5	misra violation (use --rule-texts=<file> to get proper output)	7b80aec7c2cb692226ca968b2046e84cc31903ef8d4f5992cc4148d636df9d65
 Cppcheck	misra-c2012-15.6	src/compiler/test_discovery.c	97	5	misra violation (use --rule-texts=<file> to get proper output)	47dcf4a754508a21b1eefdfac543c07f2b679396e05abcb3410d363c639bfe15
+Cppcheck	misra-c2012-15.6	src/compiler/test_program.c	21	5	misra violation (use --rule-texts=<file> to get proper output)	5fe8fcf30dc5471548e818f348ada5c31c48b6cfe6b111e037e60c8a86cf8434
 Cppcheck	misra-c2012-15.6	src/comptime/comptime.c	469	9	misra violation (use --rule-texts=<file> to get proper output)	e7ed1b8f5b1a7253ba27c9928ba780119f2c028aabf6946d0dfbb50891ab07ed
 Cppcheck	misra-c2012-15.6	src/comptime/comptime.c	610	9	misra violation (use --rule-texts=<file> to get proper output)	e0c2b61a7be606b1b6e219bffc8219a67d14e0aa142c5c574dc6ac28e6bc9adc
 Cppcheck	misra-c2012-15.6	src/comptime/comptime.c	675	21	misra violation (use --rule-texts=<file> to get proper output)	069647b41431b9f8782cbf23394e4b581401828374fc279d94b4063af8fe2032
@@ -3268,8 +3247,6 @@ Cppcheck	misra-c2012-15.7	src/codegen/type_mapping.c	572	9	misra violation (use 
 Cppcheck	misra-c2012-15.7	src/codegen/type_mapping.c	595	9	misra violation (use --rule-texts=<file> to get proper output)	d14d2ae8b4529463d5b5e33396d9e30d0b70159502f8a2281c46d6d0e0af24df
 Cppcheck	misra-c2012-15.7	src/codegen/variable_codegen.c	123	17	misra violation (use --rule-texts=<file> to get proper output)	a6448c19bcfdec58b1f94be4e2ed84a9d46ca8206bcb1b4e3a14cbf2f470d252
 Cppcheck	misra-c2012-15.7	src/codegen/variable_codegen.c	124	13	misra violation (use --rule-texts=<file> to get proper output)	a6448c19bcfdec58b1f94be4e2ed84a9d46ca8206bcb1b4e3a14cbf2f470d252
-Cppcheck	misra-c2012-15.7	src/compiler/goo.c	401	17	misra violation (use --rule-texts=<file> to get proper output)	a0975b89fdd5745233ef746f7cd5d18d602b743b9cb8727dfec5d7a3a25e637e
-Cppcheck	misra-c2012-15.7	src/compiler/goo.c	929	9	misra violation (use --rule-texts=<file> to get proper output)	a0975b89fdd5745233ef746f7cd5d18d602b743b9cb8727dfec5d7a3a25e637e
 Cppcheck	misra-c2012-15.7	src/comptime/comptime.c	124	13	misra violation (use --rule-texts=<file> to get proper output)	8ea2c9fce309b7fd22ab1f778ca639923abb1b60f2d11c9150a7367e8b4141df
 Cppcheck	misra-c2012-15.7	src/comptime/comptime.c	134	13	misra violation (use --rule-texts=<file> to get proper output)	8ea2c9fce309b7fd22ab1f778ca639923abb1b60f2d11c9150a7367e8b4141df
 Cppcheck	misra-c2012-15.7	src/comptime/comptime.c	144	13	misra violation (use --rule-texts=<file> to get proper output)	8ea2c9fce309b7fd22ab1f778ca639923abb1b60f2d11c9150a7367e8b4141df
@@ -3318,11 +3295,11 @@ Cppcheck	misra-c2012-16.3	src/codegen/type_mapping.c	121	9	misra violation (use 
 Cppcheck	misra-c2012-16.3	src/codegen/type_mapping.c	170	9	misra violation (use --rule-texts=<file> to get proper output)	f80f343ae36af50e85ef76b4735f4ad1c3c82fb63b11b06fec4e6b82dfc1d5b9
 Cppcheck	misra-c2012-16.3	src/codegen/type_mapping.c	62	9	misra violation (use --rule-texts=<file> to get proper output)	d79765230ef663416e10b15eac097933f63366adea87ddb01beec61338c51b2c
 Cppcheck	misra-c2012-16.3	src/codegen/type_mapping.c	82	9	misra violation (use --rule-texts=<file> to get proper output)	673e17d71777ebe12681c3168330c7adcd47bd0230b59a4fb751bb633b6dbbe9
-Cppcheck	misra-c2012-16.3	src/compiler/goo.c	441	13	misra violation (use --rule-texts=<file> to get proper output)	23f637c2e5a41c54c22401bcbf95d78df9974eb3ffa7e580d8b79dbec3feb110
+Cppcheck	misra-c2012-16.3	src/compiler/options.c	526	13	misra violation (use --rule-texts=<file> to get proper output)	e957c72c94ea578d380821e8ee04e830f46ec165ad2b733af01051aa5bf9f3bd
 Cppcheck	misra-c2012-16.3	src/comptime/comptime_intrinsics.c	134	5	misra violation (use --rule-texts=<file> to get proper output)	e88faf92cfc6fbbbbe14bd3a2392b9277da7fdf7284add3ad46dc873da4aab7d
 Cppcheck	misra-c2012-16.3	src/lexer/lexer.c	438	9	misra violation (use --rule-texts=<file> to get proper output)	62607b7a4573ccfaca5d6596b610b339c0d51a8729ca0cd7545435c689689a21
-Cppcheck	misra-c2012-16.4	src/compiler/goo.c	495	5	misra violation (use --rule-texts=<file> to get proper output)	b5adf43e7c039c768d661284b70699d71904aaf12d2b22e04c142ef48a08cbfc
-Cppcheck	misra-c2012-16.4	src/compiler/goo.c	544	9	misra violation (use --rule-texts=<file> to get proper output)	b5adf43e7c039c768d661284b70699d71904aaf12d2b22e04c142ef48a08cbfc
+Cppcheck	misra-c2012-16.4	src/compiler/options.c	585	5	misra violation (use --rule-texts=<file> to get proper output)	f4c51086793d912b2ecad2a02471ceb27383800dad875dd43bbe81a803c70dc5
+Cppcheck	misra-c2012-16.4	src/compiler/options.c	679	5	misra violation (use --rule-texts=<file> to get proper output)	f4c51086793d912b2ecad2a02471ceb27383800dad875dd43bbe81a803c70dc5
 Cppcheck	misra-c2012-16.4	src/compiler/program_dump.c	404	5	misra violation (use --rule-texts=<file> to get proper output)	269557d232db18edb7aa0e78b2077e50ce15b63a44f26c5a61417c764658396c
 Cppcheck	misra-c2012-16.4	src/compiler/program_dump.c	414	5	misra violation (use --rule-texts=<file> to get proper output)	e572d7b08e5cd7f8680e674ce5d37171a1f688a1a22e9658d246f995147feaf7
 Cppcheck	misra-c2012-16.4	src/compiler/program_dump.c	426	5	misra violation (use --rule-texts=<file> to get proper output)	e572d7b08e5cd7f8680e674ce5d37171a1f688a1a22e9658d246f995147feaf7
@@ -3383,18 +3360,17 @@ Cppcheck	misra-c2012-20.7	include/parser/parser_errors.h	99	1	misra violation (u
 Cppcheck	misra-c2012-21.1	include/runtime.h	7	1	misra violation (use --rule-texts=<file> to get proper output)	1d63a8ff091a8481a61ad1b7d847704f35304dddc4e7fed00712d3522eb5b689
 Cppcheck	misra-c2012-21.1	src/runtime/concurrency.c	4	1	misra violation (use --rule-texts=<file> to get proper output)	f4c3cea166ae09cf92753cc658a1f6b0a574364f3e491fc8d92898813914fb79
 Cppcheck	misra-c2012-21.1	src/runtime/platform.c	4	1	misra violation (use --rule-texts=<file> to get proper output)	0528d08ad192973004a8e1c797e270a3f32234a077595d8cb22f613655a5e1ce
-Cppcheck	misra-c2012-21.14	src/compiler/goo.c	1226	47	misra violation (use --rule-texts=<file> to get proper output)	7a5406fe5f3214da8129c72ddae1f0503e6ac7a815ecd78ff9a2257caeb0d5d6
-Cppcheck	misra-c2012-21.14	src/compiler/goo.c	1227	47	misra violation (use --rule-texts=<file> to get proper output)	11a16ee67332edc4fa8dd6b0ece850c42f66a7606831de43f456f1dabae1c2ea
+Cppcheck	misra-c2012-21.14	src/compiler/test_program.c	23	47	misra violation (use --rule-texts=<file> to get proper output)	22d0b1dca8340e89387bcf93eaaba532c1e614ae171ae7df0615268fcf1c24c4
+Cppcheck	misra-c2012-21.14	src/compiler/test_program.c	24	47	misra violation (use --rule-texts=<file> to get proper output)	81e7537adfd985e39f1573a58ccdf8d3af29e084185e2ecd40e024b8209783b2
 Cppcheck	misra-c2012-21.15	src/types/const_range.c	39	5	misra violation (use --rule-texts=<file> to get proper output)	558d56cb093e4c51d4cbef1ad7b64a693a6253176e6435319aacc9233a3a211d
 Cppcheck	misra-c2012-21.15	src/types/const_range.c	60	5	misra violation (use --rule-texts=<file> to get proper output)	193c4efb6846cbcec448eb132c45c3bb67958e4873a5a361677e6687fa98dadb
-Cppcheck	misra-c2012-21.16	src/compiler/goo.c	1226	24	misra violation (use --rule-texts=<file> to get proper output)	3193bc48b98c33e04ced01cabeec63ddf374733297b8d128e1f7bb180148448b
-Cppcheck	misra-c2012-21.16	src/compiler/goo.c	1227	24	misra violation (use --rule-texts=<file> to get proper output)	b8ce9aac1ea7b4f217d08b47cc20342bb456f90221403a85ba2797500d518612
+Cppcheck	misra-c2012-21.16	src/compiler/test_program.c	23	24	misra violation (use --rule-texts=<file> to get proper output)	de781c365477d899f0c3baef28f1c74b35e414f684761972de927c37c92a272d
+Cppcheck	misra-c2012-21.16	src/compiler/test_program.c	24	24	misra violation (use --rule-texts=<file> to get proper output)	b4be860f6b8b0bf2bab26aabee7226743daf2f7237e13858ce5c340ef3fc3b82
 Cppcheck	misra-c2012-21.16	src/package/import_resolver.c	85	12	misra violation (use --rule-texts=<file> to get proper output)	4981de34362f69c9f08e8f86ad524b8248942c7e38ced382b9a8ba14fa47324a
 Cppcheck	misra-c2012-21.16	src/runtime/runtime.c	825	12	misra violation (use --rule-texts=<file> to get proper output)	6993b47c7e85bf847a26cb900f2bc07835b04c0eea000b14303412070ffd3e47
 Cppcheck	misra-c2012-21.16	src/runtime/runtime.c	833	40	misra violation (use --rule-texts=<file> to get proper output)	41dc3da12e1acc3a8e6c5baebac8e761c01c8a092df26556c4cb4a3b5f1f9913
 Cppcheck	misra-c2012-21.5	src/runtime/concurrency.c	20	1	misra violation (use --rule-texts=<file> to get proper output)	a4e1844be7355ddf3c53044e31cd086d72385fb2031631b6d1c99ef491c6877d
 Cppcheck	misra-c2012-21.7	src/codegen/expression_codegen.c	769	32	misra violation (use --rule-texts=<file> to get proper output)	6231a1ce6a7cf157ccfb6a501a42fd70d4d56329f7a34931eaa51addc44f9ac3
-Cppcheck	misra-c2012-21.7	src/compiler/goo.c	409	42	misra violation (use --rule-texts=<file> to get proper output)	8cc88db9a2d272dfb9f091592c763f9ea7869113a1d058581d40c65c91a0ad33
 Cppcheck	misra-c2012-21.7	src/comptime/comptime_intrinsics.c	182	45	misra violation (use --rule-texts=<file> to get proper output)	e85168dbcb24979bff22dafea8315147fd13c7db37255709a5b37797388d6b7d
 Cppcheck	misra-c2012-21.7	src/comptime/comptime_value.c	412	49	misra violation (use --rule-texts=<file> to get proper output)	79c42170b3d1617522d5ea8d26fb6e4a52482d3f656a9e82b0b5213b1f09d436
 Cppcheck	misra-c2012-21.7	src/comptime/comptime_value.c	414	50	misra violation (use --rule-texts=<file> to get proper output)	86086e45fb0c9d79c9ba12c5d64e88b3c6f103788eeccb176d56e221d132602a
@@ -3422,7 +3398,7 @@ Cppcheck	misra-c2012-22.9	src/types/const_range.c	253	40	misra violation (use --
 Cppcheck	misra-c2012-22.9	src/types/expression_helpers.c	337	76	misra violation (use --rule-texts=<file> to get proper output)	3b8ac74e09289d228a63bfd7d246b3102c4eb8410103f30327fcfbfc3399af24
 Cppcheck	misra-c2012-3.1	src/ast/ast_constructors.c	9	1	misra violation (use --rule-texts=<file> to get proper output)	4431c8e96f168f50e40f4eeeb8c9f5d9c5b5665ea03c5b80fa7f97e8a4a9a5a5
 Cppcheck	misra-c2012-3.1	src/codegen/method_call_codegen.c	64	5	misra violation (use --rule-texts=<file> to get proper output)	dbd8b1f7367747b3082b91705c71c4c1d5baf93e5f476ff956c56cfc4d2e254a
-Cppcheck	misra-c2012-3.1	src/compiler/goo.c	715	1	misra violation (use --rule-texts=<file> to get proper output)	1722a34987da008ac8f95e32dc69140ab52d6eb71219c5b264a3fbd550be77e1
+Cppcheck	misra-c2012-3.1	src/compiler/goo.c	186	1	misra violation (use --rule-texts=<file> to get proper output)	78c56e9b3950e88a4e327b7c5dd2d39ebbc2d8a3e2e285eb5e5bd1551ce8aaf8
 Cppcheck	misra-c2012-3.1	src/lexer/lexer.c	590	17	misra violation (use --rule-texts=<file> to get proper output)	370720bddee7c48dba38cdfc64e86ed3e9b48be506473e457a5e1e66d4282295
 Cppcheck	misra-c2012-3.1	src/package/import_resolver.c	13	1	misra violation (use --rule-texts=<file> to get proper output)	17221cf1ed6914f9057b737f9629dd64ce610d6833ec0e7f45bcbdbc04c987db
 Cppcheck	misra-c2012-3.1	src/runtime/runtime.c	1333	1	misra violation (use --rule-texts=<file> to get proper output)	aabfed82fa34ccfc5b81576c5f3febf72c3bd5d3f939936ab9131139cf152aa8
@@ -3452,13 +3428,13 @@ Cppcheck	misra-c2012-5.8	include/types.h	228	11	misra violation (use --rule-text
 Cppcheck	misra-c2012-5.8	src/lexer/lexer.c	18	5	misra violation (use --rule-texts=<file> to get proper output)	dcc9306c24e874238d1cc5e7cc520bd786f2fd12fcddb67edef98869ee2e3de5
 Cppcheck	misra-c2012-5.8	src/types/package_checker.c	414	16	misra violation (use --rule-texts=<file> to get proper output)	bdf3db023ed11c3617dd626fd76dbce51472152d86103d01cfc97a35a0d5d962
 Cppcheck	misra-c2012-5.8	src/types/types.c	500	7	misra violation (use --rule-texts=<file> to get proper output)	aee2c05cf67c37fb27dac0dd9b4472a54f1649571b7926990aa21e6d92a580b1
-Cppcheck	misra-c2012-7.1	src/compiler/goo.c	1803	37	misra violation (use --rule-texts=<file> to get proper output)	e61b61d634c4c9b6ca7e83d9eecea1d819112ab255f944b131c3b5b20ebacd4d
+Cppcheck	misra-c2012-7.1	src/compiler/goo.c	624	33	misra violation (use --rule-texts=<file> to get proper output)	e61b61d634c4c9b6ca7e83d9eecea1d819112ab255f944b131c3b5b20ebacd4d
 Cppcheck	misra-c2012-7.1	src/runtime/io.c	137	71	misra violation (use --rule-texts=<file> to get proper output)	056708d536e3df9854b2040d524a6e543fda71ea3035abbae5b7830747a20fe5
 Cppcheck	misra-c2012-7.4	src/codegen/backend_link.c	244	20	misra violation (use --rule-texts=<file> to get proper output)	93fc72bc7cb155ce5667ba0966e1dc7e958f53b9fcd4a7c72fa67ee6671a6e96
 Cppcheck	misra-c2012-7.4	src/codegen/backend_link.c	252	20	misra violation (use --rule-texts=<file> to get proper output)	0df96e7ceac69a2dea1f93b700bc7e9e0c42226878ab81dbe987e3152f00b453
 Cppcheck	misra-c2012-7.4	src/codegen/backend_link.c	286	20	misra violation (use --rule-texts=<file> to get proper output)	73a315eb7d498fcff6d7c77294e282116a36996b86aa73e24ef6ffe5dbac0f05
 Cppcheck	misra-c2012-7.4	src/codegen/backend_link.c	287	20	misra violation (use --rule-texts=<file> to get proper output)	ef3e7ef0077e7b15cb129eef169923d8ec332d4793cefc6c7e00e5dc32e5a39d
-Cppcheck	misra-c2012-7.4	src/compiler/goo.c	459	31	misra violation (use --rule-texts=<file> to get proper output)	afc8a183df96958a9058b0fde14870363f3e3659e8d3f81e94f011434d335968
+Cppcheck	misra-c2012-7.4	src/compiler/options.c	550	27	misra violation (use --rule-texts=<file> to get proper output)	251c5a02a652c3fb789200ef84d27b96c5de2150797c58cca13bfbd9f7108fd7
 Cppcheck	misra-c2012-8.4	src/codegen/error_union_codegen.c	118	12	misra violation (use --rule-texts=<file> to get proper output)	1977847c5a3d0e2d3d7b17d561aec0acfd8e0c10ab59a2d68ed8f027de9e38a6
 Cppcheck	misra-c2012-8.4	src/codegen/error_union_codegen.c	295	12	misra violation (use --rule-texts=<file> to get proper output)	9fda4e47cce75b8ba15d84d71e5cbbcea7e0223a16e99532c9da81cd713a9268
 Cppcheck	misra-c2012-8.4	src/codegen/error_union_codegen.c	517	5	misra violation (use --rule-texts=<file> to get proper output)	11ebea94013e4e1facba1e112ede3bf893ef60b19cbcda5a467d614086393d4e
@@ -3514,7 +3490,7 @@ Cppcheck	misra-c2012-8.5	include/parser.h	14	12	misra violation (use --rule-text
 Cppcheck	misra-c2012-8.5	include/parser.h	15	13	misra violation (use --rule-texts=<file> to get proper output)	994f87827083251a7ca1441d603dc9e5ab96c6c75bd3aeafe63f2a2c1d7be380
 Cppcheck	misra-c2012-8.5	include/parser.h	7	17	misra violation (use --rule-texts=<file> to get proper output)	742e27ccb48c1af2f9a74934cdbbcb3d72a90bdea190711b3166bbd2f001af53
 Cppcheck	misra-c2012-8.5	include/parser/parser_actions.h	29	17	misra violation (use --rule-texts=<file> to get proper output)	6a2d77438bf424f73004ca8aa74457ac662f2a3c02bccf4e1a7dbef8b16c757a
-Cppcheck	misra-c2012-8.5	src/compiler/goo.c	713	17	misra violation (use --rule-texts=<file> to get proper output)	b1cb9fba2fc88988ca386826ec70cc2777d077f8e907fb16af473f661f046186
+Cppcheck	misra-c2012-8.5	src/compiler/goo_internal.h	110	17	misra violation (use --rule-texts=<file> to get proper output)	9864902004acd5fb5417b48918d9099dda25270bd58392b1507ae8e0da4f83c3
 Cppcheck	misra-c2012-8.5	src/parser/lexer_bridge.c	16	16	misra violation (use --rule-texts=<file> to get proper output)	39afca5f9d60b50a6df6c8ffadad1df1c47ebba3faef8310db60f2e5fb6fc174
 Cppcheck	misra-c2012-8.5	src/runtime/channels.c	10	25	misra violation (use --rule-texts=<file> to get proper output)	7aa526c0c74fa0e1d9c578582b9b27ce0fc2c03f9b89ad2be75cda7d0eafeb0e
 Cppcheck	misra-c2012-8.5	src/runtime/deadlock.c	5	25	misra violation (use --rule-texts=<file> to get proper output)	9715e7287e5c77ccf3d4f15791467cf2dd18872fd4eca03722d711fa16d45916
@@ -3523,12 +3499,12 @@ Cppcheck	misra-c2012-9.3	src/types/qir_ownership.c	1009	29	misra violation (use 
 Cppcheck	misra-c2012-9.3	src/types/qir_ownership.c	1051	29	misra violation (use --rule-texts=<file> to get proper output)	2a2635fa5cd68e195bc34550f52b56227b5ed01707ffcdad0720404a4ad59455
 Cppcheck	misra-c2012-9.5	src/ast/ast.c	7	20	misra violation (use --rule-texts=<file> to get proper output)	abf8f599dc3c5a8f7f85801a377dc1398b148e12ae7156cc05bbd548da86e5c8
 Cppcheck	misra-c2012-9.5	src/lexer/token.c	7	20	misra violation (use --rule-texts=<file> to get proper output)	f67e95da3aa2c00b0c1998a63d92ead41b5931e7434bb6a348b07560fe046070
-Cppcheck	misra-config	src/compiler/goo.c	1345	22	Because of missing configuration, misra checking is incomplete. There can be false negatives! Unknown constant PATH_MAX, please review configuration	09fafec1adaaa6378557bf95a8244d8cfb754709c3b29b9b856db261ae3ab8c2
-Cppcheck	misra-config	src/compiler/goo.c	1347	26	Because of missing configuration, misra checking is incomplete. There can be false negatives! Unknown constant PATH_MAX, please review configuration	10872311a852db21c0d32c13d2d97c6a97255e2586094ad69a9968b8d85b496c
-Cppcheck	misra-config	src/compiler/goo.c	452	9	Because of missing configuration, misra checking is incomplete. There can be false negatives! Variable 'optind' is unknown	81f38f60fcac31d416730bbb56e95c7d7e93a50781fbc0e2c7b62cd954237234
-Cppcheck	misra-config	src/compiler/goo.c	527	17	Because of missing configuration, misra checking is incomplete. There can be false negatives! Variable 'optind' is unknown	c305fa1daed9c460f73acff50ffda2026329a05ff5ef2804f1a2de865a516496
-Cppcheck	misra-config	src/compiler/goo.c	553	30	Because of missing configuration, misra checking is incomplete. There can be false negatives! Unknown constant PATH_MAX, please review configuration	1db56e89be3a6b42a0a0d2120d36ddb95e5aabc2ea312d9802cffab11e6afd9d
-Cppcheck	misra-config	src/compiler/goo.c	555	34	Because of missing configuration, misra checking is incomplete. There can be false negatives! Unknown constant PATH_MAX, please review configuration	10872311a852db21c0d32c13d2d97c6a97255e2586094ad69a9968b8d85b496c
+Cppcheck	misra-config	src/compiler/options.c	541	9	Because of missing configuration, misra checking is incomplete. There can be false negatives! Variable 'optind' is unknown	58b45b60318ae16529f219a6fdcc4fdbe026c9aeefb4a4092beae8ac9ac3665d
+Cppcheck	misra-config	src/compiler/options.c	613	17	Because of missing configuration, misra checking is incomplete. There can be false negatives! Variable 'optind' is unknown	87c57db856b8b0c851b4a522e9c302a73dcb301316bcbb4914164255b7719526
+Cppcheck	misra-config	src/compiler/options.c	634	18	Because of missing configuration, misra checking is incomplete. There can be false negatives! Unknown constant PATH_MAX, please review configuration	5992a877d54fbe65567f2cdd7cfb281f0f68a34daa6507a1ce136caa161adecb
+Cppcheck	misra-config	src/compiler/options.c	636	22	Because of missing configuration, misra checking is incomplete. There can be false negatives! Unknown constant PATH_MAX, please review configuration	4892b4cd088c3b29e577be7d629b73bfe5e3a54ee27fd8652c45a3cb7e61d136
+Cppcheck	misra-config	src/compiler/test_program.c	42	14	Because of missing configuration, misra checking is incomplete. There can be false negatives! Unknown constant PATH_MAX, please review configuration	6acd33f01e7e45f1d857fc67daacd1d5ee1e5502eaa4c7ccffd0ab87ff4b89e3
+Cppcheck	misra-config	src/compiler/test_program.c	44	18	Because of missing configuration, misra checking is incomplete. There can be false negatives! Unknown constant PATH_MAX, please review configuration	d9853b010611d77476321bdfaba864c75813483c770929d84ec6d5376e13a2e7
 Cppcheck	misra-config	src/package/import_resolver.c	259	18	Because of missing configuration, misra checking is incomplete. There can be false negatives! Unknown constant PATH_MAX, please review configuration	af283f0778e7369eb002512a2c26bba913dac970478693786c96fa9a64e60fb5
 Cppcheck	misra-config	src/runtime/concurrency.c	135	30	Because of missing configuration, misra checking is incomplete. There can be false negatives! Variable 'PROT_NONE' is unknown	25c948f64b82db24c04824b2bb79e5531093f527034240cd0fb3983121550940
 Cppcheck	misra-config	src/runtime/concurrency.c	200	26	Because of missing configuration, misra checking is incomplete. There can be false negatives! Variable 'SS_DISABLE' is unknown	b94a5f15c7a6fd485d30ae9d69dd539eb9a8b22778885b60b148ae15a28a1e84
