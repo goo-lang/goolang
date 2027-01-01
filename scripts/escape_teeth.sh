@@ -242,8 +242,15 @@ CORE_MUTATIONS=(
 "range-key-empty	                        const TaintSet* key = range_key_is_in_map(n->range_expr) ? &t : &empty;	                        const TaintSet* key = &empty;"
 "range-key-always	                        const TaintSet* key = range_key_is_in_map(n->range_expr) ? &t : &empty;	                        const TaintSet* key = &t;"
 "range-key-string	    return (!t || t->kind == TYPE_MAP) && !map_copies_key(range);	    return !t || t->kind == TYPE_MAP;"
+# A SLICE THAT CAN HOLD ITS OWN ARRAY (issue #888). The first three entries release an array
+# that an element still points into (rows 92-94). The last one costs the release of each slice
+# that gets a value from itself (row 95).
+"own-array-never	    return !elem || type_may_point_into(elem, elem, seen, &seen_count);	    return !elem || (type_may_point_into(elem, elem, seen, &seen_count) && false);"
+"own-array-slice	            return type_has_part(elem, t->data.slice.element_type)	            return false"
+"own-array-pointer	            return type_has_part(elem, t->data.pointer.pointee_type)	            return false"
+"own-array-always	    return !elem || type_may_point_into(elem, elem, seen, &seen_count);	    return !elem || type_may_point_into(elem, elem, seen, &seen_count) || true;"
 )
-CORE_EXPECTED=24
+CORE_EXPECTED=28
 
 # The table sizes are PINNED, in the shape of scripts/grammar-tripwire.sh's
 # EXPECTED_SR. This is the #274 defect class, not a style rule: there, one

@@ -591,6 +591,17 @@ static TestRow rows[] = {
         { { "iface", 2, { true, true }, true, false },
           { "spread", 2, { true, true }, true, false } }, 2
     },
+    {
+        // The append is in the caller, so the caller must know (#888).
+        41, "a callee that stores a view of a slice into the slice keeps it, a plain store does not",
+        "package main\n"
+        "type T struct { v int; sub []T }\n"
+        "func view(xs []T) { ys := xs[0:1]\n"
+        " xs[1] = T{sub: ys} }\n"
+        "func plain(xs []int) { xs[1] = xs[0] + 1 }\n",
+        { { "view", 1, { true }, true, false },
+          { "plain", 1, { false }, true, false } }, 2
+    },
 };
 
 // returns_fresh rows (finding C2). A table of their own, because they assert

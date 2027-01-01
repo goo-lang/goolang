@@ -503,6 +503,17 @@ does not fail is no proof that its releases are correct.
   all of xs (RELEASE_NO_ADDR_TAKEN, or RELEASE_NO_ALIASED for a named
   holder), not only its elements, because a self-append that outgrows the
   array would free memory the pointer still names.
+- **A slice must not be released at an append if an element points into it (#888).**
+  A store `xs[i] = v` marks nothing that xs holds already, because the value stays
+  where it was. That is wrong for `xs[1] = T{sub: xs[:1]}`: an append moves the
+  elements and frees the array that the new element still reads. The engine now
+  marks such a store when the element type can point into an array of itself
+  (`may_hold_own_array`, escape_core.c): through a slice or a pointer to the element
+  or to a part of it, or through an interface. The mark is in the shared engine,
+  because a callee can make the store and the caller the append. WHAT IT COSTS: a
+  slice of interfaces, or of structs that can point to their own type by value,
+  leaks when it stores one of its elements in itself. `[][]int` and `[]*Node` do not.
+  Fixture: tests/arc_uaf/slice_holds_own_array.goo.
 - **Each value that a slice variable receives must bring owned elements**
   (`bound_elems_are_owned`, release_ownership.c). Until #698 only the elements of
   the FIRST literal counted, so `xs = []string{s}` or `xs := g()` and then an

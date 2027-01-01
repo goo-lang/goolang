@@ -1527,6 +1527,50 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "m", false, 0, false }, { "s", false, 0, false } }, 2
     },
+    {
+        // An append that moves the elements releases the old array, and the element would
+        // still point into it (#888).
+        92, "xs[1] = T{sub: xs[:1]}, the element can point into the array -> CONTAINER_STORE",
+        "package main\n"
+        "type T struct { v int; sub []T }\n"
+        "func f() {\n"
+        "    xs := []T{{v: 1}, {v: 2}}\n"
+        "    xs[1] = T{sub: xs[0:1]}\n"
+        "}\n",
+        "f", { { "xs", true, ESCAPE_REASON_CONTAINER_STORE, true } }, 1
+    },
+    {
+        93, "xs[1] = xs[:1] in a slice of interfaces -> CONTAINER_STORE",
+        "package main\n"
+        "func f() {\n"
+        "    xs := []any{1, 2}\n"
+        "    xs[1] = xs[0:1]\n"
+        "}\n",
+        "f", { { "xs", true, ESCAPE_REASON_CONTAINER_STORE, true } }, 1
+    },
+    {
+        94, "xs[1] = T{p: &xs[0].v}, a pointer to a part of an element -> CONTAINER_STORE",
+        "package main\n"
+        "type T struct { v int; p *int }\n"
+        "func f() {\n"
+        "    xs := []T{{v: 1}, {v: 2}}\n"
+        "    xs[1] = T{p: &xs[0].v}\n"
+        "}\n",
+        "f", { { "xs", true, ESCAPE_REASON_CONTAINER_STORE, true } }, 1
+    },
+    {
+        // The controls. No value of these element types can point into the array.
+        95, "adj[i] = append(adj[i], 1) and ps[0], ps[1] = ps[1], ps[0] -> neither escapes",
+        "package main\n"
+        "type N struct { name string; ids []int; next *N }\n"
+        "func f() {\n"
+        "    adj := [][]int{{1}, {2}}\n"
+        "    adj[0] = append(adj[0], 1)\n"
+        "    ps := []*N{&N{}, &N{}}\n"
+        "    ps[0], ps[1] = ps[1], ps[0]\n"
+        "}\n",
+        "f", { { "adj", false, 0, false }, { "ps", false, 0, false } }, 2
+    },
 };
 
 

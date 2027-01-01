@@ -250,6 +250,7 @@ static void assign_to_lvalue(EscapeCtx* ctx, ASTNode* lhs, const TaintSet* rhs_t
 static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call);
 static void handle_go_call(EscapeCtx* ctx, ASTNode* call_node, EscapeReasons why);
 static void handle_defer_call(EscapeCtx* ctx, ASTNode* call_node);
+static bool type_is_scalar(const Type* t);
 
 static bool is_assign_op(TokenType op) {
     switch (op) {
@@ -384,6 +385,71 @@ static LocalVar* named_local(EscapeCtx* ctx, const IdentifierNode* id) {
     return escape_env_find(ctx->env, id->name);
 }
 
+// Is `part` the type `whole`, or a part of it that has no pointer before it?
+static bool type_has_part(const Type* whole, const Type* part) {
+    if (!whole || type_equals(whole, part)) { return true; }
+    if (whole->kind == TYPE_ARRAY) { return type_has_part(whole->data.array.element_type, part); }
+    if (whole->kind != TYPE_STRUCT) { return false; }
+    for (size_t i = 0; i < whole->data.struct_type.field_count; i++) {
+        if (type_has_part(whole->data.struct_type.fields[i].type, part)) { return true; }
+    }
+    return false;
+}
+
+// More struct types than this on one path answer "can point".
+enum { MAX_POINTED_TYPES = 16 };
+
+// Can a value of type `t` lead to an address inside an array of `elem`? `seen` holds the
+// structs of this walk, which can contain themselves. An interface, a function, a channel and
+// an unknown type fail closed, because they can hold any value. So does a struct with no
+// fields, which can be a type that is not complete yet.
+static bool type_may_point_into(const Type* t, const Type* elem, const Type** seen, size_t* seen_count) {
+    if (!t) { return true; }
+    if (type_is_scalar(t)) { return false; }
+    switch (t->kind) {
+        case TYPE_STRING:
+            return false;
+        case TYPE_POINTER:
+            return type_has_part(elem, t->data.pointer.pointee_type)
+                || type_may_point_into(t->data.pointer.pointee_type, elem, seen, seen_count);
+        case TYPE_SLICE:
+            return type_has_part(elem, t->data.slice.element_type)
+                || type_may_point_into(t->data.slice.element_type, elem, seen, seen_count);
+        case TYPE_ARRAY:
+            return type_may_point_into(t->data.array.element_type, elem, seen, seen_count);
+        case TYPE_MAP:
+            return type_may_point_into(t->data.map.key_type, elem, seen, seen_count)
+                || type_may_point_into(t->data.map.value_type, elem, seen, seen_count);
+        case TYPE_STRUCT:
+            for (size_t i = 0; i < *seen_count; i++) {
+                if (type_equals(seen[i], t)) { return false; }
+            }
+            if (*seen_count == MAX_POINTED_TYPES || t->data.struct_type.field_count == 0U) { return true; }
+            seen[(*seen_count)++] = t;
+            for (size_t i = 0; i < t->data.struct_type.field_count; i++) {
+                if (type_may_point_into(t->data.struct_type.fields[i].type, elem, seen, seen_count)) {
+                    return true;
+                }
+            }
+            return false;
+        default:
+            return true;
+    }
+}
+
+// Can an element of this container hold an address inside the container's own array? After
+// `xs[1] = T{sub: xs[:1]}`, an append that moves the elements releases the array that the new
+// one still points into (#888). A map has no array that moves, and nothing releases the array
+// of an array variable.
+static bool may_hold_own_array(const Type* container) {
+    if (!container) { return true; }
+    if (container->kind != TYPE_SLICE) { return false; }
+    const Type* elem = container->data.slice.element_type;
+    const Type* seen[MAX_POINTED_TYPES];
+    size_t seen_count = 0;
+    return !elem || type_may_point_into(elem, elem, seen, &seen_count);
+}
+
 // THE SELF-STORE RULE — is `lhs` an index of a plain local, and which one?
 //
 // `m[k] = m[k] + 1` stores m's OWN contents back into m. That says nothing
@@ -401,12 +467,13 @@ static LocalVar* named_local(EscapeCtx* ctx, const IdentifierNode* id) {
 //
 // Returns the base's LocalVar so the caller can subtract its taint, or NULL
 // when the rule does not apply. NULL for a non-index lvalue, for a compound
-// base (`obj.field[k]`), and for a base that is not a plain local — a package
-// global is absent from the environment, and marking stays conservative there.
+// base (`obj.field[k]`), for a base that is not a plain local — a package
+// global is absent from the environment, and marking stays conservative there —
+// and for a slice that can hold its own array.
 static LocalVar* self_store_base(EscapeCtx* ctx, ASTNode* lhs) {
     if (!lhs || lhs->type != AST_INDEX_EXPR) return NULL;
     ASTNode* base = ((IndexExprNode*)lhs)->expr;
-    if (!base || base->type != AST_IDENTIFIER) return NULL;
+    if (!base || base->type != AST_IDENTIFIER || may_hold_own_array(base->node_type)) return NULL;
     return named_local(ctx, (const IdentifierNode*)base);
 }
 
