@@ -141,17 +141,32 @@ static bool is_constant_count(TypeChecker* checker, ASTNode* count) {
 }
 
 // `const k = 1`, not `const k int = 1`: only the first takes the type of its context.
-static bool is_untyped_int_const(TypeChecker* checker, ASTNode* n) {
-    if (checker == NULL) { return false; }
+// Returns the constant, or NULL.
+static const Variable* untyped_int_const(TypeChecker* checker, ASTNode* n) {
+    if (checker == NULL) { return NULL; }
     const Variable* var = NULL;
     if (n->type == AST_IDENTIFIER) {
         var = type_checker_lookup_variable(checker, ((const IdentifierNode*)n)->name);
     } else if (n->type == AST_SELECTOR_EXPR) {
         var = goo_lookup_pkg_const(checker, n);
     } else {
-        return false;
+        return NULL;
     }
-    return var != NULL && var->is_untyped_int && var->has_const_int_value && type_is_integer(var->type);
+    const bool is_untyped = var != NULL && var->is_untyped_int && var->has_const_int_value && type_is_integer(var->type);
+    return is_untyped ? var : NULL;
+}
+
+static unsigned untyped_int_shape(TypeChecker* checker, ASTNode* n, int for_float_context);
+
+// `min(a, b)` of untyped constants is an untyped constant. It has no literal to stamp, and
+// so the callers treat it as a constant with a name.
+static bool is_constant_minmax(TypeChecker* checker, ASTNode* n) {
+    ASTNode* args = goo_minmax_args(checker, n);
+    if (!args || !is_constant_int(checker, n)) { return false; }
+    for (ASTNode* a = args; a; a = a->next) {
+        if (untyped_int_shape(checker, a, 0) == 0U) { return false; }
+    }
+    return true;
 }
 
 static unsigned untyped_int_shape(TypeChecker* checker, ASTNode* n, int for_float_context) {
@@ -159,7 +174,9 @@ static unsigned untyped_int_shape(TypeChecker* checker, ASTNode* n, int for_floa
     if (n->type == AST_LITERAL && ((LiteralNode*)n)->literal_type == TOKEN_INT) {
         return INT_SHAPE_ROOTED;
     }
-    if (is_untyped_int_const(checker, n)) { return INT_SHAPE_ROOTED | INT_SHAPE_NAMED; }
+    if (untyped_int_const(checker, n) != NULL || is_constant_minmax(checker, n)) {
+        return INT_SHAPE_ROOTED | INT_SHAPE_NAMED;
+    }
     if (n->type == AST_UNARY_EXPR) {
         // Unary -/+/^ result type is the operand's type, so `-1`, `^0` are
         // untyped-rooted through the operand (lets a negative literal arg like
@@ -192,6 +209,74 @@ static unsigned untyped_int_shape(TypeChecker* checker, ASTNode* n, int for_floa
 
 bool untyped_const_is_int(TypeChecker* checker, ASTNode* n) {
     return untyped_int_shape(checker, n, 0) != 0U;
+}
+
+static bool constant_fits(const GooConstInt* value, const Type* target) {
+    if (value->sign == GOO_CONST_SIGN_UNKNOWN) {
+        // A part left the 64 bits of the folder, so `bits` can be wrong. Refuse only
+        // what no reading of them permits.
+        return value->bits > (uint64_t)INT64_MAX || const_range_int_fits(value->bits, target, 0, 0);
+    }
+    const bool is_negative = value->sign == GOO_CONST_NEG;
+    return const_range_int_fits(value->bits, target, is_negative, !is_negative) != 0;
+}
+
+static bool has_rune_kind(TypeChecker* checker, ASTNode* n) {
+    if (!n) { return false; }
+    if (n->type == AST_LITERAL) { return ((const LiteralNode*)n)->is_rune; }
+    if (n->type == AST_UNARY_EXPR) { return has_rune_kind(checker, ((UnaryExprNode*)n)->operand); }
+    if (n->type == AST_BINARY_EXPR) {
+        BinaryExprNode* b = (BinaryExprNode*)n;
+        const bool is_shift = b->operator == TOKEN_LSHIFT || b->operator == TOKEN_RSHIFT;
+        return has_rune_kind(checker, b->left) || (!is_shift && has_rune_kind(checker, b->right));
+    }
+    for (ASTNode* a = goo_minmax_args(checker, n); a; a = a->next) {
+        if (has_rune_kind(checker, a)) { return true; }
+    }
+    const Variable* named = untyped_int_const(checker, n);
+    return named != NULL && named->type->kind == TYPE_INT32;
+}
+
+Type* untyped_const_common_int(TypeChecker* checker, ASTNode* const* nodes, size_t count) {
+    Type* rune = type_checker_get_builtin(checker, TYPE_INT32);
+    bool is_rune = false;
+    bool fits_rune = true;
+    for (size_t i = 0; i < count; i++) {
+        GooConstInt value;
+        if (goo_fold_const_int_signed(checker, nodes[i], &value)) {
+            if (goo_const_int_needs_uint64(&value, nodes[i])) {
+                return type_checker_get_builtin(checker, TYPE_UINT64);
+            }
+            // A value that left the 64 bits of the folder does not fit.
+            fits_rune = fits_rune && value.sign != GOO_CONST_SIGN_UNKNOWN && constant_fits(&value, rune);
+        }
+        is_rune = is_rune || has_rune_kind(checker, nodes[i]);
+    }
+    return (is_rune && fits_rune) ? rune : type_checker_get_builtin(checker, TYPE_INT64);
+}
+
+Type* untyped_const_pair_int(TypeChecker* checker, ASTNode* left, ASTNode* right) {
+    ASTNode* const pair[] = {left, right};
+    Type* common = untyped_const_common_int(checker, pair, 2);
+    for (size_t i = 0; i < 2U; i++) {
+        const Type* own = pair[i]->node_type;
+        GooConstInt value;
+        if (own && own->kind != common->kind && goo_fold_const_int_signed(checker, pair[i], &value) &&
+            value.sign != GOO_CONST_SIGN_UNKNOWN) {
+            // A negative value does not fit a uint64, and an int64 has the same width.
+            const bool fits = constant_fits(&value, common);
+            (void)untyped_const_take_int(checker, pair[i],
+                                         fits ? common : type_checker_get_builtin(checker, TYPE_INT64));
+        }
+    }
+    return common;
+}
+
+Type* untyped_const_settle_rune(TypeChecker* checker, ASTNode* n, Type* type) {
+    if (!type_is_integer(type) || !untyped_const_is_int(checker, n)) { return type; }
+    Type* own = untyped_const_common_int(checker, &n, 1);
+    const bool differs = (own->kind == TYPE_INT32) != (type->kind == TYPE_INT32);
+    return (differs && untyped_const_store_int(checker, n, own)) ? own : type;
 }
 
 bool untyped_const_declares_int(TypeChecker* checker, ConstDeclNode* decl) {
@@ -329,16 +414,6 @@ static bool is_compound_constant(TypeChecker* checker, ASTNode* n) {
     return top->type == AST_BINARY_EXPR && is_constant_int(checker, n);
 }
 
-static bool constant_fits(const GooConstInt* value, const Type* target) {
-    if (value->sign == GOO_CONST_SIGN_UNKNOWN) {
-        // A part left the 64 bits of the folder, so `bits` can be wrong. Refuse only
-        // what no reading of them permits.
-        return value->bits > (uint64_t)INT64_MAX || const_range_int_fits(value->bits, target, 0, 0);
-    }
-    const bool is_negative = value->sign == GOO_CONST_NEG;
-    return const_range_int_fits(value->bits, target, is_negative, !is_negative) != 0;
-}
-
 // Name the expression as well as its value, because the value is nowhere in the source.
 static void report_constant_overflow(TypeChecker* checker, const ASTNode* n, const GooConstInt* value, Type* target) {
     ASTNode* literal = goo_int_literal_of(value, target, n->pos);
@@ -361,7 +436,9 @@ bool untyped_const_store_int(TypeChecker* checker, ASTNode* value, Type* target)
         folded.sign == GOO_CONST_SIGN_UNKNOWN) {
         return false;
     }
-    if (!*slot && !checker->in_codegen) {
+    // The context can ask for another type than the one that the operation had alone.
+    if (!checker->in_codegen && (!*slot || (*slot)->node_type != target)) {
+        ast_node_free(*slot);
         *slot = goo_int_literal_of(&folded, target, value->pos);
     }
     return true;
@@ -416,6 +493,17 @@ int untyped_const_adapt_int(TypeChecker* checker, ASTNode* n, Type* target,
 // binary_ops.c's is_float_literal_node duplicates this exact shape
 // (cross-referenced by comment rather than shared through a header edit —
 // see task-2 brief for the rationale) — change them together.
+int untyped_const_take_int(TypeChecker* checker, ASTNode* n, Type* target) {
+    if (!type_is_integer(target) || !untyped_const_is_int(checker, n)) { return 0; }
+    if (untyped_const_is_int_rooted(checker, n, 0) || !is_constant_int(checker, n)) {
+        return untyped_const_adapt_int(checker, n, target, 0, 1) ? 1 : -1;
+    }
+    if (untyped_const_check_int_fits(checker, n, target) < 0) { return -1; }
+    if (!untyped_const_store_int(checker, n, target)) { return 0; }
+    n->node_type = target;
+    return 1;
+}
+
 int untyped_const_is_float_rooted(ASTNode* n) {
     if (!n) { return 0; }
     if (n->type == AST_LITERAL && ((LiteralNode*)n)->literal_type == TOKEN_FLOAT) {

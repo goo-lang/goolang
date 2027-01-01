@@ -620,11 +620,7 @@ static Token* lexer_raw_string_token(Lexer* lexer, Position pos) {
     return token;
 }
 
-// A rune literal is an untyped integer constant (rune = int32 = `int` today):
-// emit it as TOKEN_INT carrying the decimal value, so it flows through the
-// existing int path (parser INT_LITERAL rule, TYPE_INT32, arithmetic,
-// fmt.Println). Emitting an int token rather than a distinct CHAR_LITERAL
-// grammar terminal means the parser conflict count is unaffected. v1 supports
+// The token of a rune literal carries the decimal value of the character. v1 supports
 // single-byte ASCII runes + common escapes; multi-byte UTF-8 runes are deferred.
 static Token* lexer_rune_token(Lexer* lexer, Position pos) {
     size_t length;
@@ -641,7 +637,7 @@ static Token* lexer_rune_token(Lexer* lexer, Position pos) {
     }
     char int_str[16];
     int n = snprintf(int_str, sizeof(int_str), "%ld", rune_val);
-    return token_new(TOKEN_INT, int_str, (size_t)n, pos);
+    return token_new(TOKEN_CHAR, int_str, (size_t)n, pos);
 }
 
 static Token* lexer_number_token(Lexer* lexer, Position pos) {
