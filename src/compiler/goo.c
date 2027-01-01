@@ -41,11 +41,11 @@ int main(int argc, char* argv[]) {
     GooMode mode = GOO_MODE_LEGACY;
     if (argc >= 2) {
         if (strcmp(argv[1], "help") == 0) {
-            print_usage(stdout, argv[0]);
+            driver_print_usage(stdout, argv[0]);
             return 0;
         }
         if (strcmp(argv[1], "version") == 0) {
-            print_version();
+            driver_print_version();
             return 0;
         }
         if (strcmp(argv[1], "build") == 0 || strcmp(argv[1], "run") == 0 ||
@@ -61,7 +61,7 @@ int main(int argc, char* argv[]) {
     }
 
     // Parse command line arguments
-    CompilerOptions* options = parse_arguments(argc, argv, mode);
+    CompilerOptions* options = driver_parse_arguments(argc, argv, mode);
     if (!options) {
         return 1;
     }
@@ -81,8 +81,8 @@ int main(int argc, char* argv[]) {
             ? run_sim_tests(options)
             : options->sim
             ? run_sim_program(options)
-            : run_program(options->output_file, options->run_args,
-                          options->run_arg_count, options->verbose);
+            : driver_run_program(options->output_file, options->run_args,
+                                 options->run_arg_count, options->verbose);
     }
 
     // A refused or failed --emit-qasm3 run must not leave the -o file of an

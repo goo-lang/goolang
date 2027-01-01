@@ -19,7 +19,7 @@
 // Returns the child's exit code; 128+signal if it was killed (the shell
 // convention, so `goo -r` composes with scripts); 127 if it could not be
 // executed at all (reported on stderr — never a silent success).
-int run_program(const char* path, char** args, int arg_count, bool verbose) {
+int driver_run_program(const char* path, char** args, int arg_count, bool verbose) {
     if (verbose) {
         printf("\nRunning %s...\n", path);
         printf("================\n");
@@ -129,7 +129,7 @@ int run_sim_program(const CompilerOptions* options) {
         child_argv[i + 1] = options->run_args[i];
     }
 
-    // The compiler's own buffered output goes first, as in run_program.
+    // The compiler's own buffered output goes first, as in driver_run_program.
     fflush(stdout);
     fflush(stderr);
     pid_t pid = fork();

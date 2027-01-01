@@ -62,7 +62,7 @@ typedef struct CompilerOptions {
     char** run_args;      // P5.3: program args after `--` (borrowed from main's argv)
     // Which subcommand is running. The phases of compile_file branch on this for the
     // test-only paths (test-file inclusion, the no-tests exit, _testmain
-    // synthesis); it used to be a parse_arguments parameter only.
+    // synthesis); it used to be a driver_parse_arguments parameter only.
     GooMode mode;
     int opt_level;
     int link_lib_count;
@@ -187,14 +187,14 @@ char* driver_str_dup(const char* str);
 // options.c
 
 // Writes the help text. Use stdout only when the user asked for the text.
-void print_usage(FILE* out, const char* program_name);
+void driver_print_usage(FILE* out, const char* program_name);
 
 // Writes the version, the LLVM state and the assert state to stdout.
-void print_version(void);
+void driver_print_version(void);
 
 // Returns the options, which borrow from argv, or NULL after a message. `argv` holds
 // no subcommand: `mode` does. -h and --version stop the process here.
-CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode);
+CompilerOptions* driver_parse_arguments(int argc, char* argv[], GooMode mode);
 
 // package_graph.c
 
@@ -224,7 +224,7 @@ bool make_test_program(Compilation* c);
 
 // Runs `path` and returns its exit code, or 128 plus the signal. 127 with a message
 // when it cannot run.
-int run_program(const char* path, char** args, int arg_count, bool verbose);
+int driver_run_program(const char* path, char** args, int arg_count, bool verbose);
 
 // Runs the --sim binary one time and returns the exit code of goo: the verdict code.
 // With --expect=deadlock a deadlock gives 0, and a pass gives 1.

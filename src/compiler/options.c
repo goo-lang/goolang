@@ -35,7 +35,7 @@ static char* get_output_filename(const char* input_file, const char* output_file
 
 // P5.4: usage goes to stdout when explicitly requested (help subcommand,
 // -h) and to stderr on error paths — stdout carries only requested output.
-void print_usage(FILE* out, const char* program_name) {
+void driver_print_usage(FILE* out, const char* program_name) {
     fprintf(out, "Usage: %s [options] <input-file>\n", program_name);
     fprintf(out, "       %s build [options] <input-file>\n", program_name);
     fprintf(out, "       %s run [options] <input-file> [-- <program args...>]\n", program_name);
@@ -83,7 +83,7 @@ void print_usage(FILE* out, const char* program_name) {
     fputs("  --version                Show version information\n", out);
 }
 
-void print_version(void) {
+void driver_print_version(void) {
     printf("Goo Compiler v%s\n", GOO_VERSION);
     printf("Copyright (c) 2024 Goo Contributors\n");
 #if LLVM_AVAILABLE
@@ -133,7 +133,7 @@ static bool parse_sim_number(const char* flag, const char* text, uint64_t lo, ui
     return true;
 }
 
-// Free an options block that parse_arguments gives up on.
+// Free an options block that driver_parse_arguments gives up on.
 static void goo_options_abort(CompilerOptions* options) {
     free(options->output_file);
     free(options->sim_trace_dir);
@@ -456,7 +456,7 @@ static bool apply_long_option(CompilerOptions* options, const char* name, const 
         return ok;
     }
     if (strcmp(name, "version") == 0) {
-        print_version();
+        driver_print_version();
         free(options);
         exit(0);
     }
@@ -519,12 +519,12 @@ static bool read_options(CompilerOptions* options, int argc, char* argv[]) {
                 break;
 
             case 'h':
-                print_usage(stdout, argv[0]);
+                driver_print_usage(stdout, argv[0]);
                 free(options);
                 exit(0);
 
             default:
-                print_usage(stderr, argv[0]);
+                driver_print_usage(stderr, argv[0]);
                 ok = false;
                 break;
         }
@@ -544,7 +544,7 @@ static bool set_input_file(CompilerOptions* options, int argc, char* argv[]) {
     }
     if (options->mode != GOO_MODE_TEST) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "No input file specified");
-        print_usage(stderr, argv[0]);
+        driver_print_usage(stderr, argv[0]);
         return false;
     }
     options->input_file = ".";
@@ -705,7 +705,7 @@ static bool set_default_output(CompilerOptions* options) {
     return true;
 }
 
-CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
+CompilerOptions* driver_parse_arguments(int argc, char* argv[], GooMode mode) {
     CompilerOptions* options = xcalloc(1, sizeof(CompilerOptions));
     if (!options) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "Out of memory");
