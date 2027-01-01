@@ -236,8 +236,14 @@ CORE_MUTATIONS=(
 # direction (rows 31, 39 and 75), the second one costs the release (15 and 40).
 "map-key-never-kept	    return key && key->kind == TYPE_STRING;	    return key != NULL;"
 "map-key-always-kept	    return key && key->kind == TYPE_STRING;	    return key && false;"
+# THE KEY OF A RANGE OVER A MAP IS A VALUE THAT THE MAP HOLDS (issue #886). The first
+# entry frees an object that the key still names (rows 88 and 89). The others cost the
+# release of a map with string keys, which a range copies (row 90).
+"range-key-empty	                        const TaintSet* key = range_key_is_in_map(n->range_expr) ? &t : &empty;	                        const TaintSet* key = &empty;"
+"range-key-always	                        const TaintSet* key = range_key_is_in_map(n->range_expr) ? &t : &empty;	                        const TaintSet* key = &t;"
+"range-key-string	    return (!t || t->kind == TYPE_MAP) && !map_copies_key(range);	    return !t || t->kind == TYPE_MAP;"
 )
-CORE_EXPECTED=21
+CORE_EXPECTED=24
 
 # The table sizes are PINNED, in the shape of scripts/grammar-tripwire.sh's
 # EXPECTED_SR. This is the #274 defect class, not a style rule: there, one

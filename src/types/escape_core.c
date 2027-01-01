@@ -1163,6 +1163,16 @@ static void escape_walk_expr_stmt(EscapeCtx* ctx, ASTNode* e, bool* env_changed)
     escape_taint_free(&t);
 }
 
+// Whether the key variable of a range gets a value that the map holds: a pointer, or a
+// struct, an array or an interface that can have one (#886). A string key is a new copy. The
+// key of a range over another type is an index, or a value from a channel, which escaped when
+// the program sent it. A scalar key gets the taint too, and no use of a scalar reads it. A
+// node with no type fails closed.
+static bool range_key_is_in_map(const ASTNode* range) {
+    const Type* t = range->node_type;
+    return (!t || t->kind == TYPE_MAP) && !map_copies_key(range);
+}
+
 void escape_walk_stmt(EscapeCtx* ctx, ASTNode* stmt, bool* env_changed) {
     for (; stmt; stmt = stmt->next) {
         switch (stmt->type) {
@@ -1201,7 +1211,8 @@ void escape_walk_stmt(EscapeCtx* ctx, ASTNode* stmt, bool* env_changed) {
                     TaintSet t = escape_expr_taint(ctx, n->range_expr);
                     if (n->key_name && strcmp(n->key_name, "_") != 0) {
                         TaintSet empty = escape_taint_new(ctx->slot_count);
-                        if (ctx->hooks->bind(ctx, n->key_name, &empty)) *env_changed = true;
+                        const TaintSet* key = range_key_is_in_map(n->range_expr) ? &t : &empty;
+                        if (ctx->hooks->bind(ctx, n->key_name, key)) *env_changed = true;
                         escape_taint_free(&empty);
                     }
                     if (n->value_name && strcmp(n->value_name, "_") != 0) {

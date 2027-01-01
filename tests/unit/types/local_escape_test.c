@@ -1477,6 +1477,56 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "b", true, ESCAPE_REASON_CALL_OPAQUE, true } }, 1
     },
+    {
+        // The key of a range over a map is a value that the map holds (#886).
+        88, "for k := range m; return k, pointer key -> the key object escapes",
+        "package main\n"
+        "type T struct { v int }\n"
+        "func f() *T {\n"
+        "    p := &T{v: 1}\n"
+        "    m := map[*T]int{p: 1}\n"
+        "    for k := range m { return k }\n"
+        "    return nil\n"
+        "}\n",
+        "f", { { "p", true, ESCAPE_REASON_RETURN, false }, { "m", true, ESCAPE_REASON_RETURN, true } }, 2
+    },
+    {
+        89, "for k := range m; G = k.p, struct key that holds the pointer -> escapes",
+        "package main\n"
+        "type T struct { v int }\n"
+        "type K struct { p *T }\n"
+        "var G *T\n"
+        "func f() {\n"
+        "    p := &T{v: 1}\n"
+        "    m := map[K]int{K{p: p}: 1}\n"
+        "    for k := range m { G = k.p }\n"
+        "}\n",
+        "f", { { "m", true, ESCAPE_REASON_GLOBAL_STORE, true } }, 1
+    },
+    {
+        // The controls. An integer key and an index hold no pointer, and a range gives
+        // a new copy of a string key, so the map or the slice can still be released.
+        90, "for k := range m; return k, string key -> the map does not escape",
+        "package main\n"
+        "func f() string {\n"
+        "    m := map[string]int{\"a\": 1}\n"
+        "    for k := range m { return k }\n"
+        "    return \"\"\n"
+        "}\n",
+        "f", { { "m", false, 0, false } }, 1
+    },
+    {
+        91, "for k := range m and for i := range s, integer keys -> neither escapes",
+        "package main\n"
+        "func f() int {\n"
+        "    m := map[int]int{1: 1}\n"
+        "    s := []int{1, 2}\n"
+        "    for k := range m { return k }\n"
+        "    for i := range s { return i }\n"
+        "    return 0\n"
+        "}\n",
+        "f", { { "m", false, 0, false }, { "s", false, 0, false } }, 2
+    },
 };
 
 

@@ -1,0 +1,98 @@
+package main
+
+import "fmt"
+
+// The key of a range over a map is a value that the map holds (#886). A key with a
+// pointer in it can be the last name of an object, so the object must live as long as
+// the key. A string key is a new copy, and that map must still be released.
+
+type T struct{ v int }
+
+type K struct {
+	n int
+	p *T
+}
+
+func pointerKey() *T {
+	p := &T{v: 41}
+	m := map[*T]int{p: 1}
+	for k := range m {
+		return k
+	}
+	return nil
+}
+
+func structKey() K {
+	p := &T{v: 42}
+	m := map[K]int{K{n: 1, p: p}: 1}
+	for k := range m {
+		return k
+	}
+	return K{}
+}
+
+func anyKey() any {
+	p := &T{v: 43}
+	m := map[any]int{p: 1}
+	for k := range m {
+		return k
+	}
+	return nil
+}
+
+var kept *T
+
+func keep(m map[*T]int) {
+	for k := range m {
+		kept = k
+	}
+}
+
+func keptKey() {
+	p := &T{v: 44}
+	keep(map[*T]int{p: 1})
+}
+
+func sendKey(c chan *T) {
+	p := &T{v: 45}
+	m := map[*T]int{p: 1}
+	for k := range m {
+		c <- k
+	}
+}
+
+func goKey(c chan int) {
+	p := &T{v: 46}
+	m := map[*T]int{p: 1}
+	for k := range m {
+		go send(k, c)
+	}
+}
+
+func send(k *T, c chan int) { c <- k.v }
+
+func stringKey() string {
+	m := map[string]int{fmt.Sprintf("%d", 47): 1}
+	for k := range m {
+		return k
+	}
+	return ""
+}
+
+func main() {
+	a := pointerKey()
+	b := structKey()
+	c := anyKey().(*T)
+	keptKey()
+	pointers := make(chan *T, 1)
+	sendKey(pointers)
+	d := <-pointers
+	s := stringKey()
+	// New objects, which get the memory of each object that was released too early.
+	e, f, g, h, i := &T{v: 1}, &T{v: 2}, &T{v: 3}, &T{v: 4}, &T{v: 5}
+	fmt.Println(a.v, b.p.v, c.v, kept.v, d.v, s)
+	fmt.Println(e.v, f.v, g.v, h.v, i.v)
+	numbers := make(chan int, 1)
+	goKey(numbers)
+	fmt.Println(<-numbers)
+}

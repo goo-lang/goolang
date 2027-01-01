@@ -1,0 +1,46 @@
+[arc?] pointerKey: p -> RELEASE_NO_ESCAPES
+[arc?] pointerKey: m -> RELEASE_NO_ESCAPES
+[arc?] pointerKey: k -> RELEASE_NO_ESCAPES
+[arc?] structKey: p -> RELEASE_NO_ESCAPES
+[arc?] structKey: m -> RELEASE_NO_ESCAPES
+[arc?] structKey: k -> RELEASE_NO_ESCAPES
+[arc?] anyKey: p -> RELEASE_NO_ESCAPES
+[arc?] anyKey: m -> RELEASE_NO_ESCAPES
+[arc?] anyKey: k -> RELEASE_NO_ESCAPES
+[arc?] keep: m -> RELEASE_NO_NO_BINDING
+[arc?] keep: k -> RELEASE_NO_ESCAPES
+[arc?] keptKey: p -> RELEASE_NO_ESCAPES
+[arc?] sendKey: c -> RELEASE_NO_NO_BINDING
+[arc?] sendKey: p -> RELEASE_NO_ESCAPES
+[arc?] sendKey: m -> RELEASE_NO_ESCAPES
+[arc?] sendKey: k -> RELEASE_NO_ESCAPES
+[arc?] goKey: c -> RELEASE_NO_NO_BINDING
+[arc?] goKey: p -> RELEASE_OK
+[arc] goKey: will release p at function exit (field=-1, dtor=none)
+[arc?] goKey: m -> RELEASE_OK
+[arc] goKey: will release m at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] goKey: k -> RELEASE_NO_LOOP_SCOPE
+[arc] goKey: a go call holds p
+[arc] goKey: a go call holds m
+[arc?] send: k -> RELEASE_NO_NO_BINDING
+[arc?] send: c -> RELEASE_NO_NO_BINDING
+[arc?] stringKey: m -> RELEASE_OK
+[arc] stringKey: will release m at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] stringKey: k -> RELEASE_NO_ESCAPES
+[arc?] main: a -> RELEASE_NO_NOT_OWNED
+[arc?] main: b -> RELEASE_NO_NOT_OWNED
+[arc?] main: c -> RELEASE_NO_NOT_OWNED
+[arc?] main: pointers -> RELEASE_NO_NOT_OWNED
+[arc?] main: d -> RELEASE_NO_NOT_OWNED
+[arc?] main: s -> RELEASE_NO_NOT_OWNED
+[arc?] main: e -> RELEASE_OK
+[arc] main: will release e at function exit (field=-1, dtor=none)
+[arc?] main: f -> RELEASE_OK
+[arc] main: will release f at function exit (field=-1, dtor=none)
+[arc?] main: g -> RELEASE_OK
+[arc] main: will release g at function exit (field=-1, dtor=none)
+[arc?] main: h -> RELEASE_OK
+[arc] main: will release h at function exit (field=-1, dtor=none)
+[arc?] main: i -> RELEASE_OK
+[arc] main: will release i at function exit (field=-1, dtor=none)
+[arc?] main: numbers -> RELEASE_NO_ESCAPES

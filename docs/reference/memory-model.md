@@ -541,7 +541,9 @@ does not fail is no proof that its releases are correct.
   emit it only for a temporary with no name: ADR 0005 also allowed a local, and
   each later read of that local was a use after free (issue #602). An interface
   key and a struct key are boxes that keep the pointers in them, so
-  `map_copies_key` (`escape_core.c`) must stay false for both.
+  `map_copies_key` (`escape_core.c`) must stay false for both. The key variable
+  of a `range` over such a map, or over a map with a pointer key, is one more name
+  for an object that the map holds (#886). A string key variable is a new copy.
 - **The entries of a map are a linked list, and the hash index only finds one.**
   The list fixes the iteration order (newest first), so a replay reads nothing
   else. The index (`goo_map_index_*`, `runtime.c`) starts at 9 entries and can be
