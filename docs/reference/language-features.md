@@ -104,7 +104,10 @@ targets) — do not describe them as shipped features.
 Most initial values of a package variable run in the start code, before `main`. These
 forms do not, so a freestanding object and a quantum circuit can have them:
 
-- a literal and a composite literal of constants
+- a constant and a composite literal of constants: `-5`, `1 << 2`, a name, `uint16(300)`,
+  `"a" + "b"`, `[]Range{{'A', 'Z', 1}}`. The value is data that the program can write to. A
+  few constant expressions still need code: an operation on `bool` values or on floats that
+  have a type, and an integer with a part outside 64 bits (`1<<64 - 1`).
 - `errors.New(text)` with a constant text: the error is data of the program, as `io.EOF`
   is, and it takes no heap block. Two such errors with one text are two errors.
 - `var _ I = T{}` and `var _ I = (*T)(nil)`, which only ask the type checker a question
