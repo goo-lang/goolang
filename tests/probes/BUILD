@@ -310,8 +310,10 @@ _RELEASE_SEARCH_DATA = [
     "//src/compiler:goo_wrong_release",
     "//src/runtime:goo_runtime_sim_archive",
     "//tests/release_range:all_kinds.goo",
+    "//tests/release_range:in_package.goo",
     "//tests/release_range:large_array.goo",
     "//tests/release_range:one_release.goo",
+    "//tests/release_range:sizes/size.go",
     "//tests/release_range:two_releases.goo",
     "//tools:go_compare.py",
     "//tools:go_compare_releases.py",
@@ -327,7 +329,7 @@ _RELEASE_SEARCH_ENV = {
 }
 
 # `go_compare.py releases` names the release, or the pair of releases, that makes a program
-# fail. The second compiler has one wrong rule. Ten searches run at the same time.
+# fail. The second compiler has one wrong rule. Eleven searches run at the same time.
 goo_script_probe(
     name = "release_search_probe",
     script = "//:scripts/release_search_probe.sh",
@@ -643,24 +645,26 @@ goo_valgrind_probe(
     },
 )
 
-# A function of an imported package frees nothing today, and the caller does not own its
-# result. These gates hold the number of blocks that stay for one call of each form, in three
+# A function of an imported package frees the locals that it owns. It does not see a helper
+# in another file of its package, and the caller does not own its result. These gates hold the number of blocks that stay for one call of each form, in three
 # layouts of one source (tests/package_release). In main the rows of the first group are 0,
 # and a package should give the same numbers. The second group are limits of main too. A
 # smaller number is a repair of the compiler: write the new number here.
 _PACKAGE_RELEASE_ROWS = {
     # form: (main, package of one file, package of two files)
-    "local_slice": (0, 1, 1),
-    "local_string": (0, 1, 1),
-    "helper_string": (0, 1, 1),
-    "helper_reads": (0, 0, 1),
-    "argument": (0, 1, 1),
+    "local_slice": (0, 0, 0),
+    "local_string": (0, 0, 0),
+    "helper_string": (0, 0, 0),
+    "helper_reads": (0, 0, 0),
+    "argument": (0, 0, 0),
     "new_string": (0, 1, 1),
     "new_slice": (0, 1, 1),
     "new_pointer": (0, 1, 1),
     "string_or_error": (0, 1, 1),
     "string_of_helper": (0, 1, 1),
-    "append_then_string": (0, 2, 2),
+    "append_then_string": (0, 1, 1),
+    "local_in_helper_file": (0, 0, 0),
+    "arena_in_helper_file": (0, 0, 0),
     # Limits of main too.
     "string_or_error_catch": (1, 1, 1),
     "not_bound": (1, 1, 1),
@@ -979,6 +983,7 @@ _ARENA_FREE_PROBE_NAMES = [
     "arena_go_args_probe",
     "arena_shadowed_probe",
     "arena_hidden_address_probe",
+    "arena_callee_is_variable",
 ]
 
 # They run on the -O0 builds of the golden corpus (//examples:golden_build__*):

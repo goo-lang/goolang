@@ -102,6 +102,8 @@ typedef struct LocalEscapeSummary {
     // free function, so local_escape_find_summary skips it: the free
     // function's name must never reach a method's summary.
     bool is_method;
+    // The declaration that this summary describes. Borrowed from the program.
+    const FuncDeclNode* decl;
 } LocalEscapeSummary;
 
 typedef struct LocalEscapeResult {
@@ -109,18 +111,19 @@ typedef struct LocalEscapeResult {
     size_t count;
 } LocalEscapeResult;
 
-// Analyze every AST_FUNC_DECL reachable from `program`'s top-level
-// declarations (methods included). Pure: does not mutate `program`. Returns
-// NULL ONLY on allocation failure; a NULL/malformed `program` yields a
-// valid, empty (count == 0) result.
+// Analyze every function and method with a body in the files of one package.
+// Pure: does not mutate them. Returns NULL ONLY on allocation failure; a
+// NULL/malformed file adds no summary.
 //
 // `summaries` (from param_escape_analyze) answers "does this callee retain
 // that argument". It may be NULL, and every call is then treated as
 // external and retaining — still SOUND, just maximally conservative, which
 // costs every local passed to any function. Pass real summaries or ARC
 // reclaims almost nothing.
-LocalEscapeResult* local_escape_analyze(const ASTNode* program,
-                                        const ParamEscapeResult* summaries);
+LocalEscapeResult* local_escape_analyze_files(ASTNode* const* files, size_t file_count,
+                                              const ParamEscapeResult* summaries);
+// The same for a package of one file.
+LocalEscapeResult* local_escape_analyze(ASTNode* program, const ParamEscapeResult* summaries);
 void local_escape_result_free(LocalEscapeResult* result);
 
 // Lookup. Conservative on a miss, per the soundness contract: an unknown
@@ -150,6 +153,8 @@ EscapeReasons local_escape_local_reasons(const LocalEscapeResult* result,
 // method of the same bare name is never returned (is_method). Look it up
 // ONCE per function: a lookup walks every summary, and a caller that asks
 // about every pair of locals would otherwise pay that walk for each pair.
+const LocalEscapeSummary* local_escape_of_decl(const LocalEscapeResult* result,
+                                               const FuncDeclNode* decl);
 const LocalEscapeSummary* local_escape_find_summary(const LocalEscapeResult* result,
                                                     const char* fn);
 

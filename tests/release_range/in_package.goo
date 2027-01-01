@@ -1,0 +1,15 @@
+// The wrong release of one_release.goo, in a function of an imported package.
+// release-search-probe must name the package, the file and the local.
+package main
+
+import (
+	"fmt"
+
+	"./sizes"
+)
+
+func main() {
+	word := "ab" + fmt.Sprint(12)
+	n := sizes.Size(word)
+	fmt.Println(n, word)
+}

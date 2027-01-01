@@ -97,6 +97,7 @@ goo_cc_library(
         "//include:param_escape_h",
         "//include:token_h",
         "//include:types_h",
+        "//src/ast",
     ],
 )
 
@@ -111,6 +112,7 @@ goo_cc_library(
         "//include:escape_core_h",
         "//include:nonretaining_h",
         "//include:token_h",
+        "//src/ast",
     ],
 )
 
@@ -128,6 +130,7 @@ goo_cc_library(
         "//include:local_escape_h",
         "//include:nonretaining_h",
         "//include:token_h",
+        "//src/ast",
     ],
 )
 

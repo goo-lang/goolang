@@ -20,6 +20,8 @@
 #include "parser.h"
 #include "ast.h"
 #include "types.h"
+#include "local_escape.h"
+#include "param_escape.h"
 #include "release_decision.h"
 #include "../goo_check.h"
 #include "seed_imports.h"
@@ -3835,15 +3837,107 @@ static const ASTNode* nth_go_call(const ASTNode* program, const char* fn, int n)
     return NULL;
 }
 
+// The plan of the plain function with this name in the source.
+static const ReleasePlanFunction* plan_of(const ReleasePlan* plan, const char* name) {
+    for (size_t i = 0; i < plan->count; i++) {
+        const FuncDeclNode* decl = plan->functions[i].decl;
+        if (strcmp(decl->name, name) == 0) { return release_plan_find(plan, decl); }
+    }
+    return NULL;
+}
+
+typedef struct {
+    const char*    fn;
+    const char*    local;
+    ReleaseVerdict with_both;    // the two files as one package
+    ReleaseVerdict alone;        // the file of `fn` alone
+} UnitExpectation;
+
+static ReleasePlan* plan_of_files(ASTNode* const* files, size_t file_count) {
+    ParamEscapeResult* escapes = param_escape_analyze_files(files, file_count, NULL);
+    LocalEscapeResult* locals = local_escape_analyze_files(files, file_count, escapes);
+    ReleasePlan* plan = release_plan_build(escapes, locals);
+    local_escape_result_free(locals);
+    param_escape_result_free(escapes);
+    return plan;
+}
+
+// The files of a package are one unit. Each local here depends on a function of the other
+// file, in both directions, and `ping` and `pong` call each other over the border.
+static void run_unit_row(int row) {
+    goo_check_row(row, "a function reads the other files of its package");
+    static const char* const kSources[2] = {
+        "package main\n"
+        "func caller(b []byte) int { t := string(b); return reads(t) }\n"
+        "func keeper(b []byte) { t := string(b); keep(t) }\n"
+        "func user(n int) int { s := build(n); return len(s) }\n"
+        "func ping(t string, n int) int { if n == 0 { return 0 }; return pong(t, n - 1) }\n"
+        "func again(t string, n int) { if n > 0 { store(t, n - 1) } }\n"
+        "func main() { }\n",
+        "package main\n"
+        "var kept string\n"
+        "func reads(s string) int { return len(s) }\n"
+        "func keep(s string) { kept = s }\n"
+        "func build(n int) string { s := \"x\"; s = s + \"y\"; return s }\n"
+        "func pong(t string, n int) int { return ping(t, n) }\n"
+        "func store(t string, n int) { if n == 0 { kept = t }; again(t, n) }\n"
+        "func circle(b []byte) int { t := string(b); return ping(t, 3) }\n"
+        "func spiral(b []byte) { t := string(b); again(t, 3) }\n",
+    };
+    static const UnitExpectation expect[] = {
+        { "caller", "t", RELEASE_OK, RELEASE_NO_ESCAPES },
+        { "keeper", "t", RELEASE_NO_ESCAPES, RELEASE_NO_ESCAPES },
+        { "user",   "s", RELEASE_OK, RELEASE_NO_NOT_OWNED },
+        { "circle", "t", RELEASE_OK, RELEASE_NO_ESCAPES },
+        { "spiral", "t", RELEASE_NO_ESCAPES, RELEASE_NO_ESCAPES },
+    };
+
+    ASTNode* files[2] = { NULL, NULL };
+    for (size_t i = 0; i < 2U; i++) {
+        ast_root = NULL;
+        goo_check(parse_input(kSources[i], "unit.goo") == 0 && ast_root != NULL, "a file parses");
+        files[i] = ast_root;
+        ast_root = NULL;
+    }
+    TypeChecker* checker = type_checker_new();
+    const bool checked = checker && files[0] && files[1] && type_check_program_files(checker, files, 2);
+    goo_check(checked, "the two files are a valid package");
+    if (!checked) { return; }
+
+    ReleasePlan* unit = plan_of_files(files, 2);
+    ReleasePlan* halves[2] = { plan_of_files(&files[0], 1), plan_of_files(&files[1], 1) };
+    goo_check(unit && halves[0] && halves[1] && unit->count == halves[0]->count + halves[1]->count,
+              "the unit has the functions of both files");
+    for (size_t i = 0; i < sizeof(expect) / sizeof(expect[0]); i++) {
+        const UnitExpectation* e = &expect[i];
+        char ctx[160];
+        const ReleaseVerdict got = release_plan_verdict(plan_of(unit, e->fn), e->local);
+        snprintf(ctx, sizeof(ctx), "both files: %s.%s is %s, expected %s", e->fn, e->local,
+                 release_verdict_name(got), release_verdict_name(e->with_both));
+        goo_check(got == e->with_both, ctx);
+        const ReleasePlanFunction* half = plan_of(halves[0], e->fn);
+        const ReleaseVerdict one = release_plan_verdict(half ? half : plan_of(halves[1], e->fn), e->local);
+        snprintf(ctx, sizeof(ctx), "one file: %s.%s is %s, expected %s", e->fn, e->local,
+                 release_verdict_name(one), release_verdict_name(e->alone));
+        goo_check(one == e->alone, ctx);
+    }
+    release_plan_free(unit);
+    release_plan_free(halves[0]);
+    release_plan_free(halves[1]);
+    type_checker_free(checker);
+    ast_node_free(files[0]);
+    ast_node_free(files[1]);
+}
+
 int main(void) {
     // Four row populations, not one: verdicts, map keys, slice elements, and
-    // `go` calls. The declaration adds all four, so dropping a loop reports BROKEN
-    // rather than a quietly smaller test.
+    // `go` calls, and one row with two files. The declaration adds all of them, so
+    // dropping a loop reports BROKEN rather than a quietly smaller test.
     size_t nrows  = sizeof(rows) / sizeof(rows[0]);
     size_t nkeys  = sizeof(key_rows) / sizeof(key_rows[0]);
     size_t nelems = sizeof(elem_rows) / sizeof(elem_rows[0]);
     size_t ngo    = sizeof(go_rows) / sizeof(go_rows[0]);
-    goo_check_expect((int)(nrows + nkeys + nelems + ngo));
+    goo_check_expect((int)(nrows + nkeys + nelems + ngo + 1U));
 
     char ctx[320];
 
@@ -3871,7 +3965,7 @@ int main(void) {
         }
 
         for (int j = 0; j < row->expect_count; j++) {
-            ReleaseVerdict got = release_plan_verdict(plan, row->fn, row->expect[j].local);
+            ReleaseVerdict got = release_plan_verdict(plan_of(plan, row->fn), row->expect[j].local);
             ReleaseVerdict want = row->expect[j].verdict;
             snprintf(ctx, sizeof(ctx), "row %d: local '%s' verdict=%s, expected %s",
                      row->row, row->expect[j].local,
@@ -3880,7 +3974,7 @@ int main(void) {
 
             // The boolean and the verdict must never disagree, or a caller and a
             // test could read different answers from the same plan.
-            bool should = release_plan_should_release(plan, row->fn, row->expect[j].local);
+            bool should = release_plan_should_release(plan_of(plan, row->fn), row->expect[j].local);
             snprintf(ctx, sizeof(ctx),
                      "row %d: local '%s' should_release=%d disagrees with verdict %s",
                      row->row, row->expect[j].local, (int)should, release_verdict_name(want));
@@ -3889,7 +3983,7 @@ int main(void) {
 
         // A miss must be conservative, checked once per row rather than assumed.
         snprintf(ctx, sizeof(ctx), "row %d: unknown function returned should_release=true", row->row);
-        goo_check(!release_plan_should_release(plan, "__no_such_function__", "x"), ctx);
+        goo_check(!release_plan_should_release(NULL, "x"), ctx);
 
         release_plan_free(plan);
         if (checker) type_checker_free(checker);
@@ -3922,15 +4016,9 @@ int main(void) {
             continue;
         }
 
-        size_t got = 0;
-        int found_fn = 0;
-        for (size_t j = 0; j < plan->count; j++) {
-            if (strcmp(plan->functions[j].function_name, row->fn) == 0) {
-                got = plan->functions[j].owned_key_count;
-                found_fn = 1;
-                break;
-            }
-        }
+        const ReleasePlanFunction* fn = plan_of(plan, row->fn);
+        const int found_fn = fn != NULL;
+        const size_t got = fn ? fn->owned_key_count : 0U;
 
         // One check, two ways to fail: the function must be in the plan AND
         // carry the expected count. Kept as one so the count matches the
@@ -3948,7 +4036,7 @@ int main(void) {
         // false on an unknown function" is the property the whole two-layer
         // guard leans on.
         snprintf(ctx, sizeof(ctx), "key row %d: unknown function returned key_is_owned=true", row->row);
-        goo_check(!release_plan_key_is_owned(plan, "__no_such_function__", (ASTNode*)plan), ctx);
+        goo_check(!release_plan_key_is_owned(NULL, (ASTNode*)plan), ctx);
 
         release_plan_free(plan);
         if (checker) type_checker_free(checker);
@@ -3981,14 +4069,14 @@ int main(void) {
             continue;
         }
 
-        bool got = release_plan_slice_owns_elems(plan, row->fn, row->local);
+        bool got = release_plan_slice_owns_elems(plan_of(plan, row->fn), row->local);
         snprintf(ctx, sizeof(ctx), "elem row %d: local '%s' owns_elems=%d, expected %d",
                  row->row, row->local, (int)got, (int)row->expect_owns_elems);
         goo_check(got == row->expect_owns_elems, ctx);
 
         // A miss must be conservative, asserted on every row.
         snprintf(ctx, sizeof(ctx), "elem row %d: unknown function returned owns_elems=true", row->row);
-        goo_check(!release_plan_slice_owns_elems(plan, "__no_such_function__", row->local), ctx);
+        goo_check(!release_plan_slice_owns_elems(NULL, row->local), ctx);
 
         release_plan_free(plan);
         if (checker) type_checker_free(checker);
@@ -4016,7 +4104,7 @@ int main(void) {
         const ASTNode* call = nth_go_call(ast_root, "f", row->call);
         goo_check(plan != NULL && call != NULL, "the plan and the fixture's go call exist");
         if (plan && call) {
-            bool got = release_plan_go_call_holds(plan, "f", call, row->local);
+            bool got = release_plan_go_call_holds(plan_of(plan, "f"), call, row->local);
             snprintf(ctx, sizeof(ctx), "go row %d: call %d holds '%s'=%d, expected %d",
                      row->row, row->call, row->local, (int)got, (int)row->expect_holds);
             goo_check(got == row->expect_holds, ctx);
@@ -4024,9 +4112,9 @@ int main(void) {
             // A miss must read as HOLDS: codegen retains on true, and a retain
             // too few is the use-after-free.
             snprintf(ctx, sizeof(ctx), "go row %d: a miss answered 'does not hold'", row->row);
-            goo_check(release_plan_go_call_holds(plan, "f", ast_root, row->local)
-                      && release_plan_go_call_holds(plan, "f", call, "__no_such_local__")
-                      && release_plan_go_call_holds(plan, "__no_such_function__", call, row->local),
+            goo_check(release_plan_go_call_holds(plan_of(plan, "f"), ast_root, row->local)
+                      && release_plan_go_call_holds(plan_of(plan, "f"), call, "__no_such_local__")
+                      && release_plan_go_call_holds(NULL, call, row->local),
                       ctx);
         }
 
@@ -4036,5 +4124,6 @@ int main(void) {
         ast_root = NULL;
     }
 
+    run_unit_row((int)(nrows + nkeys + nelems + ngo) + 1);
     return goo_check_done("release-decision-test");
 }

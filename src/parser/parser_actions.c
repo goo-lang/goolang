@@ -723,7 +723,7 @@ ASTNode* selector_expr_new(ASTNode* expr, ASTNode* ident_node) {
     selector->selector = xstrdup(ident->name);
     selector->constant = NULL;
     selector->package_path = NULL;
-    selector->method_decl = NULL;
+    selector->func_decl = NULL;
     ast_node_free(ident_node);
     return (ASTNode*)selector;
 }

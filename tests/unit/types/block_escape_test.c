@@ -735,6 +735,24 @@ static TestRow rows[] = {
         1, { true }
     },
     {
+        // `hook` is a variable in the first two blocks, and a function in the third one.
+        44, "a call through a parameter or an outer local with the name of a function -> true",
+        "package main\n"
+        "type T struct { v int }\n"
+        "func hook(t *T) { t.v = 1 }\n"
+        "func f(hook func(*T)) {\n"
+        "    arena { p := new(T); hook(p) }\n"
+        "}\n"
+        "func g(keep func(*T)) {\n"
+        "    hook := keep\n"
+        "    arena { p := new(T); hook(p) }\n"
+        "}\n"
+        "func h() {\n"
+        "    arena { p := new(T); hook(p) }\n"
+        "}\n",
+        3, { true, true, false }
+    },
+    {
         // CONTROL: param_escape proves that read keeps and returns nothing, so the
         // object stays in the arena.
         43, "a method value whose method keeps nothing -> false",

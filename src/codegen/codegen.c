@@ -15,7 +15,7 @@ static int is_value_decl(const ASTNode* decl) {
 
 // Why a recorded decl list cannot be emitted twice or skipped: the list head
 // is recorded BEFORE its declarations are generated, and the only other writer
-// of those declarations, codegen_generate_program, asks this function first.
+// of those declarations, generate_file, asks this function first.
 // So whichever call arrives first emits them all, and the other finds the
 // record. A failure ends the whole compile, so an early record never hides a
 // retry that would have run.
@@ -102,72 +102,38 @@ int codegen_generate_unit_value_decls(CodeGenerator* codegen, TypeChecker* check
     return ok;
 }
 
-// Main code generation entry point
-int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNode* program) {
-    if (!codegen || !checker || !program) { return 0; }
-#if !LLVM_AVAILABLE
-    codegen_error(codegen, program->pos, "LLVM support not available");
-    return 0;
-#endif
-    
-    if (program->type != AST_PROGRAM) {
-        codegen_error(codegen, program->pos, "Expected program node");
-        return 0;
-    }
-
-    // Arena-regions Task 7c: run the param-escape (7a) and block-escape (7b)
-    // analyses over the SAME `program` AST codegen is about to emit from, so
-    // every alloc-site ASTNode* pointer codegen_emit_alloc later passes to
-    // codegen_arena_eligible matches a decision recorded here by identity.
-    // codegen_generate_program may run once per package (main pass plus one
-    // pass per imported package into this same module) — the re-entry guard
-    // frees any prior result before overwriting so repeat calls don't leak.
-    // Analysis is an optimization, not a correctness precondition: if either
-    // step returns NULL (allocation failure), leave block_escape NULL and
-    // CONTINUE — codegen_arena_eligible then treats every site as escaping
-    // (heap), which is the same fail-safe default this gate already has for
-    // every unclassified site. Do NOT abort codegen on analysis failure.
-    if (codegen->block_escape) {
-        block_escape_result_free(codegen->block_escape);
-        codegen->block_escape = NULL;
-    }
-    ParamEscapeResult* pe = param_escape_analyze_after(program, codegen->param_escape);
-    codegen->block_escape = block_escape_analyze(program, pe); // does NOT retain pe
-
-    // C1: which locals may outlive their function. The address-of promotion
-    // in escape_prepass.c reads this, so it runs whatever GOO_ARC_RELEASE
-    // says. A NULL result (allocation failure) promotes every address-taken
-    // local: a leak, never a dangling pointer.
-    if (codegen->local_escape) {
-        local_escape_result_free(codegen->local_escape);
-        codegen->local_escape = NULL;
-    }
-    codegen->local_escape = local_escape_analyze(program, pe); // does NOT retain pe
-    codegen->local_escape_program = program;
-    // Kept, not freed: the pointer-receiver rule reads it during emission, and a later
-    // file asks it which arguments a method of this one keeps.
-    ParamEscapeResult* earlier = codegen->param_escape;
+// The escape analyses and the release plan of one package, which emission reads. The files are
+// one unit: a function can call into each of them. A result of the package before this one
+// goes away, but the parameter summaries stay, because a later package asks them.
+//
+// ANALYSIS IS AN OPTIMISATION. After an allocation failure a result is NULL, and emission goes
+// on. Without block_escape each allocation site uses the heap, without local_escape each
+// address-taken local moves to the heap, and without a plan nothing is released.
+void codegen_analyze_unit(CodeGenerator* codegen, ASTNode* const* files, size_t file_count) {
+    ParamEscapeResult* pe = param_escape_analyze_files(files, file_count, codegen->param_escape);
     if (pe) { codegen->param_escape = pe; }
 
-    // T4: the release plan, from the SAME `program`, for the same reason the two
-    // analyses above run here -- a verdict is looked up by (function name, local
-    // name) while that function is being emitted. release_plan_analyze runs
-    // param_escape and local_escape itself, so it takes no summaries.
-    //
-    // A KILL SWITCH, because this is the first feature in the compiler that frees
-    // memory: GOO_ARC_RELEASE=0 leaves the plan NULL and emits no release at all.
-    // release_plan_should_release is conservative on a NULL plan, so the whole
-    // feature turns off through one door. arc-release-probe uses it to measure the
-    // reclamation differentially, and it is the rollback if this misbehaves.
-    if (codegen->release_plan) {
-        release_plan_free(codegen->release_plan);
-        codegen->release_plan = NULL;
-    }
-    {
-        const char* arc_off = getenv("GOO_ARC_RELEASE");
-        if (!(arc_off && strcmp(arc_off, "0") == 0)) {
-            codegen->release_plan = release_plan_analyze_after(program, earlier);
-        }
+    if (codegen->block_escape) { block_escape_result_free(codegen->block_escape); }
+    codegen->block_escape = block_escape_analyze_files(files, file_count, pe);
+
+    // C1: which locals may outlive their function. The address-of promotion in
+    // escape_prepass.c reads this, so it runs whatever GOO_ARC_RELEASE says.
+    if (codegen->local_escape) { local_escape_result_free(codegen->local_escape); }
+    codegen->local_escape = local_escape_analyze_files(files, file_count, pe);
+
+    // A KILL SWITCH: GOO_ARC_RELEASE=0 leaves the plan NULL and emits no release at all.
+    // arc-release-probe uses it to measure the reclamation, and it is the rollback if a
+    // release is wrong.
+    if (codegen->release_plan) { release_plan_free(codegen->release_plan); }
+    const char* arc_off = getenv("GOO_ARC_RELEASE");
+    codegen->release_plan = (arc_off && strcmp(arc_off, "0") == 0)
+                                ? NULL : release_plan_build(pe, codegen->local_escape);
+}
+
+static int generate_file(CodeGenerator* codegen, TypeChecker* checker, ASTNode* program) {
+    if (!program || program->type != AST_PROGRAM) {
+        codegen_error(codegen, program ? program->pos : (Position){0}, "Expected program node");
+        return 0;
     }
 
     ProgramNode* prog = (ProgramNode*)program;
@@ -207,7 +173,7 @@ int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     //
     // MAIN PACKAGE ONLY: checker->instantiations accumulates across every
     // package + main pass sharing this one TypeChecker (compile_resolved_
-    // packages, goo.c) — by the time main's codegen_generate_program call
+    // packages, goo.c) — by the time main's generate_file call
     // reaches here, every package has already been type-checked (and
     // codegen'd), so the full instantiation list is already present. Gating
     // on is_main_pass runs the worklist exactly once instead of once per package (the
@@ -260,6 +226,19 @@ int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     }
 
     return codegen->error_count == 0;
+}
+
+int codegen_generate_unit(CodeGenerator* codegen, TypeChecker* checker, ASTNode* const* files,
+                          size_t file_count) {
+    if (!codegen || !checker || !files) { return 0; }
+#if !LLVM_AVAILABLE
+    codegen_error(codegen, (Position){0}, "LLVM support not available");
+    return 0;
+#endif
+    codegen_analyze_unit(codegen, files, file_count);
+    int ok = 1;
+    for (size_t i = 0; ok && i < file_count; i++) { ok = generate_file(codegen, checker, files[i]); }
+    return ok;
 }
 
 // Comptime value params Task 3: does this (non-method) function declaration

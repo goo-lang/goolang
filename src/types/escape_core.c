@@ -495,16 +495,20 @@ static bool selector_base_is_local(EscapeCtx* ctx, ASTNode* fn) {
     return escape_env_find(ctx->env, ((IdentifierNode*)base)->name) != NULL;
 }
 
-// Is `name` bound inside the enclosing function? See the callee rule in
-// call_taint for why a bare name must not reach a top-level summary then.
-static bool name_is_local(EscapeCtx* ctx, const char* name) {
-    return escape_env_find(ctx->env, name) != NULL || func_binds_name(ctx->func, name);
+// Does `callee` name a variable of the enclosing function? See the callee rule in
+// call_taint for why a bare name must not reach a top-level summary then. The type
+// checker knows it. The names answer for an identifier without a check. They are not
+// sufficient: an arena block does not see the parameters and the outer locals.
+static bool callee_is_variable(EscapeCtx* ctx, const IdentifierNode* callee) {
+    return callee->binding == IDENT_FUNCTION_SCOPE || callee->binding == IDENT_BLOCK_SCOPE
+           || escape_env_find(ctx->env, callee->name) != NULL
+           || func_binds_name(ctx->func, callee->name);
 }
 
-// The declaration of the method that the call names, or NULL.
-static const ASTNode* called_method(const CallExprNode* call) {
+// The declaration of the method or package function that the call names, or NULL.
+static const ASTNode* selected_function(const CallExprNode* call) {
     if (!call->function || call->function->type != AST_SELECTOR_EXPR) { return NULL; }
-    return ((const SelectorExprNode*)call->function)->method_decl;
+    return ((const SelectorExprNode*)call->function)->func_decl;
 }
 
 static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
@@ -562,11 +566,8 @@ static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
     // MEASURED: `id := func(s string) string { return s }; return id(x)`
     // beside a top-level `func id(s string) int` read `x` as not escaping, and
     // ARC freed the string the caller printed (valgrind: 3 invalid reads).
-    // Membership in ctx->env is the engine's definition of "a local of this
-    // unit", the same test selector_base_is_local uses. A PARAMETER or a NAMED
-    // RESULT is a local too, and local_escape's env does not hold them, so
-    // the enclosing function's own bindings are asked as well.
-    bool callee_is_local = callee_name && name_is_local(ctx, callee_name);
+    bool callee_is_local = callee_name
+                           && callee_is_variable(ctx, (const IdentifierNode*)call->function);
     const bool* callee_escapes = NULL;
     size_t callee_count = 0;
     bool callee_return_escapes = false;
@@ -574,15 +575,16 @@ static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
                   && ctx->hooks->callee_retention(ctx, callee_name,
                                                   &callee_escapes, &callee_count,
                                                   &callee_return_escapes);
-    const ASTNode* method = called_method(call);
-    if (method && ctx->hooks->method_retention) {
-        callee = ctx->hooks->method_retention(ctx, method, &callee_escapes, &callee_count,
-                                              &callee_return_escapes);
+    const ASTNode* selected = selected_function(call);
+    if (selected && ctx->hooks->declared_retention) {
+        callee = ctx->hooks->declared_retention(ctx, selected, &callee_escapes, &callee_count,
+                                                &callee_return_escapes);
     }
     // 7a' non-retaining whitelist: only for calls that do NOT resolve to a user
-    // function. The summary above describes a function of this file, or a method. A function
-    // of another file has none, so `len(&t)` with a user `len` there must take
-    // the opaque arm and not the rule of the builtin.
+    // function. The summary above describes a function of this package, a method, or a
+    // function of an imported package. A pass can have no summary for a declared
+    // function, so `len(&t)` with a user `len` must then take the opaque arm and not
+    // the rule of the builtin.
     const bool callee_is_user = callee || callee_is_local || call->callee_is_declared;
     bool whitelisted = !callee_is_user
                        && !selector_base_is_local(ctx, call->function)
@@ -678,7 +680,7 @@ static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
     //
     // Unioned for EVERY non-identifier callee rather than only for errors: the
     // engine cannot prove a method does not return part of its receiver.
-    // method_retention answers for the arguments of a method and not for its
+    // declared_retention answers for the arguments of a method and not for its
     // receiver, and a method of an interface has no declaration to ask.
     // Over-marking costs reclamation on a
     // method-call result; under-marking dangles a pointer. An identifier callee
@@ -701,8 +703,9 @@ static bool go_callee_drops_arg(EscapeCtx* ctx, const CallExprNode* call, size_t
     if (!call->function || call->function->type != AST_IDENTIFIER || call->has_spread) {
         return false;
     }
-    const char* name = ((const IdentifierNode*)call->function)->name;
-    if (!name || name_is_local(ctx, name) || !ctx->hooks->callee_retention) {
+    const IdentifierNode* callee = (const IdentifierNode*)call->function;
+    const char* name = callee->name;
+    if (!name || callee_is_variable(ctx, callee) || !ctx->hooks->callee_retention) {
         return false;
     }
     const bool* escapes = NULL;
@@ -829,7 +832,7 @@ static bool method_value_may_keep_base(const EscapeCtx* ctx, const SelectorExprN
     if (base && base->kind == TYPE_POINTER) { return true; }
     if (type_struct_has_field(base, sel->selector)) { return false; }
     return !ctx->hooks->method_drops_receiver ||
-           !ctx->hooks->method_drops_receiver(ctx, sel->method_decl);
+           !ctx->hooks->method_drops_receiver(ctx, sel->func_decl);
 }
 
 static TaintSet expr_taint_untyped(EscapeCtx* ctx, ASTNode* expr) {

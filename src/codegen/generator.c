@@ -88,7 +88,6 @@ CodeGenerator* codegen_new(const char* module_name __attribute__((unused))) {
     codegen->release_plan = NULL;
     codegen->object_address_lives_on = codegen_object_address_lives_on;
     codegen->local_escape = NULL;
-    codegen->local_escape_program = NULL;
     codegen->param_escape = NULL;
 
     // Error reporting
@@ -223,7 +222,7 @@ void codegen_free(CodeGenerator* codegen) {
     free(codegen->target_features);
 
     // Arena-regions Task 7c: free the block-escape analysis result computed
-    // at codegen_generate_program entry (borrowed AST-node pointers inside
+    // at codegen_generate_unit entry (borrowed AST-node pointers inside
     // it are not owned, so this frees only the result's own storage).
     if (codegen->block_escape) {
         block_escape_result_free(codegen->block_escape);
