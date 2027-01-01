@@ -118,7 +118,7 @@ def known_unstamped(path, kind, node, parent):
         return True
     if kind == "LITERAL" and node.get("literal_type") == "NIL" and re.search(r"\.types\[\d+\]$", path):
         # examples/iface_target_switch.goo: `case nil:` in a type switch
-        # (type_check_type_switch, type_checker.c) explicitly `continue`s
+        # (type_check_type_switch, switch_checker.c) explicitly `continue`s
         # past the type_from_ast/node_type stamp every other case type gets.
         return True
     if kind == "BINARY_EXPR" and path.endswith(".comm"):
