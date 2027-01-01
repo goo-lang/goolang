@@ -156,6 +156,7 @@ TYPES_SRCS = \
 	$(SRCDIR)/types/embedding.c \
 	$(SRCDIR)/types/escape_core.c \
 	$(SRCDIR)/types/eval_order.c \
+	$(SRCDIR)/types/builtin_call_checker.c \
 	$(SRCDIR)/types/expression_checker.c \
 	$(SRCDIR)/types/generic_call_checker.c \
 	$(SRCDIR)/types/literal_checker.c \
@@ -316,6 +317,7 @@ GOO_TYPES_SRCS = \
 	$(SRCDIR)/types/embedding.c \
 	$(SRCDIR)/types/escape_core.c \
 	$(SRCDIR)/types/eval_order.c \
+	$(SRCDIR)/types/builtin_call_checker.c \
 	$(SRCDIR)/types/expression_checker.c \
 	$(SRCDIR)/types/generic_call_checker.c \
 	$(SRCDIR)/types/literal_checker.c \

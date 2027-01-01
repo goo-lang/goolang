@@ -1,11 +1,56 @@
 id	file	format
+91d53db7	builtin_call_checker.c	%s expects at least one argument
+5cc47d15	builtin_call_checker.c	%s: argument of type %s is not ordered (integer, float, or string required)
+cee91cfa	builtin_call_checker.c	%s: cannot mix string and numeric arguments
+d4cdc50a	builtin_call_checker.c	%s: mismatched types %s and %s
+cc27fb20	builtin_call_checker.c	Channel capacity must be an integer
+577f06b7	builtin_call_checker.c	Invalid type in make_chan
+6a6a653c	builtin_call_checker.c	[]T(x) conversion is only supported for []byte(string) in v1
+64b95c74	builtin_call_checker.c	[]byte(x) requires a string operand, got %s
+2bd8737e	builtin_call_checker.c	append expects exactly two arguments (slice, element)
+edea20c7	builtin_call_checker.c	append: cannot spread %s into %s
+d97d15a0	builtin_call_checker.c	append: cannot use %s as element of %s
+f396919e	builtin_call_checker.c	append: first argument must be a slice, got %s
+19f1e86e	builtin_call_checker.c	cannot convert %s to %s
+4415ade6	builtin_call_checker.c	cannot convert %s to %s (only numeric conversions are supported in v1)
+29729f62	builtin_call_checker.c	cannot convert %s to string (only integer-kind conversions — rune/byte/int-family — or a []byte operand are supported)
+32ec87a9	builtin_call_checker.c	cannot convert to %s (only numeric conversions are supported in v1)
+9f0a9cf7	builtin_call_checker.c	cap expects exactly one argument
+023cb6d3	builtin_call_checker.c	cap() is not defined for maps
+2e8b86a7	builtin_call_checker.c	cap: argument must be a slice or array, got %s
+75dffe64	builtin_call_checker.c	clear expects exactly one argument (map or slice)
+6d60129a	builtin_call_checker.c	clear: argument must be a map or slice, got %s
+edd380cb	builtin_call_checker.c	close expects exactly one argument (channel)
+5645a304	builtin_call_checker.c	close: argument must be a channel, got %s
+fd10cb44	builtin_call_checker.c	conversion %s() expects exactly one argument
+ad85b6da	builtin_call_checker.c	conversion string() expects exactly one argument
+c38bdc72	builtin_call_checker.c	copy expects exactly two arguments (dst, src)
+09b4ba58	builtin_call_checker.c	copy: cannot copy %s into %s
+4e509c14	builtin_call_checker.c	copy: destination must be a slice, got %s
+7e770843	builtin_call_checker.c	delete expects exactly two arguments (map, key)
+24980fa9	builtin_call_checker.c	delete() requires a map as its first argument
+05047ba1	builtin_call_checker.c	delete: cannot use %s as key of %s
+f18fca40	builtin_call_checker.c	error expects exactly one string argument
+1950b038	builtin_call_checker.c	error() can only be used inside a function returning !T
+4495eb7c	builtin_call_checker.c	error: argument must be a string, got %s
+da9c5c30	builtin_call_checker.c	len expects exactly one argument
+4eeda549	builtin_call_checker.c	len() requires an array, slice, string, or map argument
+a90508ae	builtin_call_checker.c	make() requires a map or slice type
+548f41b9	builtin_call_checker.c	make() requires a map, slice, or channel type
+c2cbda26	builtin_call_checker.c	make([]T) requires a length argument
+35876e4b	builtin_call_checker.c	make([]T, len, cap) takes at most three arguments
+e2a80136	builtin_call_checker.c	make(chan T, capacity) takes at most two arguments
+5cb5fdf8	builtin_call_checker.c	make(map[K]V, ...) takes at most one size hint argument
+62181bb9	builtin_call_checker.c	make: capacity must be an integer, got %s
+fdd7d2f8	builtin_call_checker.c	make: length must be an integer, got %s
+1af63ec7	builtin_call_checker.c	make: size hint must be an integer, got %s
+867a6512	builtin_call_checker.c	make_chan requires type and capacity arguments
+81e97b17	builtin_call_checker.c	new expects exactly one type argument
+eac627ad	builtin_call_checker.c	out of memory checking %s call
+21f30586	builtin_call_checker.c	recover() is not supported in v1; panics terminate the program (use !T error unions for recoverable errors)
 344da34d	const_range.c	constant %s%s overflows %s
 6c3e70e3	const_range.c	constant %s%s truncated to integer
-d868cfce	expression_checker.c	%s expects at least one argument
 3db45fe5	expression_checker.c	%s has no method '%s'
-080cec26	expression_checker.c	%s: argument of type %s is not ordered (integer, float, or string required)
-682af24d	expression_checker.c	%s: cannot mix string and numeric arguments
-5297d318	expression_checker.c	%s: mismatched types %s and %s
 04326273	expression_checker.c	'%s' is not a variant of enum '%s'
 cd910274	expression_checker.c	Array index must be integer, got %s
 d38ad429	expression_checker.c	Cannot %s a receive-only channel (%s)
@@ -16,9 +61,7 @@ d38ad429	expression_checker.c	Cannot %s a receive-only channel (%s)
 dca472df	expression_checker.c	Cannot send %s to channel of %s
 bc07bc98	expression_checker.c	Cannot send to non-channel type %s
 71d74138	expression_checker.c	Cannot slice type %s (only a string, a slice, an array or a pointer to an array)
-559302fb	expression_checker.c	Channel capacity must be an integer
 fcfad9a3	expression_checker.c	Duplicate match arm for variant '%s'
-fb5fc078	expression_checker.c	Invalid type in make_chan
 a9dfe44d	expression_checker.c	Map key type mismatch: expected %s, got %s
 48d2ac3d	expression_checker.c	Non-exhaustive match: variant '%s' not handled (add a case or `default:`)
 a64a3ba1	expression_checker.c	Package '%s' has no member '%s'
@@ -32,15 +75,9 @@ d7a87198	expression_checker.c	Undefined variable '%s'
 a7ab266b	expression_checker.c	Unknown literal type
 edfaf2ed	expression_checker.c	Use of moved variable '%s' (moved at %s:%d:%d)
 117800e2	expression_checker.c	Use of uninitialized variable '%s'
-d33a5314	expression_checker.c	[]T(x) conversion is only supported for []byte(string) in v1
-0b254fa0	expression_checker.c	[]byte(x) requires a string operand, got %s
 2eeb0da4	expression_checker.c	a call with several results cannot be the argument here: assign the results to variables first
 7f7924f3	expression_checker.c	a call with several results must be the only argument
 8fa93cc7	expression_checker.c	ambiguous selector '%s' (found via %s and %s)
-38f0d9c1	expression_checker.c	append expects exactly two arguments (slice, element)
-b2e0e5b0	expression_checker.c	append: cannot spread %s into %s
-7720e90a	expression_checker.c	append: cannot use %s as element of %s
-4f1f254a	expression_checker.c	append: first argument must be a slice, got %s
 586ada72	expression_checker.c	argument %zu: %s does not implement %s (%s method %s)
 723ce8e1	expression_checker.c	argument %zu: cannot use %s as %s
 d788b871	expression_checker.c	array index %lld must not be negative
@@ -49,35 +86,13 @@ d788b871	expression_checker.c	array index %lld must not be negative
 2a7fc57c	expression_checker.c	call to %s: wrong number of arguments (have %zu, want %zu)
 5e432fae	expression_checker.c	cannot capture '%s' in a closure: declared via a form not yet supported for capture (multi-value ':=', an if-let binding, or a for-range loop variable) — bind it with a plain 'name := value' first
 221cd220	expression_checker.c	cannot capture loop variable '%s' in a closure (per-iteration capture semantics not yet supported; copy it to a local first: %s := %s)
-e37dbf08	expression_checker.c	cannot convert %s to %s
-21cfd55e	expression_checker.c	cannot convert %s to %s (only numeric conversions are supported in v1)
-e58e2c2c	expression_checker.c	cannot convert %s to string (only integer-kind conversions — rune/byte/int-family — or a []byte operand are supported)
-240769b7	expression_checker.c	cannot convert to %s (only numeric conversions are supported in v1)
 92b6e388	expression_checker.c	cannot slice an array that is not in a variable (type %s)
 83e32644	expression_checker.c	cannot spread %s into variadic parameter ...%s
-3e3013b8	expression_checker.c	cap expects exactly one argument
-98aa4c97	expression_checker.c	cap() is not defined for maps
-b4d0d6fa	expression_checker.c	cap: argument must be a slice or array, got %s
 5e962e05	expression_checker.c	catch can only be used with error union types, got %s
 25dd013a	expression_checker.c	catch handler value of type %s is not assignable to %s
-a2f2a453	expression_checker.c	clear expects exactly one argument (map or slice)
-24359342	expression_checker.c	clear: argument must be a map or slice, got %s
-268af695	expression_checker.c	close expects exactly one argument (channel)
-80443307	expression_checker.c	close: argument must be a channel, got %s
 44a7e298	expression_checker.c	comptime call to '%s' from within a package is not yet supported
-0827c7e0	expression_checker.c	conversion %s() expects exactly one argument
-8400cb26	expression_checker.c	conversion string() expects exactly one argument
-b7692838	expression_checker.c	copy expects exactly two arguments (dst, src)
-8df6b58e	expression_checker.c	copy: cannot copy %s into %s
-73dff216	expression_checker.c	copy: destination must be a slice, got %s
-76b90345	expression_checker.c	delete expects exactly two arguments (map, key)
-597f3e92	expression_checker.c	delete() requires a map as its first argument
-7ad25a07	expression_checker.c	delete: cannot use %s as key of %s
 44872581	expression_checker.c	duplicate default arm in match
-9fb025ce	expression_checker.c	error expects exactly one string argument
-88cbf8aa	expression_checker.c	error() can only be used inside a function returning !T
 4813e230	expression_checker.c	error.Error() takes no arguments
-ec6fc387	expression_checker.c	error: argument must be a string, got %s
 cc9fd316	expression_checker.c	expression nesting exceeds %d levels
 73c69287	expression_checker.c	extern \"C\": '%s' can only be called
 c78f5eed	expression_checker.c	floating-point constant overflow
@@ -89,25 +104,10 @@ ad39190f	expression_checker.c	fmt.Fprintf: the format must be a string
 c731ac0b	expression_checker.c	invalid slice bounds: %llu is less than %llu
 8492db87	expression_checker.c	invalid type assertion: cannot resolve target type
 a34c7b60	expression_checker.c	invalid type assertion: operand is not an interface type
-67b5ae2d	expression_checker.c	len expects exactly one argument
-8c7e9ddb	expression_checker.c	len() requires an array, slice, string, or map argument
 78877d78	expression_checker.c	main is the program entry point and cannot be called
-4cc5f914	expression_checker.c	make() requires a map or slice type
-f13efe57	expression_checker.c	make() requires a map, slice, or channel type
-35bfa553	expression_checker.c	make([]T) requires a length argument
-4f92547f	expression_checker.c	make([]T, len, cap) takes at most three arguments
-aef06a31	expression_checker.c	make(chan T, capacity) takes at most two arguments
-c957768a	expression_checker.c	make(map[K]V, ...) takes at most one size hint argument
-e3c0185c	expression_checker.c	make: capacity must be an integer, got %s
-9c45e5b2	expression_checker.c	make: length must be an integer, got %s
-5751df87	expression_checker.c	make: size hint must be an integer, got %s
-4a03380c	expression_checker.c	make_chan requires type and capacity arguments
 026001c3	expression_checker.c	method values on interface types are not supported in v1 (call the method directly, or bind from the concrete type)
 73bc2cb0	expression_checker.c	method values on sync.%s are not supported in v1 (call %s directly)
-fc324767	expression_checker.c	new expects exactly one type argument
-0e03299e	expression_checker.c	out of memory checking %s call
 7c5ffc3c	expression_checker.c	out of memory recording comptime instantiation of '%s'
-d780ddfe	expression_checker.c	recover() is not supported in v1; panics terminate the program (use !T error unions for recoverable errors)
 cd5d5062	expression_checker.c	slice bound %lld must not be negative
 373a9233	expression_checker.c	slice bound %llu out of range for an array of length %zu
 848bca85	expression_checker.c	slice bound is a constant that needs more than 64 bits

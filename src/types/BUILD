@@ -412,6 +412,7 @@ goo_cc_library(
 goo_cc_library(
     name = "frontend",
     srcs = [
+        "builtin_call_checker.c",
         "expression_checker.c",
         "expression_checker_internal.h",
         "extern_check.c",

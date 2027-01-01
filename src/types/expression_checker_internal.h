@@ -44,4 +44,18 @@ Type* type_check_generic_call(TypeChecker* checker, ASTNode* expr,
 bool check_explicit_instance(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
                              Type** result);
 
+// builtin_call_checker.c
+
+// `[]byte(s)` and `[]T(nil)`. Each other `[]T(x)` is refused.
+Type* type_check_slice_conversion(TypeChecker* checker, ASTNode* expr);
+
+// If the callee is a builtin or a conversion, checks the call, sets *result and
+// returns true. Otherwise it does nothing.
+bool check_builtin_call(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
+                        Type** result);
+
+// `(*T)(nil)`. False when the call has another form, for example a call through a
+// pointer to a function.
+bool check_nil_pointer_conversion(const TypeChecker* checker, CallExprNode* call, ASTNode* expr);
+
 #endif

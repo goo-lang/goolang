@@ -1,7 +1,7 @@
-diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
---- a/src/types/expression_checker.c
-+++ b/src/types/expression_checker.c
-@@ -902,6 +902,10 @@ static Type* check_basic_operand(TypeChecker* checker, const CallExprNode* call,
+diff --git a/src/types/builtin_call_checker.c b/src/types/builtin_call_checker.c
+--- a/src/types/builtin_call_checker.c
++++ b/src/types/builtin_call_checker.c
+@@ -391,6 +391,10 @@ static Type* check_basic_operand(TypeChecker* checker, const CallExprNode* call,
      // which emitted a misleading "Undefined variable '<name>'" plus a
      // follow-on cascade. v1 supports numeric conversions only.
      if (!conv_target) {
