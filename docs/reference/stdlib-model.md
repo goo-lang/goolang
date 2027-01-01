@@ -108,7 +108,7 @@ documentation (`simulation.md`) tells what it is for.
 A shim package that exports a TYPE WITH A METHOD SET (`sync.Mutex`,
 `time.Time`, `testing.T`) cannot use the signature table — it has
 no way to spell a receiver — so it gets a bespoke `seed_<pkg>_package_exports`
-in `src/types/package_exports.c`. `imported_package` in `src/types/type_checker.c` calls it
+in `src/types/package_exports.c`. `imported_package` in `src/types/package_checker.c` calls it
 for each file that imports the package.
 
 A seeded method has no Goo source, so it is not in a vtable. A type that programs put

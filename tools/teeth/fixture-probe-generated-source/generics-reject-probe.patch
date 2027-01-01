@@ -1,8 +1,8 @@
-diff --git a/src/types/type_checker.c b/src/types/type_checker.c
-index 2bc91765..e2d9b4f1 100644
---- a/src/types/type_checker.c
-+++ b/src/types/type_checker.c
-@@ -1825,7 +1825,9 @@ static int declare_function_signature(TypeChecker* checker, FuncDeclNode* func)
+diff --git a/src/types/function_checker.c b/src/types/function_checker.c
+index f2660807..5b9ff5cb 100644
+--- a/src/types/function_checker.c
++++ b/src/types/function_checker.c
+@@ -257,7 +257,9 @@ int declare_function_signature(TypeChecker* checker, FuncDeclNode* func) {
                  for (size_t i = 0; i < g->name_count; i++, idx++) {
                      if (!used[idx]) {
                          type_error(checker, func->base.pos,

@@ -69,6 +69,29 @@ d95d73f5	call_checker.c	spread argument requires a variadic function
 a690aa61	call_checker.c	used as value
 344da34d	const_range.c	constant %s%s overflows %s
 6c3e70e3	const_range.c	constant %s%s truncated to integer
+f9214a09	declaration_checker.c	%s
+7594e7b2	declaration_checker.c	Cannot assign %s to %s
+03005723	declaration_checker.c	Cannot assign %s to %s — error union must be handled: use try, catch, or v, err := destructuring
+3669c78c	declaration_checker.c	Cannot resolve type for '%s'
+6b8631ab	declaration_checker.c	Concept '%s' already declared
+bd88d154	declaration_checker.c	Constant '%s' already declared in this scope
+e390f079	declaration_checker.c	Constant declaration must have initializer
+07b5a125	declaration_checker.c	Constant value is not constant: '%s' is a variable
+896909c7	declaration_checker.c	Constant value is not constant: '%s.%s' is a variable
+8f0280b1	declaration_checker.c	Enum variant '%s' already declared
+807f16d2	declaration_checker.c	Invalid initializer expression
+911609c1	declaration_checker.c	Invalid type in variable declaration
+227c5054	declaration_checker.c	Memory allocation failed
+0af8ca25	declaration_checker.c	Out of memory cloning type for '%s'
+112c6559	declaration_checker.c	Type '%s' already declared
+009809d0	declaration_checker.c	Variable '%s' already declared in this scope
+f6953c48	declaration_checker.c	Variable declaration must have either type or initializer
+53999d66	declaration_checker.c	assignment mismatch: %zu variables but %s returns %zu value%s
+27ca8691	declaration_checker.c	assignment mismatch: %zu variables but 1 value
+cbeec875	declaration_checker.c	error union must be handled: use try, catch, or v, err := destructuring
+319e26ca	declaration_checker.c	invalid recursive type '%s'
+a63b7b73	declaration_checker.c	out of memory recording a string constant
+2e7a5aa9	declaration_checker.c	used as value
 04326273	expression_checker.c	'%s' is not a variant of enum '%s'
 d38ad429	expression_checker.c	Cannot %s a receive-only channel (%s)
 854b1602	expression_checker.c	Cannot %s a send-only channel (%s)
@@ -119,6 +142,13 @@ d848ec5c	extern_check.c	extern \"C\": argument %zu has type %s, which cannot cro
 8adf1440	extern_check.c	extern \"C\": argument %zu must be a constant string, because C needs a NUL at the end. Use *uint8 for a buffer.
 b9f88c23	extern_check.c	extern \"C\": the name '%s' is reserved, because the Goo runtime uses the prefix goo_
 dd765f84	extern_check.c	wrong number of arguments to '%s': want %s%zu, got %zu
+d326760a	function_checker.c	Function '%s' already declared
+b3e164ea	function_checker.c	comptime parameter type cannot be a type parameter (not yet supported)
+3f7c2b38	function_checker.c	comptime parameters are not yet supported on methods
+6b156e38	function_checker.c	missing return
+8ee1dcf6	function_checker.c	type constraint must be an interface
+895fde31	function_checker.c	type parameter %s is never used in a parameter; cannot be inferred
+59eeee00	function_checker.c	variadic parameter must be the final parameter
 54f1e032	generic_call_checker.c	%s declares %zu type parameters; explicit instantiation with a single bracketed type argument is only supported for single-type-parameter generic functions
 8a28d345	generic_call_checker.c	%s does not implement %s (%s method %s)
 aa1d4fe7	generic_call_checker.c	%s is marked generic but has no function signature
@@ -136,6 +166,9 @@ f1b7ec9a	init_functions.c	func init must have no arguments and no return values
 a7b6673c	init_functions.c	func init must have no type parameters
 6ba8d8af	init_order.c	initialization cycle: '%s' depends on itself
 62fbc0a2	init_order.c	out of memory ordering declarations
+f5005733	interface_checker.c	%s does not implement %s (%s method %s)
+116975ed	interface_checker.c	function '%s' has comptime parameters and cannot be %s
+166bfc11	interface_checker.c	method '%s' has comptime parameters and cannot satisfy an interface method
 0a13c878	lane_ownership.c	lane body may not capture '%s' — a lane body may reach no partition state except its own *Lane context
 d86e1dc7	lane_ownership.c	lane view '%s' (derived from the *Lane context) may not be passed to another goroutine
 e9d0b1ee	lane_ownership.c	lanes.Partition: count %lld must divide the length %llu
@@ -233,6 +266,16 @@ e4f74d18	ownership_checker.c	Undefined variable '%s'
 f0db1e2a	ownership_checker.c	Use of moved variable '%s'
 71c0b7ed	ownership_checker.c	Use of moved variable '%s' (moved at %s:%d:%d)
 d3908c93	ownership_checker.c	Use of uninitialized variable '%s'
+d8592587	package_checker.c	'%s' is declared here, and it is also the name of the import \"%s\"
+b34f02a6	package_checker.c	'%s' is not a type
+961f2046	package_checker.c	'%s' names two imported packages in this file: \"%s\" and \"%s\"
+85ff9614	package_checker.c	Expected program node
+acf220b6	package_checker.c	Unknown declaration type
+75bae4df	package_checker.c	Unknown type '%s'
+1a6581bc	package_checker.c	initialization cycle: '%s' depends on itself
+337da02d	package_checker.c	out of memory checking a declaration
+6c68103c	package_checker.c	out of memory ordering declarations
+17d46d0c	package_checker.c	out of memory recording declaration order
 7ff5493b	qir_ownership.c	FPGA synthesis subset forbids a slice expression in '%s'; use an index
 00b67e46	qir_ownership.c	FPGA synthesis subset forbids dynamic parameter type in '%s'; use fixed-size arrays or value structs
 58704720	qir_ownership.c	FPGA synthesis subset forbids dynamic return type in '%s'; use fixed-size arrays or value structs
@@ -269,121 +312,82 @@ dccabd09	qir_ownership.c	result of 'qir.%s' is a linear qubit and cannot be disc
 3e0bd8af	qir_ownership.c	static hardware qubit %llu is already active in binding '%s' (declared at line %d)
 195a313c	qir_ownership.c	use of consumed linear qubit '%s' (consumed at line %d)
 0731de78	qir_ownership.c	use of moved linear qubit '%s' (moved at line %d)
-8899d8eb	type_checker.c	!void (error-only) functions are not yet supported in v1; use !T with a value type for now
-922e355c	type_checker.c	%s
-7fac0317	type_checker.c	%s does not implement %s (%s method %s)
-9dd20a5f	type_checker.c	%s return values: have %zu, want %zu
-1caeb24b	type_checker.c	'%s' is declared here, and it is also the name of the import \"%s\"
-c9aff5e4	type_checker.c	'%s' is not a type
-cbcceb88	type_checker.c	'%s' names two imported packages in this file: \"%s\" and \"%s\"
-85d707f6	type_checker.c	Cannot assign %s to %s
-5db1c7b1	type_checker.c	Cannot assign %s to %s in multiple assignment
-eacc6c60	type_checker.c	Cannot assign %s to %s — error union must be handled: use try, catch, or v, err := destructuring
-3ee9097b	type_checker.c	Cannot resolve type for '%s'
-ea593565	type_checker.c	Concept '%s' already declared
-9aaedc96	type_checker.c	Constant '%s' already declared in this scope
-f6d4619c	type_checker.c	Constant declaration must have initializer
-fc1daac1	type_checker.c	Constant value is not constant: '%s' is a variable
-763a9294	type_checker.c	Constant value is not constant: '%s.%s' is a variable
-0bcd38e9	type_checker.c	Enum variant '%s' already declared
-cb6b5581	type_checker.c	Expected program node
-2799c6c5	type_checker.c	For condition must be boolean
-48372f27	type_checker.c	Function '%s' already declared
-895101f2	type_checker.c	If condition must be boolean, got %s
-abb9fdc8	type_checker.c	Invalid initializer expression
-9680c9e7	type_checker.c	Invalid type in variable declaration
-df158e03	type_checker.c	Invalid type node
-5b5af411	type_checker.c	Left side of := must be an identifier
-87817bdd	type_checker.c	Memory allocation failed
-b86bb3bf	type_checker.c	Out of memory cloning type for '%s'
-76b9b01d	type_checker.c	Package '%s' has no exported type '%s'
-65f9a23a	type_checker.c	Type '%s' already declared
-e7f7e95d	type_checker.c	Unknown declaration type
-cc3b87e6	type_checker.c	Unknown package '%s'
-c760c5cf	type_checker.c	Unknown statement type
-971b3543	type_checker.c	Unknown type '%s'
-109b2109	type_checker.c	Variable '%s' already declared in this scope
-ee362ec4	type_checker.c	Variable declaration must have either type or initializer
-5da4287a	type_checker.c	a switch tag must be one value, and this call has more than one
-0b5b545f	type_checker.c	array length must be a constant expression
-f8f90762	type_checker.c	array length must be non-negative
-bb0ab9e6	type_checker.c	assignment mismatch: %zu variables but %s returns %zu value%s
-60354fce	type_checker.c	assignment mismatch: %zu variables but %zu values
-e6bac1a8	type_checker.c	assignment mismatch: %zu variables but 1 value
-4f0c6da7	type_checker.c	cannot assign to a non-addressable expression
-0cf3a44b	type_checker.c	cannot fallthrough final case in switch
-2bff9867	type_checker.c	comma-ok assignment with = is not supported yet; use :=
-82764154	type_checker.c	comptime parameter type cannot be a type parameter (not yet supported)
-b1f1631f	type_checker.c	comptime parameters are not supported on interface methods
-64bc4f9c	type_checker.c	comptime parameters are not yet supported on methods
-e15b09c0	type_checker.c	constant %lld overflows %s
-67e477de	type_checker.c	custom error types are not supported in v1; construct errors with error(\"...\")
-0218e825	type_checker.c	defer requires a function call
-db1151f7	type_checker.c	duplicate case nil in type switch
-312fe61e	type_checker.c	duplicate case type %s in type switch
-66cd28d6	type_checker.c	duplicate case value %lld (previous case at %s:%d:%d)
-6e6a607b	type_checker.c	duplicate field name '%s' in struct
-04bb3810	type_checker.c	duplicate label '%s'
-6afeba89	type_checker.c	duplicate method '%s' in interface
-423a60b3	type_checker.c	embedded field '%s' must be a named type or pointer to a named type
-a6adfc4c	type_checker.c	embedded field type cannot be a pointer to an interface
-8f7da644	type_checker.c	embedded fields are not supported in enum variants
-b69d1dea	type_checker.c	embedded type '%s' is not an interface
-7bf1551f	type_checker.c	error union must be handled: use try, catch, or v, err := destructuring
-aae34df1	type_checker.c	error union of nullable type is not supported in v1
-ee30e3ac	type_checker.c	extern \"C\": %s cannot run '%s'. Call it in a Goo function, and use %s on that.
-3a67586f	type_checker.c	fallthrough statement is not permitted in a select statement
-97ece4dd	type_checker.c	fallthrough statement is not permitted in a type switch
-67d552a8	type_checker.c	fallthrough statement must be the final statement in a case clause
-fca4140a	type_checker.c	fallthrough statement outside switch
-d806ed93	type_checker.c	for-range supported only on slice/array/string/map/channel/integer/array-pointer types
-cd7cba4b	type_checker.c	function '%s' has comptime parameters and cannot be %s
-784cd985	type_checker.c	goto into arena block is not supported
-23d274ef	type_checker.c	if-let requires a nullable expression
-f7427084	type_checker.c	impossible type assertion: %s does not implement %s (%s method %s)
-85d7036a	type_checker.c	initialization cycle: '%s' depends on itself
-10a0cdd6	type_checker.c	internal: struct field with no name survived parsing
-8a77721a	type_checker.c	invalid case value: %s does not match switch expression type %s
-ef869b45	type_checker.c	invalid map key type %s (not comparable)
-2ce9b8ac	type_checker.c	invalid map key type: struct has a non-comparable field (slice/map/func/interface fields are never comparable)
-ab3b3473	type_checker.c	invalid recursive type '%s'
-ad324004	type_checker.c	invalid type assertion: operand is not an interface type
-6acf745f	type_checker.c	invalid type switch case: cannot resolve type
-1377e307	type_checker.c	map key type %s is not yet supported in v1 (comparable key types so far: string, integers, bool, rune, byte, pointers)
-d4a8f109	type_checker.c	method '%s' has comptime parameters and cannot satisfy an interface method
-6e8a44f5	type_checker.c	missing return
-6226c241	type_checker.c	multiple defaults in type switch
-30f6d318	type_checker.c	not enough return values: bare return is only allowed when the function has named results
-852e5bfb	type_checker.c	out of memory checking a declaration
-63a7f040	type_checker.c	out of memory checking an assignment
-cef0dbcb	type_checker.c	out of memory ordering declarations
-d61bb093	type_checker.c	out of memory recording a string constant
-ac9ce408	type_checker.c	out of memory recording declaration order
-40dca5b4	type_checker.c	range over channel permits at most one iteration variable
-31452932	type_checker.c	range over channel: missing element type
-4e6b2746	type_checker.c	range over integer permits only one iteration variable
-db88d63c	type_checker.c	range over map: missing key/value type
-523fc6af	type_checker.c	return type mismatch: bare return from a function returning %s (expected a value of %s or an error(...) construction)
-07739a4c	type_checker.c	return type mismatch: cannot return %s from a function returning %s
-d808c689	type_checker.c	return type mismatch: cannot return %s from a function returning %s (expected %s or an error(...) construction)
-dc962924	type_checker.c	return type mismatch: cannot return a value from a function with no return type
-eeb26088	type_checker.c	select case 'v, ok :=' binding is not supported in v1; use a comma-ok receive outside select to detect closure
-d2c6141e	type_checker.c	select case must be a receive operation
-414b59fe	type_checker.c	select case requires a channel send or receive operation
-c6403aa5	type_checker.c	select case: cannot assign %s to %s variable '%s'
-6ea50be7	type_checker.c	select case: undefined variable '%s'
-0035989a	type_checker.c	select send requires a channel, got %s
-1c08af2b	type_checker.c	select send: cannot use %s as %s channel element
-2b845091	type_checker.c	switch cannot compare two enum values yet (%s). Use match.
-36040bcd	type_checker.c	switch cannot compare two interface values yet (%s and %s). Use a type switch.
-4f7fcefd	type_checker.c	switch on an array-typed value is not supported (v1 limitation: array-tag switch lowering is not implemented; Go allows this)
-fae6bbfe	type_checker.c	too many labels in one function (max 64)
-0fab7095	type_checker.c	type constraint must be an interface
-37c6aa28	type_checker.c	type parameter %s is never used in a parameter; cannot be inferred
-1e3a8e86	type_checker.c	undeclared embedded interface '%s'
-0de1c716	type_checker.c	undefined label '%s'
-08b99946	type_checker.c	used as value
-4879eda1	type_checker.c	variadic parameter must be the final parameter
+0347f26f	statement_checker.c	!void (error-only) functions are not yet supported in v1; use !T with a value type for now
+82a12eb9	statement_checker.c	%s return values: have %zu, want %zu
+08eadab5	statement_checker.c	Cannot assign %s to %s in multiple assignment
+7e08d50b	statement_checker.c	For condition must be boolean
+c1e988ef	statement_checker.c	If condition must be boolean, got %s
+5351ba33	statement_checker.c	Left side of := must be an identifier
+6c8861ae	statement_checker.c	Unknown statement type
+e3050a59	statement_checker.c	assignment mismatch: %zu variables but %zu values
+50bd9a7e	statement_checker.c	cannot assign to a non-addressable expression
+1761481e	statement_checker.c	comma-ok assignment with = is not supported yet; use :=
+4520b3af	statement_checker.c	constant %lld overflows %s
+4664ed8c	statement_checker.c	custom error types are not supported in v1; construct errors with error(\"...\")
+8f982098	statement_checker.c	defer requires a function call
+67ec2168	statement_checker.c	duplicate label '%s'
+aaacba2d	statement_checker.c	extern \"C\": %s cannot run '%s'. Call it in a Goo function, and use %s on that.
+8ed7608a	statement_checker.c	fallthrough statement must be the final statement in a case clause
+0d4f56b0	statement_checker.c	fallthrough statement outside switch
+7c39bd54	statement_checker.c	for-range supported only on slice/array/string/map/channel/integer/array-pointer types
+8d2a81d5	statement_checker.c	goto into arena block is not supported
+12e8b972	statement_checker.c	if-let requires a nullable expression
+022aeba8	statement_checker.c	not enough return values: bare return is only allowed when the function has named results
+aefae9c2	statement_checker.c	out of memory checking an assignment
+e1958b45	statement_checker.c	range over channel permits at most one iteration variable
+7afb0149	statement_checker.c	range over channel: missing element type
+047c207b	statement_checker.c	range over integer permits only one iteration variable
+d6c6ac25	statement_checker.c	range over map: missing key/value type
+970e0086	statement_checker.c	return type mismatch: bare return from a function returning %s (expected a value of %s or an error(...) construction)
+d8906c3e	statement_checker.c	return type mismatch: cannot return %s from a function returning %s
+5bf07fb4	statement_checker.c	return type mismatch: cannot return %s from a function returning %s (expected %s or an error(...) construction)
+89f8bdc0	statement_checker.c	return type mismatch: cannot return a value from a function with no return type
+a6820a8b	statement_checker.c	too many labels in one function (max 64)
+4ad96805	statement_checker.c	undefined label '%s'
+b92a9fa9	statement_checker.c	used as value
+7d584dc6	switch_checker.c	a switch tag must be one value, and this call has more than one
+e7f471f1	switch_checker.c	cannot fallthrough final case in switch
+86bc25d4	switch_checker.c	constant %lld overflows %s
+b2e59590	switch_checker.c	duplicate case nil in type switch
+c0c4bdbb	switch_checker.c	duplicate case type %s in type switch
+f861d0fd	switch_checker.c	duplicate case value %lld (previous case at %s:%d:%d)
+b349ecc4	switch_checker.c	fallthrough statement is not permitted in a select statement
+6c10f95a	switch_checker.c	fallthrough statement is not permitted in a type switch
+b0cee9fe	switch_checker.c	fallthrough statement must be the final statement in a case clause
+bb9471e8	switch_checker.c	impossible type assertion: %s does not implement %s (%s method %s)
+7df87b59	switch_checker.c	invalid case value: %s does not match switch expression type %s
+0d43730f	switch_checker.c	invalid type assertion: operand is not an interface type
+70ae99ea	switch_checker.c	invalid type switch case: cannot resolve type
+68f0dc18	switch_checker.c	multiple defaults in type switch
+33059ce6	switch_checker.c	select case 'v, ok :=' binding is not supported in v1; use a comma-ok receive outside select to detect closure
+e49444c2	switch_checker.c	select case must be a receive operation
+8ea99fb4	switch_checker.c	select case requires a channel send or receive operation
+6ae13e43	switch_checker.c	select case: cannot assign %s to %s variable '%s'
+d86ea0ff	switch_checker.c	select case: undefined variable '%s'
+be5fd5dd	switch_checker.c	select send requires a channel, got %s
+4cef5445	switch_checker.c	select send: cannot use %s as %s channel element
+8c410339	switch_checker.c	switch cannot compare two enum values yet (%s). Use match.
+b9ccac45	switch_checker.c	switch cannot compare two interface values yet (%s and %s). Use a type switch.
+3aebdcc8	switch_checker.c	switch on an array-typed value is not supported (v1 limitation: array-tag switch lowering is not implemented; Go allows this)
+6c217a99	type_syntax.c	Invalid type node
+a0b9e1d9	type_syntax.c	Package '%s' has no exported type '%s'
+dc86ab40	type_syntax.c	Unknown package '%s'
+5deb0e47	type_syntax.c	array length must be a constant expression
+e3b90957	type_syntax.c	array length must be non-negative
+a9df7197	type_syntax.c	comptime parameters are not supported on interface methods
+a6d4003f	type_syntax.c	duplicate field name '%s' in struct
+5b15039d	type_syntax.c	duplicate method '%s' in interface
+ba6e5107	type_syntax.c	embedded field '%s' must be a named type or pointer to a named type
+91b81941	type_syntax.c	embedded field type cannot be a pointer to an interface
+f0b9900c	type_syntax.c	embedded fields are not supported in enum variants
+d307693d	type_syntax.c	embedded type '%s' is not an interface
+800ac39a	type_syntax.c	error union of nullable type is not supported in v1
+9cd68415	type_syntax.c	internal: struct field with no name survived parsing
+44f6574e	type_syntax.c	invalid map key type %s (not comparable)
+c3026056	type_syntax.c	invalid map key type: struct has a non-comparable field (slice/map/func/interface fields are never comparable)
+035df400	type_syntax.c	map key type %s is not yet supported in v1 (comparable key types so far: string, integers, bool, rune, byte, pointers)
+6bd00fae	type_syntax.c	undeclared embedded interface '%s'
+c8e3bc36	type_syntax.c	variadic parameter must be the final parameter
 b6596dc9	untyped_const.c	constant %lld overflows %s
 0268873c	untyped_const.c	constant %s (%s) overflows %s
 34a27468	untyped_const.c	constant %s overflows %s
