@@ -1,0 +1,10 @@
+[arc?] borrowed: v -> RELEASE_NO_NO_BINDING
+[arc?] borrowed: xs -> RELEASE_OK
+[arc] borrowed: will release xs at function exit (field=0, dtor=none)
+[arc] borrowed: releases the array a self-append of xs replaced
+[arc?] noElement: xs -> RELEASE_OK
+[arc] noElement: will release xs at function exit (field=0, dtor=none)
+[arc?] noElement: i -> RELEASE_NO_LOOP_SCOPE
+[arc] noElement: releases the array a self-append of xs replaced
+[arc] noElement: releases the array a self-append of xs replaced
+[arc?] main: v -> RELEASE_NO_ESCAPES

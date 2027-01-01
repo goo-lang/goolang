@@ -1,0 +1,2 @@
+# Presence makes a definite leak a valgrind error (scripts/arc_uaf_probe.sh).
+# Each self-append with several elements must release the one array that it replaced.

@@ -7,7 +7,8 @@ cc27fb20	builtin_call_checker.c	Channel capacity must be an integer
 577f06b7	builtin_call_checker.c	Invalid type in make_chan
 6a6a653c	builtin_call_checker.c	[]T(x) conversion is only supported for []byte(string) in v1
 64b95c74	builtin_call_checker.c	[]byte(x) requires a string operand, got %s
-2bd8737e	builtin_call_checker.c	append expects exactly two arguments (slice, element)
+25b6c5f3	builtin_call_checker.c	append expects a slice, then its elements
+971f5b3b	builtin_call_checker.c	append with a spread takes one slice and the spread argument
 edea20c7	builtin_call_checker.c	append: cannot spread %s into %s
 d97d15a0	builtin_call_checker.c	append: cannot use %s as element of %s
 f396919e	builtin_call_checker.c	append: first argument must be a slice, got %s

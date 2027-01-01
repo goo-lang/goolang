@@ -1,0 +1,10 @@
+// Go has no append(s, x, more...): a spread is the only element.
+package main
+
+import "fmt"
+
+func main() {
+	s := []int{1}
+	more := []int{2, 3}
+	fmt.Println(append(s, 9, more...))
+}
