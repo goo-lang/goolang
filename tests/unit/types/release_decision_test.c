@@ -2658,6 +2658,61 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "t", RELEASE_NO_NOT_OWNED } }, 1
     },
+    {
+        // The release would do nothing, but a freestanding object cannot link its call.
+        170, "s := \"a\"; s = \"b\", only literals -> refuse, no call to goo_release",
+        "package main\n"
+        "func f(n int) int {\n"
+        "    s := \"abc\"\n"
+        "    if n > 3 { s = \"defgh\" }\n"
+        "    return len(s)\n"
+        "}\n",
+        "f", { { "s", RELEASE_NO_NOT_OWNED } }, 1
+    },
+    {
+        // The other side of row 170.
+        171, "s := \"a\"; s = string(b), one value is new -> RELEASE",
+        "package main\n"
+        "func f(b []byte) int {\n"
+        "    s := \"abc\"\n"
+        "    if len(b) > 3 { s = string(b) }\n"
+        "    return len(s)\n"
+        "}\n",
+        "f", { { "s", RELEASE_OK } }, 1
+    },
+    {
+        // A nil slice is not memory either.
+        172, "var s []int; s = nil -> refuse, nothing was ever in it",
+        "package main\n"
+        "func f(n int) int {\n"
+        "    var s []int\n"
+        "    if n > 3 { s = nil }\n"
+        "    return len(s)\n"
+        "}\n",
+        "f", { { "s", RELEASE_NO_NOT_OWNED } }, 1
+    },
+    {
+        // The same with one binding.
+        173, "var s []int, never written -> refuse",
+        "package main\n"
+        "func f(n int) int {\n"
+        "    var s []int\n"
+        "    return len(s) + n\n"
+        "}\n",
+        "f", { { "s", RELEASE_NO_NOT_OWNED } }, 1
+    },
+    {
+        // No recorded value names the array of a self-append.
+        174, "var s []int; s = nil; s = append(s, n) -> RELEASE, the append made an array",
+        "package main\n"
+        "func f(n int) int {\n"
+        "    var s []int\n"
+        "    s = nil\n"
+        "    s = append(s, n)\n"
+        "    return len(s)\n"
+        "}\n",
+        "f", { { "s", RELEASE_OK } }, 1
+    },
 };
 
 // =============================================================================
