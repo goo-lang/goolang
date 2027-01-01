@@ -464,6 +464,9 @@ TEST_ERROR_REPORTING = $(BINDIR)/test_error_reporting
 .PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units release-decision-teeth escape-teeth escape-arm-coverage-selftest obj-header-tsan lexer-legacy
 .PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units release-decision-teeth escape-teeth escape-arm-coverage-selftest obj-header-tsan assert-corpus
 
+# Without this line, the goal of a plain `make` is the first rule of the file, and that is the
+# NNG archive above. tools/flip_probe.sh checks it.
+.DEFAULT_GOAL := all
 all: lexer
 
 # P0-1: the runtime archive is a prerequisite of a usable compiler. Without

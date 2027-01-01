@@ -13,15 +13,19 @@
 #      the Makefile's GOO_VERSION.
 #   3. A second `make lexer` exits 0 and leaves both mtimes unchanged, to the
 #      nanosecond, and both hashes still equal.
+#   4. A plain `make` runs the same commands as `make lexer`. The default goal is
+#      the first rule of the Makefile unless the Makefile names one, so a new rule
+#      near the top can change it with no message.
 #
 # Step 1 runs first so that step 2 also proves the return to the default
 # version: after step 1, bazel-bin holds the 9.9.9-rc1 binary.
 #
 # --self-test runs the same check against stub `make` scripts in a temporary
 # tree, with PATH scrubbed to /usr/bin:/bin. A control stub must pass, and each
-# of six defects must fail: a copy on every run, a copy of the wrong file, a
+# of seven defects must fail: a copy on every run, a copy of the wrong file, a
 # version override that does not reach the binary, an override that writes
-# bin/goo, a stamp that is not the Makefile's version, and a failing build.
+# bin/goo, a stamp that is not the Makefile's version, a failing build, and a
+# plain `make` that builds something else.
 #
 # Environment (for --self-test):
 #   FLIP_MAKE   the make command (default: make)
@@ -123,8 +127,18 @@ check() {
         fail=1
     fi
 
+    # --- 4. a plain make is make lexer. A dry run, so that nothing is built again.
+    local plain named
+    plain="$("${make_cmd[@]}" -n 2>&1)"
+    named="$("${make_cmd[@]}" -n lexer 2>&1)" || { echo "$PROBE: FAIL (make -n lexer exited non-zero)"; return 1; }
+    if [ "$plain" != "$named" ]; then
+        echo "$PROBE: FAIL (a plain make does not run the commands of make lexer; it runs:)"
+        printf '%s\n' "$plain" | sed 's/^/    /' | tail -5
+        fail=1
+    fi
+
     [ "$fail" -eq 0 ] || return 1
-    echo "$PROBE: PASS (bin/goo $(sha "$goo" | cut -c1-12) and the archive $(sha "$lib" | cut -c1-12) equal the Bazel outputs; a second make lexer kept both mtimes; the override stamped $OVERRIDE_VERSION and the default $want)"
+    echo "$PROBE: PASS (bin/goo $(sha "$goo" | cut -c1-12) and the archive $(sha "$lib" | cut -c1-12) equal the Bazel outputs; a second make lexer kept both mtimes; the override stamped $OVERRIDE_VERSION and the default $want; a plain make is make lexer)"
     return 0
 }
 
@@ -135,17 +149,22 @@ write_stub() {
     cat >"$1" <<'STUB'
 #!/bin/bash
 mode="${STUB_MODE:-good}"
-ver=1.0.0 bindir=bin libdir=lib target=""
+ver=1.0.0 bindir=bin libdir=lib target="" dry=""
 for a in "$@"; do
     case "$a" in
         --eval=*) echo "FLIP_VERSION=${STUB_MAKEFILE_VERSION:-1.0.0}"; exit 0 ;;
         GOO_VERSION=*) ver="${a#GOO_VERSION=}" ;;
         BINDIR=*) bindir="${a#BINDIR=}" ;;
         LIBDIR=*) libdir="${a#LIBDIR=}" ;;
+        -n) dry=1 ;;
         -*) ;;
         *) target="$a" ;;
     esac
 done
+if [ -n "$dry" ]; then
+    [ "$mode" = othergoal ] && [ -z "$target" ] && { echo "build another library"; exit 0; }
+    echo "build the compiler"; exit 0
+fi
 [ "$target" = lexer ] || { echo "stub: unknown target '$target'" >&2; exit 2; }
 [ "$mode" = fail ] && { echo "stub: build failed" >&2; exit 1; }
 [ "$mode" = stalever ] && ver=1.0.0
@@ -211,6 +230,7 @@ self_test() {
     expect_red stalever "gave a compiler that prints" "a version override that does not reach the binary"
     expect_red touchbin "changed bin/goo or lib/libgoo_runtime.a" "an override run that writes bin/goo"
     expect_red fail "exited non-zero" "a failing build"
+    expect_red othergoal "a plain make does not run the commands of make lexer" "a plain make that builds something else"
 
     # The Makefile says 2.0.0 and the stub stamps its own 1.0.0 default: the
     # binary does not print the Makefile's version.
@@ -225,7 +245,7 @@ self_test() {
     fi
 
     [ "$bad" -eq 0 ] || return 1
-    echo "$PROBE --self-test: PASS (control green; 6 defects each turn it red)"
+    echo "$PROBE --self-test: PASS (control green; 7 defects each turn it red)"
     return 0
 }
 
