@@ -1,6 +1,7 @@
 // Lowers a call expression. It resolves the callee and converts the arguments. It also
-// calls the functions of the program and of source packages, and the math bit casts.
-// The other *_call_codegen.c files lower the remaining kinds of call.
+// calls the functions of the program and of source packages.
+// The other *_call_codegen.c files lower the remaining kinds of call. print_codegen.c
+// and format_codegen.c lower the fmt calls and the builtins print and println.
 #include "codegen.h"
 #include "extern_codegen.h"
 #include "goo_assert.h"

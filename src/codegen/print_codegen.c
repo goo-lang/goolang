@@ -1,4 +1,6 @@
-// Lowers fmt.Print, fmt.Println and the builtins print and println.
+// Chooses the lowering of each fmt call (codegen_lower_fmt_call). Lowers the functions
+// that print without a format: fmt.Print, fmt.Println and the builtins print and println.
+// Also lowers fmt.Fprint, fmt.Fprintln and fmt.Fprintf.
 #include "codegen.h"
 #include "src/codegen/interfaces.h"
 #include "src/codegen/symbols.h"
