@@ -1,0 +1,11 @@
+// A conversion between struct types needs equal fields in the same order.
+package main
+
+type Point struct{ x, y int }
+type Swapped struct{ y, x int }
+
+func main() {
+	p := Point{1, 2}
+	s := Swapped(p)
+	println(s.x)
+}

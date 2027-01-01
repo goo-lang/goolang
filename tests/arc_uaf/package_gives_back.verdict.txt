@@ -1,0 +1,58 @@
+[arc?] __goo_lit_0: n -> RELEASE_NO_NO_BINDING
+[arc?] noise: n -> RELEASE_NO_NOT_OWNED
+[arc?] noise: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] noise: x -> RELEASE_OK
+[arc] noise: will release x at scope exit (field=0, dtor=none)
+[arc] noise: released a nested concat operand
+[arc?] noise: y -> RELEASE_OK
+[arc] noise: will release y at scope exit (field=0, dtor=none)
+[arc?] fresh: n -> RELEASE_NO_NO_BINDING
+[arc?] fresh: a -> RELEASE_OK
+[arc] fresh: will release a at function exit (field=0, dtor=none)
+[arc?] fresh: b -> RELEASE_OK
+[arc] fresh: will release b at function exit (field=0, dtor=none)
+[arc?] fresh: c -> RELEASE_OK
+[arc] fresh: will release c at function exit (field=-1, dtor=none)
+[arc?] fresh: d -> RELEASE_OK
+[arc] fresh: will release d at function exit (field=0, dtor=none)
+[arc?] fresh: e -> RELEASE_OK
+[arc] fresh: will release e at function exit (field=0, dtor=none)
+[arc?] fresh: f -> RELEASE_OK
+[arc] fresh: will release f at function exit (field=0, dtor=none)
+[arc?] fresh: g -> RELEASE_OK
+[arc] fresh: will release g at function exit (field=-1, dtor=none)
+[arc?] orError: n -> RELEASE_NO_NO_BINDING
+[arc?] orError: s -> RELEASE_NO_ESCAPES
+[arc?] two: n -> RELEASE_NO_NO_BINDING
+[arc?] two: s -> RELEASE_OK
+[arc] two: will release s at function exit (field=0, dtor=none)
+[arc?] two: b -> RELEASE_OK
+[arc] two: will release b at function exit (field=0, dtor=none)
+[arc?] shared: g -> RELEASE_NO_NOT_OWNED
+[arc?] shared: p -> RELEASE_NO_NOT_OWNED
+[arc?] shared: s -> RELEASE_NO_NOT_OWNED
+[arc?] shared: r -> RELEASE_NO_NOT_OWNED
+[arc?] shared: a -> RELEASE_NO_NOT_OWNED
+[arc?] shared: v -> RELEASE_NO_NOT_OWNED
+[arc?] argument: b -> RELEASE_NO_ESCAPES
+[arc?] argument: c -> RELEASE_NO_ESCAPES
+[arc?] argument: d -> RELEASE_NO_ESCAPES
+[arc?] inBox: b -> RELEASE_NO_ESCAPES
+[arc?] boxed: b -> RELEASE_NO_ESCAPES
+[arc?] boxed: x -> RELEASE_NO_NOT_OWNED
+[arc?] maybe: n -> RELEASE_NO_NO_BINDING
+[arc?] maybe: b -> RELEASE_NO_ESCAPES
+[arc?] maybe: c -> RELEASE_NO_ESCAPES
+[arc?] both: s -> RELEASE_NO_NOT_OWNED
+[arc?] both: t -> RELEASE_NO_NOT_OWNED
+[arc?] again2: n -> RELEASE_NO_NO_BINDING
+[arc?] again2: s -> RELEASE_NO_ESCAPES
+[arc?] again2: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] main: err -> RELEASE_NO_NO_BINDING
+[arc?] main: x -> RELEASE_NO_ESCAPES
+[arc?] main: err -> RELEASE_NO_NO_BINDING
+[arc?] main: y -> RELEASE_NO_ESCAPES
+[arc?] main: a -> RELEASE_NO_ESCAPES
+[arc?] main: b -> RELEASE_NO_ESCAPES
+[arc?] main: m0 -> RELEASE_NO_ESCAPES
+[arc?] main: m1 -> RELEASE_NO_ESCAPES

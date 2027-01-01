@@ -1,0 +1,13 @@
+// The variants of an enum make values of that enum, so a copy has no variants.
+package main
+
+type Colour enum {
+	Red {}
+	Green {}
+}
+
+type Paint Colour
+
+func main() {
+	println(1)
+}

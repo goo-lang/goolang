@@ -1062,10 +1062,82 @@ static void run_earlier_row(int row) {
     ast_node_free(second);
 }
 
+// The results of the functions of an earlier package. As above, the calls of the second
+// package get their declarations by hand.
+static void run_earlier_result_row(int row) {
+    goo_check_row(row, "a function of an earlier package answers for its result");
+    static const char kFirst[] =
+        "package main\n"
+        "type F struct { v int }\n"
+        "type Holder struct { b []byte }\n"
+        "var kept string\n"
+        "func makes(b []byte) string { return string(b) }\n"
+        "func gives(s string) string { return s }\n"
+        "func stored() string { return kept }\n"
+        "func holds(b []byte) *Holder { return &Holder{b: b} }\n"
+        "func (f *F) text(b []byte) string { return string(b) }\n"
+        "func main() { }\n";
+    static const char kSecond[] =
+        "package main\n"
+        "type F struct { v int }\n"
+        "func passes(f *F, b []byte) string { return f.makes(b) }\n"
+        "func lends(f *F) string { return f.stored() }\n"
+        "func method(f *F, b []byte) string { return f.text(b) }\n";
+    goo_check(parse_input(kFirst, "first.goo") == 0 && ast_root != NULL, "the first file parses");
+    ASTNode* first = ast_root;
+    ast_root = NULL;
+    goo_check(parse_input(kSecond, "second.goo") == 0 && ast_root != NULL, "the second file parses");
+    ASTNode* second = ast_root;
+    ast_root = NULL;
+    TypeChecker* checker = type_checker_new();
+    if (!first || !second || !checker) { return; }
+    goo_check(type_check_program(checker, first), "the first package is valid");
+
+    ParamEscapeResult* earlier = param_escape_analyze(first);
+    LocalEscapeResult* locals = local_escape_analyze(first, earlier);
+    returns_fresh_compute(earlier, locals);
+
+    static const char* const kLinks[3][2] = {
+        { "passes", "makes" }, { "lends", "stored" }, { "method", "text" },
+    };
+    for (size_t i = 0; i < 3U; i++) {
+        const FuncDeclNode* fn = (const FuncDeclNode*)function_named(second, kLinks[i][0]);
+        const ReturnStmtNode* ret = (const ReturnStmtNode*)((const BlockStmtNode*)fn->body)->statements;
+        CallExprNode* call = (CallExprNode*)ret->values;
+        ((SelectorExprNode*)call->function)->func_decl = function_named(first, kLinks[i][1]);
+    }
+    ParamEscapeResult* after = param_escape_analyze_files(&second, 1, earlier);
+    LocalEscapeResult* later_locals = local_escape_analyze(second, after);
+    returns_fresh_compute(after, later_locals);
+
+    // The first answer is "new memory", the second one is "the caller can release all of it".
+    static const struct { const char* fn; bool fresh; bool owned; } kResults[] = {
+        { "makes", true, true },   { "gives", false, false }, { "stored", false, false },
+        { "holds", true, false },  { "text", false, false },
+    };
+    for (size_t i = 0; i < sizeof(kResults) / sizeof(kResults[0]); i++) {
+        const ASTNode* decl = function_named(first, kResults[i].fn);
+        goo_check(param_escape_function_returns_fresh(after, decl) == kResults[i].fresh, kResults[i].fn);
+        goo_check(param_escape_function_result_is_owned(after, decl) == kResults[i].owned, kResults[i].fn);
+    }
+    goo_check(!param_escape_function_returns_fresh(after, second), "a node with no summary: not new");
+    goo_check(!param_escape_function_result_is_owned(after, second), "and not owned");
+    goo_check(param_escape_returns_fresh(after, "passes"), "a new result stays new over the border");
+    goo_check(!param_escape_returns_fresh(after, "lends"), "a result of a global stays borrowed");
+    goo_check(!param_escape_returns_fresh(after, "method"), "a method gives no answer");
+
+    local_escape_result_free(locals);
+    local_escape_result_free(later_locals);
+    param_escape_chain_free(after);
+    type_checker_free(checker);
+    ast_node_free(first);
+    ast_node_free(second);
+}
+
 int main(void) {
     size_t n = sizeof(rows) / sizeof(rows[0]);
     size_t n_fresh = sizeof(fresh_rows) / sizeof(fresh_rows[0]);
-    goo_check_expect((int)(n + n_fresh + 2));
+    goo_check_expect((int)(n + n_fresh + 3));
 
     for (size_t r = 0; r < n; r++) {
         TestRow* row = &rows[r];
@@ -1159,6 +1231,7 @@ int main(void) {
     for (size_t r = 0; r < n_fresh; r++) run_fresh_row(&fresh_rows[r]);
     run_decl_row((int)(n + n_fresh + 1));
     run_earlier_row((int)(n + n_fresh + 2));
+    run_earlier_result_row((int)(n + n_fresh + 3));
 
     return goo_check_done("param-escape-test");
 }

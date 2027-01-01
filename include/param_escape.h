@@ -129,4 +129,9 @@ bool param_escape_returns_fresh(const ParamEscapeResult* result, const char* fn)
 // owned call result whole. A miss is false.
 bool param_escape_call_result_is_owned(const ParamEscapeResult* result, const char* fn);
 
+// The same two questions for a call `pkg.F()`, where `decl` declares F in this package or in
+// an earlier one. A method answers false, and a declaration with no summary too.
+bool param_escape_function_returns_fresh(const ParamEscapeResult* result, const ASTNode* decl);
+bool param_escape_function_result_is_owned(const ParamEscapeResult* result, const ASTNode* decl);
+
 #endif // PARAM_ESCAPE_H

@@ -1,0 +1,1 @@
+type 'Paint' cannot copy an enum

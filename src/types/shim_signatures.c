@@ -184,7 +184,7 @@ static const ShimSignature SHIM_TABLE[] = {
     { "math", "Sin",  SHIM_RET_FLOAT64, PARAMS_FLOAT64,         NPARAMS(PARAMS_FLOAT64), 0, 1, 0 },
     { "math", "Cos",  SHIM_RET_FLOAT64, PARAMS_FLOAT64,         NPARAMS(PARAMS_FLOAT64), 0, 1, 0 },
     // These four have no runtime function: codegen emits one LLVM bitcast
-    // (generate_float_bits_call in call_codegen.c).
+    // (generate_float_bits_call in library_call_codegen.c).
     { "math", "Float64bits",     SHIM_RET_UINT64,  PARAMS_FLOAT64, NPARAMS(PARAMS_FLOAT64), 0, 1, 0 },
     { "math", "Float64frombits", SHIM_RET_FLOAT64, PARAMS_UINT64,  NPARAMS(PARAMS_UINT64),  0, 1, 0 },
     { "math", "Float32bits",     SHIM_RET_UINT32,  PARAMS_FLOAT32, NPARAMS(PARAMS_FLOAT32), 0, 1, 0 },

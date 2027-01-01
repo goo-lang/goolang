@@ -44,7 +44,8 @@
 [arc?] main: s -> RELEASE_NO_NOT_OWNED
 [arc?] main: p1 -> RELEASE_NO_NOT_OWNED
 [arc?] main: p2 -> RELEASE_NO_NOT_OWNED
-[arc?] main: w -> RELEASE_NO_NOT_OWNED
+[arc?] main: w -> RELEASE_OK
+[arc] main: will release w at function exit (field=-1, dtor=none)
 [arc?] main: box -> RELEASE_OK
 [arc] main: will release box at function exit (field=-1, dtor=none)
 [arc?] main: done -> RELEASE_NO_ESCAPES
