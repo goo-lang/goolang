@@ -80,10 +80,12 @@ static void qualify_own_shim_call(TypeChecker* checker, CallExprNode* call) {
         type_checker_resolve_pending_decl(checker, ident->name, ident->base.pos) != 0) {
         return;
     }
+    // The copy comes first: in the other order the GCC analyser reports a leak of it.
+    char* qualifier = xstrdup(pkg->import_path);
     SelectorExprNode* selector = (SelectorExprNode*)xmalloc(sizeof(SelectorExprNode));
     *selector = (SelectorExprNode){
         .base = {.type = AST_SELECTOR_EXPR, .pos = ident->base.pos}, .expr = (ASTNode*)ident, .selector = ident->name};
-    ident->name = xstrdup(pkg->import_path);
+    ident->name = qualifier;
     call->function = (ASTNode*)selector;
 }
 
