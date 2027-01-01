@@ -1,8 +1,8 @@
-diff --git a/src/types/types.c b/src/types/types.c
-index 9ee10cde..fd30722b 100644
---- a/src/types/types.c
-+++ b/src/types/types.c
-@@ -806,7 +806,9 @@ int type_compatible(const Type* from, const Type* to) {
+diff --git a/src/types/type_relations.c b/src/types/type_relations.c
+index 0ce843f6..e0aa70c6 100644
+--- a/src/types/type_relations.c
++++ b/src/types/type_relations.c
+@@ -210,7 +210,9 @@ int type_compatible(const Type* from, const Type* to) {
          // permitted (PR #99 probes depend on int->float: `var y float64 =
          // x`, `[]float64{1, 2.5}`); an explicit conversion (`int64(g)`) is
          // still the way to get a float->int narrowing.

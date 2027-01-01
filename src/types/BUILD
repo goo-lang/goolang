@@ -195,8 +195,14 @@ goo_cc_library(
 goo_cc_library(
     name = "types",
     srcs = [
+        "scope.c",
         "type_identity.c",
+        "type_messages.c",
+        "type_predicates.c",
+        "type_relations.c",
+        "type_substitution.c",
         "types.c",
+        "types_internal.h",
     ],
     visibility = ["//src/comptime:__pkg__"],
     deps = [

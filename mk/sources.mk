@@ -73,6 +73,11 @@ TYPES_SRCS = \
 	$(SRCDIR)/types/type_syntax.c \
 	$(SRCDIR)/types/type_identity.c \
 	$(SRCDIR)/types/types.c \
+	$(SRCDIR)/types/scope.c \
+	$(SRCDIR)/types/type_messages.c \
+	$(SRCDIR)/types/type_predicates.c \
+	$(SRCDIR)/types/type_relations.c \
+	$(SRCDIR)/types/type_substitution.c \
 	$(SRCDIR)/types/untyped_const.c \
 
 CODEGEN_SRCS = \
@@ -269,6 +274,11 @@ GOO_TYPES_SRCS = \
 	$(SRCDIR)/types/type_syntax.c \
 	$(SRCDIR)/types/type_identity.c \
 	$(SRCDIR)/types/types.c \
+	$(SRCDIR)/types/scope.c \
+	$(SRCDIR)/types/type_messages.c \
+	$(SRCDIR)/types/type_predicates.c \
+	$(SRCDIR)/types/type_relations.c \
+	$(SRCDIR)/types/type_substitution.c \
 	$(SRCDIR)/types/untyped_const.c \
 
 # P5.6 quarantine, extended 2026-08-08 by the coverage measurement.
