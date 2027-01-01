@@ -119,7 +119,7 @@ static bool rename_program_main(ASTNode* const* asts, size_t nfiles) {
             if (!f->name || f->receiver || strcmp(f->name, "main") != 0) {
                 continue;
             }
-            char* renamed = str_dup("main.program");
+            char* renamed = driver_str_dup("main.program");
             if (!renamed) {
                 diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "out of memory preparing the test entry point");
                 return false;

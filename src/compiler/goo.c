@@ -3,7 +3,7 @@
 
 #include <libgen.h>
 #include <stdbool.h>
-#include <stdint.h>   // SIZE_MAX, for the read_file growth bound
+#include <stdint.h>   // SIZE_MAX, for the driver_read_file growth bound
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -125,7 +125,7 @@ int main(int argc, char* argv[]) {
     return exit_code;
 }
 
-char* read_file(const char* filename) {
+char* driver_read_file(const char* filename) {
     FILE* file = fopen(filename, "r");
     if (!file) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "Cannot open file: %s", filename);
@@ -208,7 +208,7 @@ char* get_output_filename(const char* input_file, const char* output_file,
 
 // A local strdup — house idiom (see import_resolver.c, ast/*.c)
 // rather than POSIX strdup, to avoid -std=c23 feature-macro friction.
-char* str_dup(const char* str) {
+char* driver_str_dup(const char* str) {
     if (!str) return NULL;
     size_t len = strlen(str);
     char* dup = malloc(len + 1);
@@ -377,7 +377,7 @@ static bool parse_entry_file(Compilation* c, size_t fi) {
     const CompilerOptions* options = c->options;
     const char* fname = options->input_files[fi];
 
-    c->sources[fi] = read_file(fname);
+    c->sources[fi] = driver_read_file(fname);
     if (!c->sources[fi]) {
         return false;
     }

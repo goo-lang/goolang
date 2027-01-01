@@ -49,7 +49,7 @@ static PkgEntry* pkg_graph_add(PkgGraph* g, const char* import_path) {
     }
     PkgEntry* e = xcalloc(1, sizeof(PkgEntry));
     if (!e) return NULL;
-    e->import_path = str_dup(import_path);
+    e->import_path = driver_str_dup(import_path);
     if (!e->import_path) { free(e); return NULL; }
     e->state = PKG_UNVISITED;
     g->entries[g->entry_count++] = e;
@@ -222,7 +222,7 @@ static int walk_import(PkgGraph* g, const ImportSpecNode* spec) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "cannot resolve import \"%s\"", spec->path);
         return -1;
     }
-    e->name = str_dup(ps.name);
+    e->name = driver_str_dup(ps.name);
 
     // Parse each file of the package SEPARATELY, under its own real filename.
     //
@@ -248,14 +248,14 @@ static int walk_import(PkgGraph* g, const ImportSpecNode* spec) {
         // creates, and `ps` is freed as soon as this loop ends. Passing
         // ps.files[fi] straight through left every diagnostic in the package
         // rendering a filename from freed memory.
-        e->file_names[fi] = str_dup(ps.files[fi]);
+        e->file_names[fi] = driver_str_dup(ps.files[fi]);
         if (!e->file_names[fi]) {
             package_source_free(&ps);
             diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "out of memory resolving imports");
             return -1;
         }
 
-        char* buf = read_file(ps.files[fi]);
+        char* buf = driver_read_file(ps.files[fi]);
         if (!buf) {
             diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "cannot read source file \"%s\" of package \"%s\"",
                     ps.files[fi], spec->path);
