@@ -423,7 +423,8 @@ static int generate_statement(CodeGenerator* codegen, TypeChecker* checker, ASTN
 
 // Generate a statement list in a scope of its own: the statements of a block, or
 // the body of a `case` clause.
-int generate_scoped_statements(CodeGenerator* codegen, TypeChecker* checker, ASTNode* first) {
+int codegen_generate_scoped_statements(CodeGenerator* codegen, TypeChecker* checker,
+                                       ASTNode* first) {
     // Block scope: bindings declared inside this block must not outlive it.
     // Snapshot the value-table high-water mark and truncate back to it on the
     // way out, so an inner `x := ...` cannot leak past the block (Go scoping).
@@ -468,7 +469,8 @@ int codegen_generate_block_stmt(CodeGenerator* codegen, TypeChecker* checker, AS
     return 0;
 #else
     if (!codegen || !checker || !stmt || stmt->type != AST_BLOCK_STMT) return 0;
-    return generate_scoped_statements(codegen, checker, ((BlockStmtNode*)stmt)->statements);
+    return codegen_generate_scoped_statements(codegen, checker,
+                                              ((BlockStmtNode*)stmt)->statements);
 #endif
 }
 
@@ -558,7 +560,7 @@ int codegen_generate_if_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNo
 
 // Auto-load an lvalue: a selector/index returns the field address, which
 // must be dereferenced to the value before it is used as one.
-void load_lvalue_in_place(CodeGenerator* codegen, ValueInfo* value, const char* name) {
+void codegen_load_lvalue_in_place(CodeGenerator* codegen, ValueInfo* value, const char* name) {
     if (value->is_lvalue && value->goo_type) {
         LLVMTypeRef type = codegen_type_to_llvm(codegen, value->goo_type);
         if (type) {

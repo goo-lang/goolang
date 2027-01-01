@@ -26,11 +26,12 @@ typedef struct {
 
 // Lowers the list from `first` in a scope of its own. It stops at a terminator.
 // Returns 0 when a statement fails.
-int generate_scoped_statements(CodeGenerator* codegen, TypeChecker* checker, ASTNode* first);
+int codegen_generate_scoped_statements(CodeGenerator* codegen, TypeChecker* checker,
+                                       ASTNode* first);
 
 // Replaces the address in `value` with the loaded value. It does nothing for
 // an rvalue or for a value with no known type.
-void load_lvalue_in_place(CodeGenerator* codegen, ValueInfo* value, const char* name);
+void codegen_load_lvalue_in_place(CodeGenerator* codegen, ValueInfo* value, const char* name);
 #endif
 
 // multi_assign_codegen.c
@@ -38,8 +39,8 @@ void load_lvalue_in_place(CodeGenerator* codegen, ValueInfo* value, const char* 
 
 // Converts `value` in place to the type `to`. `value` must be an rvalue.
 // `source` is NULL for one result of a call. False on failure.
-bool fit_value_to_slot(CodeGenerator* codegen, TypeChecker* checker, Type* to,
-                       const ASTNode* source, ValueInfo* value, Position pos);
+bool codegen_fit_value_to_slot(CodeGenerator* codegen, TypeChecker* checker, Type* to,
+                               const ASTNode* source, ValueInfo* value, Position pos);
 #endif
 
 // go_codegen.c

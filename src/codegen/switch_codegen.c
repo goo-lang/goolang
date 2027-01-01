@@ -138,7 +138,7 @@ int codegen_generate_switch_stmt(CodeGenerator* codegen, TypeChecker* checker, A
         codegen->cfctx.fallthrough_target_bb[codegen->cfctx.fallthrough_depth] =
             (i + 1 < clause_count) ? body_blocks[i + 1] : NULL;
         codegen->cfctx.fallthrough_depth++;
-        if (!generate_scoped_statements(codegen, checker, clause->body)) {
+        if (!codegen_generate_scoped_statements(codegen, checker, clause->body)) {
             codegen->cfctx.fallthrough_depth--;
             cfctx_pop(&codegen->cfctx);
             free(body_blocks);
@@ -388,7 +388,8 @@ static bool type_switch_body(CodeGenerator* codegen, TypeChecker* checker, const
         }
     }
 
-    if (!generate_scoped_statements(codegen, checker, ((const TypeCaseNode*)c)->body)) {
+    if (!codegen_generate_scoped_statements(codegen, checker,
+                                            ((const TypeCaseNode*)c)->body)) {
         scope_pop(checker);
         return false;
     }

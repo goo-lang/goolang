@@ -344,7 +344,7 @@ static int return_one(CodeGenerator* codegen, TypeChecker* checker, ASTNode* val
         return 0;
     }
     // Without the load, `return p.x` emits `ret ptr`.
-    load_lvalue_in_place(codegen, return_value, "retval");
+    codegen_load_lvalue_in_place(codegen, return_value, "retval");
     LLVMValueRef final_return_value = adapt_returned_value(
         codegen, checker, function_return_type, return_value, value->pos);
     if (!final_return_value) {

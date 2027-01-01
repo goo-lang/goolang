@@ -182,8 +182,8 @@ static bool select_assign_binding(CodeGenerator* codegen, TypeChecker* checker,
         return false;
     }
     ValueInfo received = {.llvm_value = loaded, .goo_type = elem_type};
-    if (!fit_value_to_slot(codegen, checker, existing->goo_type, NULL, &received,
-                           case_node->pos)) {
+    if (!codegen_fit_value_to_slot(codegen, checker, existing->goo_type, NULL, &received,
+                                   case_node->pos)) {
         return false;
     }
     LLVMBuildStore(codegen->builder, received.llvm_value, existing->llvm_value);
@@ -249,7 +249,7 @@ static bool select_case_body(CodeGenerator* codegen, TypeChecker* checker,
         scope_pop(checker);
         return false;
     }
-    const int body_ok = generate_scoped_statements(codegen, checker, select_case->body);
+    const int body_ok = codegen_generate_scoped_statements(codegen, checker, select_case->body);
     scope_pop(checker);
     if (!body_ok) {
         return false;
@@ -406,7 +406,7 @@ static ValueInfo* select_channel_operand(CodeGenerator* codegen, TypeChecker* ch
     // channel's storage ADDRESS, not the pointer value goo_select expects.
     // Same guard as the plain paths (codegen_generate_channel_send and
     // codegen_generate_channel_recv, lowlevel_codegen.c).
-    load_lvalue_in_place(codegen, channel_val, load_name);
+    codegen_load_lvalue_in_place(codegen, channel_val, load_name);
     return channel_val;
 }
 
@@ -481,7 +481,7 @@ static bool select_send_operand(CodeGenerator* codegen, TypeChecker* checker,
     // loading here snapshots the value at evaluation time and
     // avoids memcpy'ing extra bytes from adjacent memory when the
     // field is narrower than the channel element.
-    load_lvalue_in_place(codegen, value_val, "send_load");
+    codegen_load_lvalue_in_place(codegen, value_val, "send_load");
 
     // Get pointer to the value
     bool ok = true;

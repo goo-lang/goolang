@@ -200,8 +200,8 @@ int codegen_generate_multi_assign(CodeGenerator* codegen, TypeChecker* checker, 
 // Makes `value` fit a slot of type `to`: a nil gets the form of the slot, a T
 // becomes a ?T, and a value goes into an interface. `source` is the expression
 // of the value, or NULL when it is one result of a call.
-bool fit_value_to_slot(CodeGenerator* codegen, TypeChecker* checker, Type* to,
-                       const ASTNode* source, ValueInfo* value, Position pos) {
+bool codegen_fit_value_to_slot(CodeGenerator* codegen, TypeChecker* checker, Type* to,
+                               const ASTNode* source, ValueInfo* value, Position pos) {
     const bool is_nil = source && (source->type == AST_LITERAL) &&
                         (((const LiteralNode*)source)->literal_type == TOKEN_NIL);
     if (is_nil && to && ((to->kind == TYPE_NULLABLE) || type_is_nilable_ref_kind(to))) {
@@ -274,7 +274,8 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
                 return 0;
             }
             ValueInfo result = {.llvm_value = field, .goo_type = field_goo};
-            if (!fit_value_to_slot(codegen, checker, target->goo_type, NULL, &result, t->pos)) {
+            if (!codegen_fit_value_to_slot(codegen, checker, target->goo_type, NULL, &result,
+                                           t->pos)) {
                 value_info_free(rhs);
                 return 0;
             }
@@ -282,9 +283,8 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
             if (target->goo_type) {
                 LLVMTypeRef tt = codegen_type_to_llvm(codegen, target->goo_type);
                 if (tt) {
-                    field = codegen_coerce_to_type(codegen, field,
-                                                   field_goo ? type_is_signed(field_goo) : 1,
-                                                   tt);
+                    field = codegen_coerce_to_type(
+                        codegen, field, field_goo ? type_is_signed(field_goo) : 1, tt);
                 }
             }
             // The SECOND store site, and it needs the same release as pass 2
@@ -395,7 +395,8 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
                 return 0;
             }
             ValueInfo value = {.llvm_value = rvals[i], .goo_type = rtypes[i]};
-            if (!fit_value_to_slot(codegen, checker, target->goo_type, rnodes[i], &value, t->pos)) {
+            if (!codegen_fit_value_to_slot(codegen, checker, target->goo_type, rnodes[i], &value,
+                                           t->pos)) {
                 return 0;
             }
             LLVMValueRef sval = value.llvm_value;
