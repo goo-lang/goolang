@@ -12,28 +12,8 @@
 #include "src/codegen/values.h"
 #include "xalloc.h"
 #include <stdlib.h>
-#include <string.h>
 #include "src/codegen/call_codegen_internal.h"
 
-// Branch to a cold block that calls a no-argument noreturn runtime panic when
-// `bad` is true, and continue in a fresh block otherwise. Returns 0 on a
-// codegen error (already reported), 1 on success.
-int codegen_make_emit_panic_branch(CodeGenerator* codegen, LLVMValueRef bad, const char* panic_name,
-                                   const char* bad_label, const char* ok_label, Position pos) {
-    LLVMValueRef panic_fn = LLVMGetNamedFunction(codegen->module, panic_name);
-    if (!panic_fn) {
-        codegen_error(codegen, pos, "make: runtime panic function unavailable");
-        return 0;
-    }
-    LLVMBasicBlockRef bad_bb = codegen_create_block(codegen, bad_label);
-    LLVMBasicBlockRef ok_bb = codegen_create_block(codegen, ok_label);
-    LLVMBuildCondBr(codegen->builder, bad, bad_bb, ok_bb);
-    codegen_set_insert_point(codegen, bad_bb);
-    LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(panic_fn), panic_fn, NULL, 0, "");
-    LLVMBuildUnreachable(codegen->builder);
-    codegen_set_insert_point(codegen, ok_bb);
-    return 1;
-}
 #if LLVM_AVAILABLE
 
 // Split a Goo string value into the (pointer, length) pair that a runtime
@@ -501,34 +481,6 @@ bool codegen_emit_call_args(CodeGenerator* codegen, TypeChecker* checker,
     return true;
 }
 
-const FloatBitsCall* codegen_find_float_bits_call(const char* name) {
-    static const FloatBitsCall calls[] = {
-        { "Float64bits",     TYPE_FLOAT64, TYPE_UINT64 },
-        { "Float64frombits", TYPE_UINT64,  TYPE_FLOAT64 },
-        { "Float32bits",     TYPE_FLOAT32, TYPE_UINT32 },
-        { "Float32frombits", TYPE_UINT32,  TYPE_FLOAT32 },
-    };
-    for (size_t i = 0; i < sizeof(calls) / sizeof(calls[0]); i++) {
-        if (strcmp(name, calls[i].name) == 0) {
-            return &calls[i];
-        }
-    }
-    return NULL;
-}
-
-ValueInfo* codegen_generate_float_bits_call(CodeGenerator* codegen, TypeChecker* checker,
-                                            const ASTNode* expr, const FloatBitsCall* bits) {
-    ASTNode* arg = ((const CallExprNode*)expr)->args;
-    Type* from = type_checker_get_builtin(checker, bits->from);
-    Type* to = type_checker_get_builtin(checker, bits->to);
-    LLVMValueRef value = NULL;
-    if (!codegen_emit_fixed_call_arg(codegen, checker, arg, from,
-                                     codegen_type_to_llvm(codegen, from), &value)) {
-        return NULL;
-    }
-    value = LLVMBuildBitCast(codegen->builder, value, codegen_type_to_llvm(codegen, to), "bits");
-    return value_info_new(NULL, value, to);
-}
 #if LLVM_AVAILABLE
 
 // Function-generics Task 10 (Part B — call rewiring): a generic call

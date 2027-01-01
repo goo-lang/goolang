@@ -8,20 +8,7 @@
 // The value type of a `!T` that codegen_generate_far_result_call makes: !int or !float64.
 typedef enum { FAR_RESULT_I64, FAR_RESULT_F64 } FarResultKind;
 
-// math.Float64bits and its three companions: a value and the integer with the same
-// bits. Goo source cannot read the bits of a float, because it has no unsafe.Pointer.
-typedef struct {
-    const char* name;
-    TypeKind from;
-    TypeKind to;
-} FloatBitsCall;
-
 // call_codegen.c
-
-// Calls the noreturn runtime function `panic_name` when `bad` is true. Returns 1
-// with the insert point on the other path, or 0 after a diagnostic.
-int codegen_make_emit_panic_branch(CodeGenerator* codegen, LLVMValueRef bad, const char* panic_name,
-                                   const char* bad_label, const char* ok_label, Position pos);
 #if LLVM_AVAILABLE
 
 // Gives the pointer and the length of a Goo string. `str_val` is the loaded string
@@ -55,13 +42,6 @@ ValueInfo* codegen_emit_variadic_pack(CodeGenerator* codegen, TypeChecker* check
 int codegen_emit_fixed_call_arg(CodeGenerator* codegen, TypeChecker* checker,
                                 ASTNode* arg, Type* param_type,
                                 LLVMTypeRef param_llvm, LLVMValueRef* out);
-
-// The math bit-cast function with this name, or NULL.
-const FloatBitsCall* codegen_find_float_bits_call(const char* name);
-
-// Lowers the call `expr` of the function that `bits` describes. NULL on failure.
-ValueInfo* codegen_generate_float_bits_call(CodeGenerator* codegen, TypeChecker* checker,
-                                            const ASTNode* expr, const FloatBitsCall* bits);
 
 // print_codegen.c
 #if LLVM_AVAILABLE

@@ -220,6 +220,43 @@ static bool lower_far_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode
     return false;
 }
 
+// math.Float64bits and its three companions: a value and the integer with the same
+// bits. Goo source cannot read the bits of a float, because it has no unsafe.Pointer.
+typedef struct {
+    const char* name;
+    TypeKind from;
+    TypeKind to;
+} FloatBitsCall;
+
+static const FloatBitsCall* codegen_find_float_bits_call(const char* name) {
+    static const FloatBitsCall calls[] = {
+        { "Float64bits",     TYPE_FLOAT64, TYPE_UINT64 },
+        { "Float64frombits", TYPE_UINT64,  TYPE_FLOAT64 },
+        { "Float32bits",     TYPE_FLOAT32, TYPE_UINT32 },
+        { "Float32frombits", TYPE_UINT32,  TYPE_FLOAT32 },
+    };
+    for (size_t i = 0; i < sizeof(calls) / sizeof(calls[0]); i++) {
+        if (strcmp(name, calls[i].name) == 0) {
+            return &calls[i];
+        }
+    }
+    return NULL;
+}
+
+static ValueInfo* codegen_generate_float_bits_call(CodeGenerator* codegen, TypeChecker* checker,
+                                                   const ASTNode* expr, const FloatBitsCall* bits) {
+    ASTNode* arg = ((const CallExprNode*)expr)->args;
+    Type* from = type_checker_get_builtin(checker, bits->from);
+    Type* to = type_checker_get_builtin(checker, bits->to);
+    LLVMValueRef value = NULL;
+    if (!codegen_emit_fixed_call_arg(codegen, checker, arg, from,
+                                     codegen_type_to_llvm(codegen, from), &value)) {
+        return NULL;
+    }
+    value = LLVMBuildBitCast(codegen->builder, value, codegen_type_to_llvm(codegen, to), "bits");
+    return value_info_new(NULL, value, to);
+}
+
 static bool lower_math_or_qsim_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
                                     const SelectorExprNode* sel, const char* dispatch_pkg,
                                     ValueInfo** result) {

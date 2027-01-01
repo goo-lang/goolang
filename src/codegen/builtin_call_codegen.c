@@ -341,6 +341,26 @@ static ValueInfo* lower_new(CodeGenerator* codegen, ASTNode* expr) {
     return value_info_new(NULL, p, ptr_type);
 }
 
+// Branch to a cold block that calls a no-argument noreturn runtime panic when
+// `bad` is true, and continue in a fresh block otherwise. Returns 0 on a
+// codegen error (already reported), 1 on success.
+static int codegen_make_emit_panic_branch(CodeGenerator* codegen, LLVMValueRef bad, const char* panic_name,
+                                          const char* bad_label, const char* ok_label, Position pos) {
+    LLVMValueRef panic_fn = LLVMGetNamedFunction(codegen->module, panic_name);
+    if (!panic_fn) {
+        codegen_error(codegen, pos, "make: runtime panic function unavailable");
+        return 0;
+    }
+    LLVMBasicBlockRef bad_bb = codegen_create_block(codegen, bad_label);
+    LLVMBasicBlockRef ok_bb = codegen_create_block(codegen, ok_label);
+    LLVMBuildCondBr(codegen->builder, bad, bad_bb, ok_bb);
+    codegen_set_insert_point(codegen, bad_bb);
+    LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(panic_fn), panic_fn, NULL, 0, "");
+    LLVMBuildUnreachable(codegen->builder);
+    codegen_set_insert_point(codegen, ok_bb);
+    return 1;
+}
+
 static ValueInfo* lower_make(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
                              CallExprNode* call) {
     // make(map[K]V[, hint]) -> GooMapSV* (map-literal codegen's
