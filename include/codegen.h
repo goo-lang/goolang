@@ -910,10 +910,6 @@ ValueInfo* codegen_generate_fmt_print_call(CodeGenerator* codegen, TypeChecker* 
 // Output generation
 int codegen_emit_qasm3(CodeGenerator* codegen, TypeChecker* checker,
                        ASTNode* program, const char* filename);
-int codegen_emit_mlir(CodeGenerator* codegen, TypeChecker* checker,
-                      ASTNode* program, const char* filename);
-int codegen_emit_sv(CodeGenerator* codegen, TypeChecker* checker,
-                    ASTNode* program, const char* filename);
 
 // Error reporting
 void codegen_error(CodeGenerator* codegen, Position pos, const char* format, ...);

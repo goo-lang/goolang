@@ -422,6 +422,7 @@ goo_cc_library(
         "expression_checker.c",
         "expression_checker_internal.h",
         "extern_check.c",
+        "fpga_check.c",
         "function_checker.c",
         "generic_call_checker.c",
         "init_functions.c",
@@ -440,6 +441,7 @@ goo_cc_library(
         "type_checker_internal.h",
         "type_syntax.c",
     ],
+    hdrs = ["fpga_check.h"],
     visibility = [
         "//src/codegen:__pkg__",
         "//src/compiler:__pkg__",

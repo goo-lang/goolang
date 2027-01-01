@@ -1,8 +1,7 @@
-diff --git a/src/codegen/qasm3_codegen.c b/src/codegen/qasm3_codegen.c
-index 7ee1470d..cc1e8db9 100644
---- a/src/codegen/qasm3_codegen.c
-+++ b/src/codegen/qasm3_codegen.c
-@@ -805,7 +805,7 @@ static FpgaVal fpga_eval_expr(FpgaCtx* ctx, ASTNode* expr) {
+diff --git a/src/codegen/fpga_codegen.c b/src/codegen/fpga_codegen.c
+--- a/src/codegen/fpga_codegen.c
++++ b/src/codegen/fpga_codegen.c
+@@ -192,7 +192,7 @@
              int is_logic_i1 = 0;
  
              switch (b->operator) {

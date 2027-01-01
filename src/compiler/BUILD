@@ -97,6 +97,7 @@ _GOO_DEPS = [
     "//src/ast:json_writer",
     "//src/codegen",
     "//src/codegen:backend",
+    "//src/codegen:fpga_codegen",
     "//src/codegen:freestanding",
     "//src/codegen:generator",
     "//src/codegen:interfaces",

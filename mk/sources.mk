@@ -55,6 +55,7 @@ TYPES_SRCS = \
 	$(SRCDIR)/types/package_scope.c \
 	$(SRCDIR)/types/param_escape.c \
 	$(SRCDIR)/types/qir_ownership.c \
+	$(SRCDIR)/types/fpga_check.c \
 	$(SRCDIR)/types/release_decision.c \
 	$(SRCDIR)/types/returns_fresh.c \
 	$(SRCDIR)/types/shim_signatures.c \
@@ -131,6 +132,7 @@ CODEGEN_SRCS = \
 	$(SRCDIR)/codegen/nullable_codegen.c \
 	$(SRCDIR)/codegen/package_values.c \
 	$(SRCDIR)/codegen/qasm3_codegen.c \
+	$(SRCDIR)/codegen/fpga_codegen.c \
 	$(SRCDIR)/codegen/release_calls.c \
 	$(SRCDIR)/codegen/runtime_functions.c \
 	$(SRCDIR)/codegen/scope_exit.c \
@@ -249,6 +251,7 @@ GOO_TYPES_SRCS = \
 	$(SRCDIR)/types/package_scope.c \
 	$(SRCDIR)/types/param_escape.c \
 	$(SRCDIR)/types/qir_ownership.c \
+	$(SRCDIR)/types/fpga_check.c \
 	$(SRCDIR)/types/release_decision.c \
 	$(SRCDIR)/types/returns_fresh.c \
 	$(SRCDIR)/types/shim_signatures.c \
