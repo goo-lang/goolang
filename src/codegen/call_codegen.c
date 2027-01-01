@@ -189,7 +189,7 @@ static ValueInfo* codegen_generate_pkg_selector_call(CodeGenerator* codegen,
     // the instance (see fill__n4's (i64,i64) signature), so the arg loop below
     // passes every actual unchanged; only the callee SYMBOL differs. Runs
     // before main's body is emitted since codegen_monomorphize completes at the
-    // top of the main-pass codegen_generate_program (codegen.c).
+    // top of the main-pass generate_file (codegen.c).
     if (!fn && call->comptime_value_arg_count > 0) {
         char* inst_sym = codegen_mangle_comptime_instance(sym, call->comptime_value_args,
                                                           call->comptime_value_arg_count);

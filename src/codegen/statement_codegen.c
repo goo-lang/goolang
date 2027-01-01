@@ -2993,7 +2993,7 @@ static bool go_box_retain_held(CodeGenerator* codegen, const ASTNode* call, GoBo
                                              &ptr_ty, 1, 0);
     for (size_t i = 0; i < fi->arc_release_count; i++) {
         const ArcReleaseSite* site = &fi->arc_release_slots[i];
-        if (!release_plan_go_call_holds(codegen->release_plan, codegen_plan_key(codegen), call, site->name)) {
+        if (!release_plan_go_call_holds(codegen_function_plan(codegen), call, site->name)) {
             continue;
         }
         LLVMValueRef addr = codegen_arc_site_object_addr(codegen, site);

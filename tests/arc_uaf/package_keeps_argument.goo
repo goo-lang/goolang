@@ -1,0 +1,197 @@
+// The caller makes a value, and a function of an imported package keeps it or gives it back.
+// No release of the caller may free it. Only `count` has a value that nothing keeps. noise
+// reuses each block that was free too early.
+package main
+
+import (
+	"fmt"
+
+	"./keepargs"
+	"./keepargs/keepdeep"
+)
+
+func noise() {
+	n := 0
+	for i := 0; i < 50; i++ {
+		x := []byte("zzzzzz")
+		n += len(x)
+	}
+	if n == 1 {
+		fmt.Println(n)
+	}
+}
+
+func global() {
+	b := []byte("global")
+	keepargs.Global(b)
+}
+
+func partOf() {
+	b := []byte("partof")
+	keepargs.PartOf(b)
+}
+
+func inStruct() {
+	b := []byte("struct")
+	keepargs.InStruct(b)
+}
+
+func inMap() {
+	b := []byte("in map")
+	keepargs.InMap(b)
+}
+
+func inSlice() {
+	b := []byte("slices")
+	keepargs.InSlice(b)
+}
+
+func inInterface() {
+	b := []byte("any ab")
+	keepargs.InInterface(b)
+}
+
+func inChannel() {
+	b := []byte("queued")
+	keepargs.InChannel(b)
+}
+
+func inClosure() {
+	b := []byte("lambda")
+	keepargs.InClosure(b)
+}
+
+func byHelper() {
+	b := []byte("helper")
+	keepargs.ByHelper(b)
+}
+
+func byMethod() {
+	b := []byte("method")
+	keepargs.ByMethod(b)
+}
+
+func byVariable() {
+	b := []byte("hooked")
+	keepargs.ByVariable(b)
+}
+
+func direct() {
+	b := []byte("direct")
+	keepargs.Hook(b)
+}
+
+func byPackage() {
+	b := []byte("deeper")
+	keepargs.ByPackage(b)
+}
+
+func byLocal() {
+	b := []byte("locals")
+	keepargs.ByLocal(b)
+}
+
+func same() []byte {
+	b := []byte("sameab")
+	return keepargs.Same(b)
+}
+
+func pick(first bool) []byte {
+	a := []byte("picked")
+	b := []byte("chosen")
+	return keepargs.Pick(a, b, first)
+}
+
+func second() {
+	a := []byte("nobody")
+	b := []byte("second")
+	keepargs.Second(a, b)
+}
+
+func wrap() *keepargs.Box {
+	b := []byte("wraped")
+	return keepargs.Wrap(b)
+}
+
+func fill(box *keepargs.Box) {
+	b := []byte("filled")
+	keepargs.Fill(box, b)
+}
+
+func rest() {
+	a := []byte("rest a")
+	b := []byte("rest b")
+	keepargs.Rest(1, a, b)
+}
+
+func pointer() {
+	p := &keepdeep.Item{N: 42}
+	keepargs.Pointer(p)
+}
+
+func deferred() {
+	b := []byte("defers")
+	defer keepargs.ByHelper(b)
+	noise()
+}
+
+func started(done chan bool) {
+	b := []byte("starts")
+	go func() {
+		keepargs.ByLocal(b)
+		done <- true
+	}()
+}
+
+func startedDirectly() {
+	b := []byte("sender")
+	go keepargs.InChannel(b)
+}
+
+func count() int {
+	b := []byte("counts")
+	return keepargs.Count(b)
+}
+
+func main() {
+	global()
+	partOf()
+	inStruct()
+	inMap()
+	inSlice()
+	inInterface()
+	inChannel()
+	inClosure()
+	byHelper()
+	byMethod()
+	byVariable()
+	byPackage()
+	byLocal()
+	s := same()
+	p1 := pick(true)
+	p2 := pick(false)
+	second()
+	w := wrap()
+	box := &keepargs.Box{}
+	fill(box)
+	rest()
+	pointer()
+	noise()
+	fmt.Println(string(keepargs.Kept), string(keepargs.Part), string(keepargs.Shelf.Bytes))
+	fmt.Println(string(keepargs.Table[1]), string(keepargs.List[0]), keepargs.Any)
+	fmt.Println(string(<-keepargs.Queue), string(keepargs.Late()), string(keepargs.Helped))
+	fmt.Println(string(keepargs.Sink.First()), string(keepargs.Hooked), string(keepdeep.Slot))
+	fmt.Println(string(keepargs.Locals), string(s), string(p1), string(p2))
+	fmt.Println(string(keepargs.Seconds), string(w.Bytes), string(box.Bytes))
+	fmt.Println(string(keepargs.Several[0]), keepargs.Ptr.N)
+	direct()
+	deferred()
+	done := make(chan bool)
+	started(done)
+	<-done
+	startedDirectly()
+	noise()
+	fmt.Println(string(<-keepargs.Queue))
+	fmt.Println(string(keepargs.Hooked), string(keepargs.Helped), string(keepargs.Locals))
+	fmt.Println(count())
+}

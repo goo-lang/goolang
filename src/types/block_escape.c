@@ -612,18 +612,18 @@ static void analyze_unit(const ParamEscapeResult* summaries, Unit* u, EscapeReas
 // =============================================================================
 
 BlockEscapeResult* block_escape_analyze(ASTNode* program, const ParamEscapeResult* summaries) {
+    return block_escape_analyze_files(&program, 1, summaries);
+}
+
+BlockEscapeResult* block_escape_analyze_files(ASTNode* const* files, size_t file_count,
+                                              const ParamEscapeResult* summaries) {
     UnitList units = {0};
 
-    if (program && program->type == AST_PROGRAM) {
-        ProgramNode* prog = (ProgramNode*)program;
-        for (ASTNode* d = prog->decls; d; d = d->next) {
-            if (d->type == AST_FUNC_DECL) {
-                FuncDeclNode* fd = (FuncDeclNode*)d;
-                if (!discover_stmt(fd->body, &units, BLOCK_ESCAPE_NO_UNIT)) {
-                    unit_list_free(&units);
-                    return NULL;
-                }
-            }
+    FuncCursor at = func_cursor(files, file_count);
+    for (FuncDeclNode* fd = func_cursor_next(&at); fd; fd = func_cursor_next(&at)) {
+        if (!discover_stmt(fd->body, &units, BLOCK_ESCAPE_NO_UNIT)) {
+            unit_list_free(&units);
+            return NULL;
         }
     }
 

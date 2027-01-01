@@ -9,8 +9,8 @@
 
 #include "codegen.h"
 
-// The key of the current function in the release plan, or NULL if the plan does not have it.
-const char* codegen_plan_key(const CodeGenerator* codegen);
+// The release plan of the current function, or NULL if there is none.
+const struct ReleasePlanFunction* codegen_function_plan(const CodeGenerator* codegen);
 
 // T4: record `info`'s slot for release, if the release plan approves it. The
 // release is at the end of the iteration for a local that a loop declares, and at

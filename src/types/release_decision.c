@@ -2330,9 +2330,9 @@ static void copy_go_calls(ReleasePlanFunction* pf, const LocalEscapeSummary* les
 // The sites that are fresh temporaries, in a new array of the caller. The plan needs the
 // answers now, because binding_is_owned reads `pe`, which the plan does not keep.
 static size_t owned_sites(Collected* c, const ParamEscapeResult* pe,
-                          ASTNode* const* sites, size_t count, ASTNode*** owned) {
+                          ASTNode* const* sites, size_t count, const ASTNode*** owned) {
     if (count == 0U) { return 0; }
-    *owned = calloc(count, sizeof(ASTNode*));
+    *owned = calloc(count, sizeof(const ASTNode*));
     if (!*owned) { return 0; }   // no site is owned, which is the safe answer
     size_t owned_count = 0;
     for (size_t i = 0; i < count; i++) {
@@ -2343,86 +2343,60 @@ static size_t owned_sites(Collected* c, const ParamEscapeResult* pe,
     return owned_count;
 }
 
-static const char* func_decl_name(ASTNode* decl) {
-    if (!decl || decl->type != AST_FUNC_DECL) return NULL;
-    return ((FuncDeclNode*)decl)->name;
-}
-
 ReleasePlan* release_plan_analyze(ASTNode* program) {
-    return release_plan_analyze_after(program, NULL);
+    ParamEscapeResult* pe = param_escape_analyze(program);
+    LocalEscapeResult* le = local_escape_analyze(program, pe);
+    ReleasePlan* plan = release_plan_build(pe, le);
+    local_escape_result_free(le);
+    param_escape_result_free(pe);
+    return plan;
 }
 
-ReleasePlan* release_plan_analyze_after(ASTNode* program, ParamEscapeResult* earlier) {
+ReleasePlan* release_plan_build(ParamEscapeResult* pe, const LocalEscapeResult* le) {
     ReleasePlan* plan = calloc(1, sizeof(ReleasePlan));
-    if (!plan) return NULL;
-    if (!program || program->type != AST_PROGRAM) return plan;
-
-    ParamEscapeResult* pe = param_escape_analyze_after(program, earlier);
-    LocalEscapeResult* le = local_escape_analyze(program, pe);
-    if (!le) { param_escape_result_free(pe); return plan; }
+    if (!plan || !pe || !le || pe->count == 0U) { return plan; }
     // Condition 2 reads returns_fresh, and only this pass fills it.
-    returns_fresh_compute(program, pe, le);
+    returns_fresh_compute(pe, le);
 
-    size_t fn_count = 0;
-    for (ASTNode* d = ((ProgramNode*)program)->decls; d; d = d->next) {
-        // Methods get no entry (see the walk below), so they are not counted.
-        if (d->type == AST_FUNC_DECL && !((FuncDeclNode*)d)->receiver) fn_count++;
-    }
-    if (fn_count == 0) {
-        local_escape_result_free(le);
-        param_escape_result_free(pe);
-        return plan;
-    }
-
-    plan->functions = calloc(fn_count, sizeof(ReleasePlanFunction));
+    plan->functions = calloc(pe->count, sizeof(ReleasePlanFunction));
     if (!plan->functions) {
-        local_escape_result_free(le);
-        param_escape_result_free(pe);
         free(plan);
         return NULL;
     }
 
-    for (ASTNode* d = ((ProgramNode*)program)->decls; d; d = d->next) {
-        if (d->type != AST_FUNC_DECL) continue;
-        const char* name = func_decl_name(d);
-        if (!name) continue;
-        // NO ENTRY FOR A METHOD. The plan is keyed by the bare name, and codegen
-        // asks for a method as Type__name, so a method's entry was never found
-        // for the method -- it was found only for a FREE function of the same
-        // name declared after it, which then took the method's verdicts and
-        // freed a value it had stored (release_decision_test row 98). Leaving
-        // methods out keeps their behaviour exactly as it was: no release.
-        if (((FuncDeclNode*)d)->receiver) { continue; }
+    for (size_t f = 0; f < pe->count; f++) {
+        // NO ENTRY FOR A METHOD: its locals get no release today. A function with the
+        // name of a method must not get the verdicts of the method either, as it did
+        // when the plan was keyed by the name (release_decision_test row 98).
+        if (pe->summaries[f].is_method) { continue; }
+        FuncDeclNode* d = pe->summaries[f].decl;
+        const char* name = d->name;
 
         Collected c = { 0 };
-        c.decl = (const FuncDeclNode*)d;
+        c.decl = d;
         WalkCtx ctx = { .out = &c, .block_depth = 0, .arena_depth = 0,
                         .in_loop_header = false, };
-        walk_stmts(&ctx, ((FuncDeclNode*)d)->body);
-        c.addr_unknown = !returns_fresh_addr_taken((FuncDeclNode*)d, &c.addr_names,
-                                                   &c.addr_count)
-                         || !returns_fresh_field_addr_taken((FuncDeclNode*)d, &c.field_addr_names,
+        walk_stmts(&ctx, d->body);
+        c.addr_unknown = !returns_fresh_addr_taken(d, &c.addr_names, &c.addr_count)
+                         || !returns_fresh_field_addr_taken(d, &c.field_addr_names,
                                                             &c.field_addr_count);
-        note_calls(&c, (FuncDeclNode*)d);
-        const LocalEscapeSummary* les = local_escape_find_summary(le, name);
+        note_calls(&c, d);
+        const LocalEscapeSummary* les = local_escape_of_decl(le, d);
         for (size_t i = 0; i < c.count; i++) {
             c.items[i].taint_slot = local_escape_local_index(les, c.items[i].name);
         }
         mark_block_escapes(&c, les);
         mark_shared_elems(&c, pe, les);
 
-        // fn_count counted this same list of declarations, less the methods
-        // skipped above, and plan->count rises at most once per one of them.
-        GOO_ASSERT(plan->count < fn_count);
+        // plan->count rises at most once for each summary.
+        GOO_ASSERT(plan->count < pe->count);
         ReleasePlanFunction* pf = &plan->functions[plan->count];
-        pf->function_name = xstrdup(name);
+        pf->decl = d;
         pf->count = 0;
         // The walk is complete, so no local is added below. One entry for each.
         const size_t local_count = c.count;
         pf->decisions = local_count ? calloc(local_count, sizeof(ReleaseDecision)) : NULL;
-        if (!pf->function_name || (local_count && !pf->decisions)) {
-            free(pf->function_name);
-            free(pf->decisions);
+        if (local_count && !pf->decisions) {
             collected_free(&c);
             continue;   // drop this function; a missing entry refuses, which is safe
         }
@@ -2497,9 +2471,6 @@ ReleasePlan* release_plan_analyze_after(ASTNode* program, ParamEscapeResult* ear
         plan->count++;
         collected_free(&c);
     }
-
-    local_escape_result_free(le);
-    param_escape_result_free(pe);
     return plan;
 }
 
@@ -2516,116 +2487,67 @@ void release_plan_free(ReleasePlan* plan) {
             free(pf->go_calls[k].held);
         }
         free(pf->go_calls);
-        free(pf->function_name);
     }
     free(plan->functions);
     free(plan);
 }
 
-ReleaseVerdict release_plan_verdict(const ReleasePlan* plan, const char* fn, const char* local) {
-    if (!plan || !fn || !local) return RELEASE_NO_NO_BINDING;
-    for (size_t i = 0; i < plan->count; i++) {
-        if (strcmp(plan->functions[i].function_name, fn) != 0) continue;
-        for (size_t j = 0; j < plan->functions[i].count; j++) {
-            if (strcmp(plan->functions[i].decisions[j].local_name, local) == 0) {
-                return plan->functions[i].decisions[j].verdict;
-            }
-        }
-        return RELEASE_NO_NO_BINDING;
-    }
-    return RELEASE_NO_NO_BINDING;
-}
-
-bool release_plan_should_release(const ReleasePlan* plan, const char* fn, const char* local) {
-    return release_plan_verdict(plan, fn, local) == RELEASE_OK;
-}
-
-bool release_plan_slice_owns_elems(const ReleasePlan* plan, const char* fn,
-                                   const char* local) {
-    if (!plan || !fn || !local) return false;
-    for (size_t i = 0; i < plan->count; i++) {
-        if (strcmp(plan->functions[i].function_name, fn) != 0) continue;
-        const ReleasePlanFunction* pf = &plan->functions[i];
-        for (size_t j = 0; j < pf->count; j++) {
-            if (strcmp(pf->decisions[j].local_name, local) == 0) {
-                return pf->decisions[j].owns_elems;
-            }
-        }
-        return false;
-    }
-    return false;
-}
-
-// Fails closed on every miss, exactly as local_escape_local_reasons does, so
-// the two agree about what "I cannot answer" looks like.
-EscapeReasons release_plan_diagnostic_reasons(const ReleasePlan* plan,
-                                              const char* fn, const char* local) {
-    if (!plan || !fn || !local) return ESCAPE_REASON_ALL;
-    for (size_t i = 0; i < plan->count; i++) {
-        if (strcmp(plan->functions[i].function_name, fn) != 0) continue;
-        const ReleasePlanFunction* pf = &plan->functions[i];
-        for (size_t j = 0; j < pf->count; j++) {
-            if (strcmp(pf->decisions[j].local_name, local) == 0) {
-                return pf->decisions[j].diagnostic_reasons;
-            }
-        }
-        return ESCAPE_REASON_ALL;
-    }
-    return ESCAPE_REASON_ALL;
-}
-
-bool release_plan_key_is_owned(const ReleasePlan* plan, const char* fn,
-                               const ASTNode* key_expr) {
-    if (!plan || !fn || !key_expr) return false;
-    for (size_t i = 0; i < plan->count; i++) {
-        if (strcmp(plan->functions[i].function_name, fn) != 0) continue;
-        const ReleasePlanFunction* pf = &plan->functions[i];
-        for (size_t j = 0; j < pf->owned_key_count; j++) {
-            if (pf->owned_keys[j] == key_expr) return true;
-        }
-        return false;   // the function is known and this node is not owned
-    }
-    return false;       // unknown function
-}
-
-bool release_plan_concat_operand_is_owned(const ReleasePlan* plan, const char* fn,
-                                          const ASTNode* operand) {
-    if (!plan || !fn || !operand) return false;
-    for (size_t i = 0; i < plan->count; i++) {
-        if (strcmp(plan->functions[i].function_name, fn) != 0) continue;
-        const ReleasePlanFunction* pf = &plan->functions[i];
-        for (size_t j = 0; j < pf->owned_concat_count; j++) {
-            if (pf->owned_concat_operands[j] == operand) return true;
-        }
-        return false;   // the function is known and this node is not owned
-    }
-    return false;       // unknown function
-}
-
-static const ReleasePlanFunction* plan_function(const ReleasePlan* plan, const char* fn) {
-    for (size_t i = 0; plan && fn && i < plan->count; i++) {
-        if (strcmp(plan->functions[i].function_name, fn) == 0) {
-            return &plan->functions[i];
-        }
+const ReleasePlanFunction* release_plan_find(const ReleasePlan* plan, const FuncDeclNode* decl) {
+    for (size_t i = 0; plan && i < plan->count; i++) {
+        if (plan->functions[i].decl == decl) { return &plan->functions[i]; }
     }
     return NULL;
 }
 
-bool release_plan_go_call_holds(const ReleasePlan* plan, const char* fn,
-                                const ASTNode* call, const char* local) {
-    const ReleasePlanFunction* pf = plan_function(plan, fn);
-    if (!pf || !call || !local) {
-        return true;
+static const ReleaseDecision* find_decision(const ReleasePlanFunction* fn, const char* local) {
+    for (size_t i = 0; fn && local && i < fn->count; i++) {
+        if (strcmp(fn->decisions[i].local_name, local) == 0) { return &fn->decisions[i]; }
     }
-    for (size_t k = 0; k < pf->go_call_count; k++) {
-        if (pf->go_calls[k].call != call) {
-            continue;
-        }
-        for (size_t i = 0; i < pf->count; i++) {
-            if (pf->decisions[i].local_name && strcmp(pf->decisions[i].local_name, local) == 0) {
-                return pf->go_calls[k].held[i];
-            }
-        }
+    return NULL;
+}
+
+static bool holds_node(const ASTNode* const* nodes, size_t count, const ASTNode* wanted) {
+    for (size_t i = 0; i < count; i++) {
+        if (nodes[i] == wanted) { return true; }
+    }
+    return false;
+}
+
+ReleaseVerdict release_plan_verdict(const ReleasePlanFunction* fn, const char* local) {
+    const ReleaseDecision* decision = find_decision(fn, local);
+    return decision ? decision->verdict : RELEASE_NO_NO_BINDING;
+}
+
+bool release_plan_should_release(const ReleasePlanFunction* fn, const char* local) {
+    return release_plan_verdict(fn, local) == RELEASE_OK;
+}
+
+bool release_plan_slice_owns_elems(const ReleasePlanFunction* fn, const char* local) {
+    const ReleaseDecision* decision = find_decision(fn, local);
+    return decision && decision->owns_elems;
+}
+
+// Fails closed on every miss, exactly as local_escape_local_reasons does, so
+// the two agree about what "I cannot answer" looks like.
+EscapeReasons release_plan_diagnostic_reasons(const ReleasePlanFunction* fn, const char* local) {
+    const ReleaseDecision* decision = find_decision(fn, local);
+    return decision ? decision->diagnostic_reasons : ESCAPE_REASON_ALL;
+}
+
+bool release_plan_key_is_owned(const ReleasePlanFunction* fn, const ASTNode* key_expr) {
+    return fn && key_expr && holds_node(fn->owned_keys, fn->owned_key_count, key_expr);
+}
+
+bool release_plan_concat_operand_is_owned(const ReleasePlanFunction* fn, const ASTNode* operand) {
+    return fn && operand && holds_node(fn->owned_concat_operands, fn->owned_concat_count, operand);
+}
+
+bool release_plan_go_call_holds(const ReleasePlanFunction* fn, const ASTNode* call,
+                                const char* local) {
+    const ReleaseDecision* decision = find_decision(fn, local);
+    if (!decision || !call) { return true; }
+    for (size_t k = 0; k < fn->go_call_count; k++) {
+        if (fn->go_calls[k].call == call) { return fn->go_calls[k].held[decision - fn->decisions]; }
     }
     return true;
 }

@@ -245,6 +245,7 @@ CODEGEN_SRCS = \
 	$(SRCDIR)/codegen/scope_exit.c \
 	$(SRCDIR)/codegen/start_codegen.c \
 	$(SRCDIR)/codegen/statement_codegen.c \
+	$(SRCDIR)/codegen/static_data.c \
 	$(SRCDIR)/codegen/symbols.c \
 	$(SRCDIR)/codegen/type_mapping.c \
 	$(SRCDIR)/codegen/value_format.c \

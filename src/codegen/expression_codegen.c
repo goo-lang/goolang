@@ -48,7 +48,7 @@ static const char* codegen_map_setter_name(CodeGenerator* codegen, ASTNode* key_
     int kind = codegen_map_key_kind(key_type);
     bool owned = kind == GOO_MAPKEY_STRUCT
         || (kind == GOO_MAPKEY_STRING
-            && release_plan_key_is_owned(codegen->release_plan, codegen_plan_key(codegen), key_expr));
+            && release_plan_key_is_owned(codegen_function_plan(codegen), key_expr));
     if (!owned) {
         return "goo_map_set_sv";
     }
@@ -99,12 +99,7 @@ static void codegen_release_temp_concat_operand(CodeGenerator* codegen,
     bool nested_concat = operand->type == AST_BINARY_EXPR &&
                          ((BinaryExprNode*)operand)->operator == TOKEN_PLUS;
     if (!nested_concat) {
-        FunctionInfo* fi = codegen->current_function_info;
-        if (!fi || !fi->name) return;
-        if (!release_plan_concat_operand_is_owned(codegen->release_plan,
-                                                  codegen_plan_key(codegen), operand)) {
-            return;
-        }
+        if (!release_plan_concat_operand_is_owned(codegen_function_plan(codegen), operand)) { return; }
     }
 
     LLVMBasicBlockRef here = LLVMGetInsertBlock(codegen->builder);

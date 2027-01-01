@@ -357,6 +357,18 @@ typedef struct {
     bool no_heap;              // `//goo:noheap`, set by directives_apply
 } FuncDeclNode;
 
+// Every function and method of the files of one package, file after file, in source order.
+// The escape analyses read a package through it, so they all number its functions alike.
+typedef struct {
+    ASTNode* const* files;     // the files that are left
+    size_t file_count;
+    ASTNode* decl;             // the next declaration of the current file
+} FuncCursor;
+
+FuncCursor func_cursor(ASTNode* const* files, size_t file_count);
+// The next function that has a name, or NULL at the end.
+FuncDeclNode* func_cursor_next(FuncCursor* at);
+
 // Variable declaration
 typedef struct {
     ASTNode base;
@@ -734,10 +746,10 @@ typedef struct {
     // `strings` can be a variable, an alias, or a user package. Borrowed from the
     // Package, which the type checker owns.
     const char* package_path;
-    // The FuncDecl of the method that the selector resolves to. The type checker sets it.
-    // NULL for a field, a package member, a method of an interface and a type parameter,
-    // and for a method with no declaration. Borrowed from the program.
-    const struct ASTNode* method_decl;
+    // The FuncDecl of the method, or of the package function, that the selector resolves to.
+    // The type checker sets it. NULL for a field, a package variable, a C function, a method
+    // of an interface and a type parameter. Borrowed from the program.
+    const struct ASTNode* func_decl;
 } SelectorExprNode;
 
 // Basic type

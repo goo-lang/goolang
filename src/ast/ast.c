@@ -989,3 +989,23 @@ void ast_print(const ASTNode* node, int indent) {
 // needs to go through typed constructors instead (see ast_type_clone below
 // and clone_const_value in parser_actions.c), which allocate the correct
 // derived-struct size per node kind.
+
+FuncCursor func_cursor(ASTNode* const* files, size_t file_count) {
+    return (FuncCursor){ .files = files, .file_count = files ? file_count : 0U, .decl = NULL };
+}
+
+FuncDeclNode* func_cursor_next(FuncCursor* at) {
+    while (at->decl || at->file_count > 0U) {
+        if (!at->decl) {
+            const ASTNode* file = at->files[0];
+            at->files++;
+            at->file_count--;
+            at->decl = (file && file->type == AST_PROGRAM) ? ((const ProgramNode*)file)->decls : NULL;
+            continue;
+        }
+        ASTNode* decl = at->decl;
+        at->decl = decl->next;
+        if (decl->type == AST_FUNC_DECL && ((FuncDeclNode*)decl)->name) { return (FuncDeclNode*)decl; }
+    }
+    return NULL;
+}

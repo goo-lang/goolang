@@ -4,7 +4,7 @@ index db00036f..cb264a42 100644
 +++ b/src/codegen/call_codegen.c
 @@ -202,7 +202,17 @@ static ValueInfo* codegen_generate_pkg_selector_call(CodeGenerator* codegen,
      // before main's body is emitted since codegen_monomorphize completes at the
-     // top of the main-pass codegen_generate_program (codegen.c).
+     // top of the main-pass generate_file (codegen.c).
      if (!fn && call->comptime_value_arg_count > 0) {
 -        char* inst_sym = codegen_mangle_comptime_instance(sym, call->comptime_value_args,
 +        /* RED CONTROL of lanes-monomorphize-ir-pin: a call

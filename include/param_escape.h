@@ -55,7 +55,7 @@ typedef struct ParamEscapeSummary {
     bool   is_method;
 
     // The declaration that this summary describes. Borrowed from the program.
-    const ASTNode* decl;
+    FuncDeclNode* decl;
 } ParamEscapeSummary;
 
 typedef struct ParamEscapeResult ParamEscapeResult;
@@ -65,19 +65,21 @@ struct ParamEscapeResult {
     // The fixpoint hit its cap and every summary is a fail-closed guess.
     // returns_fresh_compute then proves nothing.
     bool fail_closed;
-    // The files that were analysed before this one, or NULL. Only
-    // param_escape_method_arguments reads it. Borrowed.
+    // The packages that were analysed before this one, or NULL. Only
+    // param_escape_call_arguments reads it. Borrowed.
     ParamEscapeResult* earlier;
 };
 
-// Analyze every AST_FUNC_DECL reachable from `program`'s top-level
-// declarations (methods included — a method's receiver is parameter 0).
+// Analyze every function and method of the files of one package (a method's receiver is
+// parameter 0). The files are one unit: a function can call into each of them, in both
+// directions. `earlier` has the results of the packages that this one can import, or it is
+// NULL. The files of `earlier` must stay alive, because a declaration is known by its address.
 // Writes only FuncDeclNode.escape_slot. Returns NULL ONLY on allocation failure;
-// a NULL/malformed `program` yields a valid, empty (count == 0) result.
+// a NULL/malformed file adds no summary.
+ParamEscapeResult* param_escape_analyze_files(ASTNode* const* files, size_t file_count,
+                                              ParamEscapeResult* earlier);
+// The same for a package of one file that calls into no other one.
 ParamEscapeResult* param_escape_analyze(ASTNode* program);
-// The same, with the results of the files that `program` can call into. The programs of
-// `earlier` must stay alive, because a declaration is known by its address.
-ParamEscapeResult* param_escape_analyze_after(ASTNode* program, ParamEscapeResult* earlier);
 // Frees `last` and each earlier result.
 void param_escape_chain_free(ParamEscapeResult* last);
 void param_escape_result_free(ParamEscapeResult* result);
@@ -97,21 +99,22 @@ bool param_escape_param_escapes(const ParamEscapeResult* result, const char* fn,
 
 // The summary of the function or method that the node `decl` declares. Two methods
 // of one name are two declarations, so this lookup does not mix their answers.
-// NULL when the analyzed program does not hold `decl` (another file or package
-// declares it). Then nothing is known, and the caller must read it as "escapes".
+// NULL when another package declares `decl`. Then nothing is known, and the caller must
+// read it as "escapes".
 const ParamEscapeSummary* param_escape_of_decl(const ParamEscapeResult* result,
                                                const ASTNode* decl);
 
 // May the method that `decl` declares keep or return its receiver, or a pointer in it?
-// True when `decl` has no summary: NULL, or a method of another file or package. There
+// True when `decl` has no summary: NULL, or a method of another package. There
 // is no lookup by name, because a name says nothing about the type of the receiver:
 // a harmless method of the same name was a false proof (#656).
 bool param_escape_method_keeps_receiver(const ParamEscapeResult* result, const ASTNode* decl);
 
-// EscapeHooks.method_retention, from the finished summaries of this file and the earlier ones.
-bool param_escape_method_arguments(const ParamEscapeResult* result, const ASTNode* decl,
-                                   const bool** out_escapes, size_t* out_count,
-                                   bool* out_return_escapes);
+// EscapeHooks.declared_retention, from the finished summaries of this package and the earlier
+// ones.
+bool param_escape_call_arguments(const ParamEscapeResult* result, const ASTNode* decl,
+                                 const bool** out_escapes, size_t* out_count,
+                                 bool* out_return_escapes);
 
 // Is every value that a bare call `fn()` returns fresh memory? Only a summary
 // with no receiver can match, because a bare call never calls a method. The

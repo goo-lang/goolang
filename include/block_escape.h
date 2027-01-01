@@ -73,6 +73,9 @@ typedef struct BlockEscapeResult {
 // Returns NULL ONLY on allocation failure; a NULL/malformed `program`
 // yields a valid, empty (count == 0) result.
 BlockEscapeResult* block_escape_analyze(ASTNode* program, const ParamEscapeResult* summaries);
+// The same for the files of one package.
+BlockEscapeResult* block_escape_analyze_files(ASTNode* const* files, size_t file_count,
+                                              const ParamEscapeResult* summaries);
 void block_escape_result_free(BlockEscapeResult* result);
 
 // 7c's query: does the value produced at `site` escape its enclosing arena

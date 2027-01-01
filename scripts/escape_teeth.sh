@@ -118,7 +118,7 @@ PARAM_MUTATIONS=(
 "defer-precision	    .defer_is_like_go = false,	    .defer_is_like_go = true,"
 # THE ARGUMENTS OF A METHOD CALL. The receiver is parameter 0 of the summary and no argument
 # of the call. With the shift lost, each argument takes the answer of its left neighbour.
-"method-receiver-shift	    *out_escapes = &escapes[1];	    *out_escapes = &escapes[0];"
+"method-receiver-shift	    const size_t first = is_method ? (size_t)1 : (size_t)0;	    const size_t first = 0U; (void)is_method;"
 # A slot number means nothing without the declaration: here the caller itself has the slot of
 # the method of another file, and its own unfinished summary then answered.
 "method-decl-compared	    if (slot < own->reg->count && &own->reg->items[slot].decl->base == decl) {	    if (slot < own->reg->count) {"
@@ -181,8 +181,8 @@ LOCAL_MUTATIONS=(
 # release ordering against deferred calls. Flipping it is the direction that
 # would dangle, so it is a soundness entry despite guarding precision today.
 "defer-is-like-go	    .defer_is_like_go = true,	    .defer_is_like_go = false,"
-# PRECISION. With no hook, each argument of a method call is kept.
-"method-retention	    .method_retention = local_method_retention,	    .method_retention = NULL,"
+# PRECISION. With no hook, each argument of a method call or of `pkg.F` is kept.
+"declared-retention	    .declared_retention = local_declared_retention,	    .declared_retention = NULL,"
 )
 LOCAL_EXPECTED=4
 
@@ -220,7 +220,7 @@ CORE_MUTATIONS=(
 # goroutine's function kept. Local rows 66-69.
 "go-shared-callee-keeps	           && i < count && !escapes[i];	           && i < count;"
 "go-shared-spread	    if (!call->function || call->function->type != AST_IDENTIFIER || call->has_spread) {	    if (!call->function || call->function->type != AST_IDENTIFIER) {"
-"go-shared-shadowed	    if (!name || name_is_local(ctx, name) || !ctx->hooks->callee_retention) {	    if (!name || !ctx->hooks->callee_retention) {"
+"go-shared-shadowed	    if (!name || callee_is_variable(ctx, callee) || !ctx->hooks->callee_retention) {	    if (!name || !ctx->hooks->callee_retention) {"
 "reason-defer-arg	        handle_go_call(ctx, call_node, ESCAPE_REASON_DEFER_ARG);	        handle_go_call(ctx, call_node, ESCAPE_REASON_UNCLASSIFIED);"
 "reason-chan-send	            escape_mark(ctx, &rhs, ESCAPE_REASON_CHAN_SEND);	            escape_mark(ctx, &rhs, ESCAPE_REASON_UNCLASSIFIED);"
 "reason-closure-capture	            escape_mark(ctx, &t, ESCAPE_REASON_CLOSURE_CAPTURE);	            escape_mark(ctx, &t, ESCAPE_REASON_UNCLASSIFIED);"
