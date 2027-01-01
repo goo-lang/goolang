@@ -344,8 +344,8 @@ static ValueInfo* lower_new(CodeGenerator* codegen, ASTNode* expr) {
 // Branch to a cold block that calls a no-argument noreturn runtime panic when
 // `bad` is true, and continue in a fresh block otherwise. Returns 0 on a
 // codegen error (already reported), 1 on success.
-static int codegen_make_emit_panic_branch(CodeGenerator* codegen, LLVMValueRef bad, const char* panic_name,
-                                          const char* bad_label, const char* ok_label, Position pos) {
+static int make_emit_panic_branch(CodeGenerator* codegen, LLVMValueRef bad, const char* panic_name,
+                                  const char* bad_label, const char* ok_label, Position pos) {
     LLVMValueRef panic_fn = LLVMGetNamedFunction(codegen->module, panic_name);
     if (!panic_fn) {
         codegen_error(codegen, pos, "make: runtime panic function unavailable");
@@ -422,8 +422,8 @@ static ValueInfo* lower_make(CodeGenerator* codegen, TypeChecker* checker, ASTNo
         LLVMValueRef zero64 = LLVMConstInt(LLVMInt64TypeInContext(codegen->context), 0, 1);
         LLVMValueRef len_neg = LLVMBuildICmp(codegen->builder, LLVMIntSLT,
                                              len64, zero64, "make_len_neg");
-        if (!codegen_make_emit_panic_branch(codegen, len_neg, "goo_panic_makeslice_len",
-                                            "make.len_bad", "make.len_ok", expr->pos)) {
+        if (!make_emit_panic_branch(codegen, len_neg, "goo_panic_makeslice_len",
+                                    "make.len_bad", "make.len_ok", expr->pos)) {
             return NULL;
         }
         LLVMValueRef cap_neg = LLVMBuildICmp(codegen->builder, LLVMIntSLT,
@@ -432,8 +432,8 @@ static ValueInfo* lower_make(CodeGenerator* codegen, TypeChecker* checker, ASTNo
                                                 len64, cap64, "make_len_gt_cap");
         LLVMValueRef cap_bad = LLVMBuildOr(codegen->builder, cap_neg, len_gt_cap,
                                            "make_cap_bad");
-        if (!codegen_make_emit_panic_branch(codegen, cap_bad, "goo_panic_makeslice_cap",
-                                            "make.cap_bad", "make.cap_ok", expr->pos)) {
+        if (!make_emit_panic_branch(codegen, cap_bad, "goo_panic_makeslice_cap",
+                                    "make.cap_bad", "make.cap_ok", expr->pos)) {
             return NULL;
         }
         // Allocate CAP elements (not len) so writes within capacity

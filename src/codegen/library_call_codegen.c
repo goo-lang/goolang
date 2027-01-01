@@ -228,7 +228,7 @@ typedef struct {
     TypeKind to;
 } FloatBitsCall;
 
-static const FloatBitsCall* codegen_find_float_bits_call(const char* name) {
+static const FloatBitsCall* find_float_bits_call(const char* name) {
     static const FloatBitsCall calls[] = {
         { "Float64bits",     TYPE_FLOAT64, TYPE_UINT64 },
         { "Float64frombits", TYPE_UINT64,  TYPE_FLOAT64 },
@@ -243,8 +243,8 @@ static const FloatBitsCall* codegen_find_float_bits_call(const char* name) {
     return NULL;
 }
 
-static ValueInfo* codegen_generate_float_bits_call(CodeGenerator* codegen, TypeChecker* checker,
-                                                   const ASTNode* expr, const FloatBitsCall* bits) {
+static ValueInfo* generate_float_bits_call(CodeGenerator* codegen, TypeChecker* checker,
+                                           const ASTNode* expr, const FloatBitsCall* bits) {
     ASTNode* arg = ((const CallExprNode*)expr)->args;
     Type* from = type_checker_get_builtin(checker, bits->from);
     Type* to = type_checker_get_builtin(checker, bits->to);
@@ -261,9 +261,9 @@ static bool lower_math_or_qsim_call(CodeGenerator* codegen, TypeChecker* checker
                                     const SelectorExprNode* sel, const char* dispatch_pkg,
                                     ValueInfo** result) {
     if (strcmp(dispatch_pkg, "math") == 0) {
-        const FloatBitsCall* bits = codegen_find_float_bits_call(sel->selector);
+        const FloatBitsCall* bits = find_float_bits_call(sel->selector);
         if (bits) {
-            *result = codegen_generate_float_bits_call(codegen, checker, expr, bits);
+            *result = generate_float_bits_call(codegen, checker, expr, bits);
             return true;
         }
     }
