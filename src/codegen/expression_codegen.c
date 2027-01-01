@@ -2838,14 +2838,14 @@ ValueInfo* codegen_generate_unary_expr(CodeGenerator* codegen, TypeChecker* chec
     ValueInfo* operand = codegen_generate_expression(codegen, checker, unary->operand);
     if (!operand) return NULL;
     
-    // Get result type
-    Type* result_type = type_check_unary_expr(checker, expr);
+    // Get result type. A second check does not know the context of `-(1 << n)`, and it
+    // would give the literals below the node their default type.
+    Type* result_type = unary->takes_context_type ? operand->goo_type
+                                                  : type_check_unary_expr(checker, expr);
     if (!result_type) {
         value_info_free(operand);
         return NULL;
     }
-    // The second check above does not know the context of `-(1 << n)`.
-    if (unary->takes_context_type) { result_type = operand->goo_type; }
     
     LLVMValueRef result = NULL;
     LLVMValueRef operand_llvm = operand->llvm_value;

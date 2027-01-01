@@ -646,6 +646,9 @@ static int bridge_next_mapped(void) {
             if (out_of_range) { bridge_int_overflow_add(&token->pos); }
             break;
         }
+        case TOKEN_CHAR:
+            yylval.integer = strtoll(token->literal, NULL, 10);
+            break;
         case TOKEN_FLOAT:
             yylval.real = atof(token->literal);
             break;

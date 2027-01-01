@@ -1,0 +1,31 @@
+2147483648 true
+2147483648
+97 97 97 100 100 99 97 97
+97 97 100 rune 98 97 97 97
+x is L
+r is N-2
+five
+97 97 int int
+97 97 int int
+1 97 rune rune
+100 97 rune rune
+97 100 rune rune
+98 100 rune rune
+100 99 byte byte
+5 97 level level
+1 1.5 float64 float64
+1 2 int int
+97 2.5 float64 float64
+true true 194 195 true
+97 97 1099511627776 2 97 97 97 rune rune int
+6
+98
+4
+0 rune
+1 rune
+388 388
+97 5 100
+rune -2147483648
+true true true false 97 34 44278013 4294967199
+26663156973575 -26663156973561 true -26938034880505 186642098814976 26663156973575
+7 true false
