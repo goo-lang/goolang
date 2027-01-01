@@ -1,0 +1,16 @@
+diff --git a/tests/package_release/callee.go b/tests/package_release/callee.go
+--- a/tests/package_release/callee.go
++++ b/tests/package_release/callee.go
+@@ -15,9 +15,12 @@
+ 
+ func LocalString(b []byte) int {
+ 	s := string(b)
++	last = &Counter{N: len(s)} // CONTROL: one more block for each call
+ 	return len(s)
+ }
+ 
++var last *Counter
++
+ func HelperString(b []byte) int {
+ 	s := makeString(b)
+ 	return len(s)

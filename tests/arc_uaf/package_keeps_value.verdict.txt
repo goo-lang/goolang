@@ -1,0 +1,9 @@
+[arc?] __goo_lit_0: t -> RELEASE_NO_NO_BINDING
+[arc?] __goo_lit_1: s -> RELEASE_NO_NO_BINDING
+[arc?] noise: n -> RELEASE_NO_NOT_OWNED
+[arc?] noise: i -> RELEASE_NO_LOOP_SCOPE
+[arc] noise: released a nested concat operand
+[arc?] noise: x -> RELEASE_OK
+[arc] noise: will release x at scope exit (field=0, dtor=none)
+[arc?] main: src -> RELEASE_NO_ESCAPES
+[arc?] main: same -> RELEASE_NO_NOT_OWNED

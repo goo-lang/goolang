@@ -1,0 +1,57 @@
+// A function of an imported package makes a value, and another file of that package keeps it.
+// No release may free it: the functions of put.go cannot see what state.go does. noise reuses
+// each block that was free too early.
+package main
+
+import (
+	"fmt"
+
+	"./keepstate"
+)
+
+func noise() {
+	n := 0
+	for i := 0; i < 50; i++ {
+		x := string(rune(97+i%20)) + "zzzzz"
+		n += len(x)
+	}
+	if n == 1 {
+		fmt.Println(n)
+	}
+}
+
+func main() {
+	src := []byte("abcdef")
+	keepstate.Global(src)
+	keepstate.PartOfString(src)
+	keepstate.InMap(src)
+	keepstate.InSlice(src)
+	keepstate.InStruct(src)
+	keepstate.Pointer(7)
+	keepstate.ByHelper(src)
+	fmt.Println(keepstate.OfHelper())
+	keepstate.ByVariable(src)
+	keepstate.InChannel(src)
+	keepstate.ByMethod(src)
+	keepstate.InInterface(src)
+	same := keepstate.SameName(src)
+	keepstate.ByAddress(src)
+	keepstate.InClosure(src)
+	noise()
+	fmt.Println("global", keepstate.Kept)
+	fmt.Println("part", keepstate.Tail)
+	fmt.Println("map", keepstate.Table[1])
+	fmt.Println("slice", keepstate.List[0])
+	fmt.Println("struct", keepstate.Shelf.Text)
+	fmt.Println("pointer", keepstate.Ptr.N)
+	fmt.Println("helper keeps", keepstate.Helped)
+	fmt.Println("helper gives", keepstate.OfHelper(), keepstate.Given())
+	fmt.Println("function variable", keepstate.Hooked)
+	fmt.Println("channel", <-keepstate.Queue)
+	fmt.Println("method", keepstate.Sink.First())
+	fmt.Println("interface", keepstate.Any)
+	fmt.Println("same name", same)
+	fmt.Println("address", keepstate.Direct)
+	fmt.Println("closure", keepstate.Late())
+	fmt.Println(string(src))
+}
