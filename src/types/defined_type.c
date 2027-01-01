@@ -85,9 +85,10 @@ bool is_named_source(const ASTNode* source) {
 }
 
 int check_defined_type(TypeChecker* checker, const TypeDeclNode* declaration) {
-    GOO_ASSERT(is_named_source(declaration->type));
+    ASTNode* right = declaration->type;
+    GOO_ASSERT(is_named_source(right));
     const Position pos = declaration->base.pos;
-    const Type* source = type_from_ast(checker, declaration->type);
+    const Type* source = type_from_ast(checker, right);
     if (!source) {
         type_error(checker, pos, "Cannot resolve type for '%s'", declaration->name);
         return 0;
@@ -108,7 +109,7 @@ int check_defined_type(TypeChecker* checker, const TypeDeclNode* declaration) {
     struct WaitingType* waiting = xmalloc(sizeof(*waiting));
     *waiting = (struct WaitingType){.type = type,
                                     .source = source,
-                                    .source_name = source_name(declaration->type),
+                                    .source_name = source_name(right),
                                     .next = checker->waiting_types};
     checker->waiting_types = waiting;
     return 1;
@@ -149,7 +150,8 @@ static Type* next_waiting(TypeChecker* checker, const Type* source) {
 }
 
 bool complete_defined_types(TypeChecker* checker, const Type* source) {
-    for (Type* type = next_waiting(checker, source); type; type = next_waiting(checker, source)) {
+    Type* type = next_waiting(checker, source);
+    while (type) {
         char* name = type->data.struct_type.name;
         struct Package* owner = type->owner_package;
         *type = *source;
@@ -160,6 +162,7 @@ bool complete_defined_types(TypeChecker* checker, const Type* source) {
         if (type_holds_itself(type) || !complete_defined_types(checker, type)) {
             return false;
         }
+        type = next_waiting(checker, source);
     }
     return true;
 }
