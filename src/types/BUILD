@@ -415,11 +415,18 @@ goo_cc_library(
 goo_cc_library(
     name = "frontend",
     srcs = [
+        "builtin_call_checker.c",
+        "call_checker.c",
         "expression_checker.c",
+        "expression_checker_internal.h",
         "extern_check.c",
+        "generic_call_checker.c",
         "init_functions.c",
         "init_order.c",
         "lane_ownership.c",
+        "literal_checker.c",
+        "member_checker.c",
+        "operator_checker.c",
         "ownership_checker.c",
         "qir_ownership.c",
         "type_checker.c",

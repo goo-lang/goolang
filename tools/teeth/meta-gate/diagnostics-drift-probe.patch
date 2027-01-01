@@ -1,11 +1,11 @@
 diff --git a/catalogue/diagnostics.tsv b/catalogue/diagnostics.tsv
 --- a/catalogue/diagnostics.tsv
 +++ b/catalogue/diagnostics.tsv
-@@ -3,7 +3,6 @@
- c8c84881	expression_checker.c	%s does not implement %s (%s method %s)
- d868cfce	expression_checker.c	%s expects at least one argument
- 3db45fe5	expression_checker.c	%s has no method '%s'
--f8906dfa	expression_checker.c	%s is marked generic but has no function signature
- 54d93129	expression_checker.c	%s is not generic; it cannot be explicitly instantiated with a type argument
- 28e2f482	expression_checker.c	%s requires a numeric operand, got %s
- 080cec26	expression_checker.c	%s: argument of type %s is not ordered (integer, float, or string required)
+@@ -121,7 +121,6 @@
+ dd765f84	extern_check.c	wrong number of arguments to '%s': want %s%zu, got %zu
+ 54f1e032	generic_call_checker.c	%s declares %zu type parameters; explicit instantiation with a single bracketed type argument is only supported for single-type-parameter generic functions
+ 8a28d345	generic_call_checker.c	%s does not implement %s (%s method %s)
+-aa1d4fe7	generic_call_checker.c	%s is marked generic but has no function signature
+ f3a98b51	generic_call_checker.c	%s is not generic; it cannot be explicitly instantiated with a type argument
+ c956e6d4	generic_call_checker.c	argument to comptime parameter '%s' must be a compile-time constant
+ c217fbbf	generic_call_checker.c	cannot infer %s: conflicting types %s and %s

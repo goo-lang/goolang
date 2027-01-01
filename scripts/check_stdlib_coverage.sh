@@ -24,9 +24,9 @@
 #
 # Surface extracted:
 #   1. SHIM_TABLE rows                  (src/types/shim_signatures.c)
-#   2. Package VALUE members            (os.Args, os.Stdout — expression_checker.c)
+#   2. Package VALUE members            (os.Args, os.Stdout — member_checker.c)
 #   2b. math constants                  (const_fold.c: the goo_math_const table,
-#                                        which expression_checker.c reads for math.<Name>)
+#                                        which member_checker.c reads for math.<Name>)
 #   3. time.Duration constants          (package_exports.c: time_export_value calls)
 #   4. Seeded package funcs             (package_exports.c: shim_export_func calls, package
 #                                        taken from the enclosing seed_<pkg>_package_exports)
@@ -120,11 +120,11 @@ SHIM_SRC="src/types/shim_signatures.c"
 # The seed_<pkg>_package_exports functions and their export calls are here.
 # Sections 3/4/5 below grep this file.
 SEED_SRC="src/types/package_exports.c"
-EXPR_CHECKER="src/types/expression_checker.c"
+MEMBER_CHECKER="src/types/member_checker.c"
 MATH_CONST_SRC="src/types/const_fold.c"
 EXAMPLES_DIR="examples"
 
-for f in "$SHIM_SRC" "$SEED_SRC" "$EXPR_CHECKER" "$MATH_CONST_SRC"; do
+for f in "$SHIM_SRC" "$SEED_SRC" "$MEMBER_CHECKER" "$MATH_CONST_SRC"; do
     if [ ! -f "$f" ]; then
         echo "check-stdlib-coverage: FAIL (source file moved: $f not found)"
         exit 1
@@ -450,14 +450,14 @@ while IFS=' ' read -r pkg name; do
     record "${pkg}.${name}" "\\b${pkg}\\.${name}\\(" "${pkg}.${name}"
 done <<< "$shim_pairs"
 
-# --- 2. Value members (expression_checker.c: os.Args, os.Stdout) ----------
-value_pairs="$(grep -oE 'strcmp\(package, "[A-Za-z0-9_]+"\) == 0 && strcmp\(name, "[A-Za-z0-9_]+"\) == 0' "$EXPR_CHECKER" \
+# --- 2. Value members (member_checker.c: os.Args, os.Stdout) ----------
+value_pairs="$(grep -oE 'strcmp\(package, "[A-Za-z0-9_]+"\) == 0 && strcmp\(name, "[A-Za-z0-9_]+"\) == 0' "$MEMBER_CHECKER" \
     | sed -E 's/strcmp\(package, "([A-Za-z0-9_]+)"\) == 0 && strcmp\(name, "([A-Za-z0-9_]+)"\) == 0/\1 \2/')"
 
 VALUE_MIN=2
 value_count="$(printf '%s\n' "$value_pairs" | grep -c . || true)"
 if [ "${value_count:-0}" -lt "$VALUE_MIN" ]; then
-    echo "check-stdlib-coverage: FAIL (extracted only $value_count package value members from $EXPR_CHECKER, expected >= $VALUE_MIN — the os.Args/os.Stdout intercept may have moved)"
+    echo "check-stdlib-coverage: FAIL (extracted only $value_count package value members from $MEMBER_CHECKER, expected >= $VALUE_MIN — the os.Args/os.Stdout intercept may have moved)"
     exit 1
 fi
 
@@ -475,8 +475,8 @@ done <<< "$value_pairs"
 # and the checker must still route math.<Name> through goo_math_const; without
 # that route the table's names are not package values at all.
 MATH_ROUTE='strcmp(package, "math") == 0 && goo_math_const('
-if ! grep -qF -- "$MATH_ROUTE" "$EXPR_CHECKER"; then
-    echo "check-stdlib-coverage: FAIL ($EXPR_CHECKER no longer resolves math.<Name> through goo_math_const — update section 2b)"
+if ! grep -qF -- "$MATH_ROUTE" "$MEMBER_CHECKER"; then
+    echo "check-stdlib-coverage: FAIL ($MEMBER_CHECKER no longer resolves math.<Name> through goo_math_const — update section 2b)"
     exit 1
 fi
 
