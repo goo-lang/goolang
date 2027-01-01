@@ -726,6 +726,7 @@ goo_cc_library(
         "//src/types:c_abi",
         "//src/types:const_fold",
         "//src/types:frontend",
+        "//src/types:result_name",
         "//src/types:untyped_const",
         "//third_party/llvm:llvm_c",
     ],

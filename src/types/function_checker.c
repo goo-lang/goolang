@@ -4,6 +4,7 @@
 #include "comptime.h"
 #include <stdlib.h>
 #include <string.h>
+#include "src/types/result_name.h"
 #include "src/types/type_checker_internal.h"
 
 // Register one function's signature (its Type and a scope Variable) WITHOUT

@@ -14,7 +14,7 @@ exports_files(
 #   + unit suites      block_escape, local_escape, param_escape,
 #                      release_decision, shim_signatures, terminating_stmt
 #   + compiler         package_exports
-#   + codegen          c_abi
+#   + codegen          c_abi, result_name
 #   + codegen/compiler frontend
 #
 # Bazel refuses a violation at ANALYSIS time, before anything compiles.
@@ -42,11 +42,12 @@ exports_files(
 # Measured with nm on the Make-built objects, 2026-08-25:
 #
 #   nonretaining      (leaf)
+#   result_name       (leaf)
 #   escape_core       -> nonretaining
-#   param_escape      -> escape_core
+#   param_escape      -> escape_core, result_name
 #   block_escape      -> escape_core, param_escape
 #   local_escape      -> escape_core, param_escape
-#   returns_fresh     -> param_escape, local_escape
+#   returns_fresh     -> param_escape, local_escape, result_name
 #   release_decision  -> param_escape, local_escape, returns_fresh
 #
 # Acyclic, and none of it is visible in the Makefile, which links $(SRC_OBJS)
@@ -83,6 +84,15 @@ goo_cc_library(
     ],
 )
 
+# The names that the parser gives to results without a name. A leaf, so that the analyses
+# below do not call into the checker, which calls them.
+goo_cc_library(
+    name = "result_name",
+    srcs = ["result_name.c"],
+    hdrs = ["result_name.h"],
+    visibility = ["//src/codegen:__pkg__"],
+)
+
 goo_cc_library(
     name = "param_escape",
     srcs = ["param_escape.c"],
@@ -92,6 +102,7 @@ goo_cc_library(
     ],
     deps = [
         ":escape_core",
+        ":result_name",
         "//include:escape_core_h",
         "//include:nonretaining_h",
         "//include:param_escape_h",
@@ -142,6 +153,7 @@ goo_cc_library(
         ":local_escape",
         ":nonretaining",
         ":param_escape",
+        ":result_name",
         ":shim_signatures",
         "//include:nonretaining_h",
         "//include:returns_fresh_h",
@@ -390,9 +402,8 @@ goo_cc_library(
 # WHAT STILL CALLS IN A CIRCLE, measured with nm on the objects, 2026-12-29.
 # expression_checker and type_checker call each other: 13 symbols one way and 4
 # the other. That is the spine. extern_check, lane_ownership, ownership_checker
-# and qir_ownership are in the same circle. So are param_escape and
-# returns_fresh, through is_synthetic_result_name (tools/module_borders_known.tsv),
-# and local_escape, which is between them.
+# and qir_ownership are in the same circle. param_escape, returns_fresh and local_escape
+# are not: is_synthetic_result_name moved down to :result_name.
 #
 # The constant fold is not in it. expression_helpers.c is now :const_fold. Its
 # four calls into the checker went: type_check_assignment_op moved up to
@@ -461,6 +472,7 @@ goo_cc_library(
         ":package_exports",
         ":param_escape",
         ":release_decision",
+        ":result_name",
         ":returns_fresh",
         ":shim_signatures",
         ":tc_context",

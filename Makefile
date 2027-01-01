@@ -176,6 +176,7 @@ TYPES_SRCS = \
 	$(SRCDIR)/types/param_escape.c \
 	$(SRCDIR)/types/qir_ownership.c \
 	$(SRCDIR)/types/release_decision.c \
+	$(SRCDIR)/types/result_name.c \
 	$(SRCDIR)/types/returns_fresh.c \
 	$(SRCDIR)/types/shim_signatures.c \
 	$(SRCDIR)/types/tc_context.c \
@@ -348,6 +349,7 @@ GOO_TYPES_SRCS = \
 	$(SRCDIR)/types/param_escape.c \
 	$(SRCDIR)/types/qir_ownership.c \
 	$(SRCDIR)/types/release_decision.c \
+	$(SRCDIR)/types/result_name.c \
 	$(SRCDIR)/types/returns_fresh.c \
 	$(SRCDIR)/types/shim_signatures.c \
 	$(SRCDIR)/types/tc_context.c \
