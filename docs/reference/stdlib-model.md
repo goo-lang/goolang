@@ -13,8 +13,8 @@ Two layers, both gated by `scripts/check_stdlib_coverage.sh` in verify-core:
   `bytes`, ...): real Goo/Go source under `goostd/`, resolved via GOOROOT
   (bare import = GOOROOT-then-local; `./name` = source-dir only).
 
-The files of `goostd/unicode/utf16`, `goostd/cmp` and `goostd/image/color` are the files of Go
-1.27.4 with no change. The `Ordered` of `cmp` names `uintptr`, which
+The files of `goostd/unicode/utf16`, `goostd/cmp`, `goostd/image/color` and
+`goostd/image/color/palette` are the files of Go 1.27.4 with no change. The `Ordered` of `cmp` names `uintptr`, which
 Goo does not have, so the term permits nothing. Go permits an interface, `error` or an array
 as the type argument of `cmp.Or`, and Goo refuses them with a message.
 
