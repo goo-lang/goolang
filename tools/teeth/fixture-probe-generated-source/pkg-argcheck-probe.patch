@@ -1,7 +1,7 @@
 diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
 --- a/src/types/expression_checker.c
 +++ b/src/types/expression_checker.c
-@@ -2852,7 +2852,10 @@ static Type* adapt_constant_argument(TypeChecker* checker, ASTNode* arg, Type* a
+@@ -2201,7 +2201,10 @@ static Type* adapt_constant_argument(TypeChecker* checker, ASTNode* arg, Type* a
  static Type* check_numeric_argument(TypeChecker* checker, ASTNode* arg, Type* arg_type,
                                      Type* param_type, size_t index) {
      if (type_is_integer(arg_type) && type_is_integer(param_type)) {

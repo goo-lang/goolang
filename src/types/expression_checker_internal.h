@@ -23,4 +23,25 @@ Type* type_check_array_lit(TypeChecker* checker, ASTNode* expr);
 // `j++` and `j--`. The type is the type of the operand, which must be numeric.
 Type* type_check_postfix_expr(TypeChecker* checker, ASTNode* expr);
 
+// generic_call_checker.c
+
+// The declaration of parameter `idx` (from 0), or NULL past the end of the list.
+VarDeclNode* func_decl_param_at(FuncDeclNode* fd, size_t idx);
+
+// Evaluates a comptime argument and appends its value to the call. Returns 0 after
+// a diagnostic, and then the call holds no comptime values.
+int type_check_capture_comptime_arg(TypeChecker* checker,
+                                     CallExprNode* call, ASTNode* arg,
+                                     VarDeclNode* param_vd);
+
+// `f(a, b)` of a generic `f`: infers each type argument. Returns the result type.
+Type* type_check_generic_call(TypeChecker* checker, ASTNode* expr,
+                               CallExprNode* call, Variable* callee_var,
+                               const char* callee_name);
+
+// If the call is `f[T](...)` or indexes a function, checks it, sets *result and
+// returns true. Otherwise it does nothing.
+bool check_explicit_instance(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
+                             Type** result);
+
 #endif

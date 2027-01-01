@@ -415,6 +415,7 @@ goo_cc_library(
         "expression_checker.c",
         "expression_checker_internal.h",
         "extern_check.c",
+        "generic_call_checker.c",
         "init_functions.c",
         "init_order.c",
         "lane_ownership.c",

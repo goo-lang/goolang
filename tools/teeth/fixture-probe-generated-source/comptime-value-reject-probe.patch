@@ -1,7 +1,7 @@
-diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
---- a/src/types/expression_checker.c
-+++ b/src/types/expression_checker.c
-@@ -707,7 +707,10 @@ static int type_check_capture_comptime_arg(TypeChecker* checker,
+diff --git a/src/types/generic_call_checker.c b/src/types/generic_call_checker.c
+--- a/src/types/generic_call_checker.c
++++ b/src/types/generic_call_checker.c
+@@ -128,7 +128,10 @@ static int type_check_capture_comptime_arg(TypeChecker* checker,
          if (!ok) {
              if (res) comptime_result_free(res);
              type_error(checker, arg->pos,

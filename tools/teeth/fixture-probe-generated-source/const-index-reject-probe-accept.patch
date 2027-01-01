@@ -1,7 +1,7 @@
 diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
 --- a/src/types/expression_checker.c
 +++ b/src/types/expression_checker.c
-@@ -3332,8 +3332,10 @@ Type* type_check_index_expr(TypeChecker* checker, ASTNode* expr) {
+@@ -2681,8 +2681,10 @@ Type* type_check_index_expr(TypeChecker* checker, ASTNode* expr) {
                  // arrays (comptime_length == 0) keep this check unchanged.
                  // The negative-index rejection above stays unconditional —
                  // invalid at every instance.

@@ -1,7 +1,7 @@
 diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
 --- a/src/types/expression_checker.c
 +++ b/src/types/expression_checker.c
-@@ -2815,7 +2815,9 @@ static bool check_spread_argument(TypeChecker* checker, const ASTNode* arg, cons
+@@ -2164,7 +2164,9 @@ static bool check_spread_argument(TypeChecker* checker, const ASTNode* arg, cons
      if (arg_type->kind != TYPE_SLICE || !elem_want ||
          !type_equals(arg_type->data.slice.element_type, elem_want)) {
          type_error(checker, arg->pos,

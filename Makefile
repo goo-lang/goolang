@@ -157,6 +157,7 @@ TYPES_SRCS = \
 	$(SRCDIR)/types/escape_core.c \
 	$(SRCDIR)/types/eval_order.c \
 	$(SRCDIR)/types/expression_checker.c \
+	$(SRCDIR)/types/generic_call_checker.c \
 	$(SRCDIR)/types/literal_checker.c \
 	$(SRCDIR)/types/operator_checker.c \
 	$(SRCDIR)/types/extern_check.c \
@@ -316,6 +317,7 @@ GOO_TYPES_SRCS = \
 	$(SRCDIR)/types/escape_core.c \
 	$(SRCDIR)/types/eval_order.c \
 	$(SRCDIR)/types/expression_checker.c \
+	$(SRCDIR)/types/generic_call_checker.c \
 	$(SRCDIR)/types/literal_checker.c \
 	$(SRCDIR)/types/operator_checker.c \
 	$(SRCDIR)/types/extern_check.c \

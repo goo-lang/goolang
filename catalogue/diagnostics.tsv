@@ -1,12 +1,8 @@
 id	file	format
 344da34d	const_range.c	constant %s%s overflows %s
 6c3e70e3	const_range.c	constant %s%s truncated to integer
-f5dd6825	expression_checker.c	%s declares %zu type parameters; explicit instantiation with a single bracketed type argument is only supported for single-type-parameter generic functions
-c8c84881	expression_checker.c	%s does not implement %s (%s method %s)
 d868cfce	expression_checker.c	%s expects at least one argument
 3db45fe5	expression_checker.c	%s has no method '%s'
-f8906dfa	expression_checker.c	%s is marked generic but has no function signature
-54d93129	expression_checker.c	%s is not generic; it cannot be explicitly instantiated with a type argument
 080cec26	expression_checker.c	%s: argument of type %s is not ordered (integer, float, or string required)
 682af24d	expression_checker.c	%s: cannot mix string and numeric arguments
 5297d318	expression_checker.c	%s: mismatched types %s and %s
@@ -47,7 +43,6 @@ b2e0e5b0	expression_checker.c	append: cannot spread %s into %s
 4f1f254a	expression_checker.c	append: first argument must be a slice, got %s
 586ada72	expression_checker.c	argument %zu: %s does not implement %s (%s method %s)
 723ce8e1	expression_checker.c	argument %zu: cannot use %s as %s
-89fd18b3	expression_checker.c	argument to comptime parameter '%s' must be a compile-time constant
 d788b871	expression_checker.c	array index %lld must not be negative
 5b8557cd	expression_checker.c	array index %llu out of bounds [0:%zu]
 51237c76	expression_checker.c	call to %s: not enough arguments (have %zu, want at least %zu)
@@ -58,9 +53,6 @@ e37dbf08	expression_checker.c	cannot convert %s to %s
 21cfd55e	expression_checker.c	cannot convert %s to %s (only numeric conversions are supported in v1)
 e58e2c2c	expression_checker.c	cannot convert %s to string (only integer-kind conversions — rune/byte/int-family — or a []byte operand are supported)
 240769b7	expression_checker.c	cannot convert to %s (only numeric conversions are supported in v1)
-042e2c29	expression_checker.c	cannot infer %s: conflicting types %s and %s
-69a61292	expression_checker.c	cannot infer type arguments for %s: argument %zu (%s) does not match
-e807eba8	expression_checker.c	cannot infer type parameter %zu of %s
 92b6e388	expression_checker.c	cannot slice an array that is not in a variable (type %s)
 83e32644	expression_checker.c	cannot spread %s into variadic parameter ...%s
 3e3013b8	expression_checker.c	cap expects exactly one argument
@@ -73,7 +65,6 @@ a2f2a453	expression_checker.c	clear expects exactly one argument (map or slice)
 268af695	expression_checker.c	close expects exactly one argument (channel)
 80443307	expression_checker.c	close: argument must be a channel, got %s
 44a7e298	expression_checker.c	comptime call to '%s' from within a package is not yet supported
-0eb92812	expression_checker.c	comptime-length array cannot bind a generic type parameter (not yet supported)
 0827c7e0	expression_checker.c	conversion %s() expects exactly one argument
 8400cb26	expression_checker.c	conversion string() expects exactly one argument
 b7692838	expression_checker.c	copy expects exactly two arguments (dst, src)
@@ -115,7 +106,6 @@ e3c0185c	expression_checker.c	make: capacity must be an integer, got %s
 73bc2cb0	expression_checker.c	method values on sync.%s are not supported in v1 (call %s directly)
 fc324767	expression_checker.c	new expects exactly one type argument
 0e03299e	expression_checker.c	out of memory checking %s call
-d15813a4	expression_checker.c	out of memory recording comptime argument '%s'
 7c5ffc3c	expression_checker.c	out of memory recording comptime instantiation of '%s'
 d780ddfe	expression_checker.c	recover() is not supported in v1; panics terminate the program (use !T error unions for recoverable errors)
 cd5d5062	expression_checker.c	slice bound %lld must not be negative
@@ -126,11 +116,9 @@ cb246e2a	expression_checker.c	spread call must supply exactly the fixed argument
 9b8ce6d2	expression_checker.c	try can only be used with error union types, got %s
 b6e496c8	expression_checker.c	try operand error type %s does not match the enclosing function's error type %s
 9dc70cb8	expression_checker.c	try requires the enclosing function to return an error union (!T)
-6fb613a0	expression_checker.c	type parameter %s (constraint %s) does not satisfy %s
 becfcd8f	expression_checker.c	type parameter %s (constraint %s) has no method '%s'
 ae5d1e4f	expression_checker.c	type used as value
 6ce08d33	expression_checker.c	used as value
-e7bb72b0	expression_checker.c	wrong number of arguments to %s: expected %zu, got %zu
 c58b3aeb	extern_check.c	'%s' already declared
 e67c47ed	extern_check.c	extern \"C\": %s %s %s, and C %s has 32 bits. Use %s%s32 or %s%s64.
 63f9b3ff	extern_check.c	extern \"C\": %s has type %s, which cannot cross a C call
@@ -151,6 +139,18 @@ d848ec5c	extern_check.c	extern \"C\": argument %zu has type %s, which cannot cro
 8adf1440	extern_check.c	extern \"C\": argument %zu must be a constant string, because C needs a NUL at the end. Use *uint8 for a buffer.
 b9f88c23	extern_check.c	extern \"C\": the name '%s' is reserved, because the Goo runtime uses the prefix goo_
 dd765f84	extern_check.c	wrong number of arguments to '%s': want %s%zu, got %zu
+54f1e032	generic_call_checker.c	%s declares %zu type parameters; explicit instantiation with a single bracketed type argument is only supported for single-type-parameter generic functions
+8a28d345	generic_call_checker.c	%s does not implement %s (%s method %s)
+aa1d4fe7	generic_call_checker.c	%s is marked generic but has no function signature
+f3a98b51	generic_call_checker.c	%s is not generic; it cannot be explicitly instantiated with a type argument
+c956e6d4	generic_call_checker.c	argument to comptime parameter '%s' must be a compile-time constant
+c217fbbf	generic_call_checker.c	cannot infer %s: conflicting types %s and %s
+b4efc4d0	generic_call_checker.c	cannot infer type arguments for %s: argument %zu (%s) does not match
+6ba3c91a	generic_call_checker.c	cannot infer type parameter %zu of %s
+34cacb85	generic_call_checker.c	comptime-length array cannot bind a generic type parameter (not yet supported)
+3848e5df	generic_call_checker.c	out of memory recording comptime argument '%s'
+9fa765b3	generic_call_checker.c	type parameter %s (constraint %s) does not satisfy %s
+0d5232ad	generic_call_checker.c	wrong number of arguments to %s: expected %zu, got %zu
 0bfe922c	init_functions.c	cannot declare init - must be func
 f1b7ec9a	init_functions.c	func init must have no arguments and no return values
 a7b6673c	init_functions.c	func init must have no type parameters
