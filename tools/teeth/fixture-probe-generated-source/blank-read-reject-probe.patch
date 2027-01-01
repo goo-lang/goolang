@@ -17,10 +17,9 @@ index 3129703a..809203ee 100644
          return NULL;
      }
 diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
-index a01285c7..5cf6b381 100644
 --- a/src/types/expression_checker.c
 +++ b/src/types/expression_checker.c
-@@ -1167,6 +1167,13 @@ Type* type_check_identifier(TypeChecker* checker, ASTNode* expr) {
+@@ -398,6 +398,13 @@ Type* type_check_identifier(TypeChecker* checker, ASTNode* expr) {
      }
  
      if (!var) {

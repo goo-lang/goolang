@@ -413,10 +413,12 @@ goo_cc_library(
     name = "frontend",
     srcs = [
         "expression_checker.c",
+        "expression_checker_internal.h",
         "extern_check.c",
         "init_functions.c",
         "init_order.c",
         "lane_ownership.c",
+        "literal_checker.c",
         "ownership_checker.c",
         "qir_ownership.c",
         "type_checker.c",

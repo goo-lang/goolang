@@ -1,8 +1,7 @@
-diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
-index a01285c7..3ac799df 100644
---- a/src/types/expression_checker.c
-+++ b/src/types/expression_checker.c
-@@ -991,7 +991,10 @@ Type* type_check_struct_literal(TypeChecker* checker, ASTNode* expr) {
+diff --git a/src/types/literal_checker.c b/src/types/literal_checker.c
+--- a/src/types/literal_checker.c
++++ b/src/types/literal_checker.c
+@@ -889,7 +889,10 @@ Type* type_check_struct_literal(TypeChecker* checker, ASTNode* expr) {
              }
              StructField* field = NULL;
              for (size_t j = 0; j < decl_count; j++) {

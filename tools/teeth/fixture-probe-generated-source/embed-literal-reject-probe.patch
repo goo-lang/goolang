@@ -16,11 +16,10 @@ index d063139e..e36f3711 100644
              }
          }
  
-diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
-index a01285c7..738458b5 100644
---- a/src/types/expression_checker.c
-+++ b/src/types/expression_checker.c
-@@ -996,6 +996,13 @@ Type* type_check_struct_literal(TypeChecker* checker, ASTNode* expr) {
+diff --git a/src/types/literal_checker.c b/src/types/literal_checker.c
+--- a/src/types/literal_checker.c
++++ b/src/types/literal_checker.c
+@@ -894,6 +894,13 @@ Type* type_check_struct_literal(TypeChecker* checker, ASTNode* expr) {
                      break;
                  }
              }
