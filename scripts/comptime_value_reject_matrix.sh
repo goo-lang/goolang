@@ -21,7 +21,7 @@
 # against the second argument, so it fails noisily-but-cleanly with a
 # generic-inference diagnostic ("argument 2: cannot use int64 as T") rather
 # than a comptime-specific one. Pinned as-observed (matches
-# expression_checker.c's "argument %zu: cannot use %s as %s"), not as a
+# call_checker.c's "argument %zu: cannot use %s as %s"), not as a
 # designed error message. Composed generic+comptime across a package boundary
 # is simply unimplemented, and this case is the tripwire for it.
 #

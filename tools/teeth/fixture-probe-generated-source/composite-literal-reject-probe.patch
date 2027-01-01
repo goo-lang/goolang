@@ -1,8 +1,7 @@
-diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
-index 0cd146e0..bb71d5c1 100644
---- a/src/types/expression_checker.c
-+++ b/src/types/expression_checker.c
-@@ -86,7 +86,10 @@ static int check_slice_elements(TypeChecker* checker, ASTNode* elements,
+diff --git a/src/types/literal_checker.c b/src/types/literal_checker.c
+--- a/src/types/literal_checker.c
++++ b/src/types/literal_checker.c
+@@ -80,7 +80,10 @@ static int check_slice_elements(TypeChecker* checker, ASTNode* elements,
                  return 0;
              }
          } else {
