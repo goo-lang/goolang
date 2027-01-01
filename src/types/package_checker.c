@@ -180,10 +180,8 @@ static int unit_check_decl(TypeChecker* checker, struct DeclUnit* unit, size_t i
     return ok;
 }
 
-// Checks the type `name` now, when the unit declares it but has not come to it
-// yet: another type or a comptime constant can use a type from further down. The
-// result is false only when that check failed, and then its diagnostic is printed.
-static bool check_pending_type(TypeChecker* checker, const char* name) {
+// Another type or a comptime constant can use a type from further down.
+bool check_pending_type(TypeChecker* checker, const char* name) {
     struct DeclUnit* unit = checker->decl_unit;
     for (size_t i = 0; unit && i < unit->count; i++) {
         const UnitDecl* entry = &unit->decls[i];

@@ -415,6 +415,7 @@ goo_cc_library(
         "builtin_call_checker.c",
         "call_checker.c",
         "declaration_checker.c",
+        "defined_type.c",
         "expression_checker.c",
         "expression_checker_internal.h",
         "extern_check.c",

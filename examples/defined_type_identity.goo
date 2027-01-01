@@ -1,0 +1,142 @@
+// `type B A` declares a new type with the underlying type of A (#855). It has an
+// identity of its own, and it has none of the methods of A.
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+type Named interface{ Name() string }
+
+type Num int
+type Num2 Num
+
+func (n Num) Name() string { return "Num" }
+
+type List []int
+type List2 List
+
+type Table map[string]int
+type Table2 Table
+type Table3 Table2
+
+func (t Table3) Len() int { return len(t) }
+
+type Point struct{ x, y int }
+type Spot Point
+
+func (p Point) Name() string { return fmt.Sprint("point ", p.x) }
+func (s Spot) Name() string  { return fmt.Sprint("spot ", s.y) }
+
+type Bare Point
+
+// Item stands above the type that it copies, and that type points back to it.
+type Item Node
+
+type Node struct {
+	next *Item
+	n    int
+}
+
+func (i *Item) Sum() int {
+	total := 0
+	for p := i; p != nil; p = p.next {
+		total += p.n
+	}
+	return total
+}
+
+// Ring uses Link while the check of Ring is not complete.
+type Ring struct {
+	link *Link
+	n    int
+}
+
+type Link Ring
+
+type Base struct{ n int }
+
+func (b Base) Get() int { return b.n }
+
+type Mid struct{ Base }
+type Top Mid
+
+type Shape interface{ Name() string }
+type Figure Shape
+
+type Wait time.Duration
+
+func (w Wait) Twice() Wait { return w * 2 }
+
+func kind(v any) string {
+	switch v.(type) {
+	case Num:
+		return "Num"
+	case Num2:
+		return "Num2"
+	case List:
+		return "List"
+	case List2:
+		return "List2"
+	case Table:
+		return "Table"
+	case Table2:
+		return "Table2"
+	case Table3:
+		return "Table3"
+	case Point:
+		return "Point"
+	case Spot:
+		return "Spot"
+	case *Node:
+		return "*Node"
+	case *Item:
+		return "*Item"
+	case time.Duration:
+		return "Duration"
+	case Wait:
+		return "Wait"
+	}
+	return "other"
+}
+
+func named(v any) bool {
+	_, ok := v.(Named)
+	return ok
+}
+
+func moved(p Point) Spot {
+	s := Spot(p)
+	s.x += 10
+	return s
+}
+
+func main() {
+	fmt.Println(kind(Num(1)), kind(Num2(1)), kind(List{1}), kind(List2{1}))
+	fmt.Println(kind(Table{}), kind(Table2{}), kind(Table3{}))
+	fmt.Println(kind(Point{1, 2}), kind(Spot{1, 2}), kind(&Node{}), kind(&Item{}))
+	fmt.Println(kind(time.Second), kind(Wait(1)), int64(Wait(3).Twice()))
+	fmt.Println(named(Num(1)), named(Num2(1)), named(Point{}), named(Spot{}), named(Bare{}))
+
+	p := Point{1, 2}
+	s := Spot(p)
+	s.x = 7
+	fmt.Println(p.x, s.x, p.Name(), s.Name(), Point(s).Name(), Bare(s).x)
+	fmt.Println(moved(p).x, moved(Point(s)).x, Spot(Point{3, 4}).y, p.x)
+
+	i := &Item{next: &Item{n: 2}, n: 1}
+	fmt.Println(i.Sum(), Node(*i).n, Node(*i).next.n)
+	r := Ring{link: &Link{n: 5}, n: 4}
+	fmt.Println(r.n, r.link.n, Ring(*r.link).n, r.link.link == nil)
+
+	t := Top{Base{4}}
+	fmt.Println(t.Get(), t.n, Mid(t).Get())
+
+	var f Figure = p
+	var shape Shape = f
+	fmt.Println(f.Name(), shape.Name())
+
+	t3 := Table3{"x": 1, "y": 2}
+	fmt.Println(t3.Len(), Table(t3)["y"], len(Table2(t3)))
+}

@@ -183,6 +183,7 @@ TYPES_SRCS = \
 	$(SRCDIR)/types/terminating_stmt.c \
 	$(SRCDIR)/types/type_checker.c \
 	$(SRCDIR)/types/declaration_checker.c \
+	$(SRCDIR)/types/defined_type.c \
 	$(SRCDIR)/types/function_checker.c \
 	$(SRCDIR)/types/interface_checker.c \
 	$(SRCDIR)/types/package_checker.c \
@@ -353,6 +354,7 @@ GOO_TYPES_SRCS = \
 	$(SRCDIR)/types/terminating_stmt.c \
 	$(SRCDIR)/types/type_checker.c \
 	$(SRCDIR)/types/declaration_checker.c \
+	$(SRCDIR)/types/defined_type.c \
 	$(SRCDIR)/types/function_checker.c \
 	$(SRCDIR)/types/interface_checker.c \
 	$(SRCDIR)/types/package_checker.c \

@@ -1,0 +1,12 @@
+// The copy of a struct type can close a circle of values.
+package main
+
+type Node struct {
+	item Item
+	n    int
+}
+type Item Node
+
+func main() {
+	println(Node{}.n)
+}

@@ -1,6 +1,7 @@
 // Checks the declarations of variables, constants and types.
 #include "types.h"
 #include "comptime.h"
+#include "goo_assert.h"
 #include "src/types/const_fold.h"
 #include "src/types/untyped_const.h"
 #include <stdlib.h>
@@ -850,6 +851,21 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
     return 1;
 }
 
+bool bind_type_name(TypeChecker* checker, const char* name, Type* type, Position pos) {
+    Variable* binding = variable_new(name, type, pos);
+    if (!binding) {
+        return false;
+    }
+    binding->is_initialized = 1;
+    binding->is_builtin = 1;  // the mark of a type name: it is not a variable
+    if (!scope_add_variable(checker->current_scope, binding)) {
+        type_error(checker, pos, "Type '%s' already declared", name);
+        variable_free(binding);
+        return false;
+    }
+    return true;
+}
+
 // P2.3/T1: the pre-pass hoisted out of this function's own former inline
 // shell-creation code (both type_check_program and type_check_package run it
 // over the full decl list before pass 1 touches any body — see their
@@ -880,13 +896,7 @@ int declare_type_shells(TypeChecker* checker, ASTNode* decls) {
         // runs after the tie-the-knot copy and sets the name on resolved(=shell).
         // Setting it now would cause a double-free: *shell=*resolved overwrites
         // the pointer with resolved's (possibly NULL) name, leaking our strdup.
-        Variable* fwd = variable_new(td->name, shell, decl->pos);
-        if (!fwd) { free(shell); return 0; }
-        fwd->is_initialized = 1;
-        fwd->is_builtin = 1;
-        if (!scope_add_variable(checker->current_scope, fwd)) {
-            type_error(checker, decl->pos, "Type '%s' already declared", td->name);
-            variable_free(fwd);
+        if (!bind_type_name(checker, td->name, shell, decl->pos)) {
             return 0;
         }
     }
@@ -931,11 +941,18 @@ static bool holds_by_value(const Type* type, const Type* target) {
     }
 }
 
+bool type_holds_itself(const Type* type) {
+    return holds_by_value(type, type);
+}
+
 int type_check_type_decl(TypeChecker* checker, ASTNode* decl) {
     if (!checker || !decl || decl->type != AST_TYPE_DECL) return 0;
 
     TypeDeclNode* td = (TypeDeclNode*)decl;
     if (!td->name || !td->type) return 1;  // tolerate malformed
+    if (is_named_source(td->type)) {
+        return check_defined_type(checker, td);
+    }
 
     // Forward-declare a shell for struct/enum bodies so that self-referential
     // pointer fields (e.g. `next *Node` inside `type Node struct{...}`) can
@@ -965,13 +982,7 @@ int type_check_type_decl(TypeChecker* checker, ASTNode* decl) {
             // without having run the pre-pass first.
             shell = type_new(body_kind == AST_ENUM_TYPE ? TYPE_ENUM : TYPE_STRUCT);
             if (!shell) return 0;
-            Variable* fwd = variable_new(td->name, shell, decl->pos);
-            if (!fwd) { free(shell); return 0; }
-            fwd->is_initialized = 1;
-            fwd->is_builtin = 1;
-            if (!scope_add_variable(checker->current_scope, fwd)) {
-                type_error(checker, decl->pos, "Type '%s' already declared", td->name);
-                variable_free(fwd);
+            if (!bind_type_name(checker, td->name, shell, decl->pos)) {
                 return 0;
             }
         }
@@ -993,30 +1004,25 @@ int type_check_type_decl(TypeChecker* checker, ASTNode* decl) {
         // free() releases only the Type box wrapper; nested allocations now
         // belong to the shell. The name field is intentionally NOT set on shell
         // before this copy to avoid leaking a strdup'd pointer: *shell=*resolved
-        // overwrites whatever was in shell, and the tail stamping below will
-        // set the name on resolved(=shell) via the existing `if (!...name)`
-        // guards, which handle the case where type_from_ast left name NULL.
+        // overwrites whatever was in shell, and set_declared_name below sets
+        // the name on resolved(=shell).
         *shell = *resolved;
         free(resolved);
         resolved = shell;
-        if (holds_by_value(resolved, resolved)) {
+        if (type_holds_itself(resolved) || !complete_defined_types(checker, resolved)) {
             type_error(checker, decl->pos, "invalid recursive type '%s'", td->name);
             return 0;
         }
     }
 
-    // Stamp the declared name onto a struct type so methods and call sites
-    // can recover it for name mangling (the resolved Type is shared via the
-    // registered variable below, so this propagates to every use).
-    if (resolved->kind == TYPE_STRUCT && !resolved->data.struct_type.name) {
-        resolved->data.struct_type.name = xstrdup(td->name);
-    }
+    // The right side is a type literal here, and type_from_ast makes a new object for
+    // each of them, so the name renames no other type.
+    GOO_ASSERT(resolved != type_checker_get_builtin(checker, resolved->kind));
+    set_declared_name(resolved, td->name);
 
-    // Stamp the declared name onto an enum type, then register each variant
-    // constructor name in scope so variant literals can resolve their parent enum.
+    // Register each variant constructor name in scope so variant literals can resolve
+    // their parent enum.
     if (resolved->kind == TYPE_ENUM) {
-        if (!resolved->data.enum_type.name)
-            resolved->data.enum_type.name = xstrdup(td->name);
         for (size_t i = 0; i < resolved->data.enum_type.variant_count; i++) {
             const char* vname = resolved->data.enum_type.variants[i].name;
             Variable* ctor = variable_new(vname, resolved, decl->pos);
@@ -1033,54 +1039,8 @@ int type_check_type_decl(TypeChecker* checker, ASTNode* decl) {
         }
     }
 
-    // Stamp the declared name onto an interface type so satisfaction
-    // diagnostics read "Sq does not implement Shape" rather than "interface".
-    if (resolved->kind == TYPE_INTERFACE && !resolved->data.interface.name) {
-        resolved->data.interface.name = xstrdup(td->name);
-    }
-
-    // Stamp the declared name onto a named NON-struct/enum/interface type
-    // (e.g. `type IntSlice []int`, `type MyInt int`). Those kinds carry no
-    // kind-specific name field, so use the generic Type.name — which
-    // type_receiver_name() already falls back to — enabling method mangling
-    // (`IntSlice__M`), selector dispatch, and interface boxing on named types.
-    //
-    // type_slice/type_array/type_map pre-populate ->name with an internal
-    // descriptor (e.g. "[]int") rather than NULL, so we cannot use !->name as
-    // a guard. Shared scalar builtins (TYPE_INT32 etc.) are returned as
-    // singletons by type_checker_get_builtin; mutating them would corrupt the
-    // type table. We distinguish fresh allocations from shared singletons by
-    // pointer identity:
-    //   - resolved != builtin → fresh compound allocation (TYPE_SLICE/ARRAY/MAP
-    //     are never registered in builtin_types; their slot is NULL from the
-    //     memset in type_checker_init_builtins, so type_checker_get_builtin
-    //     returns NULL and this branch always fires for them). Stamp in place.
-    //   - resolved == builtin → shared scalar singleton. Clone it first so the
-    //     singleton is not mutated, then stamp the clone's name and redirect
-    //     resolved to the clone so downstream alias-registration uses the clone.
-    if (resolved->kind != TYPE_STRUCT && resolved->kind != TYPE_ENUM &&
-        resolved->kind != TYPE_INTERFACE) {
-        Type* builtin = type_checker_get_builtin(checker, resolved->kind);
-        if (resolved != builtin) {
-            // Fresh compound allocation — stamp in place.
-            free(resolved->name);
-            resolved->name = xstrdup(td->name);
-        } else {
-            // Shared scalar singleton — clone to avoid corrupting the type table.
-            Type* named_clone = type_copy(resolved);
-            if (!named_clone) {
-                type_error(checker, decl->pos, "Out of memory cloning type for '%s'", td->name);
-                return 0;
-            }
-            free(named_clone->name);
-            named_clone->name = xstrdup(td->name);
-            resolved = named_clone;
-        }
-    }
-
     // P4.3 (packages-B): stamp the owning package onto the final Type object
-    // (whichever path produced it above — the tied-knot shell, an in-place
-    // compound stamp, or the cloned scalar singleton) so cross-package method
+    // (the tied-knot shell or the stamped literal) so cross-package method
     // resolution can find it later (type_receiver_owner_package). NULL
     // (checker->current_package unset) for every type declared while
     // checking main — byte-identical to today's behavior for the no-import
@@ -1090,20 +1050,9 @@ int type_check_type_decl(TypeChecker* checker, ASTNode* decl) {
     // Register the named type alias only when we did NOT forward-declare a
     // shell (shell == NULL). When a shell was pre-registered above, td->name
     // is already bound in scope to resolved(=shell); re-registering would
-    // conflict. For plain aliases (AST_BASIC_TYPE etc.), register as before.
-    if (shell == NULL) {
-        // a Variable whose `type` IS the named Type. AST_BASIC_TYPE lookup
-        // in type_from_ast will recover it. This is a pragmatic shortcut
-        // until a proper named-types table exists.
-        Variable* alias = variable_new(td->name, resolved, decl->pos);
-        if (!alias) return 0;
-        alias->is_initialized = 1;
-        alias->is_builtin = 1;  // not a real variable for use-tracking purposes
-        if (!scope_add_variable(checker->current_scope, alias)) {
-            type_error(checker, decl->pos, "Type '%s' already declared", td->name);
-            variable_free(alias);
-            return 0;
-        }
+    // conflict.
+    if (shell == NULL && !bind_type_name(checker, td->name, resolved, decl->pos)) {
+        return 0;
     }
     return 1;
 }
