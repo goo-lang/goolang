@@ -3761,6 +3761,48 @@ static ElemRow elem_rows[] = {
         "}\n",
         "f", "p", false
     },
+    {
+        // The range variable is an element with a name, and s keeps it (#887). The array
+        // can still go, so only the elements stay.
+        64, "for _, x := range p { s = x } -> p does NOT own its elements",
+        "package main\n"
+        "func f(a string) string {\n"
+        "    p := []string{a + \"1\"}\n"
+        "    s := \"\"\n"
+        "    for _, x := range p { s = x }\n"
+        "    p = []string{}\n"
+        "    return s + a\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // The range clause assigns to a variable that lives after the loop.
+        65, "for _, s = range p -> p does NOT own its elements",
+        "package main\n"
+        "func f(a string) string {\n"
+        "    p := []string{a + \"1\"}\n"
+        "    s := \"\"\n"
+        "    for _, s = range p { }\n"
+        "    p = []string{}\n"
+        "    return s + a\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // The control for rows 64 and 65: n and t hold no part of x.
+        66, "for _, x := range p that only reads x -> owns its elements",
+        "package main\n"
+        "func f(a string) int {\n"
+        "    p := []string{a + \"1\"}\n"
+        "    n := 0\n"
+        "    t := \"\"\n"
+        "    for i, x := range p { n = n + len(x) + i\n"
+        "        t = x + a }\n"
+        "    p = []string{}\n"
+        "    return n + len(t)\n"
+        "}\n",
+        "f", "p", true
+    },
 };
 
 // =============================================================================

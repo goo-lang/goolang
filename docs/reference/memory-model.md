@@ -503,6 +503,12 @@ does not fail is no proof that its releases are correct.
   all of xs (RELEASE_NO_ADDR_TAKEN, or RELEASE_NO_ALIASED for a named
   holder), not only its elements, because a self-append that outgrows the
   array would free memory the pointer still names.
+- **A `range` variable is an element with a name (#887).** After `for _, x := range
+  xs { s = x }` the local s holds an element, and no value that the plan records
+  names xs. So the slice keeps its elements when another local holds what x holds
+  (`range_element_is_held`, which asks `has_alias` for x). The array still goes,
+  because x is a copy. A loop that only reads x keeps the release of the elements.
+  Fixture: tests/arc_uaf/range_value_kept.goo.
 - **A slice must not be released at an append if an element points into it (#888).**
   A store `xs[i] = v` marks nothing that xs holds already, because the value stays
   where it was. That is wrong for `xs[1] = T{sub: xs[:1]}`: an append moves the

@@ -1,0 +1,52 @@
+[arc?] name: xs -> RELEASE_OK
+[arc] name: will release xs at function exit (field=0, dtor=none)
+[arc?] name: s -> RELEASE_NO_NOT_OWNED
+[arc?] name: _ -> RELEASE_NO_NO_BINDING
+[arc?] name: x -> RELEASE_NO_LOOP_SCOPE
+[arc?] name: t -> RELEASE_OK
+[arc] name: will release t at function exit (field=0, dtor=none)
+[arc?] part: xs -> RELEASE_OK
+[arc] part: will release xs at function exit (field=0, dtor=none)
+[arc?] part: s -> RELEASE_NO_NOT_OWNED
+[arc?] part: _ -> RELEASE_NO_NO_BINDING
+[arc?] part: x -> RELEASE_NO_LOOP_SCOPE
+[arc?] part: t -> RELEASE_OK
+[arc] part: will release t at function exit (field=0, dtor=none)
+[arc?] assigned: xs -> RELEASE_OK
+[arc] assigned: will release xs at function exit (field=0, dtor=none)
+[arc?] assigned: s -> RELEASE_NO_NOT_OWNED
+[arc?] assigned: _ -> RELEASE_NO_NO_BINDING
+[arc?] assigned: .rv0 -> RELEASE_NO_LOOP_SCOPE
+[arc?] assigned: t -> RELEASE_OK
+[arc] assigned: will release t at function exit (field=0, dtor=none)
+[arc?] second: xs -> RELEASE_OK
+[arc] second: will release xs at function exit (field=0, dtor=none)
+[arc?] second: s -> RELEASE_NO_NOT_OWNED
+[arc?] second: t -> RELEASE_NO_NOT_OWNED
+[arc?] second: _ -> RELEASE_NO_NO_BINDING
+[arc?] second: x -> RELEASE_NO_LOOP_SCOPE
+[arc?] second: u -> RELEASE_OK
+[arc] second: will release u at function exit (field=0, dtor=none)
+[arc?] second: v -> RELEASE_OK
+[arc] second: will release v at function exit (field=0, dtor=none)
+[arc?] pointer: xs -> RELEASE_OK
+[arc] pointer: will release xs at function exit (field=0, dtor=none)
+[arc?] pointer: b -> RELEASE_OK
+[arc] pointer: will release b at function exit (field=-1, dtor=none)
+[arc?] pointer: _ -> RELEASE_NO_NO_BINDING
+[arc?] pointer: x -> RELEASE_NO_LOOP_SCOPE
+[arc?] pointer: t -> RELEASE_OK
+[arc] pointer: will release t at function exit (field=-1, dtor=none)
+[arc?] maps: xs -> RELEASE_OK
+[arc] maps: will release xs at function exit (field=0, dtor=none)
+[arc?] maps: kept -> RELEASE_NO_NOT_OWNED
+[arc?] maps: _ -> RELEASE_NO_NO_BINDING
+[arc?] maps: m -> RELEASE_NO_LOOP_SCOPE
+[arc?] maps: other -> RELEASE_OK
+[arc] maps: will release other at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] readOnly: xs -> RELEASE_OK
+[arc] readOnly: xs owns its elements (stride=16)
+[arc] readOnly: will release xs at function exit (field=0, dtor=none)
+[arc?] readOnly: n -> RELEASE_OK
+[arc?] readOnly: _ -> RELEASE_NO_NO_BINDING
+[arc?] readOnly: x -> RELEASE_NO_LOOP_SCOPE

@@ -376,6 +376,7 @@ ReleasePlan* release_plan_build(ParamEscapeResult* pe, const LocalEscapeResult* 
             bool any = false;
             bool all_owned = r && !r->elems_shared
                              && !goroutine_may_hold(le, name, nm)
+                             && !range_element_is_held(&c, pe, nm)
                              && bound_elems_are_owned(&c, pe, nm);
             for (size_t j = 0; j < c.elem_count && all_owned; j++) {
                 // note_elem_writes read the sites of the other locals.

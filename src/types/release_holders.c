@@ -400,6 +400,22 @@ bool has_alias(Collected* c, const ParamEscapeResult* pe, const char* name) {
     return range_rebinds_source(c, name);
 }
 
+// Does another local hold an element of `slice` that a range loop gave it? The value variable
+// of `for _, x := range xs` is an element with a name, and its record has a NULL value, so
+// has_alias for xs does not see `s = x`. The elements must not go with xs then (#887). The
+// array itself can, because x is a copy of the element.
+bool range_element_is_held(Collected* c, const ParamEscapeResult* pe, const char* slice) {
+    for (size_t i = 0; i < c->range_count; i++) {
+        const char* value = c->range_sites[i].value_name;
+        bool unknown = false;
+        if (value && (expr_names_local(c->range_sites[i].expr, slice, &unknown) || unknown)
+            && has_alias(c, pe, value)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Is `&name` taken anywhere in the function? Fails closed: an unreadable walk
 // answers true for every name.
 bool address_taken(const Collected* c, const char* name) {

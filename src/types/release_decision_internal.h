@@ -234,7 +234,8 @@ typedef struct {
     const char** store_log;
     size_t       store_count;
     size_t       store_cap;
-    struct { ASTNode* expr; size_t begin; size_t end; } *range_sites;
+    // value_name is the variable that gets each element, or NULL. Borrowed too.
+    struct { ASTNode* expr; const char* value_name; size_t begin; size_t end; } *range_sites;
     size_t       range_count;
     size_t       range_cap;
 
@@ -331,6 +332,9 @@ void mark_shared_elems(Collected* c, const ParamEscapeResult* pe,
 // Condition 7: may another local, or the header of a range loop, still hold the value
 // of `name`? True if an expression is not readable.
 bool has_alias(Collected* c, const ParamEscapeResult* pe, const char* name);
+
+// Does another local hold an element of `slice` that a range loop gave it?
+bool range_element_is_held(Collected* c, const ParamEscapeResult* pe, const char* slice);
 
 // Does the function take `&name`, or does a closure capture it? True for each name if
 // the scan was not complete.
