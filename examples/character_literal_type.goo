@@ -1,0 +1,148 @@
+// The default type of a character literal is rune, and not int (#844). A constant that
+// contains a character literal is a rune constant. Expected output: `go run` (Go 1.27.5).
+package main
+
+import "fmt"
+
+const Letter = 'a'
+const Next = Letter + 1
+const Number = 1
+const Mixed = Number + 'b'
+const Big = 'a' << 30
+const Typed int = 'c'
+
+var global = 'g'
+
+func kind(v any) string {
+	switch v.(type) {
+	case rune:
+		return "rune"
+	case int:
+		return "int"
+	case byte:
+		return "byte"
+	}
+	return "other"
+}
+
+type point struct {
+	r rune
+	b byte
+	i int
+	f float64
+}
+
+func takesByte(b byte) byte    { return b + 'a' - 'A' }
+func takesInt(i int) int       { return i * 'a' }
+func takesFloat(f float64) any { return f }
+func result() rune             { return 'r' }
+func wide() int                { return 'w' }
+
+// The programs of #844.
+func count(text string) (quotes int, last rune) {
+	quote := '"'
+	last = '0'
+	for _, c := range text {
+		if c == quote {
+			quotes++
+		}
+		last = c
+	}
+	return quotes, last
+}
+
+func types() {
+	x := 'a'
+	y := 'a' + 1
+	z := 1 + 'a'
+	n := -'a'
+	c := ^'a'
+	s := 'a' << 2
+	d := 'z' - 'a'
+	var v = 'v'
+	fmt.Println(kind(x), kind(y), kind(z), kind(n), kind(c), kind(s), kind(d), kind(v), kind(global))
+	fmt.Println(x, y, z, n, c, s, d, v, global)
+	fmt.Println(kind('a'), kind(Letter), kind(Next), kind(Number), kind(Mixed), kind(Typed))
+	fmt.Println('a', Letter, Next, Number, Mixed, Typed)
+	const local = 'l'
+	w := local
+	u := local + Number
+	fmt.Println(kind(w), kind(u), kind(local*2), w, u, local*2)
+	fmt.Println(kind(1<<'\t'), 1<<'\t')
+	fmt.Println(kind(min('a', 5)), kind(max(1, 'b')), kind(min(1, 2)), min('a', 5), max(1, 'b'))
+}
+
+func contexts() {
+	var b byte = 'b'
+	var i int = 'i' + 1
+	var j int64 = Big
+	var f float64 = 'f'
+	var u uint8 = Letter
+	p := point{'r', 'b', 'i', 'f'}
+	fmt.Println(b, i, j, f, u, p.r, p.b, p.i, p.f)
+	fmt.Println(takesByte('Q'), takesInt('A'), takesFloat('f'), result(), wide())
+	fmt.Println(kind(i+'a'), kind(b+'a'), kind(b-'0'), 1.5+'a', i+'a', b-'0')
+	m := map[rune]string{'a': "A", Letter + 1: "B"}
+	mi := map[int]string{'a': "A"}
+	bs := []byte{'x', 'y', Letter}
+	rs := []rune{'x', Next}
+	as := [3]int{'x', 1, 2}
+	fmt.Println(m['a'], m[Next], mi[97], string(bs), rs[0], rs[1], as[0], len(m))
+	fmt.Println(bs[1] == 'y', rs[0] == 'x', as[0] == 'x', b == Letter+1)
+	list := []any{'a', Letter, 1, Next + 1}
+	for _, v := range list {
+		fmt.Print(kind(v), " ")
+	}
+	fmt.Println()
+}
+
+func loops() {
+	var counts [26]int
+	for _, c := range "hello" {
+		counts[c-'a']++
+	}
+	fmt.Println(counts['l'-'a'], counts[Letter-'a'])
+	for c := 'a'; c <= 'e'; c++ {
+		fmt.Print(string(c), " ")
+	}
+	fmt.Println()
+	saw := '^'
+	for _, c := range []byte("0_x") {
+		switch {
+		case c >= '0' && c <= '9':
+			saw = '0'
+		case c == '_':
+			saw = '_'
+		default:
+			saw = rune(c)
+		}
+		switch saw {
+		case '0':
+			fmt.Print("digit ")
+		case '_', '-':
+			fmt.Print("underscore ")
+		default:
+			fmt.Print(string(saw), " ")
+		}
+	}
+	fmt.Println()
+	digit := 0
+	digit = digit*10 + int('7'-'0')
+	n := 3
+	shifted := 'a' << n
+	fmt.Println(digit, shifted, kind(shifted), kind('a'<<n), 'a'<<n)
+	ch := make(chan rune, 2)
+	ch <- 'q'
+	ch <- Letter
+	fmt.Println(<-ch, <-ch)
+	hold := func(r rune) rune { return r + 1 }
+	fmt.Println(hold('a'), hold(Letter), string(hold(Letter)))
+}
+
+func main() {
+	quotes, last := count("a\"b\"c")
+	fmt.Println(quotes, last)
+	types()
+	contexts()
+	loops()
+}

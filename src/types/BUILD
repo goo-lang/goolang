@@ -354,7 +354,7 @@ goo_cc_library(
     name = "untyped_const",
     srcs = ["untyped_const.c"],
     hdrs = ["untyped_const.h"],
-    visibility = ["//visibility:private"],
+    visibility = ["//src/codegen:__pkg__"],
     deps = [
         ":const_fold",
         ":const_range",
