@@ -19,7 +19,12 @@ index d063139e..e36f3711 100644
 diff --git a/src/types/literal_checker.c b/src/types/literal_checker.c
 --- a/src/types/literal_checker.c
 +++ b/src/types/literal_checker.c
-@@ -894,6 +894,13 @@ Type* type_check_struct_literal(TypeChecker* checker, ASTNode* expr) {
+@@ -2,3 +2,4 @@
+ // literals, and the adaptation of each element or field to its declared type.
+ #include "types.h"
++#include "embedding.h"
+ #include "src/types/const_fold.h"
+@@ -894,6 +895,13 @@ Type* type_check_struct_literal(TypeChecker* checker, ASTNode* expr) {
                      break;
                  }
              }
