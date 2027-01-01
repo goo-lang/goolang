@@ -1,7 +1,8 @@
 # Borders for the large headers and the state of the type checker
 
 **Date:** 2027-01-01
-**Status:** Proposal. No code changes before the 13 approved divisions of large files are on `main`.
+**Status:** Approved by the owner on 2027-01-01. Step A1 comes first. The other steps start when the 13
+approved divisions of large files are on `main`. Each step is its own request.
 Extends `2026-12-28-compiler-modules-design.md`, whose rules stay valid.
 
 ## 1. The problem, measured
@@ -45,7 +46,7 @@ again, and Bazel already gives the border of B at no cost (`visibility` and `lay
 
 A new header is beside its code, as section 1 of the design of 2026-12-28 says. The old header stays
 and includes the new ones, so an open branch still compiles. A file moves to the small headers when it
-changes for another reason, or in the last step.
+changes for another reason, or in step A8. `runtime.h` is the one header that stays for good.
 
 | Order | From | To | Why in this order |
 |---|---|---|---|
@@ -55,7 +56,8 @@ changes for another reason, or in the last step.
 | A4 | `types.h` | the headers of the checker files that the divisions made | About 60 functions are in `types.h`, and only the checker calls many of them |
 | A5 | `codegen.h` | the headers of the codegen files that the divisions made | It has 120 functions of 14 files |
 | A6 | `runtime.h` | one header for each file of the divided `runtime.c`, and for the scheduler, channels and locks | It needs the division of `runtime.c` first |
-| A7 | `ast.h` | `ast_build.h` with the constructors | The gain is small. 119 node types stay together, because most users need many of them |
+| A7 | `ast.h` | `ast_nodes.h` with the 119 node types, and `ast_build.h` with the constructors | The gain is small. The node types stay together, because most users need many of them |
+| A8 | each `#include` of `types.h`, `ast.h` and `codegen.h` | the subject headers | Then the three old headers go |
 
 **A1 is tested.** In an experiment I moved these names to a small header and took `runtime.h` out of
 `codegen.h` and of five `.c` files. The compiler builds. It gives equal LLVM text or equal messages for
@@ -117,7 +119,7 @@ No file in `src/` uses the fields `constraint_engine`, `concept_registry`, `hkt_
 | A program outside the repository includes `runtime.h` | `runtime.h` stays as a header that includes the others |
 | A function of step B changes the order of a save and a restore | One function pair for each request, the equal output, and the sanitizer tests |
 
-## 8. Decision for the owner
+## 8. Decision of the owner (2027-01-01)
 
-Do the old headers stay for good, or go in a last step? **Proposal:** `runtime.h` stays, because a
-program outside the repository can include it. `types.h` and `codegen.h` go when no file includes them.
+`runtime.h` stays as the header for programs outside the repository. `types.h`, `ast.h` and `codegen.h`
+go when no file includes them, so that new code cannot depend on them again.
