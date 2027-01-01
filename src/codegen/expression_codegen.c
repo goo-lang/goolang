@@ -396,7 +396,7 @@ static ValueInfo* codegen_generate_postfix(CodeGenerator* codegen, TypeChecker* 
     // value. Postfix semantics. The operand's storage ADDRESS is
     // resolved via codegen_emit_lvalue_address — the SAME helper
     // `x = v` / `s.field = v` / `a[i] = v` assignment uses
-    // (expression_codegen.c's codegen_generate_assign) — so identifier,
+    // (assignment_codegen.c's codegen_generate_assign) — so identifier,
     // selector, and index operands are all handled uniformly here
     // and `a[i]++` inherits whatever GEP/bounds behavior `a[i] = x`
     // already has (same code path, not a re-walk).
