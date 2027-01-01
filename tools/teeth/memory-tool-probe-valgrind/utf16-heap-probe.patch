@@ -1,0 +1,13 @@
+--- a/goostd/unicode/utf16/utf16.go
++++ b/goostd/unicode/utf16/utf16.go
+@@ -48,7 +48,9 @@
+ 	if r < surrSelf || r > maxRune {
+ 		return replacementChar, replacementChar
+ 	}
+-	r -= surrSelf
++	rest := new(rune) // mutation: a block for each call
++	*rest = r - surrSelf
++	r = *rest
+ 	return surr1 + (r>>10)&0x3ff, surr2 + r&0x3ff
+ }
+ 

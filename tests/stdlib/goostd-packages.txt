@@ -9,6 +9,7 @@
 # (kinds, shapes, mypkg, pkgcheck, fwdref, cpkg) are fixtures and are not listed.
 strings          goostd/strings          go
 strconv          goostd/strconv          go
+unicode/utf16    goostd/unicode/utf16    go
 unicode/utf8     goostd/utf8             go
 math             goostd/math             go
 math/bits        goostd/bits             go

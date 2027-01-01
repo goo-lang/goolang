@@ -4,19 +4,19 @@
   "api_coverage": {
     "note": "symbols a golden fixture or goostd test calls, per scripts/check_stdlib_coverage.sh (gate T-4)",
     "linux_amd64": {
-      "covered": 300,
+      "covered": 307,
       "total": 8433
     },
     "application": {
-      "covered": 300,
+      "covered": 307,
       "total": 3516
     }
   },
   "overall": {
-    "supported_symbols": 289,
+    "supported_symbols": 296,
     "total_symbols": 8433,
-    "pct": 3.43,
-    "packages_touched": 19,
+    "pct": 3.51,
+    "packages_touched": 20,
     "packages_total": 177
   },
   "packages": [
@@ -94,6 +94,22 @@
       "pct": 100.0,
       "symbols": [
         "HostLayout"
+      ]
+    },
+    {
+      "package": "unicode/utf16",
+      "status": "complete",
+      "supported": 7,
+      "total": 7,
+      "pct": 100.0,
+      "symbols": [
+        "AppendRune",
+        "Decode",
+        "DecodeRune",
+        "Encode",
+        "EncodeRune",
+        "IsSurrogate",
+        "RuneLen"
       ]
     },
     {

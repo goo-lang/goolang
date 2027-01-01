@@ -1,6 +1,6 @@
 --- a/catalogue/diagnostics.tsv
 +++ b/catalogue/diagnostics.tsv
-@@ -163,7 +163,6 @@ b3e164ea	function_checker.c	comptime parameter type cannot be a type parameter (
+@@ -164,7 +164,6 @@ b3e164ea	function_checker.c	comptime parameter type cannot be a type parameter (
  54f1e032	generic_call_checker.c	%s declares %zu type parameters; explicit instantiation with a single bracketed type argument is only supported for single-type-parameter generic functions
  8a28d345	generic_call_checker.c	%s does not implement %s (%s method %s)
  aaf47532	generic_call_checker.c	%s does not satisfy %s%s

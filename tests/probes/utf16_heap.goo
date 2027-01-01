@@ -1,0 +1,104 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"unicode/utf16"
+)
+
+// A program of scripts/heap_growth_probe.sh: `utf16_heap KIND N` makes N calls and
+// prints N. The probe counts the blocks that the calls allocate.
+
+// control allocates in each call: Goo moves a variable whose address is taken to
+// the heap.
+func throughAddress(x int) int {
+	p := &x
+	return *p
+}
+
+func control(n int) int {
+	count := 0
+	for i := 0; i < n; i++ {
+		if throughAddress(i) == i {
+			count++
+		}
+	}
+	return count
+}
+
+// pair has no slice.
+func pair(n int) int {
+	count := 0
+	for i := 0; i < n; i++ {
+		r := rune(0x10000 + i)
+		r1, r2 := utf16.EncodeRune(r)
+		if utf16.DecodeRune(r1, r2) == r && utf16.IsSurrogate(r1) && utf16.RuneLen(r) == 2 {
+			count++
+		}
+	}
+	return count
+}
+
+// appendRune writes in a slice that has the space. The runtime copies the two units through
+// a block that it frees.
+func appendRune(n int) int {
+	units := make([]uint16, 0, 2)
+	count := 0
+	for i := 0; i < n; i++ {
+		units = utf16.AppendRune(units[:0], 0x1f600)
+		if len(units) == 2 {
+			count++
+		}
+	}
+	return count
+}
+
+// encode and decode return a new slice, and the caller does not know that it is new: a
+// function that returns `a[:n]`, or a slice from another call, gives no such promise.
+func encode(n int) int {
+	runes := []rune{'a', 0x1f600}
+	count := 0
+	for i := 0; i < n; i++ {
+		units := utf16.Encode(runes)
+		if len(units) == 3 {
+			count++
+		}
+	}
+	return count
+}
+
+func decode(n int) int {
+	units := []uint16{'a', 0xd83d, 0xde00}
+	count := 0
+	for i := 0; i < n; i++ {
+		runes := utf16.Decode(units)
+		if len(runes) == 2 {
+			count++
+		}
+	}
+	return count
+}
+
+func main() {
+	n, err := strconv.Atoi(os.Args[2])
+	if err != nil {
+		fmt.Println("bad count")
+		os.Exit(2)
+	}
+	switch os.Args[1] {
+	case "control":
+		fmt.Println(control(n))
+	case "pair":
+		fmt.Println(pair(n))
+	case "appendRune":
+		fmt.Println(appendRune(n))
+	case "encode":
+		fmt.Println(encode(n))
+	case "decode":
+		fmt.Println(decode(n))
+	default:
+		fmt.Println("unknown kind")
+		os.Exit(2)
+	}
+}

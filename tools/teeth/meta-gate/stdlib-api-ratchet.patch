@@ -1,5 +1,5 @@
 --- a/tests/stdlib/api-floor.txt
 +++ b/tests/stdlib/api-floor.txt
 @@ -1 +1 @@
--linux-amd64 300 application 300
-+linux-amd64 301 application 300
+-linux-amd64 307 application 307
++linux-amd64 308 application 307
