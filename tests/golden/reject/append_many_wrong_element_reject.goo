@@ -1,0 +1,9 @@
+// Each element of a call with several elements has the check of the single one.
+package main
+
+import "fmt"
+
+func main() {
+	s := []int{1}
+	fmt.Println(append(s, 2, "three", 4))
+}

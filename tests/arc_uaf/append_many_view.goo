@@ -1,0 +1,20 @@
+package main
+
+import "fmt"
+
+// xs[:1] has length 1 and capacity 3, so this append writes BOTH of the caller's
+// strings into xs's array in place. The exit walk of xs's elements must not run:
+// it would free v and w, and main reads them again below.
+func f(a string, v string, w string) int {
+	xs := []string{a + "1", a + "2", a + "3"}
+	ys := append(xs[:1], v, w)
+	return len(xs) + len(ys)
+}
+
+func main() {
+	v := "caller" + "-owned"
+	w := "second" + "-owned"
+	n := f("p", v, w)
+	fmt.Println(n, v, w)
+	fmt.Println(f("q", v, w), v, w)
+}

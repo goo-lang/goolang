@@ -728,12 +728,49 @@ static Type* check_append_spread(TypeChecker* checker, CallExprNode* call,
     return slice_t;
 }
 
-// append(slice, elem) -> slice. The result type is the first arg's
-// slice type (dynamic), so it can't ride the generic builtin path;
-// codegen lowers it to goo_slice_append (in-place amortized grow).
+// One element of append(slice, e1, e2, ...). Returns false when the element has an
+// error, which this function or the check of the expression reports.
+static bool check_append_element(TypeChecker* checker, const ASTNode* expr, ASTNode* elem,
+                                 Type* slice_t) {
+    Type* elem_t = type_check_expression(checker, elem);
+    if (!elem_t) {
+        return false;
+    }
+    // Fix 2 (comptime-param functions are not first-class values):
+    // append is special-cased apart from check_call_arguments (it
+    // returns early), so the per-argument gate there never sees its
+    // elements — `append(s, fill)` stored fill into a slice with zero
+    // diagnostics. The slice argument (arg 1) and a spread source
+    // (`append(s, s2...)`) need no gate: both must be TYPE_SLICE
+    // (rejected otherwise), and a slice ELEMENT type is built
+    // by type_from_ast from a type annotation, which never carries
+    // has_comptime_params — only a named function's own declared
+    // signature Type does, and every way of getting one INTO a slice
+    // is gated (composite literal, this element path, index-assign
+    // via the assignment gate).
+    if (!reject_comptime_function_value(checker, elem, elem_t, elem->pos,
+                                        "passed as an argument")) {
+        return false;
+    }
+    // The element must be assignable to the slice's element type:
+    // codegen sizes the copy from the slice element type, so a
+    // mismatch (e.g. append([]int, "s")) would otherwise miscompile.
+    const int assignable = value_assignable(checker, elem, elem_t,
+                                            slice_t->data.slice.element_type);
+    if (assignable == 0) {
+        type_error(checker, expr->pos,
+                   "append: cannot use %s as element of %s",
+                   type_to_string(elem_t), type_to_string(slice_t));
+    }
+    return assignable > 0;
+}
+
+// append(slice, elements...) -> slice, with any number of elements, as in Go. The
+// result type is the first arg's slice type (dynamic), so it can't ride the generic
+// builtin path; codegen lowers it to goo_slice_append (in-place amortized grow).
 static Type* check_append_call(TypeChecker* checker, CallExprNode* call, ASTNode* expr) {
-    if (!call->args || !call->args->next || call->args->next->next) {
-        type_error(checker, expr->pos, "append expects exactly two arguments (slice, element)");
+    if (!call->args) {
+        type_error(checker, expr->pos, "append expects a slice, then its elements");
         return NULL;
     }
     Type* slice_t = type_check_expression(checker, call->args);
@@ -746,40 +783,22 @@ static Type* check_append_call(TypeChecker* checker, CallExprNode* call, ASTNode
         return NULL;
     }
     if (call->has_spread) {
+        // Go has no `append(s, x, more...)`: a spread is the only element.
+        if (!call->args->next || call->args->next->next) {
+            type_error(checker, expr->pos,
+                       "append with a spread takes one slice and the spread argument");
+            return NULL;
+        }
         return check_append_spread(checker, call, expr, slice_t);
     }
-    Type* elem_t = type_check_expression(checker, call->args->next);
-    if (!elem_t) {
+    // Check every element, so one call reports each wrong element.
+    bool ok = true;
+    for (ASTNode* elem = call->args->next; elem; elem = elem->next) {
+        ok = check_append_element(checker, expr, elem, slice_t) && ok;
+    }
+    if (!ok) {
         return NULL;
     }
-    // Fix 2 (comptime-param functions are not first-class values):
-    // append is special-cased apart from check_call_arguments (it
-    // returns early), so the per-argument gate there never sees its
-    // element — `append(s, fill)` stored fill into a slice with zero
-    // diagnostics. The slice argument (arg 1) and a spread source
-    // (`append(s, s2...)`) need no gate: both must be TYPE_SLICE
-    // (rejected above otherwise), and a slice ELEMENT type is built
-    // by type_from_ast from a type annotation, which never carries
-    // has_comptime_params — only a named function's own declared
-    // signature Type does, and every way of getting one INTO a slice
-    // is gated (composite literal, this element path, index-assign
-    // via the assignment gate).
-    if (!reject_comptime_function_value(checker, call->args->next, elem_t,
-                                        call->args->next->pos,
-                                        "passed as an argument")) {
-        return NULL;
-    }
-    // The element must be assignable to the slice's element type:
-    // codegen sizes the copy from the slice element type, so a
-    // mismatch (e.g. append([]int, "s")) would otherwise miscompile.
-    const int assignable = value_assignable(checker, call->args->next, elem_t,
-                                            slice_t->data.slice.element_type);
-    if (assignable == 0) {
-        type_error(checker, expr->pos,
-                   "append: cannot use %s as element of %s",
-                   type_to_string(elem_t), type_to_string(slice_t));
-    }
-    if (assignable <= 0) { return NULL; }
     expr->node_type = slice_t;
     return slice_t;
 }

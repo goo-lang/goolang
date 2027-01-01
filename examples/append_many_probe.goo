@@ -1,0 +1,83 @@
+// append_many_probe: append with no element and with several elements.
+//
+// Go's append takes any number of elements: `append(s)`, `append(s, a, b)`.
+// The compiler accepted exactly one until this fixture. Go evaluates every
+// element before it appends the first, and the call grows the array at most
+// once. unicode/utf16 uses the form (`append(a, uint16(r1), uint16(r2))`).
+// The expected output is from `go run` (Go 1.27.4).
+package main
+
+import "fmt"
+
+type point struct {
+	x, y int
+}
+
+func surrogates(a []uint16, r rune) []uint16 {
+	r -= 0x10000
+	return append(a, uint16(0xd800+(r>>10)&0x3ff), uint16(0xdc00+r&0x3ff))
+}
+
+func main() {
+	// A literal has no spare capacity, so this call grows the array once.
+	nums := []int{1}
+	nums = append(nums, 2, 3, 4)
+	fmt.Println(nums, len(nums))
+
+	// A nil slice.
+	var empty []int
+	empty = append(empty, 7, 8)
+	fmt.Println(empty, len(empty))
+
+	// No element: the result is the slice itself.
+	same := append(nums)
+	fmt.Println(same, len(same))
+
+	// Strings, and elements that are calls.
+	words := []string{"a"}
+	words = append(words, "b", fmt.Sprint("c", 1), "d")
+	fmt.Println(words, len(words))
+
+	// Each element converts to the element type of the slice.
+	var u8 uint8 = 200
+	wide := []int64{}
+	wide = append(wide, int64(u8), -5, 1<<40)
+	fmt.Println(wide)
+	floats := []float32{}
+	floats = append(floats, 1, 2.5, 3)
+	fmt.Println(floats)
+
+	// Structs.
+	pts := []point{}
+	pts = append(pts, point{1, 2}, point{3, 4})
+	fmt.Println(pts[0].x, pts[0].y, pts[1].x, pts[1].y, len(pts))
+
+	// Every element is evaluated before the first is appended: with spare
+	// capacity the call writes into the array that `room[1]` reads.
+	room := make([]int, 2, 8)
+	room[0] = 10
+	room[1] = 20
+	view := room[:1]
+	view = append(view, room[1]+1, room[1]+2)
+	fmt.Println(view, room)
+
+	// A result that is not assigned back to its first argument shares the array.
+	base := make([]int, 1, 4)
+	other := append(base, 5, 6)
+	base = append(base, 9)
+	fmt.Println(other, base)
+
+	// Many calls, so the array grows several times.
+	var grow []int
+	sum := 0
+	for i := 0; i < 1000; i++ {
+		grow = append(grow, i, i*2, i*3)
+	}
+	for _, v := range grow {
+		sum += v
+	}
+	fmt.Println(len(grow), sum)
+
+	// The shape in unicode/utf16.
+	fmt.Println(surrogates(nil, 0x1F600))
+}
