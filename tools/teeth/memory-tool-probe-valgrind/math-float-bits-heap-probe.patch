@@ -1,6 +1,6 @@
 --- a/src/codegen/call_codegen.c
 +++ b/src/codegen/call_codegen.c
-@@ -1133,6 +1133,14 @@ static ValueInfo* generate_float_bits_call(CodeGenerator* codegen, TypeChecker*
+@@ -526,6 +526,14 @@ ValueInfo* codegen_generate_float_bits_call(CodeGenerator* codegen, TypeChecker*
                                       codegen_type_to_llvm(codegen, from), &value)) {
          return NULL;
      }
