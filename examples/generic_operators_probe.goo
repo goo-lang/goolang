@@ -1,0 +1,89 @@
+// generic_operators_probe: comparison of two values of a type parameter.
+//
+// Inside a generic function the type of x is the parameter T. The lowering of an
+// operator selects its instruction by the type (signed, unsigned, float, string), so
+// each instance must use its own type argument. Until this fixture every comparison of
+// two T values stopped with "Failed to generate binary operation".
+// The expected output is from Go 1.27.4, where the constraint is a type set.
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+type Celsius float64
+type ID int
+
+type pair struct {
+	name string
+	n    int
+}
+
+func equal[T any](x, y T) bool    { return x == y }
+func notEqual[T any](x, y T) bool { return x != y }
+func less[T any](x, y T) bool     { return x < y }
+
+// A generic function that calls another one with its own T.
+func compare[T any](x, y T) int {
+	xNaN := notEqual(x, x)
+	yNaN := notEqual(y, y)
+	if xNaN {
+		if yNaN {
+			return 0
+		}
+		return -1
+	}
+	if yNaN {
+		return +1
+	}
+	if x < y {
+		return -1
+	}
+	if x > y {
+		return +1
+	}
+	return 0
+}
+
+func ordered[T any](x, y T) string {
+	return fmt.Sprint(x < y, x <= y, x > y, x >= y)
+}
+
+func field[T any](xs []T) bool { return xs[0] == xs[1] }
+
+func main() {
+	fmt.Println(equal(1, 1), equal("a", "b"), equal(1.5, 1.5), equal(true, false))
+	fmt.Println(less("b", "a"), less("a", "b"), less(-1, 1))
+
+	// The sign of the type decides the instruction: 200 is -56 as an int8.
+	var big uint8 = 200
+	var small uint8 = 100
+	fmt.Println(less(big, small), ordered(big, small))
+	var neg int8 = -56
+	var pos int8 = 100
+	fmt.Println(less(neg, pos), ordered(neg, pos))
+	var top uint64 = 1 << 63
+	var one uint64 = 1
+	fmt.Println(less(top, one), compare(top, one))
+
+	// A NaN is not equal to itself, and each order is false.
+	nan := math.NaN()
+	fmt.Println(equal(nan, nan), notEqual(nan, nan), ordered(nan, 1.0))
+	fmt.Println(compare(nan, 1.0), compare(1.0, nan), compare(nan, nan))
+	zero := 0.0
+	fmt.Println(equal(-zero, zero), compare(-zero, zero))
+	var f float32 = 1.5
+	var g float32 = 2.5
+	fmt.Println(less(f, g), compare(g, f))
+
+	// Named types, a struct and a pointer.
+	fmt.Println(compare(Celsius(3), Celsius(2)), compare(ID(1), ID(2)))
+	fmt.Println(equal(pair{"a", 1}, pair{"a", 1}), notEqual(pair{"a", 1}, pair{"b", 1}))
+	p := &pair{"a", 1}
+	q := &pair{"a", 1}
+	fmt.Println(equal(p, p), equal(p, q))
+
+	// Operands that are elements of a slice, and strings that the program made.
+	fmt.Println(field([]string{"x" + fmt.Sprint(1), "x1"}), field([]int{1, 2}))
+}

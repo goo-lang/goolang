@@ -575,6 +575,7 @@ static ValueInfo* codegen_binary_right_operand(CodeGenerator* codegen, TypeCheck
                                                TokenType op) {
     ValueInfo* right_val = codegen_generate_expression(codegen, checker, binary->right);
     if (!right_val) { return NULL; }
+    right_val->goo_type = codegen_instance_type(codegen, right_val->goo_type);
 
     // Auto-load the right operand too: a selector/index lvalue (e.g. the `p.y`
     // in `p.x + p.y`) returns the field address, so it must be dereferenced to
@@ -1111,6 +1112,10 @@ ValueInfo* codegen_binary_op_on(CodeGenerator* codegen, TypeChecker* checker, AS
                                 TokenType op, ValueInfo* left_val) {
     BinaryExprNode* binary = (BinaryExprNode*)expr;
     if (!left_val) { return NULL; }
+    // In an instance of a generic function an operand can have the type T. The operator
+    // selects its instruction by the type (signed, float, string), so it needs the type
+    // argument. The checker's node_type stays T, because every instance reads that node.
+    left_val->goo_type = codegen_instance_type(codegen, left_val->goo_type);
     ValueInfo* right_val = codegen_binary_right_operand(codegen, checker, binary, left_val, op);
     if (!right_val) {
         value_info_free(left_val);
