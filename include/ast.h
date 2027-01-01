@@ -1566,11 +1566,6 @@ ChanTypeNode* ast_chan_type_new(ASTNode* element_type, ChannelPattern pattern, P
 ChanTypeNode* ast_directed_chan_type_new(ASTNode* element_type, ChannelDirection direction, Position pos);
 ReferenceTypeNode* ast_reference_type_new(ASTNode* element_type, int is_mutable, Position pos);
 UnsafePtrTypeNode* ast_unsafe_ptr_type_new(ASTNode* element_type, Position pos);
-PtrArithmeticNode* ast_ptr_arithmetic_new(ASTNode* pointer, TokenType operation, ASTNode* offset, Position pos);
-PtrDerefNode* ast_ptr_deref_new(ASTNode* pointer, Position pos);
-AddrOfNode* ast_addr_of_new(ASTNode* operand, Position pos);
-PortIONode* ast_port_io_new(ASTNode* port, ASTNode* value, int is_input, int size, Position pos);
-MMIOAccessNode* ast_mmio_access_new(ASTNode* address, ASTNode* value, int is_volatile, int size, Position pos);
 ExternDeclNode* ast_extern_decl_new(const char* name, const char* abi, ASTNode* params, ASTNode* return_type, const char* library, Position pos);
 AttributeNode* ast_attribute_new(const char* name, ASTNode* args, Position pos);
 VolatileExprNode* ast_volatile_expr_new(ASTNode* expr, Position pos);
@@ -1583,25 +1578,6 @@ MatchExprNode* ast_match_expr_new(ASTNode* expr, ASTNode* cases, Position pos);
 MatchCaseNode* ast_match_case_new(ASTNode* pattern, ASTNode* guard, ASTNode* body, Position pos);
 PatternNode* ast_pattern_new(PatternType pattern_type, Position pos);
 GuardConditionNode* ast_guard_condition_new(ASTNode* condition, Position pos);
-KernelDeclNode* ast_kernel_decl_new(const char* name, ASTNode* params, ASTNode* return_type, ASTNode* body, GPUTargetArch target_arch, Position pos);
-KernelLaunchNode* ast_kernel_launch_new(ASTNode* kernel_func, ASTNode* grid_dim, ASTNode* block_dim, ASTNode* args, Position pos);
-GPUMemoryAllocNode* ast_gpu_memory_alloc_new(ASTNode* size, ASTNode* element_type, GPUMemoryType memory_type, Position pos);
-GPUMemoryCopyNode* ast_gpu_memory_copy_new(ASTNode* dest, ASTNode* src, ASTNode* size, int direction, Position pos);
-GPUSyncNode* ast_gpu_sync_new(int sync_type, ASTNode* stream, ASTNode* event, Position pos);
-GPUIntrinsicNode* ast_gpu_intrinsic_new(const char* intrinsic_name, ASTNode* args, GPUExecutionContext context, Position pos);
-
-// WebAssembly constructors
-WasmExportNode* ast_wasm_export_new(const char* export_name, ASTNode* item, const char* export_type, Position pos);
-WasmImportNode* ast_wasm_import_new(const char* module_name, const char* import_name, const char* local_name, const char* import_type, ASTNode* signature, Position pos);
-WasmMemoryNode* ast_wasm_memory_new(ASTNode* min_pages, ASTNode* max_pages, int is_shared, Position pos);
-WasmTableNode* ast_wasm_table_new(WasmValueType element_type, ASTNode* min_size, ASTNode* max_size, Position pos);
-WasmGlobalNode* ast_wasm_global_new(const char* name, WasmValueType value_type, int is_mutable, ASTNode* init_value, Position pos);
-WasmTypeNode* ast_wasm_type_new(const char* name, ASTNode* params, ASTNode* results, Position pos);
-WasmStartNode* ast_wasm_start_new(ASTNode* function, Position pos);
-WasmElemNode* ast_wasm_elem_new(ASTNode* table_index, ASTNode* offset, ASTNode* elements, Position pos);
-WasmDataNode* ast_wasm_data_new(ASTNode* memory_index, ASTNode* offset, ASTNode* data, Position pos);
-JSInteropNode* ast_js_interop_new(JSInteropType interop_type, const char* object_name, const char* property_name, ASTNode* args, WasmEnvironment target_env, Position pos);
-DOMAccessNode* ast_dom_access_new(const char* api_name, const char* method_name, ASTNode* args, int is_property, Position pos);
 
 // Utility functions
 void ast_add_child(ASTNode* parent, ASTNode* child);
