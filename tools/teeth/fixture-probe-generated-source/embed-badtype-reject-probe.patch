@@ -1,15 +1,15 @@
 diff --git a/src/types/declaration_checker.c b/src/types/declaration_checker.c
-index f81ccaf7..5c94a109 100644
+index 70b5ccb9..99fdf9d9 100644
 --- a/src/types/declaration_checker.c
 +++ b/src/types/declaration_checker.c
-@@ -999,7 +999,9 @@ int type_check_type_decl(TypeChecker* checker, ASTNode* decl) {
+@@ -1009,7 +1009,9 @@ int type_check_type_decl(TypeChecker* checker, ASTNode* decl) {
          *shell = *resolved;
          free(resolved);
          resolved = shell;
--        if (holds_by_value(resolved, resolved)) {
+-        if (type_holds_itself(resolved) || !complete_defined_types(checker, resolved)) {
 +        // RED CONTROL of embed-badtype-reject-probe: a struct that holds itself by value
 +        // through an embedded field is not refused.
-+        if (false && holds_by_value(resolved, resolved)) {
++        if ((false && type_holds_itself(resolved)) || !complete_defined_types(checker, resolved)) {
              type_error(checker, decl->pos, "invalid recursive type '%s'", td->name);
              return 0;
          }

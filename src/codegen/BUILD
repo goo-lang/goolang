@@ -305,6 +305,7 @@ goo_cc_library(
         ":equality",
         ":type_mapping",
         "//include:codegen_h",
+        "//include:object_layout_h",
         "//third_party/llvm:llvm_c",
     ],
 )
@@ -586,7 +587,7 @@ goo_cc_library(
     visibility = ["//tests/unit/codegen:__pkg__"],
     deps = [
         "//include:codegen_h",
-        "//include:runtime_h",
+        "//include:object_layout_h",
         "//third_party/llvm:llvm_c",
     ],
 )
@@ -712,9 +713,10 @@ goo_cc_library(
         "//include:freestanding_h",
         "//include:init_functions_h",
         "//include:local_escape_h",
+        "//include:object_layout_h",
         "//include:param_escape_h",
+        "//include:qir_sim_limits_h",
         "//include:release_decision_h",
-        "//include:runtime_h",
         "//include:shim_signatures_h",
         "//include:types_h",
         "//src/ast",

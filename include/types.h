@@ -927,6 +927,9 @@ struct TypeChecker {
     // first where they can be (init_order.c). Codegen emits them in this order
     // (codegen_generate_unit_value_decls). The nodes are borrowed.
     struct DeclUnit* decl_unit;
+    // The struct types that wait for the fields of the type that they copy
+    // (src/types/defined_type.c).
+    struct WaitingType* waiting_types;
     struct ASTNode** value_decl_order;
     size_t value_decl_order_count;
     size_t value_decl_order_cap;
@@ -1090,6 +1093,9 @@ static inline bool type_is_result_list(const Type* t) {
 }
 int type_is_error_result_tuple(const Type* type);
 int type_struct_fields_comparable(const Type* type);
+// Do the struct types `a` and `b` have the same fields in the same order? Go converts
+// a value of one to the other then, whatever their names are.
+bool type_struct_fields_equal(const Type* a, const Type* b);
 // Whether `type` is a struct that declares the field `name` itself. A promoted
 // field is a field of the embedded type.
 bool type_struct_has_field(const Type* type, const char* name);

@@ -82,7 +82,6 @@ e390f079	declaration_checker.c	Constant declaration must have initializer
 807f16d2	declaration_checker.c	Invalid initializer expression
 911609c1	declaration_checker.c	Invalid type in variable declaration
 227c5054	declaration_checker.c	Memory allocation failed
-0af8ca25	declaration_checker.c	Out of memory cloning type for '%s'
 112c6559	declaration_checker.c	Type '%s' already declared
 009809d0	declaration_checker.c	Variable '%s' already declared in this scope
 f6953c48	declaration_checker.c	Variable declaration must have either type or initializer
@@ -92,6 +91,9 @@ cbeec875	declaration_checker.c	error union must be handled: use try, catch, or v
 319e26ca	declaration_checker.c	invalid recursive type '%s'
 a63b7b73	declaration_checker.c	out of memory recording a string constant
 2e7a5aa9	declaration_checker.c	used as value
+1dfc09c3	defined_type.c	Cannot resolve type for '%s'
+acadac20	defined_type.c	type '%s' cannot copy an enum: the variants make values of the enum only
+85e6feef	defined_type.c	type '%s' cannot copy qir.Qubit: the ownership check follows qir.Qubit only
 04326273	expression_checker.c	'%s' is not a variant of enum '%s'
 d38ad429	expression_checker.c	Cannot %s a receive-only channel (%s)
 854b1602	expression_checker.c	Cannot %s a send-only channel (%s)

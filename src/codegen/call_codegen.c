@@ -2,7 +2,7 @@
 #include "extern_codegen.h"
 #include "embedding.h"
 #include "goo_assert.h"
-#include "runtime.h"
+#include "qir_sim_limits.h"
 #include "src/codegen/alloc.h"
 #include "src/codegen/call_arguments.h"
 #include "src/codegen/coerce.h"
@@ -3148,10 +3148,23 @@ static ValueInfo* lower_numeric_conversion(CodeGenerator* codegen, TypeChecker* 
     return value_info_new(NULL, out, target);
 }
 
+// The value `src` of a struct type as a value of `target`, which has the same fields.
+// Each declared struct has an LLVM type of its own, and the two have one layout: a load
+// through memory changes the type.
+static LLVMValueRef struct_as(CodeGenerator* codegen, const ValueInfo* src, Type* target) {
+    LLVMValueRef address = src->llvm_value;
+    if (!src->is_lvalue) {
+        address = codegen_create_entry_alloca(codegen, LLVMTypeOf(src->llvm_value), "struct_conv");
+        LLVMBuildStore(codegen->builder, src->llvm_value, address);
+    }
+    LLVMTypeRef type = codegen_type_to_llvm(codegen, target);
+    return type ? LLVMBuildLoad2(codegen->builder, type, address, "struct_conv_load") : NULL;
+}
+
 static bool lower_named_conversion(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
                                    CallExprNode* call, const IdentifierNode* func_name,
                                    ValueInfo** result) {
-    // Conversion to a NAMED non-struct type: `IntSlice(xs)`, `MyInt(n)`.
+    // Conversion to a NAMED type: `IntSlice(xs)`, `MyInt(n)`, `Spot(point)`.
     // The checker admitted it and stamped the named target on the node
     // (see its named-type conversion arm), so the only question here is
     // how to lower it.
@@ -3167,11 +3180,17 @@ static bool lower_named_conversion(CodeGenerator* codegen, TypeChecker* checker,
         int convertible_kind = named &&
             (named->kind == TYPE_SLICE || named->kind == TYPE_MAP ||
              named->kind == TYPE_STRING || named->kind == TYPE_BOOL ||
-             type_is_numeric(named));
+             named->kind == TYPE_STRUCT || type_is_numeric(named));
         if (convertible_kind) {
             Type* target = expr->node_type ? expr->node_type : named;
             ValueInfo* src = codegen_generate_expression(codegen, checker, call->args);
             if (!src) { *result = NULL; return true; }
+            if (target->kind == TYPE_STRUCT) {
+                LLVMValueRef value = struct_as(codegen, src, target);
+                value_info_free(src);
+                *result = value ? value_info_new(NULL, value, target) : NULL;
+                return true;
+            }
             LLVMValueRef sval = src->llvm_value;
             if (src->is_lvalue && src->goo_type) {
                 LLVMTypeRef st = codegen_type_to_llvm(codegen, src->goo_type);

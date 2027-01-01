@@ -1,0 +1,11 @@
+// The ownership check follows the type Qubit. A second name for it would end that check.
+package main
+
+import "qir"
+
+type Wire qir.Qubit
+
+func main() {
+	q := qir.Alloc()
+	qir.FreeZero(q)
+}
