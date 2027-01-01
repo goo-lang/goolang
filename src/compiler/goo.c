@@ -19,6 +19,8 @@
 #include "parser.h"
 #include "program_dump.h"
 #include "qir_ownership.h"
+#include "src/codegen/fpga_codegen.h"
+#include "src/types/fpga_check.h"
 // #include "errors/error.h"  // TODO: Update to use new error API
 #include "src/ast/directives.h"
 #include "src/codegen/backend.h"

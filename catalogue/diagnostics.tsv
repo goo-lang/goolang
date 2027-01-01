@@ -144,6 +144,15 @@ d848ec5c	extern_check.c	extern \"C\": argument %zu has type %s, which cannot cro
 8adf1440	extern_check.c	extern \"C\": argument %zu must be a constant string, because C needs a NUL at the end. Use *uint8 for a buffer.
 b9f88c23	extern_check.c	extern \"C\": the name '%s' is reserved, because the Goo runtime uses the prefix goo_
 dd765f84	extern_check.c	wrong number of arguments to '%s': want %s%zu, got %zu
+4ffadce1	fpga_check.c	FPGA synthesis subset forbids a slice expression in '%s'; use an index
+1e954255	fpga_check.c	FPGA synthesis subset forbids dynamic parameter type in '%s'; use fixed-size arrays or value structs
+d802afee	fpga_check.c	FPGA synthesis subset forbids dynamic return type in '%s'; use fixed-size arrays or value structs
+891f2067	fpga_check.c	FPGA synthesis subset forbids dynamic type in '%s'; use fixed-size arrays or value structs
+c403e3a8	fpga_check.c	FPGA synthesis subset forbids heap allocation or dynamic builtin '%s' in '%s'
+c7b23606	fpga_check.c	FPGA synthesis subset forbids heap-allocated literal in '%s'; use fixed-size arrays or value structs
+56da5865	fpga_check.c	FPGA synthesis subset forbids runtime scheduler or concurrency construct in '%s'
+2ab57a38	fpga_check.c	FPGA synthesis subset requires fixed-size array in 'for range' loop in '%s'
+aefbc2a9	fpga_check.c	FPGA synthesis subset requires statically bounded 'for' loop in '%s' (unbounded 'for' cannot be unrolled for RTL pipeline synthesis)
 d326760a	function_checker.c	Function '%s' already declared
 b3e164ea	function_checker.c	comptime parameter type cannot be a type parameter (not yet supported)
 3f7c2b38	function_checker.c	comptime parameters are not yet supported on methods
@@ -278,15 +287,6 @@ acf220b6	package_checker.c	Unknown declaration type
 337da02d	package_checker.c	out of memory checking a declaration
 6c68103c	package_checker.c	out of memory ordering declarations
 17d46d0c	package_checker.c	out of memory recording declaration order
-7ff5493b	qir_ownership.c	FPGA synthesis subset forbids a slice expression in '%s'; use an index
-00b67e46	qir_ownership.c	FPGA synthesis subset forbids dynamic parameter type in '%s'; use fixed-size arrays or value structs
-58704720	qir_ownership.c	FPGA synthesis subset forbids dynamic return type in '%s'; use fixed-size arrays or value structs
-25806e1d	qir_ownership.c	FPGA synthesis subset forbids dynamic type in '%s'; use fixed-size arrays or value structs
-d873c89d	qir_ownership.c	FPGA synthesis subset forbids heap allocation or dynamic builtin '%s' in '%s'
-db10b3be	qir_ownership.c	FPGA synthesis subset forbids heap-allocated literal in '%s'; use fixed-size arrays or value structs
-43a162e5	qir_ownership.c	FPGA synthesis subset forbids runtime scheduler or concurrency construct in '%s'
-7e44b850	qir_ownership.c	FPGA synthesis subset requires fixed-size array in 'for range' loop in '%s'
-5a82d448	qir_ownership.c	FPGA synthesis subset requires statically bounded 'for' loop in '%s' (unbounded 'for' cannot be unrolled for RTL pipeline synthesis)
 d3370335	qir_ownership.c	borrowed linear qubit parameter '%s' cannot be moved or consumed
 c6d92077	qir_ownership.c	call returns a linear 'qir.Qubit' which cannot be discarded
 e45648f5	qir_ownership.c	cannot overwrite live linear qubit '%s' (declared at line %d) without consuming it first

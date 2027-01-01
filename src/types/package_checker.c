@@ -7,6 +7,7 @@
 #include "comptime.h"
 #include "lane_ownership.h"
 #include "qir_ownership.h"
+#include "src/types/fpga_check.h"
 #include "src/types/package_exports.h"
 #include <stdlib.h>
 #include <string.h>

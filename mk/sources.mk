@@ -55,7 +55,11 @@ TYPES_SRCS = \
 	$(SRCDIR)/types/package_scope.c \
 	$(SRCDIR)/types/param_escape.c \
 	$(SRCDIR)/types/qir_ownership.c \
+	$(SRCDIR)/types/fpga_check.c \
 	$(SRCDIR)/types/release_decision.c \
+	$(SRCDIR)/types/release_bindings.c \
+	$(SRCDIR)/types/release_holders.c \
+	$(SRCDIR)/types/release_ownership.c \
 	$(SRCDIR)/types/returns_fresh.c \
 	$(SRCDIR)/types/shim_signatures.c \
 	$(SRCDIR)/types/tc_context.c \
@@ -72,6 +76,11 @@ TYPES_SRCS = \
 	$(SRCDIR)/types/type_syntax.c \
 	$(SRCDIR)/types/type_identity.c \
 	$(SRCDIR)/types/types.c \
+	$(SRCDIR)/types/scope.c \
+	$(SRCDIR)/types/type_messages.c \
+	$(SRCDIR)/types/type_predicates.c \
+	$(SRCDIR)/types/type_relations.c \
+	$(SRCDIR)/types/type_substitution.c \
 	$(SRCDIR)/types/untyped_const.c \
 
 CODEGEN_SRCS = \
@@ -95,6 +104,10 @@ CODEGEN_SRCS = \
 	$(SRCDIR)/codegen/codegen_context.c \
 	$(SRCDIR)/codegen/coerce.c \
 	$(SRCDIR)/codegen/composite_codegen.c \
+	$(SRCDIR)/codegen/fixed_values.c \
+	$(SRCDIR)/codegen/index_codegen.c \
+	$(SRCDIR)/codegen/match_codegen.c \
+	$(SRCDIR)/codegen/selector_codegen.c \
 	$(SRCDIR)/codegen/constant_strings.c \
 	$(SRCDIR)/codegen/defer_frame.c \
 	$(SRCDIR)/codegen/element_access.c \
@@ -131,6 +144,7 @@ CODEGEN_SRCS = \
 	$(SRCDIR)/codegen/nullable_codegen.c \
 	$(SRCDIR)/codegen/package_values.c \
 	$(SRCDIR)/codegen/qasm3_codegen.c \
+	$(SRCDIR)/codegen/fpga_codegen.c \
 	$(SRCDIR)/codegen/release_calls.c \
 	$(SRCDIR)/codegen/runtime_functions.c \
 	$(SRCDIR)/codegen/scope_exit.c \
@@ -249,7 +263,11 @@ GOO_TYPES_SRCS = \
 	$(SRCDIR)/types/package_scope.c \
 	$(SRCDIR)/types/param_escape.c \
 	$(SRCDIR)/types/qir_ownership.c \
+	$(SRCDIR)/types/fpga_check.c \
 	$(SRCDIR)/types/release_decision.c \
+	$(SRCDIR)/types/release_bindings.c \
+	$(SRCDIR)/types/release_holders.c \
+	$(SRCDIR)/types/release_ownership.c \
 	$(SRCDIR)/types/returns_fresh.c \
 	$(SRCDIR)/types/shim_signatures.c \
 	$(SRCDIR)/types/tc_context.c \
@@ -266,6 +284,11 @@ GOO_TYPES_SRCS = \
 	$(SRCDIR)/types/type_syntax.c \
 	$(SRCDIR)/types/type_identity.c \
 	$(SRCDIR)/types/types.c \
+	$(SRCDIR)/types/scope.c \
+	$(SRCDIR)/types/type_messages.c \
+	$(SRCDIR)/types/type_predicates.c \
+	$(SRCDIR)/types/type_relations.c \
+	$(SRCDIR)/types/type_substitution.c \
 	$(SRCDIR)/types/untyped_const.c \
 
 # P5.6 quarantine, extended 2026-08-08 by the coverage measurement.

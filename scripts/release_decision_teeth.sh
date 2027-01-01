@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # MUTATION-HARNESS: every run of this script IS its own negative control. It
-# deletes one condition from src/types/release_decision.c at a time and requires
+# deletes one condition from the release decision at a time and requires
 # a row of the suite to go RED for each; a mutation that stays green is reported
 # UNGUARDED and fails the run. There is no --self-test because there is no mode
 # in which it does not mutate.
@@ -16,8 +16,9 @@
 # ARC leg, because a wrong `RELEASE_OK` frees live memory.
 #
 # Each mutation DELETES one of the conditions from `decide()` in
-# src/types/release_decision.c and records which rows notice. A condition whose
-# removal leaves the suite green is unguarded, and its rows are decoration.
+# src/types/release_decision.c, or a rule in one of the three files beside it, and
+# records which rows notice. A condition whose removal leaves the suite green is
+# unguarded, and its rows are decoration.
 #
 # The mutation direction is UNSAFE on purpose: deleting a condition makes the
 # module approve MORE locals, which is the direction that dangles a pointer.
@@ -27,7 +28,8 @@
 # the run. This script is in verify-core now, so a `kill -9` between the write
 # and the restore would leave the mutant on disk, and the NEXT build would
 # compile it without a word. Each mutant goes to a scratch file instead, and
-# `make ... RELEASE_DECISION_SRC=<mutant>` compiles that copy in its place.
+# `make ... RELEASE_TEETH_FILE=<file> RELEASE_DECISION_SRC=<mutant>` compiles that
+# copy in its place.
 #
 # Usage: scripts/release_decision_teeth.sh
 
@@ -37,7 +39,11 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
     echo "FATAL: not in a git repository" >&2; exit 2; }
 cd "$REPO_ROOT" || exit 2
 
-SRC="src/types/release_decision.c"
+# The files of the release decision, with no directory and no `.c`. Each mutation goes
+# to the one file that has its line.
+FILES=(release_decision release_bindings release_holders release_ownership)
+SRCS=("${FILES[@]/#/src/types/}")
+SRCS=("${SRCS[@]/%/.c}")
 # verify-core runs this on every invocation, so a work directory per run would
 # accumulate without bound. A directory this script created is removed when the
 # run is GREEN, and kept when it is not, because the logs are the whole evidence
@@ -56,7 +62,8 @@ MAKE="${MAKE:-make}"
 TEETH_DIR="$WORK/teeth"
 mkdir -p "$TEETH_DIR" || { echo "FATAL: could not make $TEETH_DIR" >&2; exit 2; }
 BIN="$TEETH_DIR/release_decision_teeth_test"
-TEETH_OBJ="$TEETH_DIR/release_decision.o"
+TEETH_OBJS=("${FILES[@]/#/$TEETH_DIR/}")
+TEETH_OBJS=("${TEETH_OBJS[@]/%/.o}")
 
 # A FATAL exit keeps the work directory, so it must also say where it is. Every
 # red path names its evidence; the reader should never have to hunt for it.
@@ -69,13 +76,15 @@ die() {
 # The property that replaced the restore: this script must leave the tracked
 # source byte-identical. Asserted rather than assumed, because the whole design
 # rests on it and a future edit could quietly reintroduce an in-place write.
-[ -f "$SRC" ] || die "$SRC not found"
-SRC_BEFORE="$(sha256sum -- "$SRC")" || die "could not checksum $SRC"
+for src in "${SRCS[@]}"; do
+    [ -f "$src" ] || die "$src not found"
+done
+SRC_BEFORE="$(sha256sum -- "${SRCS[@]}")" || die "could not checksum ${SRCS[*]}"
 
 assert_src_untouched() {
     local now
-    now="$(sha256sum -- "$SRC")" || die "could not re-checksum $SRC"
-    [ "$now" = "$SRC_BEFORE" ] || die "$SRC WAS MODIFIED -- $1"
+    now="$(sha256sum -- "${SRCS[@]}")" || die "could not re-checksum ${SRCS[*]}"
+    [ "$now" = "$SRC_BEFORE" ] || die "A SOURCE WAS MODIFIED (${SRCS[*]}) -- $1"
 }
 
 # Each entry: label <TAB> the exact line to find <TAB> OPTIONAL replacement.
@@ -181,22 +190,28 @@ EXPECTED_MUTATIONS=22
 # depends on mtime comparison between a freshly written scratch file and the
 # object left by the previous mutation, which is a race nobody should have to
 # reason about for a gate that frees memory.
+#
+# $1: the file that the source $2 replaces. $3: the build log.
 build_from() {
-    rm -f "$TEETH_OBJ" "$BIN"
-    "$MAKE" release_decision_teeth_test TEETH_DIR="$TEETH_DIR" RELEASE_DECISION_SRC="$1" WERROR= > "$2" 2>&1
+    rm -f "${TEETH_OBJS[@]}" "$BIN"
+    "$MAKE" release_decision_teeth_test TEETH_DIR="$TEETH_DIR" RELEASE_TEETH_FILE="$1" \
+        RELEASE_DECISION_SRC="$2" WERROR= > "$3" 2>&1
 }
 
 # Baseline uses the SAME binary and the SAME link path as every mutation, with
 # the UNMUTATED source. Building the ordinary release_decision_test here would
-# leave a fault in this script's own build path undetected.
-build_from "$SRC" "$WORK/build_base.log" \
-    || die "baseline build failed; see $WORK/build_base.log"
-"$BIN" > "$WORK/run_base.log" 2>&1
-base_rc=$?
-grep -qE "^release-decision-test: (PASS|FAIL|BROKEN)" "$WORK/run_base.log" \
-    || die "baseline produced no verdict line"
-[ "$base_rc" -eq 0 ] || die "baseline is RED; fix that before reading any mutation"
-echo "baseline: $(grep -E "^release-decision-test: " "$WORK/run_base.log" | tail -1)"
+# leave a fault in this script's own build path undetected. Each file has its own
+# path, so each file has a baseline.
+for file in "${FILES[@]}"; do
+    build_from "$file" "src/types/$file.c" "$WORK/build_base_$file.log" \
+        || die "baseline build of $file failed; see $WORK/build_base_$file.log"
+    "$BIN" > "$WORK/run_base_$file.log" 2>&1
+    base_rc=$?
+    grep -qE "^release-decision-test: (PASS|FAIL|BROKEN)" "$WORK/run_base_$file.log" \
+        || die "baseline of $file produced no verdict line"
+    [ "$base_rc" -eq 0 ] || die "baseline of $file is RED; fix that before reading any mutation"
+    echo "baseline, $file.c: $(grep -E "^release-decision-test: " "$WORK/run_base_$file.log" | tail -1)"
+done
 echo
 
 rc=0
@@ -209,8 +224,14 @@ for entry in "${MUTATIONS[@]}"; do
     if [ "$rest" = "$line" ]; then replacement=""; else replacement="${rest#*$'\t'}"; fi
 
     mutant="$WORK/mut_$label.c"
-    grep -qF -- "$line" "$SRC" || die "mutation '$label' target line not found; the script is stale"
-    python3 - "$SRC" "$mutant" "$line" "$replacement" <<'PY'
+    file=""
+    for candidate in "${FILES[@]}"; do
+        grep -qF -- "$line" "src/types/$candidate.c" || continue
+        [ -z "$file" ] || die "mutation '$label' target line is in $file.c and in $candidate.c"
+        file="$candidate"
+    done
+    [ -n "$file" ] || die "mutation '$label' target line not found; the script is stale"
+    python3 - "src/types/$file.c" "$mutant" "$line" "$replacement" <<'PY'
 import sys
 src_path, dest_path, line, replacement = sys.argv[1:5]
 src = open(src_path).read()
@@ -221,7 +242,7 @@ open(dest_path, "w").write(src.replace(line + "\n", new, 1))
 PY
     [ $? -eq 0 ] || die "could not apply mutation '$label'"
 
-    if ! build_from "$mutant" "$WORK/build_$label.log"; then
+    if ! build_from "$file" "$mutant" "$WORK/build_$label.log"; then
         # A mutation that does not compile looks exactly like an unguarded
         # condition would if we only read the exit status, so say so plainly.
         printf '%-18s INCONCLUSIVE-build\n' "$label"
@@ -279,7 +300,7 @@ assert_src_untouched "by the run as a whole"
 # The mutant object carries a mutation. Leaving it on disk would hand the next
 # `make release_decision_teeth_test` a stale object for a source it no longer
 # names, so remove both it and the binary.
-rm -f "$TEETH_OBJ" "$BIN"
+rm -f "${TEETH_OBJS[@]}" "$BIN"
 
 # CONFIRMED requires a POSITIVE count, not merely the absence of a complaint.
 # "Nothing reported a problem" is the verdict an empty run gives too.

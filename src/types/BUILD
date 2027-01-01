@@ -2,7 +2,10 @@ load("//tools:defs.bzl", "goo_cc_library")
 
 # //src/compiler:goo_wrong_release compiles a copy of this file with one wrong rule.
 exports_files(
-    ["release_decision.c"],
+    [
+        "release_decision.c",
+        "release_decision_internal.h",
+    ],
     visibility = ["//src/compiler:__pkg__"],
 )
 
@@ -153,7 +156,13 @@ goo_cc_library(
 
 goo_cc_library(
     name = "release_decision",
-    srcs = ["release_decision.c"],
+    srcs = [
+        "release_bindings.c",
+        "release_decision.c",
+        "release_decision_internal.h",
+        "release_holders.c",
+        "release_ownership.c",
+    ],
     visibility = ["//tests/unit/types:__pkg__"],
     deps = [
         ":local_escape",
@@ -195,8 +204,14 @@ goo_cc_library(
 goo_cc_library(
     name = "types",
     srcs = [
+        "scope.c",
         "type_identity.c",
+        "type_messages.c",
+        "type_predicates.c",
+        "type_relations.c",
+        "type_substitution.c",
         "types.c",
+        "types_internal.h",
     ],
     visibility = ["//src/comptime:__pkg__"],
     deps = [
@@ -422,6 +437,7 @@ goo_cc_library(
         "expression_checker.c",
         "expression_checker_internal.h",
         "extern_check.c",
+        "fpga_check.c",
         "function_checker.c",
         "generic_call_checker.c",
         "init_functions.c",
@@ -440,6 +456,7 @@ goo_cc_library(
         "type_checker_internal.h",
         "type_syntax.c",
     ],
+    hdrs = ["fpga_check.h"],
     visibility = [
         "//src/codegen:__pkg__",
         "//src/compiler:__pkg__",

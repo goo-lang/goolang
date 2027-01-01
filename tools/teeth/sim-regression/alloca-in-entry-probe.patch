@@ -1,8 +1,8 @@
-diff --git a/src/codegen/composite_codegen.c b/src/codegen/composite_codegen.c
-index 1057931d..feaa8c65 100644
---- a/src/codegen/composite_codegen.c
-+++ b/src/codegen/composite_codegen.c
-@@ -263,7 +263,7 @@ ValueInfo* codegen_generate_index_expr(CodeGenerator* codegen, TypeChecker* chec
+diff --git a/src/codegen/index_codegen.c b/src/codegen/index_codegen.c
+index c1596cc3..b7b5cd60 100644
+--- a/src/codegen/index_codegen.c
++++ b/src/codegen/index_codegen.c
+@@ -188,7 +188,7 @@ ValueInfo* codegen_generate_index_expr(CodeGenerator* codegen, TypeChecker* chec
                                        base_val->llvm_value, indices, 2, "array_elem");
              } else {
                  // Base is array value, need to create alloca

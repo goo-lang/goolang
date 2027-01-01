@@ -40,7 +40,8 @@ exports_files(["no_heap.c"])
 #   :generator                                         a CodeGenerator, on :escape_prepass
 #   :backend                                           module -> IR, object, executable
 #   :freestanding                                      --target
-#   :qasm3                                             --emit-qasm3, --emit-mlir, --emit-sv
+#   :qasm3                                             --emit-qasm3
+#   :fpga_codegen                                      --emit-mlir, --emit-sv
 #   :codegen                                           the lowering, 12 files
 #
 # C has no namespaces, so a function that a module exports has the prefix of the module.
@@ -178,6 +179,19 @@ goo_cc_library(
         "//src/comptime",
         "//src/errors:diagnostic",
         "//src/types:const_fold",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# The hardware text of the fpga_ functions. It calls no other code of the lowering.
+goo_cc_library(
+    name = "fpga_codegen",
+    srcs = ["fpga_codegen.c"],
+    hdrs = ["fpga_codegen.h"],
+    visibility = ["//src/compiler:__pkg__"],
+    deps = [
+        "//include:codegen_h",
         "//src/types:frontend",
         "//third_party/llvm:llvm_c",
     ],
@@ -665,13 +679,17 @@ goo_cc_library(
         "expression_codegen.c",
         "expression_codegen_internal.h",
         "extern_codegen.c",
+        "fixed_values.c",
+        "fixed_values.h",
         "format_codegen.c",
         "function_codegen.c",
         "go_codegen.c",
         "held_calls.c",
+        "index_codegen.c",
         "library_call_codegen.c",
         "loop_codegen.c",
         "lowlevel_codegen.c",
+        "match_codegen.c",
         "method_call_codegen.c",
         "monomorphize.c",
         "multi_assign_codegen.c",
@@ -680,6 +698,7 @@ goo_cc_library(
         "return_codegen.c",
         "runtime_call_codegen.c",
         "select_codegen.c",
+        "selector_codegen.c",
         "start_codegen.c",
         "statement_codegen.c",
         "statement_codegen_internal.h",

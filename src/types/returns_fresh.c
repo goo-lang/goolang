@@ -841,7 +841,7 @@ static void classify_value(FreshClassify* c, const ASTNode* v) {
         // A base that is a variable makes this a method call, not a package one.
         // qir.* results are opaque QIR handles with no ARC header, so a
         // non_retaining qir entry proves nothing about ownership. Same refusal
-        // as call_result_is_owned in release_decision.c.
+        // as call_result_is_owned in release_ownership.c.
         if (sel->expr && sel->expr->type == AST_IDENTIFIER && sel->selector
             && !names_a_variable(c, ((const IdentifierNode*)sel->expr)->name)
             && sel->package_path && strcmp(sel->package_path, "qir") != 0
