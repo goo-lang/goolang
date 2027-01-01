@@ -3015,6 +3015,7 @@ Cppcheck	readdirCalled	src/package/import_resolver.c	192		Non reentrant function
 Cppcheck	swapcontextCalled	src/runtime/concurrency.c	430		Obsolescent function 'swapcontext' called. Applications are recommended to be rewritten to use POSIX threads.	6340d712d07688800e9d68cd4a57284d86150af22d16d7ac713a74d89411bf80
 Cppcheck	swapcontextCalled	src/runtime/concurrency.c	742		Obsolescent function 'swapcontext' called. Applications are recommended to be rewritten to use POSIX threads.	fa1641e22082d5cc84cd6b3b743332c14b7e73dcbc33b0e3a1352c27449aaa77
 Cppcheck	unreadVariable	src/lexer/lexer.c	338		Variable 'current_pos' is assigned a value that is never used.	57b85eda18ee52a9b75b133cc4490aa6f71bf461595365f5d25c0387d0d17e2b
+GNU C23	-Wanalyzer-malloc-leak	src/compiler/package_graph.c	175	13	leak of ‘canonical_import_path(*spec.path)’	afef8f947d393d56a4f86b822714edfc143d9b8c76b117498248e233a57d26b1
 GNU C23	-Wanalyzer-malloc-leak	src/parser/parser.tab.c	3320	11	leak of ‘yyptr’	db01b3418e4b79035a7c6fbc31ef7f8b7271ae9d7bfa34e1118c0b5db00676dc
 GNU C23	-Wanalyzer-malloc-leak	src/runtime/runtime.c	1628	12	leak of ‘<unknown>’	de92c5f76dda28aa6b2b31b75013609fcd846e15d2221cab8e91f4721f1a03cb
 GNU C23	-Wanalyzer-malloc-leak	src/runtime/runtime.c	183	9	leak of ‘<unknown>’	c131a2384c3789ac58519a8c421745bbc91658f01e224da5b6d43b710612861b
