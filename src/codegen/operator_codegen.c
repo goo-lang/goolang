@@ -1,15 +1,76 @@
 // Lowers the unary and binary operators.
 #include "codegen.h"
 #include "goo_assert.h"
+#include "release_decision.h"   // release_plan_concat_operand_is_owned
 #include "src/codegen/alloc.h"
+#include "src/codegen/arc_locals.h"
 #include "src/codegen/binary_ops.h"
 #include "src/codegen/element_access.h"
 #include "src/codegen/nil_check.h"
+#include "src/codegen/release_calls.h"
 #include "src/codegen/values.h"
-#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include "src/codegen/expression_codegen_internal.h"
 
 #if LLVM_AVAILABLE
+
+// Release a concat operand that is ITSELF a string `+`.
+//
+// `goo_string_concat` (src/runtime/runtime.c) ALWAYS returns fresh goo_alloc
+// memory and COPIES both operands, so the value a nested concat produced is
+// unreachable the instant the enclosing concat returns: the result aliases none
+// of it, and no name was ever bound to it. Measured on bench/daemon/daemon.goo,
+// whose return line is a chain of four concats — the three intermediate results
+// are 126,000 bytes per 2,000 requests.
+//
+// TWO REASONS AN OPERAND QUALIFIES, and they need different evidence:
+//
+//   NESTED CONCAT   the operand node is itself a `+`. That needs no analysis at
+//                   all: goo_string_concat always allocates, and no name was
+//                   ever bound to a nested node's result. 126,000 bytes.
+//   OWNED TEMPORARY release_decision proves the expression is a fresh temporary
+//                   by condition 2's table — a shim call whose row says it
+//                   copies, or a Goo call whose summary says its result derives
+//                   from no argument. 144,000 bytes, and this is the half that
+//                   can be wrong, which is why it defers to that module.
+//
+// EVERY OTHER SHAPE IS REFUSED, and that is the whole safety argument.
+// `x := a + b; y := x + c` reaches here with an AST_IDENTIFIER operand, and the
+// local `x` releases that same buffer at function exit — releasing it here as
+// well is a double free, not a leak. A view (`s[1:]`) and a borrowed call
+// result alias a buffer this code never owned; condition 2's table refuses both.
+//
+// The kill switch is the plan pointer: GOO_ARC_RELEASE=0 leaves it NULL
+// (codegen.c) and every release in this arc must then emit nothing.
+static void codegen_release_temp_concat_operand(CodeGenerator* codegen,
+                                                ASTNode* operand,
+                                                LLVMValueRef operand_val) {
+    if (!codegen || !codegen->release_plan || !operand || !operand_val) return;
+
+    bool nested_concat = operand->type == AST_BINARY_EXPR &&
+                         ((BinaryExprNode*)operand)->operator == TOKEN_PLUS;
+    if (!nested_concat) {
+        if (!release_plan_concat_operand_is_owned(codegen_function_plan(codegen), operand)) { return; }
+    }
+
+    LLVMBasicBlockRef here = LLVMGetInsertBlock(codegen->builder);
+    if (!here || LLVMGetBasicBlockTerminator(here)) return;
+
+    // A goo_string_t is {data, length}; the releasable object is field 0.
+    // goo_release is a no-op on NULL, on goo_zerobase and on an immortal
+    // header, so the empty-operand result needs no guard here.
+    LLVMValueRef data = LLVMBuildExtractValue(codegen->builder, operand_val, 0,
+                                              "arc.concat.tmp");
+    (void)codegen_call_release(codegen, data, NULL,
+                               (ReleaseNote){ .kind = RELEASE_STRING_OPERAND, .pos = &operand->pos });
+
+    if (getenv("GOO_ARC_DEBUG")) {
+        FunctionInfo* fi = codegen->current_function_info;
+        fprintf(stderr, "[arc] %s: released a nested concat operand\n",
+                (fi && fi->name) ? fi->name : "?");
+    }
+}
 
 // Special handling for nullable == nil / nil == nullable.
 // We must NOT evaluate the nil side: codegen_generate_null_literal

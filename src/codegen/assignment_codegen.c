@@ -1,14 +1,17 @@
 // Lowers the assignment of one value, and the address of its target.
 #include "codegen.h"
 #include "goo_assert.h"
+#include "object_layout.h"   // GOO_MAPKEY_*
 #include "release_decision.h"   // release_plan_key_is_owned, for map key ownership
 #include "src/codegen/arc_locals.h"
 #include "src/codegen/coerce.h"
 #include "src/codegen/element_access.h"
 #include "src/codegen/interfaces.h"
+#include "src/codegen/map_key.h"
 #include "src/codegen/map_slots.h"
 #include "src/codegen/nil_check.h"
 #include "src/codegen/nullable.h"
+#include "src/codegen/release_calls.h"
 #include "src/codegen/values.h"
 #include "src/types/const_fold.h"
 #include <stdint.h>
@@ -18,6 +21,44 @@
 #include "src/codegen/expression_codegen_internal.h"
 
 #if LLVM_AVAILABLE
+
+// Which map setter does this write use — the borrowing one or the owning one?
+// It depends on what the key slot points at (codegen_map_key_to_slot):
+//
+//   STRING  the string of the program. The entry copies the bytes, and the owning
+//           setter then frees the original. That is right only when
+//           release_decision proves that the KEY EXPRESSION is a fresh temporary,
+//           which no name holds. A name keeps its string: the program can read it
+//           after the store (issue #602).
+//   STRUCT  a box that codegen made for this one store. Nothing else ever sees
+//           it, so the map owns it, whatever the key expression is.
+//   INLINE  the bits of the key and no pointer, so there is nothing to own.
+//   IFACE   a box too. Whether releasing it is right is a separate question that
+//           nobody has costed, so it stays with the borrowing setter: a leak.
+static const char* codegen_map_setter_name(CodeGenerator* codegen, ASTNode* key_expr,
+                                           Type* key_type) {
+    if (!codegen || !codegen->release_plan || !key_expr) return "goo_map_set_sv";
+    FunctionInfo* fi = codegen->current_function_info;
+    if (!fi || !fi->name) return "goo_map_set_sv";
+
+    int kind = codegen_map_key_kind(key_type);
+    bool owned = kind == GOO_MAPKEY_STRUCT
+        || (kind == GOO_MAPKEY_STRING
+            && release_plan_key_is_owned(codegen_function_plan(codegen), key_expr));
+    if (!owned) {
+        return "goo_map_set_sv";
+    }
+    // The owning setter releases the key, so an excluded release is the borrowing one.
+    const ReleaseNote note = { .kind = RELEASE_MAP_KEY, .pos = &key_expr->pos };
+    if (!codegen_number_release(codegen, note)) {
+        return "goo_map_set_sv";
+    }
+    if (getenv("GOO_ARC_DEBUG")) {
+        fprintf(stderr, "[arc] %s: map takes ownership of a key (kind=%d)\n",
+                fi->name, kind);
+    }
+    return "goo_map_set_sv_owning";
+}
 
 // GEP field `selector` out of an already-resolved struct address
 // `struct_addr` (struct type `st`). Shared by the plain selector arm below

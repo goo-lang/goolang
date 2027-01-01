@@ -1,8 +1,5 @@
 // Lowers the expressions: the dispatch on the kind of node, and the kinds with no file of their own.
 #include "codegen.h"
-#include "object_layout.h"   // GOO_MAPKEY_*
-#include "release_decision.h"   // release_plan_key_is_owned, for map key ownership
-#include "src/codegen/arc_locals.h"
 #include "src/codegen/coerce.h"
 #include "src/codegen/constant_strings.h"
 #include "src/codegen/evaluation_order.h"
@@ -11,110 +8,15 @@
 #include "src/codegen/map_key.h"
 #include "src/codegen/map_slots.h"
 #include "src/codegen/nullable.h"
-#include "src/codegen/release_calls.h"
 #include "src/codegen/symbols.h"
 #include "src/codegen/values.h"
 #include <stdlib.h>
-#include <stdio.h>
+#include <string.h>
 #include "src/codegen/expression_codegen_internal.h"
 
 #if LLVM_AVAILABLE
 
 // Expression code generation
-
-// Which map setter does this write use — the borrowing one or the owning one?
-// It depends on what the key slot points at (codegen_map_key_to_slot):
-//
-//   STRING  the string of the program. The entry copies the bytes, and the owning
-//           setter then frees the original. That is right only when
-//           release_decision proves that the KEY EXPRESSION is a fresh temporary,
-//           which no name holds. A name keeps its string: the program can read it
-//           after the store (issue #602).
-//   STRUCT  a box that codegen made for this one store. Nothing else ever sees
-//           it, so the map owns it, whatever the key expression is.
-//   INLINE  the bits of the key and no pointer, so there is nothing to own.
-//   IFACE   a box too. Whether releasing it is right is a separate question that
-//           nobody has costed, so it stays with the borrowing setter: a leak.
-const char* codegen_map_setter_name(CodeGenerator* codegen, ASTNode* key_expr,
-                                    Type* key_type) {
-    if (!codegen || !codegen->release_plan || !key_expr) return "goo_map_set_sv";
-    FunctionInfo* fi = codegen->current_function_info;
-    if (!fi || !fi->name) return "goo_map_set_sv";
-
-    int kind = codegen_map_key_kind(key_type);
-    bool owned = kind == GOO_MAPKEY_STRUCT
-        || (kind == GOO_MAPKEY_STRING
-            && release_plan_key_is_owned(codegen_function_plan(codegen), key_expr));
-    if (!owned) {
-        return "goo_map_set_sv";
-    }
-    // The owning setter releases the key, so an excluded release is the borrowing one.
-    const ReleaseNote note = { .kind = RELEASE_MAP_KEY, .pos = &key_expr->pos };
-    if (!codegen_number_release(codegen, note)) {
-        return "goo_map_set_sv";
-    }
-    if (getenv("GOO_ARC_DEBUG")) {
-        fprintf(stderr, "[arc] %s: map takes ownership of a key (kind=%d)\n",
-                fi->name, kind);
-    }
-    return "goo_map_set_sv_owning";
-}
-// Release a concat operand that is ITSELF a string `+`.
-//
-// `goo_string_concat` (src/runtime/runtime.c) ALWAYS returns fresh goo_alloc
-// memory and COPIES both operands, so the value a nested concat produced is
-// unreachable the instant the enclosing concat returns: the result aliases none
-// of it, and no name was ever bound to it. Measured on bench/daemon/daemon.goo,
-// whose return line is a chain of four concats — the three intermediate results
-// are 126,000 bytes per 2,000 requests.
-//
-// TWO REASONS AN OPERAND QUALIFIES, and they need different evidence:
-//
-//   NESTED CONCAT   the operand node is itself a `+`. That needs no analysis at
-//                   all: goo_string_concat always allocates, and no name was
-//                   ever bound to a nested node's result. 126,000 bytes.
-//   OWNED TEMPORARY release_decision proves the expression is a fresh temporary
-//                   by condition 2's table — a shim call whose row says it
-//                   copies, or a Goo call whose summary says its result derives
-//                   from no argument. 144,000 bytes, and this is the half that
-//                   can be wrong, which is why it defers to that module.
-//
-// EVERY OTHER SHAPE IS REFUSED, and that is the whole safety argument.
-// `x := a + b; y := x + c` reaches here with an AST_IDENTIFIER operand, and the
-// local `x` releases that same buffer at function exit — releasing it here as
-// well is a double free, not a leak. A view (`s[1:]`) and a borrowed call
-// result alias a buffer this code never owned; condition 2's table refuses both.
-//
-// The kill switch is the plan pointer: GOO_ARC_RELEASE=0 leaves it NULL
-// (codegen.c) and every release in this arc must then emit nothing.
-void codegen_release_temp_concat_operand(CodeGenerator* codegen,
-                                         ASTNode* operand,
-                                         LLVMValueRef operand_val) {
-    if (!codegen || !codegen->release_plan || !operand || !operand_val) return;
-
-    bool nested_concat = operand->type == AST_BINARY_EXPR &&
-                         ((BinaryExprNode*)operand)->operator == TOKEN_PLUS;
-    if (!nested_concat) {
-        if (!release_plan_concat_operand_is_owned(codegen_function_plan(codegen), operand)) { return; }
-    }
-
-    LLVMBasicBlockRef here = LLVMGetInsertBlock(codegen->builder);
-    if (!here || LLVMGetBasicBlockTerminator(here)) return;
-
-    // A goo_string_t is {data, length}; the releasable object is field 0.
-    // goo_release is a no-op on NULL, on goo_zerobase and on an immortal
-    // header, so the empty-operand result needs no guard here.
-    LLVMValueRef data = LLVMBuildExtractValue(codegen->builder, operand_val, 0,
-                                              "arc.concat.tmp");
-    (void)codegen_call_release(codegen, data, NULL,
-                               (ReleaseNote){ .kind = RELEASE_STRING_OPERAND, .pos = &operand->pos });
-
-    if (getenv("GOO_ARC_DEBUG")) {
-        FunctionInfo* fi = codegen->current_function_info;
-        fprintf(stderr, "[arc] %s: released a nested concat operand\n",
-                (fi && fi->name) ? fi->name : "?");
-    }
-}
 
 // `old + 1` for `++` and `old - 1` for `--`, in the numeric type of the operand.
 static LLVMValueRef codegen_step(CodeGenerator* codegen, const Type* type, LLVMValueRef old,

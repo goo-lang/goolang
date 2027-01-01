@@ -7,17 +7,6 @@
 // expression_codegen.c
 #if LLVM_AVAILABLE
 
-// The runtime setter for one map store, never NULL. The owning setter takes a release
-// number, so call this one time for each store that you emit.
-const char* codegen_map_setter_name(CodeGenerator* codegen, ASTNode* key_expr,
-                                    Type* key_type);
-
-// Releases the string of `operand` if no name can hold it. Call it only after the last
-// instruction that reads `operand_val`.
-void codegen_release_temp_concat_operand(CodeGenerator* codegen,
-                                         ASTNode* operand,
-                                         LLVMValueRef operand_val);
-
 // `m[k]++` or `m[k] op= e` (hold `e` first). Returns the old value for `++` and `--`,
 // else the new one. NULL after a message, or with no message when `m` is not a map.
 ValueInfo* codegen_map_index_rmw(CodeGenerator* codegen, TypeChecker* checker,
