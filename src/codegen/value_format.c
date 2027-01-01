@@ -1,5 +1,6 @@
 // The %v format of one value as a goo_string, and the pieces that the print calls
 // of call_codegen.c share with it.
+#include "src/codegen/constant_strings.h"
 #include "src/codegen/interfaces.h"
 #include "src/codegen/interfaces_internal.h"
 #include <stdbool.h>
@@ -42,18 +43,13 @@ LLVMValueRef codegen_error_display_string(CodeGenerator* codegen, LLVMValueRef e
     return LLVMBuildSelect(codegen->builder, has_value, msg, nil_str, "edisp.result");
 }
 
-// fmt_sprintf_lit: build a literal goo_string_t {data, len} from a C string
-// constant. Used by codegen_build_fmt_value_string for the punctuation it
-// concatenates around struct/pointer values ("{", "}", "&", " ", "<nil>",
-// "..."). Mirrors the literal-chunk construction fmt_emit_segments does for
-// each literal format-string chunk in call_codegen.c.
-LLVMValueRef fmt_sprintf_lit(CodeGenerator* codegen, LLVMTypeRef string_llvm, const char* s) {
-    LLVMValueRef ptr = LLVMBuildGlobalStringPtr(codegen->builder, s, "sp_lit");
-    LLVMValueRef len = LLVMConstInt(LLVMInt64TypeInContext(codegen->context), strlen(s), 0);
-    LLVMValueRef str = LLVMGetUndef(string_llvm);
-    str = LLVMBuildInsertValue(codegen->builder, str, ptr, 0, "sp_lit_ptr");
-    str = LLVMBuildInsertValue(codegen->builder, str, len, 1, "sp_lit_len");
-    return str;
+// fmt_sprintf_lit: the goo_string_t of a C string constant. Used by
+// codegen_build_fmt_value_string for the punctuation it concatenates around
+// struct/pointer values ("{", "}", "&", " ", "<nil>", "..."). It can also be the
+// complete result (`fmt.Sprint()` gives ""), which the program releases, so it has
+// an object header (#889).
+LLVMValueRef fmt_sprintf_lit(CodeGenerator* codegen, const char* s) {
+    return codegen_const_string_value(codegen, s, strlen(s));
 }
 
 // What the steps of codegen_build_fmt_value_string read and do not change: the
@@ -77,7 +73,7 @@ static LLVMValueRef fmt_add(const FmtBuild* f, LLVMValueRef acc, LLVMValueRef pi
 
 static LLVMValueRef fmt_add_lit(const FmtBuild* f, LLVMValueRef acc, const char* text,
                                 const char* name) {
-    LLVMValueRef lit = fmt_sprintf_lit(f->codegen, f->string_llvm, text);
+    LLVMValueRef lit = fmt_sprintf_lit(f->codegen, text);
     return fmt_add(f, acc, lit, name);
 }
 
@@ -318,8 +314,8 @@ static LLVMValueRef fmt_build_slice(const FmtBuild* f, LLVMValueRef acc, LLVMVal
     codegen_set_insert_point(codegen, body_bb);
     LLVMValueRef is_first = LLVMBuildICmp(codegen->builder, LLVMIntEQ, i_loaded,
                                           LLVMConstInt(i32, 0, 0), "sp_slice_first");
-    LLVMValueRef sep_space = fmt_sprintf_lit(codegen, string_llvm, " ");
-    LLVMValueRef sep_empty = fmt_sprintf_lit(codegen, string_llvm, "");
+    LLVMValueRef sep_space = fmt_sprintf_lit(codegen, " ");
+    LLVMValueRef sep_empty = fmt_sprintf_lit(codegen, "");
     LLVMValueRef sep = LLVMBuildSelect(codegen->builder, is_first, sep_empty, sep_space, "sp_slice_sep");
     LLVMValueRef cur = LLVMBuildLoad2(codegen->builder, string_llvm, acc_alloca, "sp_slice_acc_ld");
     LLVMValueRef with_sep = fmt_add(f, cur, sep, "sp_slice_acc_sep");
@@ -526,7 +522,7 @@ LLVMValueRef codegen_fmt_value_to_string(CodeGenerator* codegen, TypeChecker* ch
                                          LLVMValueRef val, Type* ty, Position pos) {
     LLVMTypeRef string_llvm = codegen_get_basic_type(codegen, TYPE_STRING);
     if (!string_llvm) return NULL;
-    LLVMValueRef acc0 = fmt_sprintf_lit(codegen, string_llvm, "");
+    LLVMValueRef acc0 = fmt_sprintf_lit(codegen, "");
     return codegen_build_fmt_value_string(codegen, checker, acc0, val, ty, 0, pos, 1);
 }
 

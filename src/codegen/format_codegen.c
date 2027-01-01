@@ -67,11 +67,7 @@ static bool format_sink_open(FormatSink* sink) {
 
     // Initialize accumulator to an empty goo_string_t { "", 0 }.
     sink->string_llvm = codegen_get_basic_type(c, TYPE_STRING);
-    LLVMValueRef empty_ptr = LLVMBuildGlobalStringPtr(c->builder, "", "sp_empty");
-    LLVMValueRef zero64 = LLVMConstInt(LLVMInt64TypeInContext(c->context), 0, 0);
-    sink->acc = LLVMGetUndef(sink->string_llvm);
-    sink->acc = LLVMBuildInsertValue(c->builder, sink->acc, empty_ptr, 0, "sp_acc_ptr");
-    sink->acc = LLVMBuildInsertValue(c->builder, sink->acc, zero64, 1, "sp_acc_len");
+    sink->acc = fmt_sprintf_lit(c, "");
     return true;
 }
 
@@ -633,9 +629,8 @@ ValueInfo* codegen_generate_fmt_sprint_call(CodeGenerator* codegen, TypeChecker*
 
     LLVMValueRef concat_fn = LLVMGetNamedFunction(codegen->module, "goo_string_concat");
     if (!concat_fn) { codegen_error(codegen, expr->pos, "goo_string_concat not found in module"); return NULL; }
-    LLVMTypeRef string_llvm = codegen_get_basic_type(codegen, TYPE_STRING);
 
-    LLVMValueRef acc = fmt_sprintf_lit(codegen, string_llvm, "");  // empty goo_string
+    LLVMValueRef acc = fmt_sprintf_lit(codegen, "");  // empty goo_string
     int first = 1, prev_is_string = 0;
     for (ASTNode* a = call->args; a; a = a->next) {
         ValueInfo* arg_val = codegen_generate_expression(codegen, checker, a);
@@ -646,7 +641,7 @@ ValueInfo* codegen_generate_fmt_sprint_call(CodeGenerator* codegen, TypeChecker*
         }
         int is_string = arg_val->goo_type && arg_val->goo_type->kind == TYPE_STRING;
         if (!first && !prev_is_string && !is_string) {
-            LLVMValueRef sp = fmt_sprintf_lit(codegen, string_llvm, " ");
+            LLVMValueRef sp = fmt_sprintf_lit(codegen, " ");
             LLVMValueRef ca[] = { acc, sp };
             acc = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn), concat_fn, ca, 2, "sprint_sep");
         }
@@ -671,9 +666,8 @@ ValueInfo* codegen_generate_fmt_sprintln_call(CodeGenerator* codegen, TypeChecke
 
     LLVMValueRef concat_fn = LLVMGetNamedFunction(codegen->module, "goo_string_concat");
     if (!concat_fn) { codegen_error(codegen, expr->pos, "goo_string_concat not found in module"); return NULL; }
-    LLVMTypeRef string_llvm = codegen_get_basic_type(codegen, TYPE_STRING);
 
-    LLVMValueRef acc = fmt_sprintf_lit(codegen, string_llvm, "");
+    LLVMValueRef acc = fmt_sprintf_lit(codegen, "");
     int first = 1;
     for (ASTNode* a = call->args; a; a = a->next) {
         ValueInfo* arg_val = codegen_generate_expression(codegen, checker, a);
@@ -683,7 +677,7 @@ ValueInfo* codegen_generate_fmt_sprintln_call(CodeGenerator* codegen, TypeChecke
             if (at) { arg_val->llvm_value = LLVMBuildLoad2(codegen->builder, at, arg_val->llvm_value, "sprintln_arg"); arg_val->is_lvalue = 0; }
         }
         if (!first) {
-            LLVMValueRef sp = fmt_sprintf_lit(codegen, string_llvm, " ");
+            LLVMValueRef sp = fmt_sprintf_lit(codegen, " ");
             LLVMValueRef ca[] = { acc, sp };
             acc = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn), concat_fn, ca, 2, "sprintln_sep");
         }
@@ -692,7 +686,7 @@ ValueInfo* codegen_generate_fmt_sprintln_call(CodeGenerator* codegen, TypeChecke
         first = 0;
         value_info_free(arg_val);
     }
-    LLVMValueRef nl = fmt_sprintf_lit(codegen, string_llvm, "\n");
+    LLVMValueRef nl = fmt_sprintf_lit(codegen, "\n");
     LLVMValueRef ca[] = { acc, nl };
     acc = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn), concat_fn, ca, 2, "sprintln_nl");
     return value_info_new(NULL, acc, type_checker_get_builtin(checker, TYPE_STRING));

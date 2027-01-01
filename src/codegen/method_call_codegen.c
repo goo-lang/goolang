@@ -227,7 +227,7 @@ static ValueInfo* codegen_generate_testing_method_call(CodeGenerator* codegen, T
         if (!msg) return NULL;
 
         const char* file = expr->pos.filename ? expr->pos.filename : "?";
-        LLVMValueRef file_str = fmt_sprintf_lit(codegen, string_llvm, file);
+        LLVMValueRef file_str = fmt_sprintf_lit(codegen, file);
         LLVMValueRef line_val = LLVMConstInt(i64_type, (unsigned long long)expr->pos.line, 0);
 
         LLVMTypeRef log_params[] = { ptr_type, string_llvm, i64_type, string_llvm };

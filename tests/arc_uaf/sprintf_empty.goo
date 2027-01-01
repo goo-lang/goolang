@@ -1,0 +1,28 @@
+package main
+
+import "fmt"
+
+// The result with no text is a constant, and the program releases it as any other
+// result of fmt (#889). The constant must have an object header.
+
+func empty() int {
+	a := fmt.Sprintf("")
+	b := fmt.Sprint()
+	for i := 0; i < 3; i++ {
+		a = fmt.Sprintf("")
+		b = fmt.Sprint()
+	}
+	return len(a) + len(b)
+}
+
+func joined() string { return "x" + fmt.Sprintf("") + fmt.Sprint() + "y" }
+
+func elements() int {
+	xs := []string{fmt.Sprintf(""), fmt.Sprint()}
+	xs = append(xs, fmt.Sprintf(""))
+	return len(xs)
+}
+
+func main() {
+	fmt.Println(empty(), joined(), elements())
+}
