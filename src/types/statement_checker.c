@@ -3,6 +3,7 @@
 #include "extern_check.h"
 #include "src/types/const_fold.h"
 #include "src/types/const_range.h"
+#include "src/types/result_name.h"
 #include "src/types/untyped_const.h"
 #include <stdlib.h>
 #include <string.h>

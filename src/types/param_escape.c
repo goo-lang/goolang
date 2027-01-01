@@ -16,6 +16,7 @@
 #include "nonretaining.h"
 #include "types.h"
 #include "token.h"
+#include "src/types/result_name.h"
 #include <stdlib.h>
 #include <string.h>
 

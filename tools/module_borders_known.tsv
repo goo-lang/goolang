@@ -5,6 +5,4 @@
 //src/comptime:comptime_types	//src/types:frontend	it calls the checker of expressions and statements, and the checker calls comptime
 //src/comptime:comptime_value	//src/types:types	it makes the Goo type of a comptime value, and types.c frees comptime values
 //src/parser:parser_errors	//src/parser:parser_core	yyerror reads the bison global yylloc, and the generated parser calls yyerror
-//src/types:param_escape	//src/types:frontend	is_synthetic_result_name is in the checker, and the checker calls the analysis
-//src/types:returns_fresh	//src/types:frontend	is_synthetic_result_name is in the checker, and the checker calls the analysis
 //src/types:types	//src/types:tc_context	type_package_alias looks up a name in the scopes, and the scopes hold types

@@ -1305,11 +1305,6 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node);
 // scope around it: `func f(size int, n size)` is valid when `size` is also a type.
 Type* type_from_signature(TypeChecker* checker, ASTNode* type_node);
 
-// Named-return-parameter helper (P3-5): true iff `n` is a synthetic
-// `_0`/`_1`/... placeholder for an anonymous tuple-return field (not a
-// user-named result). Shared by the type checker and codegen.
-int is_synthetic_result_name(const char* n);
-
 // Expression type checking functions
 Type* type_check_identifier(TypeChecker* checker, ASTNode* expr);
 Type* type_check_literal(TypeChecker* checker, ASTNode* expr);

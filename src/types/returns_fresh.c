@@ -6,6 +6,7 @@
 #include "shim_signatures.h"
 #include "token.h"
 #include "types.h"
+#include "src/types/result_name.h"
 #include <stdlib.h>
 #include <string.h>
 
