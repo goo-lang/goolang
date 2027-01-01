@@ -1,0 +1,44 @@
+// type_set_probe: a constraint that is a set of types, `~int | ~string`.
+//
+// It permits the types of the set as type arguments, and gives the type parameter the
+// operators that each of them has. `~int` is also each type with the underlying type int.
+// The declaration of Ordered is the one of Go's package cmp, with uintptr: Goo has no such
+// type, so no argument can have it. The expected output is from Go 1.27.4.
+package main
+
+import "fmt"
+
+type Ordered interface {
+	~int | ~int8 | ~int16 | ~int32 | ~int64 |
+		~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr |
+		~float32 | ~float64 |
+		~string
+}
+
+type Exact interface{ int8 | string }
+
+type Celsius float64
+
+func less[T Ordered](x, y T) bool { return x < y }
+
+func outer[T Ordered](x, y T) bool { return less(y, x) }
+
+func narrow[T Exact](x, y T) bool { return less(x, y) }
+
+func inline[T interface{ ~int | ~string }](x, y T) bool { return x >= y }
+
+func main() {
+	fmt.Println(less(1, 2), less("b", "a"), less(1.5, 2.5))
+	fmt.Println(less(Celsius(2), Celsius(1)), outer(1, 2))
+	var a, b int8
+	a = -3
+	b = 4
+	fmt.Println(narrow(a, b), narrow("a", "b"), inline(3, 3))
+	var r rune
+	r = 'x'
+	var c byte
+	c = 'y'
+	fmt.Println(less(r, 'z'), less('a', 'b'), less(c, 'z'), less(uint(1), uint(2)))
+	s := "hello"
+	fmt.Println(less(s[0], s[1]), less(len(s), 3))
+}

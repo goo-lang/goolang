@@ -232,6 +232,7 @@ static ASTNode* make_grouped_field(ASTNode* first, ASTNode* tail, ASTNode* type)
 %type <node> struct_type struct_field_list struct_field field_name_tail
 %type <node> enum_type enum_variant_list enum_variant
 %type <node> interface_type interface_method_list interface_member interface_method
+%type <node> type_union type_term tilde_term
 %type <node> slice_lit
 %type <node> map_lit map_entry_list map_entry
 %type <node> struct_lit struct_lit_inits struct_lit_init
@@ -2526,6 +2527,28 @@ interface_method_list:
 interface_member:
     interface_method { $$ = $1; }
     | interface_method SEMICOLON { $$ = $1; }
+    | type_union { $$ = $1; }
+    | type_union SEMICOLON { $$ = $1; }
+    ;
+
+// The type set of a constraint: `~int | ~string`. The tree is the one of go/ast, a binary
+// `|` over the terms and a unary `~`. One name alone is an embedded interface, in
+// interface_method.
+type_union:
+    tilde_term { $$ = $1; }
+    | identifier BIT_OR type_term { $$ = type_union_new($1, $3, POS(@$)); }
+    | type_union BIT_OR type_term { $$ = type_union_new($1, $3, POS(@$)); }
+    ;
+
+type_term:
+    identifier { $$ = $1; }
+    | tilde_term { $$ = $1; }
+    ;
+
+tilde_term:
+    BIT_NOT identifier {
+        $$ = (ASTNode*)ast_unary_expr_new(TOKEN_BIT_NOT, $2, POS(@$));
+    }
     ;
 
 // A method signature: `Name`, `Name() ret`, `Name(params)`, `Name(params) ret`.

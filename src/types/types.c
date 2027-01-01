@@ -674,6 +674,9 @@ const char* type_to_string(const Type* type) {
         if (type->data.interface.name) {
             return type->data.interface.name;
         }
+        if (type->data.interface.type_set.is_restricted) {
+            return "the type set";
+        }
         if (!type->name) {
             return (type->data.interface.method_count == 0U) ? "any" : "interface";
         }

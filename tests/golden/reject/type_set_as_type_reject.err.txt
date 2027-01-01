@@ -1,0 +1,1 @@
+cannot use ordered as a type: it is a constraint, for type parameters only

@@ -992,7 +992,7 @@ int type_check_type_decl(TypeChecker* checker, ASTNode* decl) {
     // Self-referential pointers built inside type_from_ast will point to
     // shell (already in scope); after the tie-the-knot copy below, those
     // pointers will see the complete definition.
-    Type* resolved = type_from_ast(checker, td->type);
+    Type* resolved = constraint_from_ast(checker, td->type);
     if (!resolved) {
         type_error(checker, decl->pos, "Cannot resolve type for '%s'", td->name);
         return 0;

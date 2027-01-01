@@ -20,12 +20,16 @@ type pair struct {
 	n    int
 }
 
+type ordering interface {
+	~int | ~int8 | ~uint8 | ~uint64 | ~float32 | ~float64 | ~string
+}
+
 func equal[T any](x, y T) bool    { return x == y }
 func notEqual[T any](x, y T) bool { return x != y }
-func less[T any](x, y T) bool     { return x < y }
+func less[T ordering](x, y T) bool     { return x < y }
 
 // A generic function that calls another one with its own T.
-func compare[T any](x, y T) int {
+func compare[T ordering](x, y T) int {
 	xNaN := notEqual(x, x)
 	yNaN := notEqual(y, y)
 	if xNaN {
@@ -46,7 +50,7 @@ func compare[T any](x, y T) int {
 	return 0
 }
 
-func ordered[T any](x, y T) string {
+func ordered[T ordering](x, y T) string {
 	return fmt.Sprint(x < y, x <= y, x > y, x >= y)
 }
 

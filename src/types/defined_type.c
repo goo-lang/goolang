@@ -88,7 +88,7 @@ int check_defined_type(TypeChecker* checker, const TypeDeclNode* declaration) {
     ASTNode* right = declaration->type;
     GOO_ASSERT(is_named_source(right));
     const Position pos = declaration->base.pos;
-    const Type* source = type_from_ast(checker, right);
+    const Type* source = constraint_from_ast(checker, right);
     if (!source) {
         type_error(checker, pos, "Cannot resolve type for '%s'", declaration->name);
         return 0;

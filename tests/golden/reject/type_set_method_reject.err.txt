@@ -1,0 +1,1 @@
+an interface with a type set cannot have another member (not supported yet)

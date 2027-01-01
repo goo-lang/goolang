@@ -6,6 +6,7 @@
 #include "src/types/untyped_const.h"
 #include "comptime.h"  // comptime_eval_expression and the comptime context
 #include "src/types/expression_checker_internal.h"
+#include "src/types/type_set.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -42,6 +43,12 @@ static Type* generic_param_constraint(Type* t, int idx) {
             return t->data.type_param.index == idx ? t->data.type_param.constraint : NULL;
         case TYPE_SLICE:   return generic_param_constraint(t->data.slice.element_type, idx);
         case TYPE_POINTER: return generic_param_constraint(t->data.pointer.pointee_type, idx);
+        case TYPE_ARRAY:   return generic_param_constraint(t->data.array.element_type, idx);
+        case TYPE_CHANNEL: return generic_param_constraint(t->data.channel.element_type, idx);
+        case TYPE_MAP: {
+            Type* key = generic_param_constraint(t->data.map.key_type, idx);
+            return key ? key : generic_param_constraint(t->data.map.value_type, idx);
+        }
         case TYPE_FUNCTION: {
             for (size_t i = 0; i < t->data.function.param_count; i++) {
                 Type* c = generic_param_constraint(t->data.function.param_types[i], idx);
@@ -438,6 +445,12 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
         Type* bound = NULL;
         for (size_t p = 0; p < pc && !bound; p++)
             bound = generic_param_constraint(gsig->data.function.param_types[p], (int)i);
+        if (!type_set_contains(checker, bound, bindings[i])) {
+            type_error(checker, expr->pos, "%s does not satisfy %s",
+                       type_to_string(bindings[i]), type_to_string(bound));
+            free(bindings);
+            return NULL;
+        }
         if (bound && bound->kind == TYPE_INTERFACE &&
             bound->data.interface.method_count > 0) {
             if (bindings[i] && bindings[i]->kind == TYPE_PARAM) {

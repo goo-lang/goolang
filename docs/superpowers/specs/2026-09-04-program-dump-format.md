@@ -265,7 +265,7 @@ unhandled `ASTNodeType` aborts (Invariant 3).
 | `MAP_TYPE` | `key_type` (child), `value_type` (child) |
 | `CHAN_TYPE` | `element_type` (child), `pattern` (str, one of `CHAN_PATTERN_BASIC`/`_PUB`/`_SUB`/`_REQ`/`_REP`/`_PUSH`/`_PULL`), `endpoint` (str or null), `direction` (str, `CHANNEL_SEND_ONLY` or `CHANNEL_RECEIVE_ONLY`; absent for a channel with both directions) |
 | `FUNC_TYPE` | `params` (list), `return_type` (child) |
-| `INTERFACE_TYPE` | `methods` (list) |
+| `INTERFACE_TYPE` | `methods` (list). A type set is one member: a `BINARY_EXPR` with `BIT_OR` for `a \| b`, and a `UNARY_EXPR` with `BIT_NOT` for `~a`. The members have no type id |
 | `STRUCT_TYPE` | `fields` (list), `is_result_tuple` (bool) |
 | `ENUM_TYPE` | `variants` (list) |
 | `ENUM_VARIANT` | `name` (str), `fields` (list) |

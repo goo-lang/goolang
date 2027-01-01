@@ -162,6 +162,7 @@ b3e164ea	function_checker.c	comptime parameter type cannot be a type parameter (
 59eeee00	function_checker.c	variadic parameter must be the final parameter
 54f1e032	generic_call_checker.c	%s declares %zu type parameters; explicit instantiation with a single bracketed type argument is only supported for single-type-parameter generic functions
 8a28d345	generic_call_checker.c	%s does not implement %s (%s method %s)
+6e9b2d9f	generic_call_checker.c	%s does not satisfy %s
 aa1d4fe7	generic_call_checker.c	%s is marked generic but has no function signature
 f3a98b51	generic_call_checker.c	%s is not generic; it cannot be explicitly instantiated with a type argument
 c956e6d4	generic_call_checker.c	argument to comptime parameter '%s' must be a compile-time constant
@@ -267,6 +268,7 @@ b0e4fa95	operator_types.c	Logical operation requires boolean operands
 73b659c7	operator_types.c	invalid operation: %s %s %s (struct containing %s cannot be compared)
 b1710517	operator_types.c	invalid operation: %s %s %s (struct containing an interface field is not supported yet: comparing it needs a run-time dynamic compare)
 2759fa01	operator_types.c	operator %% not defined on %s
+31dda717	operator_types.c	operator %s is not defined on %s: its constraint %s permits a type without it
 4506abd1	operator_types.c	operator %s not defined on nullable type %s
 34af450a	ownership_checker.c	Cannot assign %s to %s
 c6b8ad8e	ownership_checker.c	Cannot assign nil to non-nullable type %s
@@ -371,11 +373,15 @@ be5fd5dd	switch_checker.c	select send requires a channel, got %s
 8c410339	switch_checker.c	switch cannot compare two enum values yet (%s). Use match.
 b9ccac45	switch_checker.c	switch cannot compare two interface values yet (%s and %s). Use a type switch.
 3aebdcc8	switch_checker.c	switch on an array-typed value is not supported (v1 limitation: array-tag switch lowering is not implemented; Go allows this)
+2be34b01	type_syntax.c	'%s' cannot be in a type set (bool, string, integer and float types only)
 6c217a99	type_syntax.c	Invalid type node
 a0b9e1d9	type_syntax.c	Package '%s' has no exported type '%s'
 dc86ab40	type_syntax.c	Unknown package '%s'
+ee1d0e54	type_syntax.c	an interface with a type set cannot have another member (not supported yet)
 5deb0e47	type_syntax.c	array length must be a constant expression
 e3b90957	type_syntax.c	array length must be non-negative
+830447bb	type_syntax.c	cannot embed the constraint %s (not supported yet)
+d11b1ca8	type_syntax.c	cannot use %s as a type: it is a constraint, for type parameters only
 a9df7197	type_syntax.c	comptime parameters are not supported on interface methods
 a6d4003f	type_syntax.c	duplicate field name '%s' in struct
 5b15039d	type_syntax.c	duplicate method '%s' in interface

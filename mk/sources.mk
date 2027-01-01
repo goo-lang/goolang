@@ -66,6 +66,7 @@ TYPES_SRCS = \
 	$(SRCDIR)/types/tc_fctx.c \
 	$(SRCDIR)/types/terminating_stmt.c \
 	$(SRCDIR)/types/type_checker.c \
+	$(SRCDIR)/types/type_set.c \
 	$(SRCDIR)/types/declaration_checker.c \
 	$(SRCDIR)/types/defined_type.c \
 	$(SRCDIR)/types/function_checker.c \
@@ -274,6 +275,7 @@ GOO_TYPES_SRCS = \
 	$(SRCDIR)/types/tc_fctx.c \
 	$(SRCDIR)/types/terminating_stmt.c \
 	$(SRCDIR)/types/type_checker.c \
+	$(SRCDIR)/types/type_set.c \
 	$(SRCDIR)/types/declaration_checker.c \
 	$(SRCDIR)/types/defined_type.c \
 	$(SRCDIR)/types/function_checker.c \

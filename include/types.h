@@ -85,6 +85,16 @@ typedef enum {
 // Channel patterns (from AST)
 // Already defined in ast.h as ChannelPattern
 
+// The types that a constraint such as `interface { ~int | ~string }` permits, with one bit
+// for each TypeKind (src/types/type_set.h). `predeclared` has the bit of int for `int` and
+// for `~int`. `defined` has it only for `~int`: it stands for each `type ID int`.
+typedef struct {
+    bool is_restricted;  // the interface has a set, which can be empty
+    bool has_unordered;  // a term has no operator <
+    uint64_t predeclared;
+    uint64_t defined;
+} TypeSet;
+
 // Base type structure
 struct Type {
     TypeKind kind;
@@ -200,6 +210,7 @@ struct Type {
             // Metadata for synthesized interfaces
             int is_synthesized;
             struct ConceptDefinition* source_concept;
+            TypeSet type_set;
         } interface;
         
         // Error union type (!T)
@@ -1306,6 +1317,9 @@ bool stmt_evaluates_first(const ASTNode* stmt, const ASTNode* call);
 
 // Helper functions
 Type* type_from_ast(TypeChecker* checker, ASTNode* type_node);
+// As type_from_ast, and it gives a type set (`interface { ~int | ~string }`) too. For the
+// constraint of a type parameter and for the right side of a type declaration.
+Type* constraint_from_ast(TypeChecker* checker, ASTNode* type_node);
 // The type of a parameter or of a named result, while the scope of the function is the
 // current scope. A signature binds its names in that scope, but Go reads its types in the
 // scope around it: `func f(size int, n size)` is valid when `size` is also a type.

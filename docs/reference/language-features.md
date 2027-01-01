@@ -91,6 +91,12 @@ Moved verbatim from `CLAUDE.md` on 2026-12-22. Update this file, not `CLAUDE.md`
   take any writer, including a user-defined one. Conversion to a named
   non-struct type (`IntSlice(x)`) works, so a named slice can carry a method
   set the way Go's does.
+- **Type sets** as constraints: `[T interface{ ~int | ~string }]`, or a declared interface with
+  such a union. The call checks each type argument, and `<`, `<=`, `>` and `>=` on two values of
+  `T` need a set where each term has them. A term is a predeclared bool, string, integer or float
+  type. `uintptr` is permitted and adds nothing, because Goo has no such type. A type set beside
+  a method or an embedded interface is refused. Arithmetic on `T`, and a comparison of a `T` with
+  a constant (`x > 0`), are refused too.
 - **LLVM-based code generation** with real -O1/2/3 pipelines (differential
   gate proves -O2 IR differs and behavior matches)
 
