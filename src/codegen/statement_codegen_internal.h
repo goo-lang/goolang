@@ -38,7 +38,8 @@ void codegen_load_lvalue_in_place(CodeGenerator* codegen, ValueInfo* value, cons
 #if LLVM_AVAILABLE
 
 // Converts `value` in place to the type `to`. `value` must be an rvalue.
-// `source` is NULL for one result of a call. False on failure.
+// `source` is NULL when the value has no source expression (a result of a call
+// with several results, or a value from a channel). False on failure.
 bool codegen_fit_value_to_slot(CodeGenerator* codegen, TypeChecker* checker, Type* to,
                                const ASTNode* source, ValueInfo* value, Position pos);
 #endif

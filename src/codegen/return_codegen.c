@@ -22,7 +22,8 @@ static Type* result_type(const Type* results, size_t i) {
 }
 
 // Runs the calls of each value in `values` before the statement uses them.
-// Value `i` gets the type of result `i`. False on failure.
+// Value `i` gets the type of result `i`. The values stay held until the enclosing
+// statement drops them (codegen_drop_held). False on failure.
 static bool hold_returned_values(CodeGenerator* codegen, TypeChecker* checker, ASTNode* values,
                                  const Type* results) {
     size_t i = 0;
