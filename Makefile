@@ -156,7 +156,13 @@ TYPES_SRCS = \
 	$(SRCDIR)/types/embedding.c \
 	$(SRCDIR)/types/escape_core.c \
 	$(SRCDIR)/types/eval_order.c \
+	$(SRCDIR)/types/builtin_call_checker.c \
+	$(SRCDIR)/types/call_checker.c \
 	$(SRCDIR)/types/expression_checker.c \
+	$(SRCDIR)/types/generic_call_checker.c \
+	$(SRCDIR)/types/literal_checker.c \
+	$(SRCDIR)/types/member_checker.c \
+	$(SRCDIR)/types/operator_checker.c \
 	$(SRCDIR)/types/extern_check.c \
 	$(SRCDIR)/types/init_functions.c \
 	$(SRCDIR)/types/init_order.c \
@@ -313,7 +319,13 @@ GOO_TYPES_SRCS = \
 	$(SRCDIR)/types/embedding.c \
 	$(SRCDIR)/types/escape_core.c \
 	$(SRCDIR)/types/eval_order.c \
+	$(SRCDIR)/types/builtin_call_checker.c \
+	$(SRCDIR)/types/call_checker.c \
 	$(SRCDIR)/types/expression_checker.c \
+	$(SRCDIR)/types/generic_call_checker.c \
+	$(SRCDIR)/types/literal_checker.c \
+	$(SRCDIR)/types/member_checker.c \
+	$(SRCDIR)/types/operator_checker.c \
 	$(SRCDIR)/types/extern_check.c \
 	$(SRCDIR)/types/init_functions.c \
 	$(SRCDIR)/types/init_order.c \

@@ -14,7 +14,7 @@
 # IMPROVEMENT. A count above what is recorded here is a REGRESSION and fails
 # the gate. Suppressed rows (docs/misra/findings-suppressions.tsv) never
 # appear here at all. Never edit by hand.
-# 4264 accepted findings, from bazel-testlogs/tests/probes/findings_probe/test.outputs/findings.sarif.
+# 4092 accepted findings, from ../../../../../../goofix.TyR1/lib100/divide/H3vz/head2.sarif.
 Cppcheck	arrayIndexOutOfBoundsCond	src/lexer/token.c	253	27	Either the condition 'type<TOKEN_COUNT' is redundant or the array 'token_strings[137]' is accessed at index 137, which is out of bounds.	f0d9cd535ec173191eac1a2523305a1d4a4f6b15452c3309bfb296c8a5825be5
 Cppcheck	constParameterCallback	src/runtime/concurrency.c	182	23	Parameter 'info' can be declared as pointer to const. However it seems that 'goo_segv_handler' is a callback function, if 'info' is declared with const you might also need to cast function pointer(s).	98d75cc91551456569cf62e303453e64621e06c76f09f83ddafba121d2f0ec81
 Cppcheck	constParameterCallback	src/runtime/concurrency.c	256	56	Parameter 'arg' can be declared as pointer to const. However it seems that 'scheduler_main_loop' is a callback function, if 'arg' is declared with const you might also need to cast function pointer(s).	2cf337c93eec47d0e0e6667ce1f6e72dbf8ace2add8c8cb3fed21e662c7c19bb
@@ -81,8 +81,8 @@ Cppcheck	constParameterPointer	src/runtime/runtime.c	498	44	Parameter 'e' can be
 Cppcheck	constParameterPointer	src/runtime/runtime.c	515	31	Parameter 'err' can be declared as pointer to const	728ebfdbf57fdf5d0a6ff6b8b0c4b6dd1883b26d3fd44b5802a760e2cb12a583
 Cppcheck	constParameterPointer	src/runtime/runtime.c	515	49	Parameter 'target' can be declared as pointer to const	728ebfdbf57fdf5d0a6ff6b8b0c4b6dd1883b26d3fd44b5802a760e2cb12a583
 Cppcheck	constParameterPointer	src/types/block_escape.c	463	56	Parameter 'node' can be declared as pointer to const	ece3e7e463ff25b75efe9f36dc19c3d20fd4c374b948e0e6a33c6fef9a939ab4
-Cppcheck	constParameterPointer	src/types/expression_checker.c	2838	35	Parameter 'have_iface' can be declared as pointer to const	d3b5d268b5de1e50f26d63533e9f58f20cec1a2cdd549e1bae8bb9be50bb3684
-Cppcheck	constParameterPointer	src/types/expression_checker.c	2838	53	Parameter 'want_iface' can be declared as pointer to const	d3b5d268b5de1e50f26d63533e9f58f20cec1a2cdd549e1bae8bb9be50bb3684
+Cppcheck	constParameterPointer	src/types/builtin_call_checker.c	132	45	Parameter 'src_t' can be declared as pointer to const	8bfe9df6334a6f568e8a7ca80810c96c20c0fec0b24101c2baa52a4b9d85fa57
+Cppcheck	constParameterPointer	src/types/expression_checker.c	577	82	Parameter 'value_type' can be declared as pointer to const	b335bcd1b92644c7c9b1a65f7f2cd96a8d47a9de7d1e2b51a5f74a3c7b2e2203
 Cppcheck	constParameterPointer	src/types/expression_helpers.c	1075	57	Parameter 'left_type' can be declared as pointer to const	b26296cfc7ab793eb0814cbb28aeb22e23e1d480ac695ff22dda10ae778872c3
 Cppcheck	constParameterPointer	src/types/expression_helpers.c	1075	74	Parameter 'right_type' can be declared as pointer to const	b26296cfc7ab793eb0814cbb28aeb22e23e1d480ac695ff22dda10ae778872c3
 Cppcheck	constParameterPointer	src/types/ownership_checker.c	36	63	Parameter 'lvalue' can be declared as pointer to const	97f64ead4157f1208838a823377c955d3bf9be76aa17467b55086a972dfa89ec
@@ -249,45 +249,25 @@ Cppcheck	constVariablePointer	src/runtime/runtime.c	1305	20	Variable 'e' can be 
 Cppcheck	constVariablePointer	src/runtime/runtime.c	1321	20	Variable 'e' can be declared as pointer to const	fe8190e29aa46f06a1d32be1aa5c66eb2afbf012bfbdcce9d8b52852585d9d78
 Cppcheck	constVariablePointer	src/types/block_escape.c	464	17	Variable 'own' can be declared as pointer to const	10ed0401d30f6cea714975f3ea6bb3a9366f978cbfd1954293fd7483a2f3907d
 Cppcheck	constVariablePointer	src/types/block_escape.c	496	17	Variable 'own' can be declared as pointer to const	10ed0401d30f6cea714975f3ea6bb3a9366f978cbfd1954293fd7483a2f3907d
+Cppcheck	constVariablePointer	src/types/builtin_call_checker.c	1052	11	Variable 'arg_t' can be declared as pointer to const	5d2a25e66d83ab4d656915449860c318bfab0ec7f399ae9f83b8643d3ade91cf
+Cppcheck	constVariablePointer	src/types/builtin_call_checker.c	184	19	Variable 'a' can be declared as pointer to const	7b85cb490df56fd898c25ca7dcc88fe4c00648105db05e71113f79c9a147a09c
+Cppcheck	constVariablePointer	src/types/builtin_call_checker.c	22	11	Variable 'src' can be declared as pointer to const	7757bdf8046f7bdbad61c133e4bf1bb3518a08921d7fa3ce3901396e67d35bcb
+Cppcheck	constVariablePointer	src/types/builtin_call_checker.c	406	11	Variable 'src' can be declared as pointer to const	15a3c6bfeba650f1fadea4ba90a8f15bc5d4fd3ec253b5e99ff7cdf1422ae712
+Cppcheck	constVariablePointer	src/types/builtin_call_checker.c	472	11	Variable 'src' can be declared as pointer to const	15a3c6bfeba650f1fadea4ba90a8f15bc5d4fd3ec253b5e99ff7cdf1422ae712
+Cppcheck	constVariablePointer	src/types/builtin_call_checker.c	576	15	Variable 'hint_t' can be declared as pointer to const	ea66d5ed4ea601b0b06c651a3e395db7921a0fff6483a914cfcbb0304f58f4a4
+Cppcheck	constVariablePointer	src/types/builtin_call_checker.c	623	11	Variable 'len_t' can be declared as pointer to const	ec4908d9ba146e9b8f08a2cd0f9fcdee0fb86c13bc501e61e7508f0d3b55fc85
+Cppcheck	constVariablePointer	src/types/builtin_call_checker.c	635	15	Variable 'cap_t' can be declared as pointer to const	4642f42521c325b78d61d6e46c946e4587f3834e341d3762e187ccc7a5bee623
+Cppcheck	constVariablePointer	src/types/builtin_call_checker.c	65	15	Variable 'capacity_type' can be declared as pointer to const	a6650fdafff7b5004d11c4c7b93f433b3db731499fd9cf44f597ed6ca9c0dc68
+Cppcheck	constVariablePointer	src/types/builtin_call_checker.c	667	15	Variable 'cap_t' can be declared as pointer to const	4642f42521c325b78d61d6e46c946e4587f3834e341d3762e187ccc7a5bee623
+Cppcheck	constVariablePointer	src/types/builtin_call_checker.c	834	11	Variable 'arg_t' can be declared as pointer to const	5d2a25e66d83ab4d656915449860c318bfab0ec7f399ae9f83b8643d3ade91cf
+Cppcheck	constVariablePointer	src/types/builtin_call_checker.c	857	11	Variable 'slice_t' can be declared as pointer to const	bd5d5b8bc598f7942401cf2e6483424997407c3a04bc9d2fa87ec15e7547c198
+Cppcheck	constVariablePointer	src/types/call_checker.c	1062	31	Variable 'im' can be declared as pointer to const	3214484c5bd90cc00add5aaf0c9cbf8ce82c20bf51a071c06b59cf680413ad16
+Cppcheck	constVariablePointer	src/types/call_checker.c	232	15	Variable 'ft' can be declared as pointer to const	52bb1e3f0c0548c2691fc84a56b6049d605b125ca7e39b31dcbbcdbc7b3f6197
+Cppcheck	constVariablePointer	src/types/const_range.c	321	22	Variable 'lit' can be declared as pointer to const	93d5a39f3f9366ebf24b57b052572527d03b9b7569a520f6f335f67a4ce6d9b4
 Cppcheck	constVariablePointer	src/types/escape_core.c	455	19	Variable 'a' can be declared as pointer to const	4ac6610f66406bdc6354517ab082fcbb5b0f32298a2214a8708cd583e3e138fc
-Cppcheck	constVariablePointer	src/types/expression_checker.c	1188	21	Variable 's' can be declared as pointer to const	a2f20d4ae8de71a26b9817b17eabb8ca1dd4f670740bfb5066297c0c7f732641
-Cppcheck	constVariablePointer	src/types/expression_checker.c	1226	18	Variable 'lit' can be declared as pointer to const	fb7428b56bd4bdbb745877484fd50c5d059c39a5010aa6dd2a23bec8f0a6a278
-Cppcheck	constVariablePointer	src/types/expression_checker.c	1649	22	Variable 'lit' can be declared as pointer to const	2121b957454d6cff299e703b0447fd8385e1275f7371a4e034fbfadc0c107cc4
-Cppcheck	constVariablePointer	src/types/expression_checker.c	2541	32	Variable 'ix' can be declared as pointer to const	3982ed8c33b5baab4d7c1b683aa97bad3ec8f71666eb28aa0f1074972df76f38
-Cppcheck	constVariablePointer	src/types/expression_checker.c	2647	15	Variable 'capacity_type' can be declared as pointer to const	ff349962c3de1d16777c17a78cc6497af69401fbbd4305a77881656018baeab7
-Cppcheck	constVariablePointer	src/types/expression_checker.c	2698	15	Variable 'existing' can be declared as pointer to const	f55da8b59f422f4c6244a25ce8ebefbc76b3a4890108df098f3015ba2431d079
-Cppcheck	constVariablePointer	src/types/expression_checker.c	2829	11	Variable 'hr' can be declared as pointer to const	ffcdb5fc690965c94127f14b69c9d7e5eeb6c9ff1291c22e29c19b31b16e7ac7
-Cppcheck	constVariablePointer	src/types/expression_checker.c	2830	11	Variable 'wr' can be declared as pointer to const	6a135c46b589b95dbeeeff7f989d9c7b2f45d066f17fe2aeaaae1cf2807ea961
-Cppcheck	constVariablePointer	src/types/expression_checker.c	3051	19	Variable 'a' can be declared as pointer to const	45e2237e5b02019de90a0ffbdbc2351ca618af96d54366caaf3bb1a95682cf58
-Cppcheck	constVariablePointer	src/types/expression_checker.c	3424	19	Variable 'a' can be declared as pointer to const	668026ae6d3226108e4749587d0049e5bded55b4e6ee45b5972bef66b3c1dd4f
-Cppcheck	constVariablePointer	src/types/expression_checker.c	3531	15	Variable 't' can be declared as pointer to const	e5bd0281008c7a7a062e580826926502c5fef7a28f1a5ac426cc82b93492b95f
-Cppcheck	constVariablePointer	src/types/expression_checker.c	3718	19	Variable 'src' can be declared as pointer to const	e5aa14b8379427a9ea287b2187b8847876a5e50869779efbc77e3e124d6ede28
-Cppcheck	constVariablePointer	src/types/expression_checker.c	3775	23	Variable 'src' can be declared as pointer to const	e5aa14b8379427a9ea287b2187b8847876a5e50869779efbc77e3e124d6ede28
-Cppcheck	constVariablePointer	src/types/expression_checker.c	3840	23	Variable 'src' can be declared as pointer to const	e5aa14b8379427a9ea287b2187b8847876a5e50869779efbc77e3e124d6ede28
-Cppcheck	constVariablePointer	src/types/expression_checker.c	3901	31	Variable 'a' can be declared as pointer to const	a74a257dfbecad2b2755caece81e30d08f0a4b0ffd7bd683c00a182a53efad22
-Cppcheck	constVariablePointer	src/types/expression_checker.c	3911	27	Variable 'hint_t' can be declared as pointer to const	a53884371f17e51b33c8cf4715117f2e20342c2057c549de517958ca472821a1
-Cppcheck	constVariablePointer	src/types/expression_checker.c	3940	23	Variable 'len_t' can be declared as pointer to const	a3d1fc91baee28e89f5e88c85210ced933ebb7fc6757ce25d81ef206444751fd
-Cppcheck	constVariablePointer	src/types/expression_checker.c	3949	27	Variable 'cap_t' can be declared as pointer to const	8f2980ce2b3385acc56fbc36103e2c52b16b3f2157a18c3332a27a609eac6edb
-Cppcheck	constVariablePointer	src/types/expression_checker.c	3977	27	Variable 'cap_t' can be declared as pointer to const	8f2980ce2b3385acc56fbc36103e2c52b16b3f2157a18c3332a27a609eac6edb
-Cppcheck	constVariablePointer	src/types/expression_checker.c	4101	19	Variable 'arg_t' can be declared as pointer to const	94cda318ed1393e9a8518c4c979491912bddeda7be054c13f3e6a318eb62f0e1
-Cppcheck	constVariablePointer	src/types/expression_checker.c	4122	19	Variable 'slice_t' can be declared as pointer to const	cd038443d01a71bb1455e1f3edef97e84c4403888d2fc896e4185beabfe89d26
-Cppcheck	constVariablePointer	src/types/expression_checker.c	4273	19	Variable 'error_builtin' can be declared as pointer to const	e656b24b9ab7a3146e68909c3ec907647d035165d7e7d413f20288302e22e785
-Cppcheck	constVariablePointer	src/types/expression_checker.c	4279	19	Variable 'arg_t' can be declared as pointer to const	94cda318ed1393e9a8518c4c979491912bddeda7be054c13f3e6a318eb62f0e1
-Cppcheck	constVariablePointer	src/types/expression_checker.c	4325	15	Variable 'erecv_t' can be declared as pointer to const	fcc87de0627384a25ac078e9668360b8e0555ea12fde722f3cc36271bc8c2a64
-Cppcheck	constVariablePointer	src/types/expression_checker.c	4394	27	Variable 'ft' can be declared as pointer to const	4301cf0cca308a0a69eec074995b57d5bbc7731b83bcc82ef7e10d013a1a5f1d
-Cppcheck	constVariablePointer	src/types/expression_checker.c	4444	25	Variable 'callee_ident' can be declared as pointer to const	a994c93449b703327bcf3562009169354a12756a00a7da0b292ae3191b9f14ba
-Cppcheck	constVariablePointer	src/types/expression_checker.c	4529	39	Variable 'im' can be declared as pointer to const	1b97a60b0ed74454b4e9a7cfc694e81071a0592708191f9824977429924a4b96
-Cppcheck	constVariablePointer	src/types/expression_checker.c	4625	23	Variable 'a' can be declared as pointer to const	b2c025f98841a783a0e810c56343d4fb47a5c2b6706b5ad8a4e23154807b9759
-Cppcheck	constVariablePointer	src/types/expression_checker.c	4752	23	Variable 'elem_want' can be declared as pointer to const	1e814f1b443b6e98377a1d3bdbe60c566d5cf3404223848d9c5bc17dc8102749
-Cppcheck	constVariablePointer	src/types/expression_checker.c	5176	15	Variable 'low_type' can be declared as pointer to const	a60629de063ae999020ab3268d626b16567129274b751213a923f3060c237651
-Cppcheck	constVariablePointer	src/types/expression_checker.c	5189	15	Variable 'high_type' can be declared as pointer to const	6b051b89796b5293fd3b0dd5bfed360d5998d1cfdc0dbd3525f919f7ea473fad
-Cppcheck	constVariablePointer	src/types/expression_checker.c	5251	31	Variable 'im' can be declared as pointer to const	2278718202e1e7807c969c848077b4d11dd8c7c328855b1536217f09522d8196
-Cppcheck	constVariablePointer	src/types/expression_checker.c	5484	30	Variable 'owner' can be declared as pointer to const	2bc646d8b11097265e8af7b001a06ba403d95e07185e228a94bd8934d2c39ad1
-Cppcheck	constVariablePointer	src/types/expression_checker.c	5692	11	Variable 'operand_err' can be declared as pointer to const	0b2e7b107b406e13e8bf58fdb6af202c653eb58826a907043369a2bdd6ece93c
-Cppcheck	constVariablePointer	src/types/expression_checker.c	5693	11	Variable 'enclosing_err' can be declared as pointer to const	ab186b96fce1ffc168c218eca05a72ed4d58aababfb342540745d29febdeae34
-Cppcheck	constVariablePointer	src/types/expression_checker.c	5772	14	Variable 'trailing' can be declared as pointer to const	1c12539778c44cdebd21daf30ff3dbd9bce5cc4a96a976ea2cd4a1e3215bb7cf
-Cppcheck	constVariablePointer	src/types/expression_checker.c	5922	33	Variable 'bind' can be declared as pointer to const	c6c8cd1f457e1b57c224af4d86bda39c6a060e267572c1b37723de3d71975aa0
-Cppcheck	constVariablePointer	src/types/expression_checker.c	675	19	Variable 'src' can be declared as pointer to const	f030bed46f7c17bb64a70a03fc7dc2dad1540812c3db5c131ab9114da9bb2234
+Cppcheck	constVariablePointer	src/types/expression_checker.c	462	11	Variable 'operand_err' can be declared as pointer to const	0b2e7b107b406e13e8bf58fdb6af202c653eb58826a907043369a2bdd6ece93c
+Cppcheck	constVariablePointer	src/types/expression_checker.c	463	11	Variable 'enclosing_err' can be declared as pointer to const	ab186b96fce1ffc168c218eca05a72ed4d58aababfb342540745d29febdeae34
+Cppcheck	constVariablePointer	src/types/expression_checker.c	716	33	Variable 'bind' can be declared as pointer to const	c6c8cd1f457e1b57c224af4d86bda39c6a060e267572c1b37723de3d71975aa0
 Cppcheck	constVariablePointer	src/types/expression_helpers.c	1022	19	Variable 'nullable_operand' can be declared as pointer to const	ea28226cb83b532f640503ad121d93227a2ce5795e760751a0e087f600b13784
 Cppcheck	constVariablePointer	src/types/expression_helpers.c	1028	15	Variable 'payload_type' can be declared as pointer to const	55f0f78f664bbfd089545c50f787faf2b3ee04f1cee2170e76986fb411d9559e
 Cppcheck	constVariablePointer	src/types/expression_helpers.c	1032	19	Variable 'rb' can be declared as pointer to const	171da232d89872cc41a576d00f6bad8ac79c6c90be8efc00cdb347ebc3b41d3f
@@ -297,12 +277,17 @@ Cppcheck	constVariablePointer	src/types/expression_helpers.c	341	23	Variable 'va
 Cppcheck	constVariablePointer	src/types/expression_helpers.c	497	23	Variable 'sel' can be declared as pointer to const	c8d34fe1e022b74b9aad64536a262c768bbf4639cab2a2fc62c8d9f0c7641096
 Cppcheck	constVariablePointer	src/types/expression_helpers.c	702	26	Variable 'lit' can be declared as pointer to const	71dbdf71412b3764aac9e9dcf2a8a546b37c9a8bbe9618d500f0fa9442d478a9
 Cppcheck	constVariablePointer	src/types/expression_helpers.c	805	15	Variable 'float_operand' can be declared as pointer to const	e39e550474fe28a08e874306c0c15dc4ffc7065f188556074bd7ba1bed21532e
+Cppcheck	constVariablePointer	src/types/generic_call_checker.c	263	19	Variable 'a' can be declared as pointer to const	6609f14a84a0c409e45e1f8fd2200f70022843e360b49911288f90701406964b
 Cppcheck	constVariablePointer	src/types/lane_ownership.c	159	21	Variable 'pkg_ident' can be declared as pointer to const	e0bcca67a9f0075cbf875d30638dfa4ab92a071739e5491ecc3277c7008952fe
 Cppcheck	constVariablePointer	src/types/lane_ownership.c	161	15	Variable 'pkg_marker' can be declared as pointer to const	366bd2aadaf4d6351c823145de3aa6884da699022fae7e1cfda71458fc4c545d
 Cppcheck	constVariablePointer	src/types/lane_ownership.c	381	29	Variable 'src' can be declared as pointer to const	d555a3d15ddb26d1473681077be7be7f1d380caf69050d223015234f8c507c3e
 Cppcheck	constVariablePointer	src/types/lane_ownership.c	520	18	Variable 'p' can be declared as pointer to const	dfe193b2414e9b3c18d6d6e5fa1d528c147475df5f858d3340a9f2a35738d425
 Cppcheck	constVariablePointer	src/types/local_escape.c	156	17	Variable 'own' can be declared as pointer to const	4141a11038279e1bcfacd680eb0dcd32650a22b5331162ee692eb9b5cfaf5c9e
 Cppcheck	constVariablePointer	src/types/local_escape.c	201	17	Variable 'own' can be declared as pointer to const	4141a11038279e1bcfacd680eb0dcd32650a22b5331162ee692eb9b5cfaf5c9e
+Cppcheck	constVariablePointer	src/types/member_checker.c	271	15	Variable 'low_type' can be declared as pointer to const	1e673abf52e980ba87eb8e712e2039792ec68a2338d3ca6ea465e70b82b63080
+Cppcheck	constVariablePointer	src/types/member_checker.c	284	15	Variable 'high_type' can be declared as pointer to const	6e515f3aa219a67a5a521f815aae5d5b9b26553d9668236e10acb7a189cbd02c
+Cppcheck	constVariablePointer	src/types/member_checker.c	552	30	Variable 'owner' can be declared as pointer to const	99941b8eee09b49cdb54ccab5c07162a3e32966767a436b16ffe7a0a9eb261f1
+Cppcheck	constVariablePointer	src/types/operator_checker.c	497	32	Variable 'ix' can be declared as pointer to const	0b044a2a024a3a1dc6c566a96aea91109ec6aa98f18c1c2409ab91d94ff1c840
 Cppcheck	constVariablePointer	src/types/ownership_checker.c	14	25	Variable 'ident' can be declared as pointer to const	cbd0f07298d57428de0172fe4af14e16c26bef4f2e3f09efc33490c5a7e1231a
 Cppcheck	constVariablePointer	src/types/ownership_checker.c	143	29	Variable 'ident' can be declared as pointer to const	cbd0f07298d57428de0172fe4af14e16c26bef4f2e3f09efc33490c5a7e1231a
 Cppcheck	constVariablePointer	src/types/ownership_checker.c	144	23	Variable 'var' can be declared as pointer to const	2899b0e06b0169007276b0ea05d30db3d94b9d605b2eca666e82989a0a310366
@@ -499,7 +484,7 @@ Cppcheck	memleak	src/parser/parser_actions.c	205	5	Memory leak: basic.name	1f4f8
 Cppcheck	memleak	src/parser/parser_actions.c	640	5	Memory leak: const_node.names	ac435dc3594728ab68afb54458628982594b9c5092cc75a5479983e6430f662c
 Cppcheck	memleak	src/parser/parser_actions.c	696	5	Memory leak: selector.selector	0c4f1e1291f6a6a094b6e2993d589b6b34ded7133d36c33147b36af9df8a6d39
 Cppcheck	memleak	src/parser/parser_actions.c	835	5	Memory leak: lit.type_name	812a1255bf07b6d7cac588959dd225c9e80b100b08400d64122a8928074762b4
-Cppcheck	memleak	src/types/expression_checker.c	5339	5	Memory leak: s.selector	54f86d0177ecf010d780f7d6164ca3ee0bdf9e6beba872e51bd364696af82e7d
+Cppcheck	memleak	src/types/member_checker.c	409	5	Memory leak: s.selector	280d0b2b20940d3aa6295604ca65062c0298a3e0137b08153074a26af7420c14
 Cppcheck	misra-c2012-1.4	src/runtime/goo_os_posix.c	290	8	misra violation (use --rule-texts=<file> to get proper output)	7720e684f07e88f5e55db2fc470b979fda28e13b76c07b1122ac2bafb611f0fd
 Cppcheck	misra-c2012-1.4	src/runtime/qir_sim.c	32	8	misra violation (use --rule-texts=<file> to get proper output)	5d3397e70d428c63686a32a6303459771746b7d3bb5d410d53a9e74880a40353
 Cppcheck	misra-c2012-10.1	src/runtime/runtime.c	415	16	misra violation (use --rule-texts=<file> to get proper output)	b5ea1ec2d626f8cd74fc6f271511e89bc84f3abdbc0315c0306bd26135f90446
@@ -587,29 +572,16 @@ Cppcheck	misra-c2012-10.3	src/runtime/concurrency.c	521	18	misra violation (use 
 Cppcheck	misra-c2012-10.3	src/runtime/far_transport.c	103	16	misra violation (use --rule-texts=<file> to get proper output)	88834321085702075a22a1a079026585a7e08e8b16b302ad8a8f9d1748d446a3
 Cppcheck	misra-c2012-10.3	src/runtime/runtime.c	441	19	misra violation (use --rule-texts=<file> to get proper output)	29cf1ee134cafae8dd91a59f1479a9b0cfa121750b66860c09d004c093213916
 Cppcheck	misra-c2012-10.3	src/runtime/runtime.c	961	15	misra violation (use --rule-texts=<file> to get proper output)	560ded83e40ebd4273da0e372bc57529f6dd223a92f620d43e583317bfaff01a
-Cppcheck	misra-c2012-10.3	src/types/expression_checker.c	1716	33	misra violation (use --rule-texts=<file> to get proper output)	168179946a6d76f22ce19ffaa19014129fbda460b54465ed16c0dc4e34aa3287
-Cppcheck	misra-c2012-10.3	src/types/expression_checker.c	1848	26	misra violation (use --rule-texts=<file> to get proper output)	89206ed7d0d1253222f1851b854534c3d7e60727c77052efbc4f232d1dc88fbf
-Cppcheck	misra-c2012-10.3	src/types/expression_checker.c	1849	26	misra violation (use --rule-texts=<file> to get proper output)	1a6692831f57eba22c4b5283971b8729d5974a2d5e727b8633b8aaf766120e6a
-Cppcheck	misra-c2012-10.3	src/types/expression_checker.c	2753	18	misra violation (use --rule-texts=<file> to get proper output)	75d85f57e1cfc3bb80a1cfbdd37c703e0f7e3b23b0dfb3846bac2ba6d512ff0e
-Cppcheck	misra-c2012-10.3	src/types/expression_checker.c	2831	16	misra violation (use --rule-texts=<file> to get proper output)	3a821cf60e9abe18c37e2c9867669912c8a1f085e199e0ae4c24d981f37e37ac
-Cppcheck	misra-c2012-10.3	src/types/expression_checker.c	2832	16	misra violation (use --rule-texts=<file> to get proper output)	f9f589201edda9610d77d9a7d913276a78f8e552319fef3a7940f1033a67f062
-Cppcheck	misra-c2012-10.3	src/types/expression_checker.c	2960	16	misra violation (use --rule-texts=<file> to get proper output)	366471be2eb460cad984589bcfe26986dc46a4995adb9941a7e61a57e65f1765
-Cppcheck	misra-c2012-10.3	src/types/expression_checker.c	3026	30	misra violation (use --rule-texts=<file> to get proper output)	3bb2e1fc3cf2848c494436576b218ff77d6609f061f54e1c90f0b8514ea600de
-Cppcheck	misra-c2012-10.3	src/types/expression_checker.c	3071	23	misra violation (use --rule-texts=<file> to get proper output)	ffc45a1213040b755604c295992aa0bace02c776a55a254c74213fc4a8b9aa95
-Cppcheck	misra-c2012-10.3	src/types/expression_checker.c	3611	30	misra violation (use --rule-texts=<file> to get proper output)	3bb2e1fc3cf2848c494436576b218ff77d6609f061f54e1c90f0b8514ea600de
-Cppcheck	misra-c2012-10.3	src/types/expression_checker.c	3683	28	misra violation (use --rule-texts=<file> to get proper output)	dc63d788913ab3d225f6c6343bc583a16746d317c631927822cf34ca16260bdc
-Cppcheck	misra-c2012-10.3	src/types/expression_checker.c	3829	34	misra violation (use --rule-texts=<file> to get proper output)	b3de9fbe701f6c0f1ded4a4bec3bb4dd7674eedd82e1e004b6a9b6c0c041e573
-Cppcheck	misra-c2012-10.3	src/types/expression_checker.c	3849	24	misra violation (use --rule-texts=<file> to get proper output)	e71195745d61534be8ab4863201e91d3a78f096208dff75e2365ecd2b21e5f57
-Cppcheck	misra-c2012-10.3	src/types/expression_checker.c	4312	25	misra violation (use --rule-texts=<file> to get proper output)	ab2503054e38adeaed6ace71276207bd908115e56de03d2d5bf0207ae8c6934b
-Cppcheck	misra-c2012-10.3	src/types/expression_checker.c	4430	31	misra violation (use --rule-texts=<file> to get proper output)	843b38ada2793b237b7bb2fdd768f6ccd02e6facc33ba8b2a5fd6cd43dddef72
-Cppcheck	misra-c2012-10.3	src/types/expression_checker.c	4820	32	misra violation (use --rule-texts=<file> to get proper output)	6e06700006c4eb3a29a3beddad8371fbf95f3dd95a41cdcca4b660f6928be67d
-Cppcheck	misra-c2012-10.3	src/types/expression_checker.c	4821	32	misra violation (use --rule-texts=<file> to get proper output)	cd48fae34d24817e0eebd25548a1f0596e70af8b3302003b9402a7f5a78a4a83
-Cppcheck	misra-c2012-10.3	src/types/expression_checker.c	4829	34	misra violation (use --rule-texts=<file> to get proper output)	d57d5ec01863b1c00cbf5187cbab5365ae1811b9cde7c651dbe8386e0938fa44
-Cppcheck	misra-c2012-10.3	src/types/expression_checker.c	4909	43	misra violation (use --rule-texts=<file> to get proper output)	615e7f0f97e0acd7abc7b238e8fb0bdf364952f0068f02c9864d3b2e89fe1857
-Cppcheck	misra-c2012-10.3	src/types/expression_checker.c	5856	17	misra violation (use --rule-texts=<file> to get proper output)	d594dc751d628843493bb6a2e0852840d0d73d678595a84937215720a8107bf2
+Cppcheck	misra-c2012-10.3	src/types/builtin_call_checker.c	133	18	misra violation (use --rule-texts=<file> to get proper output)	bbe90fd2f3d5d2c8b27c9c4a6a7ecbeb9557ff0d8f27d20a5b0305c80a6fd408
+Cppcheck	misra-c2012-10.3	src/types/builtin_call_checker.c	483	12	misra violation (use --rule-texts=<file> to get proper output)	fc7fd03cbeceb70674e12290ce771f39e4b2fa9716d87d9cc41b4af10ad86f1c
+Cppcheck	misra-c2012-10.3	src/types/expression_checker.c	650	17	misra violation (use --rule-texts=<file> to get proper output)	d594dc751d628843493bb6a2e0852840d0d73d678595a84937215720a8107bf2
 Cppcheck	misra-c2012-10.3	src/types/expression_helpers.c	1100	18	misra violation (use --rule-texts=<file> to get proper output)	a2b27ae5a009d33af388414eb964e7932ef60e1be4ff558b6b245a603028f642
 Cppcheck	misra-c2012-10.3	src/types/expression_helpers.c	1158	35	misra violation (use --rule-texts=<file> to get proper output)	0f84af20be5647753a0f717080057ab57430e93954404df30c869194b828e741
+Cppcheck	misra-c2012-10.3	src/types/generic_call_checker.c	126	16	misra violation (use --rule-texts=<file> to get proper output)	1cdeb5d98529f316eaa0776f930750afa87f094d50bd7d96c09f352633b78b89
+Cppcheck	misra-c2012-10.3	src/types/generic_call_checker.c	238	30	misra violation (use --rule-texts=<file> to get proper output)	7d122b310cfec58166f56a80cb4d160b9e14e89639c45f4dbe802c1d1d6baf68
+Cppcheck	misra-c2012-10.3	src/types/generic_call_checker.c	283	23	misra violation (use --rule-texts=<file> to get proper output)	784fe77c26821791a7454b535816d1dd0fd99543ea6fc317cbfb2940f9039c8b
 Cppcheck	misra-c2012-10.3	src/types/lane_ownership.c	536	22	misra violation (use --rule-texts=<file> to get proper output)	df73f40069c15d3bad7d5b47f0f78d4fac859df6f0fc54e88442e9a9477e5fa1
+Cppcheck	misra-c2012-10.3	src/types/operator_checker.c	641	35	misra violation (use --rule-texts=<file> to get proper output)	2703e8f58d375cbe57f6efc07cc1ea534cb3f43a62e23147bf678a51d6acc60b
 Cppcheck	misra-c2012-10.3	src/types/qir_ownership.c	1492	24	misra violation (use --rule-texts=<file> to get proper output)	3b3c75e23973f6fc6cdd59def3e11caf00ea93d63bac4db0271c38fabc63e23b
 Cppcheck	misra-c2012-10.3	src/types/qir_ownership.c	445	39	misra violation (use --rule-texts=<file> to get proper output)	f765967e190fd368ec052c66b4ab216b2ee0bb3d677779ce8a05a590c3b12869
 Cppcheck	misra-c2012-10.3	src/types/qir_ownership.c	446	41	misra violation (use --rule-texts=<file> to get proper output)	3d29bb09e0bd14b1af654cfca4c513aafae0298253000c07a302a041aa7e3262
@@ -1108,6 +1080,19 @@ Cppcheck	misra-c2012-10.4	src/types/block_escape.c	110	48	misra violation (use -
 Cppcheck	misra-c2012-10.4	src/types/block_escape.c	132	52	misra violation (use --rule-texts=<file> to get proper output)	689abb13c5d7f530c56c4976daf0e7b62132b7a4cb61ecc8550486555f739068
 Cppcheck	misra-c2012-10.4	src/types/block_escape.c	225	37	misra violation (use --rule-texts=<file> to get proper output)	28b4cb1092cfb7434f496b7a439ef9de1641ae205653ef0f8512ee8a56538c57
 Cppcheck	misra-c2012-10.4	src/types/block_escape.c	629	15	misra violation (use --rule-texts=<file> to get proper output)	275e1a63c8e62e3c37d67edb1d90a5a8ef02caed4aed9ae5fad4a508c37164b1
+Cppcheck	misra-c2012-10.4	src/types/builtin_call_checker.c	567	20	misra violation (use --rule-texts=<file> to get proper output)	7c74ea1114ec9e7cf4653159fd15fc4aad5c9405fd5fda02bb31acdb839718d1
+Cppcheck	misra-c2012-10.4	src/types/call_checker.c	311	52	misra violation (use --rule-texts=<file> to get proper output)	96bfc85ca2573bce228445b0f7b43c6cf09bea4c5dd0a8eec3d4915a53979c5e
+Cppcheck	misra-c2012-10.4	src/types/call_checker.c	600	91	misra violation (use --rule-texts=<file> to get proper output)	3b0ba59f6de9062cb5af16a5d84d3a57e7960a76031a5c6bdb765b75abe8d6ab
+Cppcheck	misra-c2012-10.4	src/types/call_checker.c	601	64	misra violation (use --rule-texts=<file> to get proper output)	c7193df64a1cbbefc66e17ae482e4883783a62254f621b17d934d62c04dee0e6
+Cppcheck	misra-c2012-10.4	src/types/call_checker.c	606	61	misra violation (use --rule-texts=<file> to get proper output)	d10588c9597342ea9f13682ff2d4f151bcfb862e36ebb0d0afbe978a8f16f66e
+Cppcheck	misra-c2012-10.4	src/types/call_checker.c	632	26	misra violation (use --rule-texts=<file> to get proper output)	399e94adee840643bdc547a4eb06964cd2be1a6f16bebd9812aab12d0be550fc
+Cppcheck	misra-c2012-10.4	src/types/call_checker.c	633	37	misra violation (use --rule-texts=<file> to get proper output)	518e62bc27dc916413132ffd7e1e09b86c517356d2c07bb691f14b5fd87a78a3
+Cppcheck	misra-c2012-10.4	src/types/call_checker.c	696	86	misra violation (use --rule-texts=<file> to get proper output)	b8a0e5f65d1953a53d15d56485d5ce51bcad7fc24128ebc4ad71ef54f62f4b88
+Cppcheck	misra-c2012-10.4	src/types/call_checker.c	707	26	misra violation (use --rule-texts=<file> to get proper output)	cfed5259eae43d489979150ac908423fc005b76679961780e5a8d279c01b172b
+Cppcheck	misra-c2012-10.4	src/types/call_checker.c	746	22	misra violation (use --rule-texts=<file> to get proper output)	454e7c08f719a87e3281be18f514eed8b7eb29f35e39d033d674e0ddca4e4766
+Cppcheck	misra-c2012-10.4	src/types/call_checker.c	779	22	misra violation (use --rule-texts=<file> to get proper output)	cfed5259eae43d489979150ac908423fc005b76679961780e5a8d279c01b172b
+Cppcheck	misra-c2012-10.4	src/types/call_checker.c	884	36	misra violation (use --rule-texts=<file> to get proper output)	9f4e50c0ca07401716358cea3b0f76800fa0d915985f757d58f00579d92a3c19
+Cppcheck	misra-c2012-10.4	src/types/call_checker.c	936	40	misra violation (use --rule-texts=<file> to get proper output)	5b247730b1932115e0ecc17b92edb792ddad04d82f8085ff0f3ab86cb1cac23c
 Cppcheck	misra-c2012-10.4	src/types/embedding.c	129	35	misra violation (use --rule-texts=<file> to get proper output)	da74d7aada106b850557ffd1d9d96c5ccb8f3acfc783343c502a9074e046e72d
 Cppcheck	misra-c2012-10.4	src/types/embedding.c	147	30	misra violation (use --rule-texts=<file> to get proper output)	2300b1b5b1a9318875c479b8902687f9ebb6fda6fdd46b8e8ff22be2b680d1be
 Cppcheck	misra-c2012-10.4	src/types/embedding.c	178	56	misra violation (use --rule-texts=<file> to get proper output)	93f6916aeeaa42a520137b0afa11abe6ee371da5c962cb0c453701d83b8dc8c3
@@ -1128,48 +1113,31 @@ Cppcheck	misra-c2012-10.4	src/types/escape_core.c	55	5	misra violation (use --ru
 Cppcheck	misra-c2012-10.4	src/types/escape_core.c	564	61	misra violation (use --rule-texts=<file> to get proper output)	266c65ead656b67886f4fab59c9e85941f23f813bccdb9f536b7bed8cae28b78
 Cppcheck	misra-c2012-10.4	src/types/escape_core.c	570	35	misra violation (use --rule-texts=<file> to get proper output)	298f5d0770e12605b75d16ce055ccbbdeaaa16cbe6377105dd5fc4b7dc17b35e
 Cppcheck	misra-c2012-10.4	src/types/escape_core.c	90	5	misra violation (use --rule-texts=<file> to get proper output)	6ae7143649a93ae037bddff4c846687552b2992af8a094002dd5b7904bc812a7
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	1032	33	misra violation (use --rule-texts=<file> to get proper output)	a9ae91365a85e8bf476690ec41907a5362c887c0105d480caac0a132f0142902
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	1137	90	misra violation (use --rule-texts=<file> to get proper output)	12014874ffb010bd2b5100f1392b4fcb8a78a7b8d88313d6e1485e4751fd0dce
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	1485	39	misra violation (use --rule-texts=<file> to get proper output)	e5d162b65acb567fae703e4ee996a96b38113d8477ba0fd43c90d604b47e994b
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	1487	31	misra violation (use --rule-texts=<file> to get proper output)	f1406c39c39ac50b82b1819845b1a8ebfba8a7dd121d2643f6d0af57fdf3a5f6
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	1517	50	misra violation (use --rule-texts=<file> to get proper output)	34645550c8b88e46b63af0f599d1a03a2a2abcbdcb4066b72387885de10094b5
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	1518	50	misra violation (use --rule-texts=<file> to get proper output)	9c2fb27f4ececa223b6e559991e542f032dbc0ff5eda72d30523e5588c1c9fd6
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	1519	50	misra violation (use --rule-texts=<file> to get proper output)	bc03ac758dcf1b2f5b8ed9cdc58eec365aafd03421c87f3d464195993aafe247
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	1533	47	misra violation (use --rule-texts=<file> to get proper output)	bae17f9d6ebdc6ff41e886333af1710a76f3cb07bfe51f2e4c28afab43ce3a05
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	1534	47	misra violation (use --rule-texts=<file> to get proper output)	5ce709d69ecf212c49c52c55499a7835e5a94032975c9dfbdd930fae43793b9b
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	1535	47	misra violation (use --rule-texts=<file> to get proper output)	ff0585af51fc31828bc85a5f658f7638d0d8366725474b0cccc2135b22f96a50
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	1890	73	misra violation (use --rule-texts=<file> to get proper output)	d26aa896c05b9e5e7ce664492cf3a185de01edddff617ffa143e60d53c54452e
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	199	21	misra violation (use --rule-texts=<file> to get proper output)	747dbfde247c15d6cd8a51635bb4f3eb4e288ff7b9dff775849e39e5e2d57f97
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	253	44	misra violation (use --rule-texts=<file> to get proper output)	f6c9e823e85d50f00160874166b3a1d9d11cf52a86db0cc7a3e6e797fb3fcbf1
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	2840	49	misra violation (use --rule-texts=<file> to get proper output)	a0507d1a35d328f40d41e38882dd24fa7eec3d16d2d0208bcb3bcd8c751f0818
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	2983	41	misra violation (use --rule-texts=<file> to get proper output)	ca2467df58f994b5a5abf1a3372759648b74d3221b51e6834e6c37a979715ddf
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	3073	53	misra violation (use --rule-texts=<file> to get proper output)	b4746a2334017a21ab7e6b7f545c2f6413f5d3b5211b6d7749eeee323d8fcb99
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	3209	39	misra violation (use --rule-texts=<file> to get proper output)	c499f4658293a0e35fafdc13c9cd0c62852bf3db23834635d01c14835e921143
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	3232	48	misra violation (use --rule-texts=<file> to get proper output)	98c1b2f740c65e49a72007b66aba86e93c652c9d866f1f127e4be298f7c4a1c9
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	3360	38	misra violation (use --rule-texts=<file> to get proper output)	f18d8af374f381b93d9869e105afb40e79f113e941f17eaadff953b464da34e3
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	3902	32	misra violation (use --rule-texts=<file> to get proper output)	f8a5b71d855efbf6005379fe2f4c316affaee89b8ad7f36a6927eb682abc7331
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	4479	53	misra violation (use --rule-texts=<file> to get proper output)	83d54dffc58f22c491c4344dcaccc765a70ea0c5a17e4351cb1326b390a3495f
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	4736	103	misra violation (use --rule-texts=<file> to get proper output)	73071e2b44a520ffa4d3ee0966377e1174fbcb794a0003f963d31384127072c9
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	4737	43	misra violation (use --rule-texts=<file> to get proper output)	52ee8a2da4ba92b2d7f01080ca7ec2edf7886b083a8a860b4d495fb371bce58e
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	4856	46	misra violation (use --rule-texts=<file> to get proper output)	bae6d53586d17af117072e0efb45d855376f1b05ad00ec1a924e3ceae2adc6ad
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	4894	42	misra violation (use --rule-texts=<file> to get proper output)	e9732fca79068248189f92a24e09b3a5347594765cfea6f54ff12fc2f0107a15
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	4919	42	misra violation (use --rule-texts=<file> to get proper output)	bae6d53586d17af117072e0efb45d855376f1b05ad00ec1a924e3ceae2adc6ad
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	4947	40	misra violation (use --rule-texts=<file> to get proper output)	a71bbb9816dda2cc37dd6e1fcf96ff6f2419dd0165cfc340cc425718e3d48486
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	4978	40	misra violation (use --rule-texts=<file> to get proper output)	e40e7abbc7a3fd0badda8b6871eeef35fa8d4a1f80004c57b461e5011054e265
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	5857	67	misra violation (use --rule-texts=<file> to get proper output)	4ff9a3366fc5707d15508070993860c2b03219176557e1f0f8161d7f62e6c1c9
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	5909	82	misra violation (use --rule-texts=<file> to get proper output)	2822bb90845c4a7ea6a1a848b26996ce310cf240b7799a0b66e8a3eec220bd09
-Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	623	35	misra violation (use --rule-texts=<file> to get proper output)	7e92d813b1c44c81c8989f43d18c2a9925220c825b47f1d68dccb7ab690a49fc
+Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	207	90	misra violation (use --rule-texts=<file> to get proper output)	12014874ffb010bd2b5100f1392b4fcb8a78a7b8d88313d6e1485e4751fd0dce
+Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	651	67	misra violation (use --rule-texts=<file> to get proper output)	4ff9a3366fc5707d15508070993860c2b03219176557e1f0f8161d7f62e6c1c9
+Cppcheck	misra-c2012-10.4	src/types/expression_checker.c	703	82	misra violation (use --rule-texts=<file> to get proper output)	2822bb90845c4a7ea6a1a848b26996ce310cf240b7799a0b66e8a3eec220bd09
 Cppcheck	misra-c2012-10.4	src/types/expression_helpers.c	704	51	misra violation (use --rule-texts=<file> to get proper output)	60f909f6c15c3e74b5017abfd34cc94af82f03bfd9c2bde1fe49b7c9851fc79e
 Cppcheck	misra-c2012-10.4	src/types/expression_helpers.c	706	29	misra violation (use --rule-texts=<file> to get proper output)	b4d173447460897bbdf28d3046a455022e5ab3fa2206fb5ac83b8711a5fe67dd
 Cppcheck	misra-c2012-10.4	src/types/expression_helpers.c	719	51	misra violation (use --rule-texts=<file> to get proper output)	ee95727440f6120e2c77c72074aecd90e09110f81f5bcfe0a4b13bd6c04b0de1
 Cppcheck	misra-c2012-10.4	src/types/expression_helpers.c	721	22	misra violation (use --rule-texts=<file> to get proper output)	c5e8d6eb1a9128d19bd8796f136cbde9de6fb30cd7a66e3c5744f179133aa2c7
 Cppcheck	misra-c2012-10.4	src/types/expression_helpers.c	722	22	misra violation (use --rule-texts=<file> to get proper output)	7f85c104deba3f895e806fd8ba21d4e92a42f336de7ed5d85f32101919193bf0
+Cppcheck	misra-c2012-10.4	src/types/generic_call_checker.c	149	41	misra violation (use --rule-texts=<file> to get proper output)	5fa129efc53b751b26ca8cde815fa3349c8e1d7c718d6ea4d81ac688c7479ee5
+Cppcheck	misra-c2012-10.4	src/types/generic_call_checker.c	204	19	misra violation (use --rule-texts=<file> to get proper output)	591a41e865d6152ff30a96f30ef231ea435ea2d3f2cc8fa88e98745279803eba
+Cppcheck	misra-c2012-10.4	src/types/generic_call_checker.c	285	53	misra violation (use --rule-texts=<file> to get proper output)	3ef842d4cc8d6abdee9bab65e8bf49861bc624997d6ff6559b091cbb7d604ebe
+Cppcheck	misra-c2012-10.4	src/types/generic_call_checker.c	414	39	misra violation (use --rule-texts=<file> to get proper output)	6506bb5815dffc3e20754b8e2beb2c6a8be1d1d5a232d438ad0e7cf0269516a6
+Cppcheck	misra-c2012-10.4	src/types/generic_call_checker.c	442	48	misra violation (use --rule-texts=<file> to get proper output)	2116d7fc3a51d4dd634abe89f224751f6b5c378febbbfcb4396049c472e3c124
+Cppcheck	misra-c2012-10.4	src/types/generic_call_checker.c	570	38	misra violation (use --rule-texts=<file> to get proper output)	29cb105f3b6fe2664fd450f45ac96ea22150e084db1f448e21c94bd697ad5b7a
 Cppcheck	misra-c2012-10.4	src/types/lane_ownership.c	204	20	misra violation (use --rule-texts=<file> to get proper output)	6c602f9e2e0818fbcb252876a0c292be0d9573c8303b26820a692b7822e8faff
 Cppcheck	misra-c2012-10.4	src/types/lane_ownership.c	410	32	misra violation (use --rule-texts=<file> to get proper output)	b40487e7963fe87c8087a00322b0afc56ef948a5e58a4dc1e9cd279440b23557
 Cppcheck	misra-c2012-10.4	src/types/lane_ownership.c	420	81	misra violation (use --rule-texts=<file> to get proper output)	592eaaeed69a797f8aa0bd500048dd16ae1c31a8ccf0cbca9b5e948694c4d08e
 Cppcheck	misra-c2012-10.4	src/types/lane_ownership.c	521	23	misra violation (use --rule-texts=<file> to get proper output)	8c6d6e3a0ef6f0990794643c568797f8baddecdb042e8bb38c39e96c463eb5c2
 Cppcheck	misra-c2012-10.4	src/types/lane_ownership.c	690	45	misra violation (use --rule-texts=<file> to get proper output)	fff98d07821fbc71592924108b744205968110adbd27d82debf61b95b8345d1e
 Cppcheck	misra-c2012-10.4	src/types/lane_ownership.c	95	26	misra violation (use --rule-texts=<file> to get proper output)	c411524a79e52252b16ba84deebca5956c8390956e9e55b04520d1d0601fd4e6
+Cppcheck	misra-c2012-10.4	src/types/literal_checker.c	144	21	misra violation (use --rule-texts=<file> to get proper output)	c2098d4905c0dead90ca4bc33987ed1d8f766477e5d43bbc2b28df1f8e6497a9
+Cppcheck	misra-c2012-10.4	src/types/literal_checker.c	198	44	misra violation (use --rule-texts=<file> to get proper output)	1ba1a9b79ad060613f40cd3e7ea89b55866d137fd141dc8b792b11798c686a0c
+Cppcheck	misra-c2012-10.4	src/types/literal_checker.c	510	23	misra violation (use --rule-texts=<file> to get proper output)	f24e7a5947807cfd0bb9e1edddedd5ca5414296fcca10cd65add8fd0ecce997a
+Cppcheck	misra-c2012-10.4	src/types/literal_checker.c	511	49	misra violation (use --rule-texts=<file> to get proper output)	ff033fa0355a1ee0c59a95c91f4a07a4e0ef2323f4ead1cf9767f7306f18057d
+Cppcheck	misra-c2012-10.4	src/types/literal_checker.c	921	33	misra violation (use --rule-texts=<file> to get proper output)	9b79eade57e63def7e6e030d2d767ab2e1203a5de3f82132731ccb54693c2f9e
 Cppcheck	misra-c2012-10.4	src/types/local_escape.c	101	48	misra violation (use --rule-texts=<file> to get proper output)	109f0f1177c95951bb427766f3f65fddbfa0c22d8e9a84ccacb584a4faad20ea
 Cppcheck	misra-c2012-10.4	src/types/local_escape.c	126	54	misra violation (use --rule-texts=<file> to get proper output)	d15cf1c8ffa2cb3e08ea043a49967efa6a92ffbf9cb606dbb74d22c7dbf5e2af
 Cppcheck	misra-c2012-10.4	src/types/local_escape.c	314	24	misra violation (use --rule-texts=<file> to get proper output)	86e37b019318bd35c5c166ee8b59133678c9675dd00d339ffb7cedeeec6ab1f0
@@ -1297,8 +1265,6 @@ Cppcheck	misra-c2012-10.8	src/runtime/runtime.c	936	56	misra violation (use --ru
 Cppcheck	misra-c2012-10.8	src/runtime/runtime.c	974	16	misra violation (use --rule-texts=<file> to get proper output)	e0c7fffc5defbb6b2792c7baf2f2dfa79006374c0f36b1f41afc38398bcb6f65
 Cppcheck	misra-c2012-10.8	src/types/escape_core.c	210	5	misra violation (use --rule-texts=<file> to get proper output)	6c57d10dfdd0c44cba67ca4262bd9798680d0a5b8265abf51dc15a60d861757d
 Cppcheck	misra-c2012-10.8	src/types/escape_core.c	225	5	misra violation (use --rule-texts=<file> to get proper output)	6c57d10dfdd0c44cba67ca4262bd9798680d0a5b8265abf51dc15a60d861757d
-Cppcheck	misra-c2012-10.8	src/types/expression_checker.c	1523	40	misra violation (use --rule-texts=<file> to get proper output)	84936b1ed637794f77c9578f22eed50d056516ad1e0e4efea3152db839ccb124
-Cppcheck	misra-c2012-10.8	src/types/expression_checker.c	1538	36	misra violation (use --rule-texts=<file> to get proper output)	1a5aa43a52ea5bfdd898cbb204679b0f8446832760c2f24f46df2ab15bbb9748
 Cppcheck	misra-c2012-10.8	src/types/local_escape.c	484	16	misra violation (use --rule-texts=<file> to get proper output)	c70ff06e1e71295b3a8907fcddb3ceccf212bdcf2300828f73cb90df2b658070
 Cppcheck	misra-c2012-10.8	src/types/local_escape.c	488	16	misra violation (use --rule-texts=<file> to get proper output)	28b8a717334f2a8a1f2a5f29567bb6bcbf723d6c162bbfa6603834ea8de03975
 Cppcheck	misra-c2012-10.8	src/types/release_decision.c	2469	40	misra violation (use --rule-texts=<file> to get proper output)	8dc0ab472e96264789ba22af761975dc5c3d734bef311cbdc0e7990d1729c6cc
@@ -1415,16 +1381,16 @@ Cppcheck	misra-c2012-14.2	src/comptime/comptime_intrinsics.c	364	13	misra violat
 Cppcheck	misra-c2012-14.2	src/lexer/lexer.c	1024	9	misra violation (use --rule-texts=<file> to get proper output)	01c7fd8528456b884fc2e93eab3375450b48c6bead5e0f5ed9d51c077c94a46f
 Cppcheck	misra-c2012-14.2	src/parser/parser_actions.c	548	9	misra violation (use --rule-texts=<file> to get proper output)	fbb34d368247d244ad7f65d2bfc673a61dfad282c64b764226875f53f0052f46
 Cppcheck	misra-c2012-14.2	src/parser/parser_actions.c	603	9	misra violation (use --rule-texts=<file> to get proper output)	dea2b4fe476e14a4c0760b25b8e60ddbbb9ce731efdd351f691552a6dae80a88
+Cppcheck	misra-c2012-14.2	src/types/builtin_call_checker.c	194	5	misra violation (use --rule-texts=<file> to get proper output)	c8f9353f6f0afb962ca4cda21611665176d9ffc37dac77354e1e8e3f5b77e989
 Cppcheck	misra-c2012-14.2	src/types/escape_core.c	460	5	misra violation (use --rule-texts=<file> to get proper output)	efa632697d17c544f485c706076b4c05f8bf474f28a4de7df365f65774582ccf
-Cppcheck	misra-c2012-14.2	src/types/expression_checker.c	1040	9	misra violation (use --rule-texts=<file> to get proper output)	434f6a01e89c2cf01e6373ba4133c0c2ec41576043184f77e0df2962805a262e
-Cppcheck	misra-c2012-14.2	src/types/expression_checker.c	3077	5	misra violation (use --rule-texts=<file> to get proper output)	332a603732031c13b5ec2279224befd5a385e089f91f66e5effc63ad35f098d7
-Cppcheck	misra-c2012-14.2	src/types/expression_checker.c	3434	5	misra violation (use --rule-texts=<file> to get proper output)	1e5de81cd5988ff74948665d1107a030a36b7ae671a3ca4ae179c8e81eb10fb7
-Cppcheck	misra-c2012-14.2	src/types/expression_checker.c	413	13	misra violation (use --rule-texts=<file> to get proper output)	83d5c5ad25975776bd6a3f9fde91a894e13b85ed81097d4f3a71c8da25763a45
-Cppcheck	misra-c2012-14.2	src/types/expression_checker.c	449	13	misra violation (use --rule-texts=<file> to get proper output)	a5ba7a68bd1ae5c1776d4be2a0f3f8b348d5a3245cae7bf62e8041d63ff053c0
-Cppcheck	misra-c2012-14.2	src/types/expression_checker.c	536	13	misra violation (use --rule-texts=<file> to get proper output)	535f02ad0b24e4064926ccaab814fa541d6ec9c4e7c5ad055ff1fe1aa31866a3
-Cppcheck	misra-c2012-14.2	src/types/expression_checker.c	5911	13	misra violation (use --rule-texts=<file> to get proper output)	e491f901503a5f84418e34db665bb22f3d008147be0bab6492c79851e11ac53b
-Cppcheck	misra-c2012-14.2	src/types/expression_checker.c	90	5	misra violation (use --rule-texts=<file> to get proper output)	32cd52f0968ca557de93e07958fdd1c66567ecc638d3711fe591eb4354f7277e
-Cppcheck	misra-c2012-14.2	src/types/expression_checker.c	984	9	misra violation (use --rule-texts=<file> to get proper output)	434f6a01e89c2cf01e6373ba4133c0c2ec41576043184f77e0df2962805a262e
+Cppcheck	misra-c2012-14.2	src/types/expression_checker.c	705	13	misra violation (use --rule-texts=<file> to get proper output)	e491f901503a5f84418e34db665bb22f3d008147be0bab6492c79851e11ac53b
+Cppcheck	misra-c2012-14.2	src/types/generic_call_checker.c	289	5	misra violation (use --rule-texts=<file> to get proper output)	7bbc68cc3a7875f55cae6e736edb356f58b75f652d057b0c5b10323038c5e85d
+Cppcheck	misra-c2012-14.2	src/types/literal_checker.c	373	5	misra violation (use --rule-texts=<file> to get proper output)	bf7ded394766e78e1d9ec9e4c1d427d6b8016d719c97238c8f70cf7f7813bd93
+Cppcheck	misra-c2012-14.2	src/types/literal_checker.c	379	5	misra violation (use --rule-texts=<file> to get proper output)	4444e83b0d2a47e6212897d10421fbadf9a976d2f824d8682fc84daa0f85abba
+Cppcheck	misra-c2012-14.2	src/types/literal_checker.c	39	5	misra violation (use --rule-texts=<file> to get proper output)	07d2164b17c1c3fcfa296bd636ecbba919fd597d8bf285c7f9676059125951c9
+Cppcheck	misra-c2012-14.2	src/types/literal_checker.c	428	5	misra violation (use --rule-texts=<file> to get proper output)	1a66a8f0b95272b92180e47b4b5989773348af8e39b167da33bbec38841e2e63
+Cppcheck	misra-c2012-14.2	src/types/literal_checker.c	882	9	misra violation (use --rule-texts=<file> to get proper output)	20aac32e956b3ec68db6a90a2847f79232ac09c147b1915c151b85c801c98042
+Cppcheck	misra-c2012-14.2	src/types/literal_checker.c	929	9	misra violation (use --rule-texts=<file> to get proper output)	20aac32e956b3ec68db6a90a2847f79232ac09c147b1915c151b85c801c98042
 Cppcheck	misra-c2012-14.2	src/types/qir_ownership.c	430	5	misra violation (use --rule-texts=<file> to get proper output)	28c9f7e708d1b3b053f471292a9b8c3dd09a8b2303cfa81844fc0a46e2671847
 Cppcheck	misra-c2012-14.2	src/types/qir_ownership.c	921	13	misra violation (use --rule-texts=<file> to get proper output)	45aa7ee729e6f8e9f0619e2f28376ecdb7dc471bf4cd3e7c53db6c1a1a040c5b
 Cppcheck	misra-c2012-14.2	src/types/type_checker.c	1831	17	misra violation (use --rule-texts=<file> to get proper output)	e846cb34126d57e478d97217a1990d60d31285164e824f0ee5d0761b0151238a
@@ -2810,6 +2776,32 @@ Cppcheck	misra-c2012-15.6	src/types/block_escape.c	670	5	misra violation (use --
 Cppcheck	misra-c2012-15.6	src/types/block_escape.c	672	9	misra violation (use --rule-texts=<file> to get proper output)	2be9336d32ceff0394bf7ff6bbeb91c7ce71c73ac627e7c0690eed7801ac0db9
 Cppcheck	misra-c2012-15.6	src/types/block_escape.c	97	5	misra violation (use --rule-texts=<file> to get proper output)	0fa501ee9243ebf13e609716e2c18175a198679cc1df62b2f90a45ea26fa136a
 Cppcheck	misra-c2012-15.6	src/types/block_escape.c	98	5	misra violation (use --rule-texts=<file> to get proper output)	5ef0a43960054aa89949461e16e59a39a76696e4f6f69247134fa887272d477f
+Cppcheck	misra-c2012-15.6	src/types/builtin_call_checker.c	100	5	misra violation (use --rule-texts=<file> to get proper output)	3892858892ff813edad21454fda8c33e70bb5e2acdf0163de39e09ab4f8cbf91
+Cppcheck	misra-c2012-15.6	src/types/builtin_call_checker.c	101	5	misra violation (use --rule-texts=<file> to get proper output)	5688aa47ae1a5f8909b442c8662cc2801f0998abe10604a6ae8aaa0ecf55a9e3
+Cppcheck	misra-c2012-15.6	src/types/builtin_call_checker.c	102	5	misra violation (use --rule-texts=<file> to get proper output)	77f8f77d75a23e4223e29bb6b8bfb98f6d2a6fb0801f6be3654941269c2b1b6f
+Cppcheck	misra-c2012-15.6	src/types/builtin_call_checker.c	103	5	misra violation (use --rule-texts=<file> to get proper output)	389ce26761e92ccd7a5bae6d39481d1eb4fbc4cdada09b03281efeee157947be
+Cppcheck	misra-c2012-15.6	src/types/builtin_call_checker.c	104	5	misra violation (use --rule-texts=<file> to get proper output)	a60cb25cf1d82f5ad75f6c92b60decc817855f2690252b8ef159b467af9aa6c0
+Cppcheck	misra-c2012-15.6	src/types/builtin_call_checker.c	116	5	misra violation (use --rule-texts=<file> to get proper output)	eedb6533b7a6bf6e13ef090bf440bd2ab5346225b63cb02244fb71c97c89c609
+Cppcheck	misra-c2012-15.6	src/types/builtin_call_checker.c	123	9	misra violation (use --rule-texts=<file> to get proper output)	9a7e93f87258d0f44c61ec84a1647375060448203db56dd4482e26a702d90402
+Cppcheck	misra-c2012-15.6	src/types/builtin_call_checker.c	184	5	misra violation (use --rule-texts=<file> to get proper output)	ffa0a3e5a29337018b4faa7734bc44c5033ebc35fbfe3afedafb515e7cd52019
+Cppcheck	misra-c2012-15.6	src/types/builtin_call_checker.c	241	17	misra violation (use --rule-texts=<file> to get proper output)	2c1e735ed5e2b46e5cc2ec42379fa25fe70867522706731ca0c743efb3c0369c
+Cppcheck	misra-c2012-15.6	src/types/builtin_call_checker.c	295	9	misra violation (use --rule-texts=<file> to get proper output)	f9ed6fa03d818d5aed12faed9c262951f543e5c8981c63665fa2fcc1ce671d22
+Cppcheck	misra-c2012-15.6	src/types/builtin_call_checker.c	90	5	misra violation (use --rule-texts=<file> to get proper output)	04d8a2040a731f570d115aa81e590dcaec33ddb7f1681d7f7661aada2a31f47f
+Cppcheck	misra-c2012-15.6	src/types/builtin_call_checker.c	91	5	misra violation (use --rule-texts=<file> to get proper output)	25260db8c27f7c63c56182a8da758f7db31a8efdd5c2c7d54325d18b8c384e7d
+Cppcheck	misra-c2012-15.6	src/types/builtin_call_checker.c	92	5	misra violation (use --rule-texts=<file> to get proper output)	7734777b0a8efbbaa5c564fb103669236691a27eb2a86b2a67b2a44b4736a4b7
+Cppcheck	misra-c2012-15.6	src/types/builtin_call_checker.c	93	5	misra violation (use --rule-texts=<file> to get proper output)	a96e64e6980cfdd9a43775d6371e7dede089c7e52b6c9d21168463fd93620dd7
+Cppcheck	misra-c2012-15.6	src/types/builtin_call_checker.c	94	5	misra violation (use --rule-texts=<file> to get proper output)	71d6ef4772eab32370d50ce8e78c0bf80d15b651aa507cdfcbe2e382a5e92054
+Cppcheck	misra-c2012-15.6	src/types/builtin_call_checker.c	95	5	misra violation (use --rule-texts=<file> to get proper output)	568ff92404ff8593f1e6ac18078dcc786d5adf0413e87560c8edd82f9c8edbee
+Cppcheck	misra-c2012-15.6	src/types/builtin_call_checker.c	96	5	misra violation (use --rule-texts=<file> to get proper output)	b746379fc9933e631e24c554bddeb710e79491d7310be1cdfff254955912de83
+Cppcheck	misra-c2012-15.6	src/types/builtin_call_checker.c	97	5	misra violation (use --rule-texts=<file> to get proper output)	de766502362883cbe6774e1ddd973615a139f79eba32a5a4151a91c15b773e7c
+Cppcheck	misra-c2012-15.6	src/types/builtin_call_checker.c	98	5	misra violation (use --rule-texts=<file> to get proper output)	d91689e913f5968b706c1ed6bbbb58aa13b7aa2203786f183cb8da99d2fa38b7
+Cppcheck	misra-c2012-15.6	src/types/builtin_call_checker.c	99	5	misra violation (use --rule-texts=<file> to get proper output)	72db66b72434046b12c422e552499f6a46b91e2c34cf5d0ca2023eef11077353
+Cppcheck	misra-c2012-15.6	src/types/call_checker.c	1060	5	misra violation (use --rule-texts=<file> to get proper output)	1713985e2b293ccea311ffcf8792b5acc85859618719f446d322c97184de6683
+Cppcheck	misra-c2012-15.6	src/types/call_checker.c	1062	9	misra violation (use --rule-texts=<file> to get proper output)	1afbf7f96b4ea7a5c5c970c7b1ab312688d0b5e4e775721effa05d95b49ec7bd
+Cppcheck	misra-c2012-15.6	src/types/call_checker.c	1063	13	misra violation (use --rule-texts=<file> to get proper output)	ebc0f2a0e0d05050be652ff4fef1ccfc408fae5542ffae1fb2b739ba0f686fa4
+Cppcheck	misra-c2012-15.6	src/types/call_checker.c	1068	5	misra violation (use --rule-texts=<file> to get proper output)	131717e0d8b44c5e61f9f0ad62bf05bf14e895412b73190defa386c67dbbc47e
+Cppcheck	misra-c2012-15.6	src/types/call_checker.c	1070	5	misra violation (use --rule-texts=<file> to get proper output)	8b62aa136a1a1a2a8ecc042f8dd78c3fee429dd68f6541b297115aa36a862443
+Cppcheck	misra-c2012-15.6	src/types/call_checker.c	969	5	misra violation (use --rule-texts=<file> to get proper output)	c259c758ca81f1eeb4d74fc236532cc398aa48806b4929507c00da383793e4b9
 Cppcheck	misra-c2012-15.6	src/types/embedding.c	111	5	misra violation (use --rule-texts=<file> to get proper output)	b81ba9ad0822cf4c814c1842fcc22c999e77f4a30bf04df945405c4e21ff0ca0
 Cppcheck	misra-c2012-15.6	src/types/embedding.c	163	25	misra violation (use --rule-texts=<file> to get proper output)	980a252515e82473838849e1dd4b4a5e559c5ba927298ce7844ab303c3a21302
 Cppcheck	misra-c2012-15.6	src/types/embedding.c	176	13	misra violation (use --rule-texts=<file> to get proper output)	7754e252b08764e1b820664a9c5668a75158b22ed2b9672d58794ef08993f304
@@ -2868,225 +2860,26 @@ Cppcheck	misra-c2012-15.6	src/types/escape_core.c	84	5	misra violation (use --ru
 Cppcheck	misra-c2012-15.6	src/types/escape_core.c	872	17	misra violation (use --rule-texts=<file> to get proper output)	a807872db5e8dbf6ddbf241a1dbff6cffaecc6e252875e7b5bcd324572999315
 Cppcheck	misra-c2012-15.6	src/types/escape_core.c	895	13	misra violation (use --rule-texts=<file> to get proper output)	a6b1a6b26d8cc4496189da0e32bfc2833ab4b4676cf847d59cee763efe2a3761
 Cppcheck	misra-c2012-15.6	src/types/escape_core.c	91	5	misra violation (use --rule-texts=<file> to get proper output)	c54c3e9ff75ec7dcd0500147b543831969bd94ea920bb70179778e00d052c5e1
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1013	13	misra violation (use --rule-texts=<file> to get proper output)	5a7681ef6c7429c813fe492c21d1e1ad167b8fad20f7a0aa076fe352b866750a
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1020	13	misra violation (use --rule-texts=<file> to get proper output)	5a7681ef6c7429c813fe492c21d1e1ad167b8fad20f7a0aa076fe352b866750a
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1042	13	misra violation (use --rule-texts=<file> to get proper output)	5a7681ef6c7429c813fe492c21d1e1ad167b8fad20f7a0aa076fe352b866750a
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1045	13	misra violation (use --rule-texts=<file> to get proper output)	5a7681ef6c7429c813fe492c21d1e1ad167b8fad20f7a0aa076fe352b866750a
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	108	9	misra violation (use --rule-texts=<file> to get proper output)	a418eed6a7d02c8d86e7231593c14ff20f2feba4ec9993360ecf9acd3a5f1769
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1129	5	misra violation (use --rule-texts=<file> to get proper output)	490f235f50d90f47024f2c303e1366b03ae762e91862fe7211f97f10398c2c44
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1136	9	misra violation (use --rule-texts=<file> to get proper output)	d73170e0b2e3d4faf29455d2552940d8f8156d0d07e494fc31a8cfece1a8654d
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1138	9	misra violation (use --rule-texts=<file> to get proper output)	b9aa9aac110c7e1e5ffbb73c4b9b34032f6ed2424c103730dc880ba7e86e5270
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1147	5	misra violation (use --rule-texts=<file> to get proper output)	641e8d25e429db13359b79651bf4321b87b0b014d7a42abe80ffe6ee695c4fdc
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1164	9	misra violation (use --rule-texts=<file> to get proper output)	2319cb20d7551da742a7275c5f8b6e447e8273d7cac6b86e7bc8de47917ffb95
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1166	9	misra violation (use --rule-texts=<file> to get proper output)	02d97acf08e16c61d314c6dc504edc582d942217b6abad6a1847061448718dd9
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	119	9	misra violation (use --rule-texts=<file> to get proper output)	a418eed6a7d02c8d86e7231593c14ff20f2feba4ec9993360ecf9acd3a5f1769
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1224	5	misra violation (use --rule-texts=<file> to get proper output)	781ee9ed50c2fb0e035a9aae79737fa94c2bebb8abb736454f3ed11191656f1d
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1328	5	misra violation (use --rule-texts=<file> to get proper output)	6ade3dce1bc5701c4912bb443517567f4dda6fafd5b820830f1cc33a08ab8041
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1329	5	misra violation (use --rule-texts=<file> to get proper output)	5dd80c0a0838f889c9a212aa4d665b5009f137d1b150fdedd50a4e96fb47975b
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1336	9	misra violation (use --rule-texts=<file> to get proper output)	b31e0a05d080e9a6feb11e2a0206da368c7142f5efa8c978a52afcbf9bfe4643
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1342	9	misra violation (use --rule-texts=<file> to get proper output)	5d00625b8d61602ffe9713014254f4ff5ed4ea469632db6758f00e1a5919be1b
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1345	9	misra violation (use --rule-texts=<file> to get proper output)	56386f54582b381970a264b2d29e99a83ba5f68fc6cba446dfc494636f2767a5
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1468	5	misra violation (use --rule-texts=<file> to get proper output)	db2e1c0dca031143cb2584c4fd042b59f735a8d51e4bdb34edb65b6874722080
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1473	9	misra violation (use --rule-texts=<file> to get proper output)	34a6d673afb03aead88721adb1ecd4daaebf0f7b4ae23d4032277341f32b6392
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1474	9	misra violation (use --rule-texts=<file> to get proper output)	982e40644fc5e4ec66e69143cddb4dfea00792a5728089cedb9bc50ec82c6e62
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1475	9	misra violation (use --rule-texts=<file> to get proper output)	9b5cc091db81cf69ca83f7fd4cca7432b4d2798a27410a6f594e57db03470fe0
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1487	9	misra violation (use --rule-texts=<file> to get proper output)	5c66a36afc490281988534eab366c5a3afe66553c216b03fa68b7653ea2cae73
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1500	9	misra violation (use --rule-texts=<file> to get proper output)	692e4a2cce6cef22818805f38d5ec0fc119064357d4b3d81123a6605f7b49272
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1507	9	misra violation (use --rule-texts=<file> to get proper output)	68f87d458ea732ca274fe24e79f94253285b4a233bf97241269136422e140dec
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1508	9	misra violation (use --rule-texts=<file> to get proper output)	9b5cc091db81cf69ca83f7fd4cca7432b4d2798a27410a6f594e57db03470fe0
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1513	9	misra violation (use --rule-texts=<file> to get proper output)	a361c69af7ef542dfb553c692361631386192d19f29ccd388fc81793654bd162
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1531	9	misra violation (use --rule-texts=<file> to get proper output)	8cd51b665a543860fed66d6a73d5115c8c43c1d8034aec0acdf08ec26932b753
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1554	5	misra violation (use --rule-texts=<file> to get proper output)	91d3ceaa614e8e551030dea9e8feab072b409e5882a1e1d0b79d24e1094fff69
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1593	5	misra violation (use --rule-texts=<file> to get proper output)	36c627fec0822484cf6c406608855504e6a2cc378aa955854dca2804a322952f
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1647	5	misra violation (use --rule-texts=<file> to get proper output)	d02148d4545ca1b89a3cf670fa5fc8a9e0c2f9e82be21b8b6563f1c4c386f433
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1651	13	misra violation (use --rule-texts=<file> to get proper output)	c00c826a3525c380bef615268b60494d49d28bf357858cec6900bf813c9e75e5
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1653	13	misra violation (use --rule-texts=<file> to get proper output)	2cc9f83dcda9cec12d4c1623069f775986513b00a80ca874d37ec015589d3725
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1661	9	misra violation (use --rule-texts=<file> to get proper output)	2d684bdcc3ed61390296bea3ba1d6893eb0abaafc7557064f5f9e0cbf277e21b
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1663	9	misra violation (use --rule-texts=<file> to get proper output)	d234e0099109cfa56f06b35c26912c4300692f5f51f83404ce08290cd91904ad
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1693	5	misra violation (use --rule-texts=<file> to get proper output)	e5eb1d46d47f13cdf4e51764fed43eed4a10e9968b362e2b40f2f6d60b750583
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1695	9	misra violation (use --rule-texts=<file> to get proper output)	8b99dda596bba65f492d9349086136d2593eb618ded2e8684ed0874ed7a972b2
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1707	13	misra violation (use --rule-texts=<file> to get proper output)	dccb920cc969d006ddc01f9d6ec0f1abebb27c9d44d8ee835cb8b67a343d5bd2
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1717	13	misra violation (use --rule-texts=<file> to get proper output)	9a151ea65b9d89f6ac5e77bc96e9e0d85508e9bcf41ee8bd485a8877fd5cdc29
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1725	13	misra violation (use --rule-texts=<file> to get proper output)	cb2f8968cb5568711866d14bb3e20094c623b9284464225a2a49ce717f33c8ec
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1738	13	misra violation (use --rule-texts=<file> to get proper output)	7ce4b24990295eb63c77bfe50160d258ea45d8d066981afcc3f9f4df41412235
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1740	13	misra violation (use --rule-texts=<file> to get proper output)	af1f78b125d85ee91ff68ebc1c63c7d38aa3c76e4802a2daef57a1b6da2e59b5
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	175	5	misra violation (use --rule-texts=<file> to get proper output)	8a7a96a4bbf86ceab4cb946cc44f6c9907c2fa99a2e2086770b705eb8918f1fc
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	180	9	misra violation (use --rule-texts=<file> to get proper output)	cf01857272568676c145618008ce308001ce1bd99c3d6a67191c7a7d0d954307
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1834	5	misra violation (use --rule-texts=<file> to get proper output)	6ade3dce1bc5701c4912bb443517567f4dda6fafd5b820830f1cc33a08ab8041
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1835	5	misra violation (use --rule-texts=<file> to get proper output)	7717b1b0d523dfc487a437f8a5cd606717b87286c505112a1f3f9ec6c9129cd9
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1841	9	misra violation (use --rule-texts=<file> to get proper output)	ab0c09562bd1c6cf058054839dc37fadef6c4021f835cbf3c9e018578f3d3ce0
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1880	5	misra violation (use --rule-texts=<file> to get proper output)	e5eb1d46d47f13cdf4e51764fed43eed4a10e9968b362e2b40f2f6d60b750583
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1882	9	misra violation (use --rule-texts=<file> to get proper output)	54d20ae09ca89dca9261dd5067c1951c8073aa2496cf76b65108c637a0b90a66
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1891	13	misra violation (use --rule-texts=<file> to get proper output)	ab2cf45bb9ed6dd1592c273f67303a3fc1765ad00d744bfb72d77fd5a8776ee4
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1903	13	misra violation (use --rule-texts=<file> to get proper output)	5ff311e1cf5be1c822750cb7f41d1807bbd0c7d51c87e18d9a021f285d0f8dd6
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1907	13	misra violation (use --rule-texts=<file> to get proper output)	5ff311e1cf5be1c822750cb7f41d1807bbd0c7d51c87e18d9a021f285d0f8dd6
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1952	5	misra violation (use --rule-texts=<file> to get proper output)	c5e361e5dca34c7719b9e4544f7f4ecd357d2e3423ad4ab83946a4d995d43b1d
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1955	5	misra violation (use --rule-texts=<file> to get proper output)	1245688d7b3aafcba1bf6a3e0db72f090fa9020a6772f9937c90bb30fd9bc7cd
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1957	9	misra violation (use --rule-texts=<file> to get proper output)	66081f14379560393843cefef1dd571f1c7da8be770c3f21bf77f60d6dbe4211
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1962	9	misra violation (use --rule-texts=<file> to get proper output)	e38c9b55aee417788bc1c2e44296ed06eaea490f158e0df65273b0e974580548
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1967	9	misra violation (use --rule-texts=<file> to get proper output)	b3ce6c59719f9c05884afff5995410121872271e260a9d11bb78c9a820d69017
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	1983	9	misra violation (use --rule-texts=<file> to get proper output)	20a381864bed1a92a1666f1956c0af367a549fcb9371659d33c6aa788ace04b2
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	201	9	misra violation (use --rule-texts=<file> to get proper output)	aaac6556eed43a5c89b594a294b6fa155919bc9492c2336116e9e0baa784d03a
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2017	5	misra violation (use --rule-texts=<file> to get proper output)	ffeae35fcfb77a59d6664a5103d691ff8cbf15aec754b2c3759e455a04e38851
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2018	5	misra violation (use --rule-texts=<file> to get proper output)	95928a42c68907fc940269cd44bede46dc05901424202fb8a5c421895b8057ba
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	204	13	misra violation (use --rule-texts=<file> to get proper output)	cf01857272568676c145618008ce308001ce1bd99c3d6a67191c7a7d0d954307
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2044	5	misra violation (use --rule-texts=<file> to get proper output)	090fa1050c918dcbc1042fe53859ee1523b67300173a0e244bf741342c6fa43f
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2107	5	misra violation (use --rule-texts=<file> to get proper output)	43ca006b102695fa3dc7c5345e6b38433a4dd5fa9a4ab684e2fb7b158af26171
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2120	9	misra violation (use --rule-texts=<file> to get proper output)	f9ddf87699ad47d35994ecf0140af958f55dcfa17c9ba56fdc846545f0451b76
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2132	5	misra violation (use --rule-texts=<file> to get proper output)	728037df400c4ffcdb871be5538c5e899d1c8fb2ec5c78f8343b3783cdd00167
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2174	13	misra violation (use --rule-texts=<file> to get proper output)	c60574c365f6e370e926cbc0959018b941d451488d6a24ca11705792746c935a
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2177	13	misra violation (use --rule-texts=<file> to get proper output)	a80c17b927c34b694bb257ac3445946beabc0a8746cad8fdedd0797699d2f205
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2208	13	misra violation (use --rule-texts=<file> to get proper output)	986fb2f7db5503d7b17c484cbc32eb244c8843e7ba7607ce08014df2e1609694
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2211	13	misra violation (use --rule-texts=<file> to get proper output)	0e3c0147174ab589dd6085977742da20479582289d02a95414452be5748a5c61
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	223	5	misra violation (use --rule-texts=<file> to get proper output)	41aa745b0d00628fa8b70cef5e726adc670e2f6aca61c53067eb8e4549cf44c4
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	225	5	misra violation (use --rule-texts=<file> to get proper output)	d875e4545bfb12f845738cddffed124cb315bae9c71fe56a3b31bdc8b12d6a62
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2268	13	misra violation (use --rule-texts=<file> to get proper output)	a80c17b927c34b694bb257ac3445946beabc0a8746cad8fdedd0797699d2f205
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2272	13	misra violation (use --rule-texts=<file> to get proper output)	c60574c365f6e370e926cbc0959018b941d451488d6a24ca11705792746c935a
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2471	5	misra violation (use --rule-texts=<file> to get proper output)	2be5b9dceaa2c8a04374a9fd74773430da345c9d77e8363baff26024517dfb1a
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2476	5	misra violation (use --rule-texts=<file> to get proper output)	7fe1d1424617b8999af1c03f02a2035ac455fcdfa931f3109c11601661435df6
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2687	5	misra violation (use --rule-texts=<file> to get proper output)	9ed4924650e3b0aa4bd84277865c550717dea5bc445e9c5a98aa99ec48934302
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2699	5	misra violation (use --rule-texts=<file> to get proper output)	4afc0a4a0721bfa949805209ef79351168c443eb61c862627e61824ffd349388
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2703	9	misra violation (use --rule-texts=<file> to get proper output)	e341f8d2845170809bc38370c15de159cee3828e6fb4dd73d22b8684ab67e735
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2710	5	misra violation (use --rule-texts=<file> to get proper output)	57444b71cb8e059ac0d82cfcb045f9cca99517864a69539d53cef5f2e47633c3
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2711	5	misra violation (use --rule-texts=<file> to get proper output)	6a502fa5ea64fd7a7de251796c8b0cc906bfd836c745673932e61c415e61b8f8
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2712	5	misra violation (use --rule-texts=<file> to get proper output)	e79397001394427e613beb54d644c1552af0d9c23abf2a1b32fecbfb3c4beee4
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2713	5	misra violation (use --rule-texts=<file> to get proper output)	1c61e96a07d8d1ebc97620def97d502e11039b7fb1b39c34650c55b62446d896
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2714	5	misra violation (use --rule-texts=<file> to get proper output)	00b39a1cd80b03b8d2bb22fa26c6a318e7cb7421fa7f1b9aaf16f3a89b39c12a
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2715	5	misra violation (use --rule-texts=<file> to get proper output)	82fb6d2c6cc1d997d2f6dba8d19fd3bd8b4607ba8bf75708e8178dfcf20ac118
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2716	5	misra violation (use --rule-texts=<file> to get proper output)	e9851604caaa0ec45a31453a02fa205ba440cdf9c83d90a90dad82639c90f76f
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2717	5	misra violation (use --rule-texts=<file> to get proper output)	f5cb5b01293fc6d04a8f79ab05dce309c135671857f52aec1c6ef6d066f3e3e3
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2718	5	misra violation (use --rule-texts=<file> to get proper output)	d98d1c154ce7114ff29f2564cf34477ad8677f7d5e2675d4bb6ba5a8225b949e
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2719	5	misra violation (use --rule-texts=<file> to get proper output)	2ea30cafe4d7414f54c8014feb6e3fac7d03600472d1c24e84bb8eb7bf033b00
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2720	5	misra violation (use --rule-texts=<file> to get proper output)	46bac9bd140759c03af455f493722cf8d0e8b8caaf6c6211942d3d4c1d5c6877
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2721	5	misra violation (use --rule-texts=<file> to get proper output)	e988388e4092ed420fe6569803abc17d97321cae08b83ca9303b53fdd75d09b7
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2722	5	misra violation (use --rule-texts=<file> to get proper output)	a4cc67e8b54d03e02c14b254101e5d43b8a8bd08ff5c641bdcf5120128d0a0e3
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2723	5	misra violation (use --rule-texts=<file> to get proper output)	e4a76ecddf697fe5ac4a89ccb7237e9e07b3193bf23330d06e433024da37ce5b
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2724	5	misra violation (use --rule-texts=<file> to get proper output)	32dca4606d5538346806c5941976b370a2ecb40cd17b7a54ea1a1e578513fdb9
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2736	5	misra violation (use --rule-texts=<file> to get proper output)	25a52f328d07e2fcbe420ee50c63f481a570606739e8e10fa7adf67a3581f633
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2743	9	misra violation (use --rule-texts=<file> to get proper output)	69d48d82eaf16ee855bde00b0ffe4e19e4f032e826cf31fb49f96907ae07b991
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2786	5	misra violation (use --rule-texts=<file> to get proper output)	b29e1e0a0f9a8d7f1dd14f9f007ec07bbe08bc151627c72d62970bf1b6f2d5c7
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2795	17	misra violation (use --rule-texts=<file> to get proper output)	36c4850e4a19465cf3812e4fd82a993a1df1a11647833d6e52259deb190da20c
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2820	5	misra violation (use --rule-texts=<file> to get proper output)	51f3a7a4bca4788820c1708e448f7ae6c57b90f9a21b09dcbec91925066e8142
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2822	5	misra violation (use --rule-texts=<file> to get proper output)	02cd95d159bd128e55a7123f5cac1d86d914d735620475b6268f0fe4d772b30f
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2825	9	misra violation (use --rule-texts=<file> to get proper output)	5e84ed7d5458ee0312a5fd3125f595e23aeb0256e688b53beaf39e16a59b5cb8
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2833	5	misra violation (use --rule-texts=<file> to get proper output)	64cb3e25f53f51ce828078c09f7d3dab2cb904cd9a6cbb868f2db0c681c632ef
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2834	5	misra violation (use --rule-texts=<file> to get proper output)	0333d98ab969e9811c70f4a57ac01a23eb2217c2b66b0db4c28d2b7110aeb3b4
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2839	5	misra violation (use --rule-texts=<file> to get proper output)	b54e12f640c97679f9617963f966a0933f29c56c88bdcaaf7525a81fa6a598e5
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2840	5	misra violation (use --rule-texts=<file> to get proper output)	b4b7322ee1651e0004549d76108ad077b4d73d29c611670fa2194f82921e36a8
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2841	5	misra violation (use --rule-texts=<file> to get proper output)	cb6022519c16743ae982758568d20f02066770c823de4dfabd4778517c5bdb22
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2851	9	misra violation (use --rule-texts=<file> to get proper output)	39874d8797229c9076036c9db1066375fdf0294ef32db6add41131852746c9f2
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2866	5	misra violation (use --rule-texts=<file> to get proper output)	ca136b8bef85cbbc48895523144a2462aa5ca22795657ff67e7a3eee8bd99ec5
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2880	17	misra violation (use --rule-texts=<file> to get proper output)	17bd6a04ec8ab0e497d30b691d230d16392525680293abed4ac0b3a69bda2674
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2903	5	misra violation (use --rule-texts=<file> to get proper output)	35c24b2a2d6c9e2f3aa9b4e7dd7eb9075c64ebbd552391d9af043f7a95f516df
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2906	9	misra violation (use --rule-texts=<file> to get proper output)	cf01857272568676c145618008ce308001ce1bd99c3d6a67191c7a7d0d954307
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2907	9	misra violation (use --rule-texts=<file> to get proper output)	b298f08222af1eed45909e81741e36c91990f646f4f07b41a6d2c13c15fbe289
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	292	13	misra violation (use --rule-texts=<file> to get proper output)	cf01857272568676c145618008ce308001ce1bd99c3d6a67191c7a7d0d954307
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	296	13	misra violation (use --rule-texts=<file> to get proper output)	11c2cfbb581cf45dba8737b929a513b8a059570e96854680749053f0d9461837
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	2963	13	misra violation (use --rule-texts=<file> to get proper output)	46ac91efe44380f712af7927b6513be030cf17c486417c937905f9b6aca0bc78
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	3051	5	misra violation (use --rule-texts=<file> to get proper output)	e55a027fb75fcac9c0275847a63b2b38cdbcb2a12d2409939bab2574a2de38f2
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	3074	5	misra violation (use --rule-texts=<file> to get proper output)	fea3a3f724359e31b9efd0df1a63c30d32327070ebec28e7fafeadbd7b4f6719
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	3229	9	misra violation (use --rule-texts=<file> to get proper output)	c230b609392d5b66a22de56f6c3b75fe929c9d3075c1b08739644cd645c58770
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	3288	5	misra violation (use --rule-texts=<file> to get proper output)	7f3a5f1f3523f650be81b7bbbf507fbb9b4ffeb68f3ffe0b5aeeea72782b670e
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	337	5	misra violation (use --rule-texts=<file> to get proper output)	4088b8d4de830b3b90408db4b5c9b67198a4c9275a4564c5132538eadc680990
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	3370	5	misra violation (use --rule-texts=<file> to get proper output)	f7525129c7441b84492015f51bfe27f8f462576657758f6586a61933eff48435
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	3373	5	misra violation (use --rule-texts=<file> to get proper output)	fea3a3f724359e31b9efd0df1a63c30d32327070ebec28e7fafeadbd7b4f6719
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	3424	5	misra violation (use --rule-texts=<file> to get proper output)	f9edec65ce053d63369b7b3f94f999a6b1613483b43e3d0fc7527b02b35d47a7
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	3479	17	misra violation (use --rule-texts=<file> to get proper output)	04de34802b29118fd670b8871b59491f6e95a2abe46e2654cb4fd5ae63f58a10
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	3533	9	misra violation (use --rule-texts=<file> to get proper output)	2c70b0489b598d4ffa41608f1ffafeb1cea5f5ad5fd567e8b737d61fec2876bf
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	356	5	misra violation (use --rule-texts=<file> to get proper output)	2eb145874ce342f727502712b0d0f3a896eb40664adc6c37c614d69e3d7024aa
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	3592	5	misra violation (use --rule-texts=<file> to get proper output)	fdc6456e845856439ea00922e5e8bffd8859485fe4a54a97b8722f23ce048bc5
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	3719	13	misra violation (use --rule-texts=<file> to get proper output)	16a7bddaf46dc0bc93bbad74ca1e628af422b53480d347a3a36d5a64041a4fc0
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	3776	17	misra violation (use --rule-texts=<file> to get proper output)	16a7bddaf46dc0bc93bbad74ca1e628af422b53480d347a3a36d5a64041a4fc0
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	3841	17	misra violation (use --rule-texts=<file> to get proper output)	16a7bddaf46dc0bc93bbad74ca1e628af422b53480d347a3a36d5a64041a4fc0
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	3878	13	misra violation (use --rule-texts=<file> to get proper output)	a7212cd948ff4e4d5d17dc03040749dfc0aa7f123b8a5adc3a2282bedff679b9
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	3894	13	misra violation (use --rule-texts=<file> to get proper output)	3f3a7f2b2794eb2b67e779d0d9e9c19cea0ddabd39f6de8e1220302c6107f428
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	3901	17	misra violation (use --rule-texts=<file> to get proper output)	64cd7bf3c9953a73c8e1c88e42c74bd18cbca32acb959e3166dd94f59a445b9c
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	3912	21	misra violation (use --rule-texts=<file> to get proper output)	5d1cc7aef542eb41b57637e662e466118a6614d94b93fc0bbadd463c2deb4744
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	3941	17	misra violation (use --rule-texts=<file> to get proper output)	4732c4131ab7199e335a335a28782d6dea650effd146d8590628af0cb23befec
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	3950	21	misra violation (use --rule-texts=<file> to get proper output)	7e3754f0243da569b01848f9c6144adffe3a4ae1e22d6d1550c7fca10d50e4dc
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	397	13	misra violation (use --rule-texts=<file> to get proper output)	b29e1e0a0f9a8d7f1dd14f9f007ec07bbe08bc151627c72d62970bf1b6f2d5c7
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	3978	21	misra violation (use --rule-texts=<file> to get proper output)	7e3754f0243da569b01848f9c6144adffe3a4ae1e22d6d1550c7fca10d50e4dc
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4002	13	misra violation (use --rule-texts=<file> to get proper output)	4abf9c656287d46f42b7b6debfa26433ab296c0edd2b1780c72193f7a7d5a3f8
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4017	17	misra violation (use --rule-texts=<file> to get proper output)	78c3edb44ead73878de3500ba6d9dae0f32dd819b3956fd6f999dbd4d354671f
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4029	13	misra violation (use --rule-texts=<file> to get proper output)	cb0e2372934a3b37a0a221cafbb1d3d0731c27907ff935087ee529c96be60fd3
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	405	13	misra violation (use --rule-texts=<file> to get proper output)	29f000f2500c702ba0bbd25bde77c7cef98b46b27a758bb9c3d8bdc848a76f0b
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4072	13	misra violation (use --rule-texts=<file> to get proper output)	4dd9e2d24c4738844badffedc9868b06d9df8b03e862ae7b1f0a4ead6fd79efc
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4079	13	misra violation (use --rule-texts=<file> to get proper output)	78c3edb44ead73878de3500ba6d9dae0f32dd819b3956fd6f999dbd4d354671f
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4102	13	misra violation (use --rule-texts=<file> to get proper output)	a6eb7da2b88a6faad10cfeae7aad9671ebc24b3324f81e0b9995f95554ca9778
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4123	13	misra violation (use --rule-texts=<file> to get proper output)	4abf9c656287d46f42b7b6debfa26433ab296c0edd2b1780c72193f7a7d5a3f8
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4148	13	misra violation (use --rule-texts=<file> to get proper output)	399845cc592c23384104f42a84dc390d0fb05deef145c10c1f59e25b69c68a0c
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	415	17	misra violation (use --rule-texts=<file> to get proper output)	7945f28dc5fca66bb8677dbdc2bc8f00626b5eabaf426ee842f8e284b60efa22
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4151	13	misra violation (use --rule-texts=<file> to get proper output)	170de7ab7bf44a766434e9e759be2aec005041a401ac593c06ffb4fb181cf53e
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4183	13	misra violation (use --rule-texts=<file> to get proper output)	f92f829c6e30a1b5b23b0da37c73b9418ae3252e58bce36e949155d6ddd2cc53
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4190	13	misra violation (use --rule-texts=<file> to get proper output)	17d75a654b0a666d8ba73ea69e10d759b0aa97b3994263c2c5300d05a9157b85
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4205	25	misra violation (use --rule-texts=<file> to get proper output)	6d8f1ca68c266e8b61870697fc1b179570386d4ee42ab2d779e0ce19c6bde9eb
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4240	13	misra violation (use --rule-texts=<file> to get proper output)	a6eb7da2b88a6faad10cfeae7aad9671ebc24b3324f81e0b9995f95554ca9778
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4242	13	misra violation (use --rule-texts=<file> to get proper output)	65da54b83f1e985579dbad91f4b49634e179222dfaa4f6f35a8ca9f9419a2613
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4280	13	misra violation (use --rule-texts=<file> to get proper output)	a6eb7da2b88a6faad10cfeae7aad9671ebc24b3324f81e0b9995f95554ca9778
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4313	5	misra violation (use --rule-texts=<file> to get proper output)	934847c8ca23bbd94260f3baaa5bc9e6c5a0d0d462db5537f47a2b33f9f746db
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4315	5	misra violation (use --rule-texts=<file> to get proper output)	7cbf44847c6f0be0c330cc92b6c21c5bea0dd1392525692b57e6f3b7972225a5
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4316	5	misra violation (use --rule-texts=<file> to get proper output)	d875e4545bfb12f845738cddffed124cb315bae9c71fe56a3b31bdc8b12d6a62
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4342	9	misra violation (use --rule-texts=<file> to get proper output)	ac519a4076fcc659def2dff419db97156c295ff8b7d0208ca08ce82378ca94d1
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	438	21	misra violation (use --rule-texts=<file> to get proper output)	7945f28dc5fca66bb8677dbdc2bc8f00626b5eabaf426ee842f8e284b60efa22
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4384	17	misra violation (use --rule-texts=<file> to get proper output)	d91b16d3248407c6abd010c4b9ba5f8e2b4a948e036b8be9468c15167542a466
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4625	9	misra violation (use --rule-texts=<file> to get proper output)	70c2af7d165a1656d681c676827295c780c18bf5bb460a547433bb6f685648c0
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	463	17	misra violation (use --rule-texts=<file> to get proper output)	5a7681ef6c7429c813fe492c21d1e1ad167b8fad20f7a0aa076fe352b866750a
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4642	9	misra violation (use --rule-texts=<file> to get proper output)	a39a15cde97b30f0bb1e3f7da9358b432d49a3873bf66d141704e3e08f130bb1
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4706	17	misra violation (use --rule-texts=<file> to get proper output)	1ba5eab314df8251029d0d01da5beffe01fea14e4c632e4421f44f7ba4e3674b
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	471	17	misra violation (use --rule-texts=<file> to get proper output)	5a7681ef6c7429c813fe492c21d1e1ad167b8fad20f7a0aa076fe352b866750a
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4783	17	misra violation (use --rule-texts=<file> to get proper output)	287f69054fbef112b767781985bbae77a1891de34f52e50dd89b5454c860b0ef
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4800	17	misra violation (use --rule-texts=<file> to get proper output)	287f69054fbef112b767781985bbae77a1891de34f52e50dd89b5454c860b0ef
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	4850	21	misra violation (use --rule-texts=<file> to get proper output)	38c0cc8d3bb897ea6a5ab0fd569b604ddc376bef545887b0c1604af331ef93d0
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5017	5	misra violation (use --rule-texts=<file> to get proper output)	9577686c8d1c2802fcd57f98725a23fe9138af82f015ebe1018036c74bc18dce
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5024	5	misra violation (use --rule-texts=<file> to get proper output)	63ae445b7287ead5ae0a496a67fb2954b0614fe3f69803e7cb0380fd9f3ccb0f
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	508	17	misra violation (use --rule-texts=<file> to get proper output)	42666f2f36213d74a4bb646ed53a5f8c607970384aae0dc4a5ecf2cce7afdcca
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	510	17	misra violation (use --rule-texts=<file> to get proper output)	f5a943582890facab79aa40edc22d7fb8b1ee9c6e31b6632331bac819359553c
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5119	25	misra violation (use --rule-texts=<file> to get proper output)	bc576c2d1da968652880003ccc0ec453cba7f6610d817845567a147d9e559e4f
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5162	5	misra violation (use --rule-texts=<file> to get proper output)	d2cff337dfe634a7d100cb6a6b737cf5cbfd769ef468686254aa96ee8e7de613
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5167	5	misra violation (use --rule-texts=<file> to get proper output)	132512de36395109cbc5037d2ede97e00d1312503e203f993ab5e38f81b9c9ca
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5177	9	misra violation (use --rule-texts=<file> to get proper output)	a2141f716a563f6909fec5136b5a04dbfc679f6f11842bf65bbb24cfe681249d
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	518	17	misra violation (use --rule-texts=<file> to get proper output)	f4994997f496c1bf77bbc76ebdba07c11b46a2c14b31704239d1fe43a1a57a9a
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5190	9	misra violation (use --rule-texts=<file> to get proper output)	54485eff829a389a827b078d6e965a11a300e6e82abbf1c7ed356aef58976182
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5249	5	misra violation (use --rule-texts=<file> to get proper output)	ca136b8bef85cbbc48895523144a2462aa5ca22795657ff67e7a3eee8bd99ec5
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5251	9	misra violation (use --rule-texts=<file> to get proper output)	16e211dd3d6aa07366bf444e5b3838fced7f1f441707ed15536f97037b6b872d
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5252	13	misra violation (use --rule-texts=<file> to get proper output)	ffce3ebcb05dd5da9427370dfee378889580e8726b29775146d3de40306ed9cf
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5257	5	misra violation (use --rule-texts=<file> to get proper output)	79c3a5c249a36c2933c9a99c2c2addf07796efe52216f2303603db1c12681da5
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5259	5	misra violation (use --rule-texts=<file> to get proper output)	b58258d0261b6686008507ff75cf9e22d2cd2f43bd6ad7146c4974d58c235327
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5267	5	misra violation (use --rule-texts=<file> to get proper output)	80f8f2f41cc4fb778f78621b50911084319f842942748cf94829c50e3c68f4ae
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5269	5	misra violation (use --rule-texts=<file> to get proper output)	3cb6689aa25640e29c5f8e5ea81c4f53ac9cb77422f631297116f8920a88a9aa
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5276	5	misra violation (use --rule-texts=<file> to get proper output)	7c0434ff3aa8d96fbb31b4125bbfc9dbc742f19fac71ddbf5d3755eda2325f0e
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5349	5	misra violation (use --rule-texts=<file> to get proper output)	587782a02162adbba725e191b1f0b03ee2e3456f724d253968059f47ea6aa692
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5365	5	misra violation (use --rule-texts=<file> to get proper output)	4de5ee9ff8e54ea91d454fe4d563af9705bfbc23c6728b436f24ee08f52f01c8
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	538	17	misra violation (use --rule-texts=<file> to get proper output)	fca04ef60fc7e82b175cb1ed6b4db17c4f3308c7f0d46836d1dce2a5fa26324d
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5505	17	misra violation (use --rule-texts=<file> to get proper output)	11ac946f9c72c7edf2274708b204f4c0e626ce7204cf7e7fdbdfca133c4c8e7f
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5598	13	misra violation (use --rule-texts=<file> to get proper output)	11ac946f9c72c7edf2274708b204f4c0e626ce7204cf7e7fdbdfca133c4c8e7f
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	561	13	misra violation (use --rule-texts=<file> to get proper output)	c503fc115a68d30f889602ebf050cf3646f88c4df32fa2237713ce643e1cd975
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5632	5	misra violation (use --rule-texts=<file> to get proper output)	5ede0a261f45b6eedb2fc5f6fa2db80b30952c1629c75c0f353167640a239d1d
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5637	5	misra violation (use --rule-texts=<file> to get proper output)	4de5ee9ff8e54ea91d454fe4d563af9705bfbc23c6728b436f24ee08f52f01c8
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5709	5	misra violation (use --rule-texts=<file> to get proper output)	15ff02d8d895191fd7e2f8a10ed4e0327e84357bbeed07fd3d3676b78046fe79
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5714	5	misra violation (use --rule-texts=<file> to get proper output)	4de5ee9ff8e54ea91d454fe4d563af9705bfbc23c6728b436f24ee08f52f01c8
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5789	5	misra violation (use --rule-texts=<file> to get proper output)	1f6414f2d2de163f325b4255c3042a0419ecd62953f5eddb37b475985a2473ed
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5817	5	misra violation (use --rule-texts=<file> to get proper output)	38ba7c0a24d6a24aa09bca7e010f3a5035f1711745a92ed355f55acd23669ef9
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5818	5	misra violation (use --rule-texts=<file> to get proper output)	00b2bc022409c99f14d0f97dd85dfa531b26d7e814bf506232cffee89ebe63c4
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5832	5	misra violation (use --rule-texts=<file> to get proper output)	f3c62ef4f62ebe74777d8e777cfab5185afc6da1bb7296ce5af83e0ba695149f
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5850	5	misra violation (use --rule-texts=<file> to get proper output)	2eb145874ce342f727502712b0d0f3a896eb40664adc6c37c614d69e3d7024aa
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5854	5	misra violation (use --rule-texts=<file> to get proper output)	24f217c11fb35edc1ae297702fd06fd87cd3b17e57b0f527148c2ca671bbd4eb
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5921	17	misra violation (use --rule-texts=<file> to get proper output)	0a27d510d1d27e85caabb960d650d19311aafce55d41e64d171f4ea5e2fed0d4
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5923	17	misra violation (use --rule-texts=<file> to get proper output)	8a4aea1387d503b7d8f85b76f4c3064c48bc9437d9913ad51438d2437a86ec61
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	5942	9	misra violation (use --rule-texts=<file> to get proper output)	4cd6f49e62d6573a76cb42b45103c73642cf1b136bf5865603caf12eba1f4368
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	623	17	misra violation (use --rule-texts=<file> to get proper output)	c410544bc0d96a2fcad5e104a31bcb6f06293a8f50dd25635a2182572d901b5e
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	632	17	misra violation (use --rule-texts=<file> to get proper output)	fca04ef60fc7e82b175cb1ed6b4db17c4f3308c7f0d46836d1dce2a5fa26324d
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	638	17	misra violation (use --rule-texts=<file> to get proper output)	fca04ef60fc7e82b175cb1ed6b4db17c4f3308c7f0d46836d1dce2a5fa26324d
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	654	13	misra violation (use --rule-texts=<file> to get proper output)	0771d3adbccd330f96bf37f6ef631572fc700777599c6f7bde1f0da3f3ec9a2d
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	676	13	misra violation (use --rule-texts=<file> to get proper output)	4380096f390e65185957349424d9c9006e0e66ec7917e6a51762db3785b219b4
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	699	13	misra violation (use --rule-texts=<file> to get proper output)	7fe1d1424617b8999af1c03f02a2035ac455fcdfa931f3109c11601661435df6
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	813	5	misra violation (use --rule-texts=<file> to get proper output)	485ae2df3a555e49244f382c3463108282093765449abeef6b59e7796707c245
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	816	13	misra violation (use --rule-texts=<file> to get proper output)	b258d8d309b4bd3b9c382ef23cb4f2e02162a495afa1e5934dff3afb4bafb3f2
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	825	13	misra violation (use --rule-texts=<file> to get proper output)	d354d30fae97d5815d7e64431944f7ece323015732bdffb2b9d3d74e12ffbdc0
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	832	13	misra violation (use --rule-texts=<file> to get proper output)	d354d30fae97d5815d7e64431944f7ece323015732bdffb2b9d3d74e12ffbdc0
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	848	9	misra violation (use --rule-texts=<file> to get proper output)	29ac840227210b57ffd5b2ce17e503e4a6a80109cb4a68d4909cd0995762c07c
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	858	5	misra violation (use --rule-texts=<file> to get proper output)	94e8aa374ea931dc74caedfd07b6f6a7396c177cfbd3fc0df7df5096df0ab7ab
-Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	963	9	misra violation (use --rule-texts=<file> to get proper output)	f0170be15d39dd1cc07106948068e3d6fa97f96ef30da0b81fbc386830f58cda
+Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	199	5	misra violation (use --rule-texts=<file> to get proper output)	490f235f50d90f47024f2c303e1366b03ae762e91862fe7211f97f10398c2c44
+Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	206	9	misra violation (use --rule-texts=<file> to get proper output)	d73170e0b2e3d4faf29455d2552940d8f8156d0d07e494fc31a8cfece1a8654d
+Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	208	9	misra violation (use --rule-texts=<file> to get proper output)	b9aa9aac110c7e1e5ffbb73c4b9b34032f6ed2424c103730dc880ba7e86e5270
+Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	22	5	misra violation (use --rule-texts=<file> to get proper output)	2eb145874ce342f727502712b0d0f3a896eb40664adc6c37c614d69e3d7024aa
+Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	225	9	misra violation (use --rule-texts=<file> to get proper output)	db7809e281703a5999beaa87c977721b1120998e09b420eedd8035d7f7080dd1
+Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	230	9	misra violation (use --rule-texts=<file> to get proper output)	4e835ae80d40a3ed1cecfc2a69447f23bb278d5d03aa875e7195456331157043
+Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	247	5	misra violation (use --rule-texts=<file> to get proper output)	641e8d25e429db13359b79651bf4321b87b0b014d7a42abe80ffe6ee695c4fdc
+Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	331	5	misra violation (use --rule-texts=<file> to get proper output)	781ee9ed50c2fb0e035a9aae79737fa94c2bebb8abb736454f3ed11191656f1d
+Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	402	5	misra violation (use --rule-texts=<file> to get proper output)	5ede0a261f45b6eedb2fc5f6fa2db80b30952c1629c75c0f353167640a239d1d
+Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	407	5	misra violation (use --rule-texts=<file> to get proper output)	4de5ee9ff8e54ea91d454fe4d563af9705bfbc23c6728b436f24ee08f52f01c8
+Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	479	5	misra violation (use --rule-texts=<file> to get proper output)	15ff02d8d895191fd7e2f8a10ed4e0327e84357bbeed07fd3d3676b78046fe79
+Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	484	5	misra violation (use --rule-texts=<file> to get proper output)	4de5ee9ff8e54ea91d454fe4d563af9705bfbc23c6728b436f24ee08f52f01c8
+Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	578	5	misra violation (use --rule-texts=<file> to get proper output)	1f6414f2d2de163f325b4255c3042a0419ecd62953f5eddb37b475985a2473ed
+Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	609	5	misra violation (use --rule-texts=<file> to get proper output)	38ba7c0a24d6a24aa09bca7e010f3a5035f1711745a92ed355f55acd23669ef9
+Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	623	5	misra violation (use --rule-texts=<file> to get proper output)	f3c62ef4f62ebe74777d8e777cfab5185afc6da1bb7296ce5af83e0ba695149f
+Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	644	5	misra violation (use --rule-texts=<file> to get proper output)	2eb145874ce342f727502712b0d0f3a896eb40664adc6c37c614d69e3d7024aa
+Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	648	5	misra violation (use --rule-texts=<file> to get proper output)	24f217c11fb35edc1ae297702fd06fd87cd3b17e57b0f527148c2ca671bbd4eb
+Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	715	17	misra violation (use --rule-texts=<file> to get proper output)	0a27d510d1d27e85caabb960d650d19311aafce55d41e64d171f4ea5e2fed0d4
+Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	717	17	misra violation (use --rule-texts=<file> to get proper output)	8a4aea1387d503b7d8f85b76f4c3064c48bc9437d9913ad51438d2437a86ec61
+Cppcheck	misra-c2012-15.6	src/types/expression_checker.c	736	9	misra violation (use --rule-texts=<file> to get proper output)	4cd6f49e62d6573a76cb42b45103c73642cf1b136bf5865603caf12eba1f4368
 Cppcheck	misra-c2012-15.6	src/types/expression_helpers.c	1076	5	misra violation (use --rule-texts=<file> to get proper output)	f480c4657c73ca0d2e21128764198ffd27aa36cec9966b5edaff08eb4f1c19f5
 Cppcheck	misra-c2012-15.6	src/types/expression_helpers.c	1088	5	misra violation (use --rule-texts=<file> to get proper output)	f480c4657c73ca0d2e21128764198ffd27aa36cec9966b5edaff08eb4f1c19f5
 Cppcheck	misra-c2012-15.6	src/types/expression_helpers.c	1105	5	misra violation (use --rule-texts=<file> to get proper output)	d9186f452099fc30308d6f5c0627a0a347f233639b35b29caba488304d879365
@@ -3112,6 +2905,18 @@ Cppcheck	misra-c2012-15.6	src/types/expression_helpers.c	834	5	misra violation (
 Cppcheck	misra-c2012-15.6	src/types/expression_helpers.c	852	5	misra violation (use --rule-texts=<file> to get proper output)	2a191420e00bd89c42849e4503ffdb9f980cb407f54f003d734e9ed63a99b75d
 Cppcheck	misra-c2012-15.6	src/types/expression_helpers.c	853	5	misra violation (use --rule-texts=<file> to get proper output)	34fd4af31e36a5054231a7ee020aa588a72cc8543f3f17ba679fb49d006543ce
 Cppcheck	misra-c2012-15.6	src/types/expression_helpers.c	858	5	misra violation (use --rule-texts=<file> to get proper output)	f480c4657c73ca0d2e21128764198ffd27aa36cec9966b5edaff08eb4f1c19f5
+Cppcheck	misra-c2012-15.6	src/types/generic_call_checker.c	129	13	misra violation (use --rule-texts=<file> to get proper output)	15106964d1a2150c3192cb7e3618857d3b8c6f4ec33129893b3f835669809979
+Cppcheck	misra-c2012-15.6	src/types/generic_call_checker.c	263	5	misra violation (use --rule-texts=<file> to get proper output)	c59db3cb069ea7f41b6f87478e03f664c8ffd3a90a589f2b8507fab122338700
+Cppcheck	misra-c2012-15.6	src/types/generic_call_checker.c	286	5	misra violation (use --rule-texts=<file> to get proper output)	0cd330219b4f171b786d464034270ce1eafcc3e2d879c370a25754afdceb12fe
+Cppcheck	misra-c2012-15.6	src/types/generic_call_checker.c	39	5	misra violation (use --rule-texts=<file> to get proper output)	0ec8e8c95db1766d4c876cae0cf786a0c64902fc1003881bbe9c30504afd43f0
+Cppcheck	misra-c2012-15.6	src/types/generic_call_checker.c	439	9	misra violation (use --rule-texts=<file> to get proper output)	10a19f77353a6925ddfa39606041597f7c74c5b02d28802267bb36913d9636aa
+Cppcheck	misra-c2012-15.6	src/types/generic_call_checker.c	48	17	misra violation (use --rule-texts=<file> to get proper output)	270af2a4af9af5727b8110aa81e27383b2c24d0a8280e877dafe13b0e2b79e44
+Cppcheck	misra-c2012-15.6	src/types/generic_call_checker.c	498	5	misra violation (use --rule-texts=<file> to get proper output)	5e575b5799ca5c0dc36dae107d792fa9b1428ca2a4962de7551caf72460e2964
+Cppcheck	misra-c2012-15.6	src/types/generic_call_checker.c	580	5	misra violation (use --rule-texts=<file> to get proper output)	dd0a60e7da5169208c67c601f39c6a43ab43695ada6146f23e47923a3a37b1df
+Cppcheck	misra-c2012-15.6	src/types/generic_call_checker.c	583	5	misra violation (use --rule-texts=<file> to get proper output)	0cd330219b4f171b786d464034270ce1eafcc3e2d879c370a25754afdceb12fe
+Cppcheck	misra-c2012-15.6	src/types/generic_call_checker.c	69	5	misra violation (use --rule-texts=<file> to get proper output)	c2943e00941ed3e3edf854339a031594c396d14b565206bb1c6533b77d5d1967
+Cppcheck	misra-c2012-15.6	src/types/generic_call_checker.c	72	9	misra violation (use --rule-texts=<file> to get proper output)	873ba4efef75ba3ef25980d29871ba22dc258f3f6d22335289bfcec4bfc70391
+Cppcheck	misra-c2012-15.6	src/types/generic_call_checker.c	73	9	misra violation (use --rule-texts=<file> to get proper output)	b772d74ebcedb448e3a3764208d9639203136011fa0e3c8da7e240a34a94e335
 Cppcheck	misra-c2012-15.6	src/types/lane_ownership.c	114	5	misra violation (use --rule-texts=<file> to get proper output)	3cd62dfcb44e13dcb68f76bf1e0bc7153221e2308918cd1667a79d25b3d5d0aa
 Cppcheck	misra-c2012-15.6	src/types/lane_ownership.c	117	13	misra violation (use --rule-texts=<file> to get proper output)	c9424e148118ca98e37baf17ccdd199d7200e86086e934af012f7b6638a88c92
 Cppcheck	misra-c2012-15.6	src/types/lane_ownership.c	132	5	misra violation (use --rule-texts=<file> to get proper output)	aaff4804929a147f340e118fa45f31dc5bd3bddbae905a25b0d98eb2cc2f1ed0
@@ -3156,6 +2961,26 @@ Cppcheck	misra-c2012-15.6	src/types/lane_ownership.c	782	13	misra violation (use
 Cppcheck	misra-c2012-15.6	src/types/lane_ownership.c	802	5	misra violation (use --rule-texts=<file> to get proper output)	da1fc71c9ee8ac9300f34ba05c19c56c8cb77f6b3d6aea66259139c6ca9ccad3
 Cppcheck	misra-c2012-15.6	src/types/lane_ownership.c	811	9	misra violation (use --rule-texts=<file> to get proper output)	d3278801a7570746b4198b5b1487f12a82440c8cfba184eba13aa1a077f21a52
 Cppcheck	misra-c2012-15.6	src/types/lane_ownership.c	93	5	misra violation (use --rule-texts=<file> to get proper output)	aaff4804929a147f340e118fa45f31dc5bd3bddbae905a25b0d98eb2cc2f1ed0
+Cppcheck	misra-c2012-15.6	src/types/literal_checker.c	120	5	misra violation (use --rule-texts=<file> to get proper output)	964fd08e272fc521aa97981a9494196185559607912e95cb53a58813b10321f3
+Cppcheck	misra-c2012-15.6	src/types/literal_checker.c	125	9	misra violation (use --rule-texts=<file> to get proper output)	92c4332b4f588c6be071b4c521daa769debf3e15fe06512c6e677e2178517037
+Cppcheck	misra-c2012-15.6	src/types/literal_checker.c	146	9	misra violation (use --rule-texts=<file> to get proper output)	c1300785fce8de9f399b05817758b9959f0ebf4bceadc4848ab886f865ae9381
+Cppcheck	misra-c2012-15.6	src/types/literal_checker.c	149	13	misra violation (use --rule-texts=<file> to get proper output)	92c4332b4f588c6be071b4c521daa769debf3e15fe06512c6e677e2178517037
+Cppcheck	misra-c2012-15.6	src/types/literal_checker.c	168	5	misra violation (use --rule-texts=<file> to get proper output)	7334bf490ba6e1ba85cbec5801508262854cab6d73c6a2e45a5a81709776b3a1
+Cppcheck	misra-c2012-15.6	src/types/literal_checker.c	170	5	misra violation (use --rule-texts=<file> to get proper output)	548abb65e614ff31fc2eafefdf5a4d1971e3b4b6cd3649fac3aa5e489bb50ce1
+Cppcheck	misra-c2012-15.6	src/types/literal_checker.c	237	13	misra violation (use --rule-texts=<file> to get proper output)	92c4332b4f588c6be071b4c521daa769debf3e15fe06512c6e677e2178517037
+Cppcheck	misra-c2012-15.6	src/types/literal_checker.c	241	13	misra violation (use --rule-texts=<file> to get proper output)	9c01eaa0d95fa703d0bea1e4b4160784ea2de56109564d1b7a014bb7fce0b7ac
+Cppcheck	misra-c2012-15.6	src/types/literal_checker.c	282	5	misra violation (use --rule-texts=<file> to get proper output)	8664eb6bbe6ec612827b608effb6522bddb2806a8e38457aff8b6738bf609735
+Cppcheck	misra-c2012-15.6	src/types/literal_checker.c	52	9	misra violation (use --rule-texts=<file> to get proper output)	4a01ab9e5a835a0cfb3568fedb442200828e55a01c52af3b7aab31c90df8bd73
+Cppcheck	misra-c2012-15.6	src/types/literal_checker.c	63	9	misra violation (use --rule-texts=<file> to get proper output)	4a01ab9e5a835a0cfb3568fedb442200828e55a01c52af3b7aab31c90df8bd73
+Cppcheck	misra-c2012-15.6	src/types/literal_checker.c	665	5	misra violation (use --rule-texts=<file> to get proper output)	66030e40d01c18c9b2169a91dc59b61fe9760890db0f8ddea1e2ff6f9c13c756
+Cppcheck	misra-c2012-15.6	src/types/literal_checker.c	672	13	misra violation (use --rule-texts=<file> to get proper output)	7717491303f8bc440993e06a3caa1453bf7e08de5bedaa391d1761bbed93edc0
+Cppcheck	misra-c2012-15.6	src/types/literal_checker.c	688	9	misra violation (use --rule-texts=<file> to get proper output)	d088fd05dfb459736c1389a47edb4bbaf59d5234cc72edca1d120902fc4ca251
+Cppcheck	misra-c2012-15.6	src/types/literal_checker.c	747	5	misra violation (use --rule-texts=<file> to get proper output)	6eaee0f7fbd5fa2feb011c2730edd5ad56d4fcdd00159afa3f0a9d8a161d928c
+Cppcheck	misra-c2012-15.6	src/types/literal_checker.c	858	9	misra violation (use --rule-texts=<file> to get proper output)	65c2d594003a89a921195d26bae50388f08f9fd28a048337ef3367677181e9ee
+Cppcheck	misra-c2012-15.6	src/types/literal_checker.c	911	13	misra violation (use --rule-texts=<file> to get proper output)	eab487179dedb18eaa7d134f0f433694b9dd075265d1d245f54daddceed9d249
+Cppcheck	misra-c2012-15.6	src/types/literal_checker.c	918	13	misra violation (use --rule-texts=<file> to get proper output)	eab487179dedb18eaa7d134f0f433694b9dd075265d1d245f54daddceed9d249
+Cppcheck	misra-c2012-15.6	src/types/literal_checker.c	931	13	misra violation (use --rule-texts=<file> to get proper output)	eab487179dedb18eaa7d134f0f433694b9dd075265d1d245f54daddceed9d249
+Cppcheck	misra-c2012-15.6	src/types/literal_checker.c	934	13	misra violation (use --rule-texts=<file> to get proper output)	eab487179dedb18eaa7d134f0f433694b9dd075265d1d245f54daddceed9d249
 Cppcheck	misra-c2012-15.6	src/types/local_escape.c	103	9	misra violation (use --rule-texts=<file> to get proper output)	d660a2fe3269623c22c7e391f40c4a2716ac740e9376282d095e4bd94d5a8395
 Cppcheck	misra-c2012-15.6	src/types/local_escape.c	111	5	misra violation (use --rule-texts=<file> to get proper output)	c7a1e0868ed7d9e6adedac430f85d66decc6b92591888d733ef454356fc91774
 Cppcheck	misra-c2012-15.6	src/types/local_escape.c	121	5	misra violation (use --rule-texts=<file> to get proper output)	f93f6aab7399f5934488ad031b373f5c19b6e6f1f499fec9e5f4bd7ea2b65e42
@@ -3173,8 +2998,30 @@ Cppcheck	misra-c2012-15.6	src/types/local_escape.c	367	13	misra violation (use -
 Cppcheck	misra-c2012-15.6	src/types/local_escape.c	444	5	misra violation (use --rule-texts=<file> to get proper output)	771c5ab7a5b62c63394a068eb122a4e698f318b208ea79ea7acb4395d5768600
 Cppcheck	misra-c2012-15.6	src/types/local_escape.c	448	9	misra violation (use --rule-texts=<file> to get proper output)	b3db498ee15352949bc2649d70dc9ad6ff9a90297f9b4363e9089aa4cbd0147e
 Cppcheck	misra-c2012-15.6	src/types/local_escape.c	84	5	misra violation (use --rule-texts=<file> to get proper output)	8803dec90e77f4a8917de12781e62543ca6de955803e332945bb09dd66bce2ee
+Cppcheck	misra-c2012-15.6	src/types/member_checker.c	137	25	misra violation (use --rule-texts=<file> to get proper output)	ae5d9c6c9e7ee7d8eccd044c813627a17555e4111e13854725773717036bedfc
+Cppcheck	misra-c2012-15.6	src/types/member_checker.c	257	5	misra violation (use --rule-texts=<file> to get proper output)	45f2948b4b9c61d34210537ee3d56a28da194d6da80ab957265ab0fea7def7b9
+Cppcheck	misra-c2012-15.6	src/types/member_checker.c	262	5	misra violation (use --rule-texts=<file> to get proper output)	e7d992bd673efff97cbaa22a8b413705628a1872fb662e76f56a492e95071386
+Cppcheck	misra-c2012-15.6	src/types/member_checker.c	272	9	misra violation (use --rule-texts=<file> to get proper output)	8cfd0281969993e0af8abbe45b7b136f0353b48cafab16f79963f689722956b5
+Cppcheck	misra-c2012-15.6	src/types/member_checker.c	28	5	misra violation (use --rule-texts=<file> to get proper output)	cd30f5a8510793139f510b8b04f29d7af77b975d1a8d8f31f6515989d5528e8e
+Cppcheck	misra-c2012-15.6	src/types/member_checker.c	285	9	misra violation (use --rule-texts=<file> to get proper output)	94eed3cc912997c70287a52f5d068ca78f4c647ba5f36f180fdbc726c16af45c
+Cppcheck	misra-c2012-15.6	src/types/member_checker.c	329	5	misra violation (use --rule-texts=<file> to get proper output)	2f1080db60c451939513f9e4ec98d73bb6fef426a77f686e7bd52aa013b4d443
+Cppcheck	misra-c2012-15.6	src/types/member_checker.c	331	5	misra violation (use --rule-texts=<file> to get proper output)	f9eb5daf27f769f579d30893c6a51a469debd15188fe84c0347d0cbe995bc30b
+Cppcheck	misra-c2012-15.6	src/types/member_checker.c	338	5	misra violation (use --rule-texts=<file> to get proper output)	55e1b12043c9aad98865515ed0b90c3ff58fad0cdc7cef2d823eca0a20872bc1
+Cppcheck	misra-c2012-15.6	src/types/member_checker.c	35	5	misra violation (use --rule-texts=<file> to get proper output)	847c12523471ee0844af84f2af702ca83818023c65e32f353a5b6dc493be426b
+Cppcheck	misra-c2012-15.6	src/types/member_checker.c	448	5	misra violation (use --rule-texts=<file> to get proper output)	baadb75a11ccd89d084df9691e2f921350b27eab1d3594b98d02ee6decf149fe
+Cppcheck	misra-c2012-15.6	src/types/member_checker.c	467	5	misra violation (use --rule-texts=<file> to get proper output)	9a17b9d0a6e73637167d1202f038c3e714b169d330a3df34c412537bc3ad1dfc
+Cppcheck	misra-c2012-15.6	src/types/member_checker.c	573	17	misra violation (use --rule-texts=<file> to get proper output)	4d4d70cf3426a3aa7a933e04b3f1f7652d51f1c0c6bf5c86a075eb9019b61491
+Cppcheck	misra-c2012-15.6	src/types/member_checker.c	670	13	misra violation (use --rule-texts=<file> to get proper output)	4d4d70cf3426a3aa7a933e04b3f1f7652d51f1c0c6bf5c86a075eb9019b61491
 Cppcheck	misra-c2012-15.6	src/types/nonretaining.c	15	5	misra violation (use --rule-texts=<file> to get proper output)	21c58c53f0c815b3358c869867a920a7b66b93c596753e7df96e3d0fb3eea667
 Cppcheck	misra-c2012-15.6	src/types/nonretaining.c	38	5	misra violation (use --rule-texts=<file> to get proper output)	9d8e8936bf708de0c67b77baeab6d16ca3b77e33b336693921322572f96cbe19
+Cppcheck	misra-c2012-15.6	src/types/operator_checker.c	136	5	misra violation (use --rule-texts=<file> to get proper output)	9a02d1962d7930a73f48f7aea06c873d5d761a2ffd7e71dde088170e03cdeaa0
+Cppcheck	misra-c2012-15.6	src/types/operator_checker.c	149	9	misra violation (use --rule-texts=<file> to get proper output)	d21c8073b9576ef4ab8e6b55b6772404e78f770ce569dd4928d3e6a66dc813e6
+Cppcheck	misra-c2012-15.6	src/types/operator_checker.c	161	5	misra violation (use --rule-texts=<file> to get proper output)	39251a8e2204ddea1b99ae98bfcd1ceedf6e0272cba34a5cf22f26889f4a35c7
+Cppcheck	misra-c2012-15.6	src/types/operator_checker.c	212	13	misra violation (use --rule-texts=<file> to get proper output)	b1880467359a1f45cc073a3159364d4fb2758be5ce8059ce4a9f6f6763cd7592
+Cppcheck	misra-c2012-15.6	src/types/operator_checker.c	215	13	misra violation (use --rule-texts=<file> to get proper output)	36f56ecf2d3012ad4b2104ef346328f6fd290aef67c9a6ec288bd6b815be1055
+Cppcheck	misra-c2012-15.6	src/types/operator_checker.c	427	5	misra violation (use --rule-texts=<file> to get proper output)	1dc2d00843e949f9a1290cf0916d90eaa68d8869cd4b30e654fef15316e28f07
+Cppcheck	misra-c2012-15.6	src/types/operator_checker.c	432	5	misra violation (use --rule-texts=<file> to get proper output)	a481c2d844a4502bf66634e7e3aaf2d51ec0e2675791d3e72f7c97ab7db7d703
+Cppcheck	misra-c2012-15.6	src/types/operator_checker.c	586	5	misra violation (use --rule-texts=<file> to get proper output)	81e4469a34aa24b4fe069aa300702ebdcc5201d5ec3ac3839571a66acf27aa88
 Cppcheck	misra-c2012-15.6	src/types/ownership_checker.c	10	5	misra violation (use --rule-texts=<file> to get proper output)	165541e9507d0587e10815df4c496d401d769ac622c9e2b94ab7e65addeea785
 Cppcheck	misra-c2012-15.6	src/types/ownership_checker.c	109	5	misra violation (use --rule-texts=<file> to get proper output)	53cf3ec6c8a06e677640973decd989caf9ab9e124e7e75c9fdbcd26b3e0ca493
 Cppcheck	misra-c2012-15.6	src/types/ownership_checker.c	114	5	misra violation (use --rule-texts=<file> to get proper output)	ea88b688ddeea32b5a3312ceea4519685460fbeb66b86f630229bd50698fff3b
@@ -3862,32 +3709,17 @@ Cppcheck	misra-c2012-15.7	src/errors/error.c	77	5	misra violation (use --rule-te
 Cppcheck	misra-c2012-15.7	src/lexer/lexer.c	1139	5	misra violation (use --rule-texts=<file> to get proper output)	62a62b27e9920e1591a312c57b259212a053cd91148774c8b01e396c00437458
 Cppcheck	misra-c2012-15.7	src/lexer/lexer.c	76	5	misra violation (use --rule-texts=<file> to get proper output)	62a62b27e9920e1591a312c57b259212a053cd91148774c8b01e396c00437458
 Cppcheck	misra-c2012-15.7	src/lexer/lexer.c	882	5	misra violation (use --rule-texts=<file> to get proper output)	62a62b27e9920e1591a312c57b259212a053cd91148774c8b01e396c00437458
+Cppcheck	misra-c2012-15.7	src/types/builtin_call_checker.c	229	13	misra violation (use --rule-texts=<file> to get proper output)	c8fa816f1c162788522d9d21a6a861ed93d991ccf2c9babe5b92272f7b2b8b5e
+Cppcheck	misra-c2012-15.7	src/types/builtin_call_checker.c	942	9	misra violation (use --rule-texts=<file> to get proper output)	c8fa816f1c162788522d9d21a6a861ed93d991ccf2c9babe5b92272f7b2b8b5e
+Cppcheck	misra-c2012-15.7	src/types/call_checker.c	453	5	misra violation (use --rule-texts=<file> to get proper output)	8af72a043fcaaef7793762b4a80db96db64395be559ed834640bd77d7a3bca23
+Cppcheck	misra-c2012-15.7	src/types/call_checker.c	896	5	misra violation (use --rule-texts=<file> to get proper output)	8af72a043fcaaef7793762b4a80db96db64395be559ed834640bd77d7a3bca23
 Cppcheck	misra-c2012-15.7	src/types/embedding.c	172	21	misra violation (use --rule-texts=<file> to get proper output)	7998fbca2b5b6fa51f50bb5c9929cc760f38275a110ad8187b62d2517ca7f46e
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	1030	13	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	1056	13	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	1058	5	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	146	9	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	1720	9	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	1743	9	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	2179	9	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	2213	9	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	2274	9	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	3194	17	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	3467	13	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	3558	9	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	4212	21	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	4588	13	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	4590	5	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	4772	9	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	4802	13	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	4859	21	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	492	17	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	4923	13	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	4959	9	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	5126	21	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	547	17	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	5931	9	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
-Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	849	5	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
+Cppcheck	misra-c2012-15.7	src/types/expression_checker.c	725	9	misra violation (use --rule-texts=<file> to get proper output)	93a59881317db6a03e94713c8e2262fe2e86bcc2ec442c7ac9855842bd7d4dd5
+Cppcheck	misra-c2012-15.7	src/types/literal_checker.c	689	5	misra violation (use --rule-texts=<file> to get proper output)	dc5efb4eb05343495132b7ece65eaebba065beeded85d6e54658613d23ee0e0b
+Cppcheck	misra-c2012-15.7	src/types/literal_checker.c	937	5	misra violation (use --rule-texts=<file> to get proper output)	dc5efb4eb05343495132b7ece65eaebba065beeded85d6e54658613d23ee0e0b
+Cppcheck	misra-c2012-15.7	src/types/member_checker.c	144	21	misra violation (use --rule-texts=<file> to get proper output)	8f4e3a7677fa2c64ac27705f300fcf92c43f6eff2e5165094ef17433554ea832
+Cppcheck	misra-c2012-15.7	src/types/operator_checker.c	217	9	misra violation (use --rule-texts=<file> to get proper output)	6b21a201f0ad7f964a1ab64a1b4903651374c0453ae3663d274c7d923dec7d5a
+Cppcheck	misra-c2012-15.7	src/types/operator_checker.c	244	9	misra violation (use --rule-texts=<file> to get proper output)	6b21a201f0ad7f964a1ab64a1b4903651374c0453ae3663d274c7d923dec7d5a
 Cppcheck	misra-c2012-15.7	src/types/qir_ownership.c	387	9	misra violation (use --rule-texts=<file> to get proper output)	eb9743d4768aaca8e7464dcfd4d258d547ccb8b1035816417f92d972f325d7f8
 Cppcheck	misra-c2012-15.7	src/types/qir_ownership.c	423	5	misra violation (use --rule-texts=<file> to get proper output)	eb9743d4768aaca8e7464dcfd4d258d547ccb8b1035816417f92d972f325d7f8
 Cppcheck	misra-c2012-15.7	src/types/qir_ownership.c	945	29	misra violation (use --rule-texts=<file> to get proper output)	eb9743d4768aaca8e7464dcfd4d258d547ccb8b1035816417f92d972f325d7f8
@@ -3980,8 +3812,8 @@ Cppcheck	misra-c2012-21.1	src/runtime/concurrency.c	4	1	misra violation (use --r
 Cppcheck	misra-c2012-21.1	src/runtime/platform.c	4	1	misra violation (use --rule-texts=<file> to get proper output)	0528d08ad192973004a8e1c797e270a3f32234a077595d8cb22f613655a5e1ce
 Cppcheck	misra-c2012-21.14	src/compiler/goo.c	1226	47	misra violation (use --rule-texts=<file> to get proper output)	7a5406fe5f3214da8129c72ddae1f0503e6ac7a815ecd78ff9a2257caeb0d5d6
 Cppcheck	misra-c2012-21.14	src/compiler/goo.c	1227	47	misra violation (use --rule-texts=<file> to get proper output)	11a16ee67332edc4fa8dd6b0ece850c42f66a7606831de43f456f1dabae1c2ea
-Cppcheck	misra-c2012-21.15	src/types/expression_checker.c	1370	5	misra violation (use --rule-texts=<file> to get proper output)	a5e221046e148aa87d47e48db1c5b185226a99874f0dce1c3c12f35065b5962f
-Cppcheck	misra-c2012-21.15	src/types/expression_checker.c	1391	5	misra violation (use --rule-texts=<file> to get proper output)	b7a929da4fe107fdb1854dcf3d92c96f86dd357d08d426fdf36574a14898824d
+Cppcheck	misra-c2012-21.15	src/types/const_range.c	39	5	misra violation (use --rule-texts=<file> to get proper output)	558d56cb093e4c51d4cbef1ad7b64a693a6253176e6435319aacc9233a3a211d
+Cppcheck	misra-c2012-21.15	src/types/const_range.c	60	5	misra violation (use --rule-texts=<file> to get proper output)	193c4efb6846cbcec448eb132c45c3bb67958e4873a5a361677e6687fa98dadb
 Cppcheck	misra-c2012-21.16	src/compiler/goo.c	1226	24	misra violation (use --rule-texts=<file> to get proper output)	3193bc48b98c33e04ced01cabeec63ddf374733297b8d128e1f7bb180148448b
 Cppcheck	misra-c2012-21.16	src/compiler/goo.c	1227	24	misra violation (use --rule-texts=<file> to get proper output)	b8ce9aac1ea7b4f217d08b47cc20342bb456f90221403a85ba2797500d518612
 Cppcheck	misra-c2012-21.16	src/package/import_resolver.c	85	12	misra violation (use --rule-texts=<file> to get proper output)	4981de34362f69c9f08e8f86ad524b8248942c7e38ced382b9a8ba14fa47324a
@@ -4003,8 +3835,8 @@ Cppcheck	misra-c2012-22.8	src/codegen/qasm3_codegen.c	200	27	misra violation (us
 Cppcheck	misra-c2012-22.8	src/parser/lexer_bridge.c	746	22	misra violation (use --rule-texts=<file> to get proper output)	cc6c115529685cd412963925402e81877616eb49e931a5d572cb416082963e66
 Cppcheck	misra-c2012-22.8	src/runtime/concurrency.c	92	24	misra violation (use --rule-texts=<file> to get proper output)	1c411c0386d2dba41dff9f458bb6753bdddf65badeaea666ec91007d2f596c5c
 Cppcheck	misra-c2012-22.8	src/runtime/qir_sim.c	41	49	misra violation (use --rule-texts=<file> to get proper output)	4a70246209e9c0578c387395860c967d8897704342fb62bafa9030e51e73dba3
-Cppcheck	misra-c2012-22.8	src/types/expression_checker.c	1499	26	misra violation (use --rule-texts=<file> to get proper output)	93916b972417774c46c6f5e98110c7178d27339d49102e17bb05bc9838b9af10
-Cppcheck	misra-c2012-22.8	src/types/expression_checker.c	1581	22	misra violation (use --rule-texts=<file> to get proper output)	93916b972417774c46c6f5e98110c7178d27339d49102e17bb05bc9838b9af10
+Cppcheck	misra-c2012-22.8	src/types/const_range.c	171	26	misra violation (use --rule-texts=<file> to get proper output)	0707b0c8893302b69e7ab3bdbf24dff2729918067acf77ddb057990d16a294e3
+Cppcheck	misra-c2012-22.8	src/types/const_range.c	253	22	misra violation (use --rule-texts=<file> to get proper output)	0707b0c8893302b69e7ab3bdbf24dff2729918067acf77ddb057990d16a294e3
 Cppcheck	misra-c2012-22.8	src/types/expression_helpers.c	337	36	misra violation (use --rule-texts=<file> to get proper output)	aa87703112a3b881234a0ce400c82de1cd1af3e70f4a2f40e8a114da2148e10a
 Cppcheck	misra-c2012-22.9	src/codegen/expression_codegen.c	852	73	misra violation (use --rule-texts=<file> to get proper output)	8fb2b454a9384b5425c76debbb2af0958f4d3c56cc66f0055f2007ff4f0e05b9
 Cppcheck	misra-c2012-22.9	src/codegen/qasm3_codegen.c	1187	52	misra violation (use --rule-texts=<file> to get proper output)	b2c312967ab47039709b2f7ae2c8a9891251fa0e04a25aadebc55922e00e60d6
@@ -4012,8 +3844,8 @@ Cppcheck	misra-c2012-22.9	src/codegen/qasm3_codegen.c	200	49	misra violation (us
 Cppcheck	misra-c2012-22.9	src/parser/lexer_bridge.c	746	28	misra violation (use --rule-texts=<file> to get proper output)	272e642e0d7a143a47ecd09c9da48ec5106c9d3671d9075b97bbcab02f2ac6b5
 Cppcheck	misra-c2012-22.9	src/runtime/concurrency.c	92	39	misra violation (use --rule-texts=<file> to get proper output)	d8c6dd12039e7a92080d1bf0fd12e9f85f6b07425b6dc3bd5e86a63ca8f7ed24
 Cppcheck	misra-c2012-22.9	src/runtime/qir_sim.c	41	68	misra violation (use --rule-texts=<file> to get proper output)	6d309c9d36cdf0c8ab6e95cd295b7910c3275a8c0c0123701bac770af83b4dd6
-Cppcheck	misra-c2012-22.9	src/types/expression_checker.c	1499	44	misra violation (use --rule-texts=<file> to get proper output)	e0e20540c024c7ecbabd02904a8be70d6f546ff3eea7edca289db2ed495e2ca0
-Cppcheck	misra-c2012-22.9	src/types/expression_checker.c	1581	40	misra violation (use --rule-texts=<file> to get proper output)	e0e20540c024c7ecbabd02904a8be70d6f546ff3eea7edca289db2ed495e2ca0
+Cppcheck	misra-c2012-22.9	src/types/const_range.c	171	44	misra violation (use --rule-texts=<file> to get proper output)	b8e30547bda80c02434dd006e700abbfc544f1ce0bde98255cc2106bea329c11
+Cppcheck	misra-c2012-22.9	src/types/const_range.c	253	40	misra violation (use --rule-texts=<file> to get proper output)	b8e30547bda80c02434dd006e700abbfc544f1ce0bde98255cc2106bea329c11
 Cppcheck	misra-c2012-22.9	src/types/expression_helpers.c	337	76	misra violation (use --rule-texts=<file> to get proper output)	3b8ac74e09289d228a63bfd7d246b3102c4eb8410103f30327fcfbfc3399af24
 Cppcheck	misra-c2012-3.1	src/ast/ast_constructors.c	9	1	misra violation (use --rule-texts=<file> to get proper output)	4431c8e96f168f50e40f4eeeb8c9f5d9c5b5665ea03c5b80fa7f97e8a4a9a5a5
 Cppcheck	misra-c2012-3.1	src/codegen/call_codegen.c	495	5	misra violation (use --rule-texts=<file> to get proper output)	e0a2cf23ebf3c14d4ab1070d1c77bfd702b3e677f9bc26642db20a007cc18864
@@ -4092,9 +3924,6 @@ Cppcheck	misra-c2012-8.4	src/runtime/qir_sim.c	247	6	misra violation (use --rule
 Cppcheck	misra-c2012-8.4	src/runtime/qir_sim.c	263	6	misra violation (use --rule-texts=<file> to get proper output)	f6c85b74b25850646b5cac18c6a4930f40c7a5ec1580040c64e31843e787a9c4
 Cppcheck	misra-c2012-8.4	src/runtime/qir_sim.c	313	6	misra violation (use --rule-texts=<file> to get proper output)	b6b088d3150a982d8da59ea09dae0335c63c24de3cf576b8662d64bd0f122f79
 Cppcheck	misra-c2012-8.4	src/runtime/qir_sim.c	326	6	misra violation (use --rule-texts=<file> to get proper output)	f1095d0cafac3c01cefe44965e5786e5d9ebe037a06a09621a187065383fee27
-Cppcheck	misra-c2012-8.4	src/types/expression_checker.c	1951	5	misra violation (use --rule-texts=<file> to get proper output)	b8676f3f5605d538c50793238cdec82b9e9f97c2151ae6e56568313d208fe7a3
-Cppcheck	misra-c2012-8.4	src/types/expression_checker.c	2015	5	misra violation (use --rule-texts=<file> to get proper output)	72b0551ec9f75300f6274f6f6a0550cfae3a7a7bba6a1f2c682d64719fa6c12b
-Cppcheck	misra-c2012-8.4	src/types/expression_checker.c	2043	5	misra violation (use --rule-texts=<file> to get proper output)	dc03ce086d51817ed4f8cca2eb0a83e78d864161df0bd9890490f81f8dee2910
 Cppcheck	misra-c2012-8.4	src/types/ownership_checker.c	108	7	misra violation (use --rule-texts=<file> to get proper output)	1502a0110c65e62ef4c77428167a2fff5ab0bf0a325ab5eb08db8e31faa181d7
 Cppcheck	misra-c2012-8.4	src/types/ownership_checker.c	138	5	misra violation (use --rule-texts=<file> to get proper output)	7f787e8df6ee842f55c757888ddc2e3b56c97e847978c5ee96de0a211bb4d915
 Cppcheck	misra-c2012-8.4	src/types/ownership_checker.c	212	5	misra violation (use --rule-texts=<file> to get proper output)	4dd271800f11e05a7e7022d66ac54f15fbbd11dbf42d2d67599e272807cc261e
@@ -4202,7 +4031,6 @@ GNU C23	-Wanalyzer-use-of-uninitialized-value	src/parser/parser.tab.c	3324	9	use
 GNU C23	-Wanalyzer-use-of-uninitialized-value	src/parser/parser.tab.c	3325	9	use of uninitialized value ‘yyvs’	3bebd30ddc4f972afb81b822518270d58e2fe8fa7c6442221007f4ea208dbcac
 GNU C23	-Wanalyzer-use-of-uninitialized-value	src/parser/parser.tab.c	3455	3	use of uninitialized value ‘*<unknown>’	edcbae310763cd40d702c674d1ea6022f9729cabd7ead9d9feab4064e92fbab4
 clang-tidy	clang-analyzer-core.NonNullParamChecker	src/comptime/comptime_types.c	69	9	Null pointer passed to 2nd parameter expecting 'nonnull'	45499d432769d15a2c9f5e6442caa38658c62432e2a7e50ba6f59453f0ab8c24
-clang-tidy	clang-analyzer-core.NonNullParamChecker	src/types/expression_checker.c	4530	37	Null pointer passed to 2nd parameter expecting 'nonnull'	63177070312e4b8f4bff640381d25e3ec48eff8892078fa180be1676954aaf1d
 clang-tidy	clang-analyzer-core.NullDereference	src/codegen/call_codegen.c	1181	79	Access to field 'next' results in a dereference of a null pointer (loaded from field 'args')	1da5849de48e807d4bd7484751d192879aa650f6bb92cd5bec3d780d057d07cf
 clang-tidy	clang-analyzer-core.NullDereference	src/codegen/call_codegen.c	1195	21	Access to field 'next' results in a dereference of a null pointer (loaded from field 'next')	545c4473ceb5f8944ed8c90f89fcc04c005e974477bf66ff830202565c8f3461
 clang-tidy	clang-analyzer-core.NullDereference	src/codegen/call_codegen.c	1500	73	Dereference of null pointer	0865ff1c73a0a99363354f4f0b34659bdb2f6f67de3bbf22cc6d133776672afe

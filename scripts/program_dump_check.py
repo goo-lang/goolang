@@ -65,7 +65,7 @@ _TYPE_ARG0_BUILTINS = {"make_chan", "new", "make"}
 def known_unstamped(path, kind, node, parent):
     if (path.endswith(".function") and kind in ("IDENTIFIER", "INDEX_EXPR")
             and parent and parent.get("kind") == "CALL_EXPR"):
-        # type_check_call_expr (src/types/expression_checker.c) recognizes a
+        # type_check_call_expr (src/types/call_checker.c) recognizes a
         # builtin name (append/len/cap/make/...), make_chan, a named-type
         # conversion (IntSlice(x)), or an explicit generic instantiation
         # (Id[T](x), callee kind INDEX_EXPR) by NAME/lookup/shape and
