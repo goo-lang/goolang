@@ -1,0 +1,20 @@
+2 99
+rune rune rune rune rune rune rune rune rune
+97 98 98 -97 -98 388 25 118 103
+rune rune rune int rune int
+97 97 98 1 99 99
+rune rune rune 108 109 216
+int 512
+rune rune int 5 98
+98 106 104152956928 102 97 114 98 105 102
+113 6305 102 114 119
+int byte byte 98.5 203 50
+A B A xya 120 98 120 2
+true true true true
+rune rune int rune 
+2 0
+a b c d e 
+digit underscore x 
+7 776 rune rune 776
+113 97
+98 98 b

@@ -1,0 +1,10 @@
+// The type of c is rune (#844), so Go and Goo refuse the assignment to an int.
+package main
+
+import "fmt"
+
+func main() {
+	c := 'a'
+	var n int = c
+	fmt.Println(n)
+}

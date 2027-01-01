@@ -1,0 +1,9 @@
+// `for b = range 500` gives the constant the type of b (#844), and 500 does not fit a byte.
+package main
+
+func main() {
+	var b byte
+	for b = range 500 {
+	}
+	_ = b
+}

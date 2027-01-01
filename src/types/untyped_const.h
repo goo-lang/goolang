@@ -14,6 +14,24 @@ int untyped_const_is_float_rooted(ASTNode* n);
 // Is `n` an integer constant with no type of its own? Named constants and bitwise operators
 // count, which untyped_const_is_int_rooted leaves out. `const k int = 1` has a type.
 bool untyped_const_is_int(TypeChecker* checker, ASTNode* n);
+// Give the untyped integer constant `n` the integer type of its context, also when it has a
+// name or is the result of min or max. Returns 1, 0 if `n` is no such constant, or -1 after a
+// message, because the value does not fit.
+int untyped_const_take_int(TypeChecker* checker, ASTNode* n, Type* target);
+// The type that untyped integer constants have together when no context gives them one, as
+// in `a + b` and `min(a, b)`. For one constant it is the default type. The result is `rune`
+// if a character literal is in one of them, uint64 if a value is above the range of int64,
+// and `int` if not. The count of a shift has no part in this. If a value does not fit a
+// rune, the result is `int`, so that codegen can compute with it.
+Type* untyped_const_common_int(TypeChecker* checker, ASTNode* const* nodes, size_t count);
+// The same for the two operands of an operation. Each operand takes the common type, because
+// codegen computes in the type of the operands.
+Type* untyped_const_pair_int(TypeChecker* checker, ASTNode* left, ASTNode* right);
+// The type of the operation `n`, which codegen computes in the type `type`. The result of a
+// rune constant can be above 32 bits with parts that are not, as in `var x int64 = L * L * L`,
+// or the opposite, as in `L * M / M`. Such a node gets the literal of its result, and the
+// type of that result.
+Type* untyped_const_settle_rune(TypeChecker* checker, ASTNode* n, Type* type);
 // The same for the constant that `decl` declares.
 bool untyped_const_declares_int(TypeChecker* checker, ConstDeclNode* decl);
 
