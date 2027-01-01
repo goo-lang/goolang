@@ -651,6 +651,7 @@ goo_cc_library(
 goo_cc_library(
     name = "codegen",
     srcs = [
+        "assignment_codegen.c",
         "builtin_call_codegen.c",
         "call_codegen.c",
         "call_codegen_internal.h",
@@ -659,6 +660,7 @@ goo_cc_library(
         "defer_codegen.c",
         "error_union_codegen.c",
         "expression_codegen.c",
+        "expression_codegen_internal.h",
         "extern_codegen.c",
         "format_codegen.c",
         "function_codegen.c",
@@ -670,6 +672,7 @@ goo_cc_library(
         "method_call_codegen.c",
         "monomorphize.c",
         "multi_assign_codegen.c",
+        "operator_codegen.c",
         "print_codegen.c",
         "return_codegen.c",
         "runtime_call_codegen.c",

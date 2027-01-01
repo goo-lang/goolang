@@ -224,6 +224,8 @@ CODEGEN_SRCS = \
 	$(SRCDIR)/codegen/escape_prepass.c \
 	$(SRCDIR)/codegen/evaluation_order.c \
 	$(SRCDIR)/codegen/expression_codegen.c \
+	$(SRCDIR)/codegen/assignment_codegen.c \
+	$(SRCDIR)/codegen/operator_codegen.c \
 	$(SRCDIR)/codegen/extern_codegen.c \
 	$(SRCDIR)/codegen/extern_decl.c \
 	$(SRCDIR)/codegen/extern_symbols.c \
