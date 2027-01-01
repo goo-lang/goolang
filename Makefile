@@ -231,6 +231,9 @@ CODEGEN_SRCS = \
 	$(SRCDIR)/codegen/extern_symbols.c \
 	$(SRCDIR)/codegen/freestanding.c \
 	$(SRCDIR)/codegen/function_codegen.c \
+	$(SRCDIR)/codegen/comma_ok_codegen.c \
+	$(SRCDIR)/codegen/constant_codegen.c \
+	$(SRCDIR)/codegen/variable_codegen.c \
 	$(SRCDIR)/codegen/function_frame.c \
 	$(SRCDIR)/codegen/function_values.c \
 	$(SRCDIR)/codegen/generator.c \
