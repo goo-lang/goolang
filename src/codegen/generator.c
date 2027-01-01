@@ -52,12 +52,7 @@ CodeGenerator* codegen_new(const char* module_name __attribute__((unused))) {
     codegen->structeq_cache_cap = 0;
     codegen->structeq_counter = 0;
 
-    codegen->typeeq_cache_keys = NULL;
-    codegen->typeeq_cache_vals = NULL;
-    codegen->typeeq_cache_size = 0;
-    codegen->typeeq_cache_cap = 0;
     codegen->typeeq_counter = 0;
-    codegen->uncmpeq_fn = NULL;
 
     // Loop-context stack (break/continue targets) starts empty.
     codegen->cfctx.loop_depth = 0;
@@ -203,8 +198,6 @@ void codegen_free(CodeGenerator* codegen) {
     free(codegen->structeq_cache_keys);
     free(codegen->structeq_cache_vals);
 
-    free(codegen->typeeq_cache_keys);
-    free(codegen->typeeq_cache_vals);
 
     // The start code lists hold borrowed pointers (globals and functions owned
     // by the module, expressions by the AST, types by the type system) — free

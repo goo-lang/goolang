@@ -14,7 +14,10 @@
 
 // + - * / %, and + of two strings.
 Type* type_check_arithmetic_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos);
-// == != < <= > >=. The result is bool.
+// The operator as the program writes it, for a message about a comparison.
+const char* type_comparison_symbol(TokenType op);
+// == != < <= > >=. The result is bool. Call type_check_comparison (type_checker_internal.h):
+// this one does not know the rule for an interface with a value that is not nil.
 Type* type_check_comparison_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos);
 // && and ||.
 Type* type_check_logical_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos);

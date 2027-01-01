@@ -1,0 +1,173 @@
+// `==` and `!=` with an interface on one side or on both. Two interface values are
+// equal when they have the same dynamic type and equal dynamic values.
+package main
+
+import "fmt"
+
+type Shape interface {
+	Area() int
+}
+
+type Named interface {
+	Area() int
+	Name() string
+}
+
+type Square struct {
+	side int
+}
+
+func (s Square) Area() int    { return s.side * s.side }
+func (s Square) Name() string { return "square" }
+
+type Rect struct {
+	w, h int
+}
+
+func (r *Rect) Area() int { return r.w * r.h }
+
+type Meters int
+
+func (m Meters) Area() int { return int(m) }
+
+type Holder struct {
+	tag string
+	v   any
+}
+
+type Pair struct {
+	left, right Shape
+}
+
+type Failure struct {
+	err  error
+	code int
+}
+
+type Grid struct {
+	cells [2]any
+}
+
+func grid(a, b any) Grid {
+	var g Grid
+	g.cells[0] = a
+	g.cells[1] = b
+	return g
+}
+
+func same(a, b any) bool { return a == b }
+
+func indexOf[T comparable](xs []T, want T) int {
+	for i, x := range xs {
+		if x == want {
+			return i
+		}
+	}
+	return -1
+}
+
+func holds[T comparable](a any, want T) bool { return a == want }
+
+var calls int
+
+func next() any {
+	calls++
+	return calls
+}
+
+func kinds() {
+	zero := 0.0
+	nan := zero / zero
+	ch := make(chan int, 1)
+	other := make(chan int, 1)
+	n := 7
+	m := 7
+	pn := &n
+	pp := &pn
+	s := "go"
+	xs := []int{1, 2}
+	px := &xs
+	fmt.Println("int", same(1, 1), same(1, 2), same(1, int32(1)), same(uint8(200), uint8(200)))
+	fmt.Println("defined", same(Meters(3), Meters(3)), same(Meters(3), 3))
+	fmt.Println("string", same("goo", s+"o"), same("a\x00b", "a\x00c"), same("", ""))
+	fmt.Println("float", same(1.5, 1.5), same(nan, nan), same(zero, -zero), same(float32(1), 1.0))
+	fmt.Println("bool", same(true, true), same(true, false), same('a', 'a'), same('a', 97))
+	fmt.Println("chan", same(ch, ch), same(ch, other))
+	fmt.Println("pointer", same(&n, &n), same(&n, &m), same(pp, pp), same(pp, &pn), same(px, px), same(px, &xs))
+	fmt.Println("array", same([2]int{1, 2}, [2]int{1, 2}), same([2]int{1, 2}, [2]int{1, 3}), same([2]string{"a", "b"}, [2]string{"a", "b"}))
+	fmt.Println("struct", same(Square{2}, Square{2}), same(Square{2}, Square{3}), same(Square{2}, Rect{2, 2}))
+	fmt.Println("nested", same(Holder{"a", 1}, Holder{"a", 1}), same(Holder{"a", 1}, Holder{"a", "1"}), same(Holder{"a", nil}, Holder{"a", nil}))
+	err := fmt.Errorf("e")
+	again := err
+	fmt.Println("error", same(err, again), same(err, fmt.Errorf("e")), same(err, "e"), same(Failure{err, 1}, Failure{again, 1}))
+	fmt.Println("types", same([]int{1}, 1), same([]int{1}, "x"), same(nil, []int{1}))
+}
+
+func main() {
+	var nilAny, nilAny2 any
+	var nilShape Shape
+	fmt.Println("nil", nilAny == nilAny2, nilAny == nilShape, nilAny != nilShape, nilShape == nil)
+	var nilRect *Rect
+	var typedNil Shape = nilRect
+	fmt.Println("typed nil", typedNil == nilShape, typedNil == nil, typedNil == nilRect, typedNil != nilRect)
+
+	kinds()
+
+	// Two static types for one dynamic type.
+	var shape Shape = Square{4}
+	var named Named = Square{4}
+	var boxed any = Square{4}
+	fmt.Println("static", shape == named, named == shape, shape == boxed, boxed == named, boxed != shape)
+	boxed = Square{5}
+	fmt.Println("static", shape == boxed, boxed != shape)
+
+	// One side is not an interface.
+	r := &Rect{2, 3}
+	var rs Shape = r
+	fmt.Println("mixed", shape == Square{4}, Square{4} == shape, shape != Square{4}, shape == Meters(16))
+	fmt.Println("mixed", rs == r, r == rs, rs == &Rect{2, 3}, rs != r)
+	var a any = "x"
+	fmt.Println("mixed", a == "x", "x" == a, a != "y", a == 1)
+	a = 3
+	fmt.Println("mixed", a == 3, a == 3.0, a == int32(3), a == '\x03')
+	var xs []int
+	a = xs
+	fmt.Println("mixed", a == 3, a != "x")
+
+	// Fields, elements and results.
+	h := Holder{"k", Square{1}}
+	g := Holder{"k", Square{1}}
+	fmt.Println("fields", h == g, h.v == g.v, h.v == Square{1}, h != Holder{"k", 1})
+	fmt.Println("fields", Pair{shape, rs} == Pair{named, r}, Pair{shape, rs} == Pair{rs, shape})
+	fmt.Println("fields", grid(1, "a") == grid(1, "a"), grid(1, "a") == grid(1, "b"))
+	list := []any{1, "a", nil, Square{1}}
+	for i, x := range list {
+		fmt.Println("element", i, x == list[i], x == list[0], x == nil)
+	}
+	fmt.Println("calls", next() == next(), next() == 3)
+	fmt.Println("calls", calls)
+
+	// A type parameter.
+	fmt.Println("generic", indexOf([]Holder{g, {"z", 2}}, Holder{"z", 2}), holds(list[0], 1), holds(list[1], "b"), holds(list[3], Square{1}))
+
+	// A switch compares with `==`.
+	for _, x := range []any{1, "one", Square{4}, nil, 2.5} {
+		switch x {
+		case 1:
+			fmt.Println("switch int")
+		case "one":
+			fmt.Println("switch string")
+		case shape:
+			fmt.Println("switch shape")
+		case nil:
+			fmt.Println("switch nil")
+		default:
+			fmt.Println("switch default")
+		}
+	}
+
+	// The keys of a map use the same equality.
+	c := make(chan int)
+	keys := map[any]int{[2]int{1, 2}: 1, c: 2, Holder{"k", 1}: 3, &xs: 4}
+	fmt.Println("keys", keys[[2]int{1, 2}], keys[c], keys[Holder{"k", 1}], keys[&xs], keys[Holder{"k", 2}], len(keys))
+}

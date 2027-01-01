@@ -1109,17 +1109,15 @@ static inline bool type_is_result_list(const Type* t) {
     return t && t->kind == TYPE_STRUCT && t->data.struct_type.is_result_list;
 }
 int type_is_error_result_tuple(const Type* type);
-int type_struct_fields_comparable(const Type* type);
 // Do the struct types `a` and `b` have the same fields in the same order? Go converts
 // a value of one to the other then, whatever their names are.
 bool type_struct_fields_equal(const Type* a, const Type* b);
 // Whether `type` is a struct that declares the field `name` itself. A promoted
 // field is a field of the embedded type.
 bool type_struct_has_field(const Type* type, const char* name);
-// The first leaf type that stops `==` on `type`, or NULL when comparable.
-// `*unsupported` is set to 1 when Go allows it but the v1 comparator cannot
-// lower it (an interface). `unsupported` may be NULL.
-const Type* type_struct_uncomparable_field(const Type* type, int* unsupported);
+// The first part of `type` that stops `==` on it, or NULL when `type` is comparable.
+// An interface is comparable: its dynamic type decides at run time.
+const Type* type_uncomparable_part(const Type* type);
 
 // Type checker functions
 TypeChecker* type_checker_new(void);

@@ -13,6 +13,10 @@
 LLVMValueRef codegen_interface_box(CodeGenerator* codegen, TypeChecker* checker,
                                    Type* iface, Type* concrete, LLVMValueRef value,
                                    Position pos);
+// The i1 for `left == right`, two loaded values of which one or both are interfaces. NULL
+// after a message.
+LLVMValueRef codegen_interface_equal(CodeGenerator* codegen, TypeChecker* checker,
+                                     const ValueInfo* left, const ValueInfo* right, Position pos);
 // fmt's Stringer rule: the result of `val.String()` when static type `ty` has
 // `String() string` in its method set, else NULL (no error is reported).
 LLVMValueRef codegen_stringer_string(CodeGenerator* codegen, TypeChecker* checker,

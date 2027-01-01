@@ -1156,25 +1156,31 @@ double goo_math_log(double x) {
 // raw bits (INLINE key_kind); the value slot holds an integer or any
 // pointer. Codegen casts each slot per the declared map K/V types.
 
-// Interface-typed map keys (Task 2): compare two boxed `{vtable, data}` key
-// slots. Each of a/b is a pointer to one such heap-copied pair (see
-// codegen_map_key_to_slot's TYPE_INTERFACE arm). Go interface equality: same
-// dynamic type (vtable identity) AND equal dynamic value (dispatched through
-// the vtable's slot 0 — now the per-type descriptor, whose field 0 is the
-// concrete's value-equality comparator, codegen_get_or_emit_type_eq) on the
-// two data words.
+// The equality of two interface values, see runtime.h.
+int goo_iface_equal(void* a_vtable, void* a_data, void* b_vtable, void* b_data) {
+    if (a_vtable == NULL || b_vtable == NULL) {
+        return a_vtable == b_vtable;
+    }
+    void** desc = ((void**)a_vtable)[0];
+    if (desc != ((void**)b_vtable)[0]) {
+        return 0;
+    }
+    if (desc[0] == NULL) {
+        char buf[320];
+        (void)snprintf(buf, sizeof(buf), "runtime error: comparing uncomparable type %s",
+                       (const char*)desc[1]);
+        goo_panic(buf);
+    }
+    // ISO C forbids an object-pointer to function-pointer cast; POSIX requires
+    // it (dlsym), so __extension__ marks this one as deliberate for -Wpedantic.
+    GooKeyEqFn eq = __extension__ (GooKeyEqFn)desc[0];
+    return eq((int64_t)(intptr_t)a_data, (int64_t)(intptr_t)b_data);
+}
+
 int goo_iface_key_eq(int64_t a, int64_t b) {
     void** ia = (void**)(intptr_t)a;  // -> { vtable, data }
     void** ib = (void**)(intptr_t)b;
-    void* vta = ia[0]; void* vtb = ib[0];
-    if (vta == NULL && vtb == NULL) return 1;   // both nil interfaces
-    if (vta != vtb) return 0;                    // different dynamic type (or one nil)
-    void* desc = ((void**)vta)[0];          // vtable slot 0 -> descriptor
-    // ISO C forbids an object-pointer to function-pointer cast; POSIX requires
-    // it (dlsym), so __extension__ marks this one as deliberate for -Wpedantic.
-    // The descriptor slot holds the function address.
-    GooKeyEqFn eq = __extension__ (GooKeyEqFn)((void**)desc)[0];  // descriptor field 0 -> eq_fn
-    return eq((int64_t)(intptr_t)ia[1], (int64_t)(intptr_t)ib[1]); // compare the data words
+    return goo_iface_equal(ia[0], ia[1], ib[0], ib[1]);
 }
 
 // The vtable of the same dynamic type for another interface: the entry `column`

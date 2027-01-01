@@ -1,0 +1,11 @@
+// Go accepts this. An `error` is not an interface value in Goo, so the comparison has no
+// lowering so far.
+package main
+
+import "fmt"
+
+func main() {
+	err := fmt.Errorf("x")
+	var a any = err
+	_ = a == err
+}

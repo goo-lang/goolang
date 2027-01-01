@@ -1,0 +1,28 @@
+// A case value compares with the tag as `==` does.
+package main
+
+type Shape interface {
+	Area() int
+}
+
+type Named interface {
+	Name() string
+}
+
+type Square struct {
+	side int
+}
+
+func (s *Square) Area() int { return s.side * s.side }
+
+func main() {
+	var shape Shape
+	var named Named
+	var a any
+	_ = shape
+	_ = named
+	_ = a
+	switch shape {
+	case 3:
+	}
+}

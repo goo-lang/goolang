@@ -1,0 +1,26 @@
+// A slice has no `==`, so the comparison can only panic.
+package main
+
+type Shape interface {
+	Area() int
+}
+
+type Named interface {
+	Name() string
+}
+
+type Square struct {
+	side int
+}
+
+func (s *Square) Area() int { return s.side * s.side }
+
+func main() {
+	var shape Shape
+	var named Named
+	var a any
+	_ = shape
+	_ = named
+	_ = a
+	_ = a != []string{"a"}
+}

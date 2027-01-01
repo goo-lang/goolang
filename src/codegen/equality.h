@@ -20,34 +20,15 @@
 LLVMValueRef codegen_get_or_emit_struct_key_eq(CodeGenerator* codegen, TypeChecker* checker,
                                                Type* struct_type);
 
-// Interface-typed map keys, Task 1 (vtable ABI shift): get (or synthesize,
-// on first request) the per-concrete-type VALUE-equality comparator emitted
-// at interface vtable slot 0 (codegen_interface_vtable, interface_codegen.c)
-// — an LLVM function `i32 @goo.typeeq.<id>(i64 a, i64 b)` (or the shared
-// `i32 @goo.uncmpeq(i64,i64)` panic stub for uncomparable dynamic types).
-// `a`/`b` are the two interface `data` words for the SAME concrete type (the
-// runtime only calls a vtable-slot-0 eq after a vtable-pointer match, so both
-// data words are guaranteed to be that one concrete's boxed representation):
-//   - TYPE_POINTER (aliased boxing: data IS the pointer) -> icmp eq the two
-//     i64 words directly.
-//   - integer/bool/char -> inttoptr each word to T*, load, icmp eq.
-//   - float32/float64 -> same shape, fcmp oeq.
-//   - string -> inttoptr each word to the `{i8*,i64}` aggregate, load,
-//     extractvalue the char* (field 0), strcmp == 0.
-//   - struct -> delegates directly to codegen_get_or_emit_struct_key_eq
-//     (#129) — its ptr-to-heap-copy signature already matches; NOT cached
-//     here (structeq_cache_keys/vals already memoizes it).
-//   - slice/map/func (uncomparable) -> the single shared `goo.uncmpeq`
-//     stub: calls `goo_panic("comparing uncomparable map key type")` and is
-//     `unreachable` (Go-faithful — Go panics comparing an uncomparable
-//     dynamic value). Any other concrete kind not yet reachable as an
-//     interface concrete (TYPE_ARRAY, TYPE_ENUM, TYPE_CHANNEL, ...) falls
-//     back to the same stub rather than miscompiling.
-// Cached by concrete Type* IDENTITY, mirroring codegen_get_or_emit_struct_
-// key_eq's cache. Saves/restores the caller's builder insert position.
-// Returns NULL on failure (concrete's LLVM type can't be resolved, or
-// `goo_panic` isn't declared in the module yet).
-LLVMValueRef codegen_get_or_emit_type_eq(CodeGenerator* codegen, TypeChecker* checker,
-                                         Type* concrete);
+// The `i32 (i64 a, i64 b)` comparator for field 0 of the type descriptor of
+// `concrete`, where `a` and `b` are pointers to two values of that type. The type must
+// be comparable (type_uncomparable_part). Each call for a type that is no struct makes
+// a new function: the descriptor is the cache. NULL when a type has no LLVM mapping.
+LLVMValueRef codegen_emit_type_eq(CodeGenerator* codegen, TypeChecker* checker, Type* concrete);
+
+// The i1 for the equality of two interface values `{vtable, data}`, whose static types can
+// be different interfaces. It calls goo_iface_equal, which panics when the dynamic type has
+// no `==`. NULL if the module does not declare that function.
+LLVMValueRef codegen_emit_interface_eq(CodeGenerator* codegen, LLVMValueRef a, LLVMValueRef b);
 
 #endif

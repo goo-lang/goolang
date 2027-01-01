@@ -185,21 +185,8 @@ struct CodeGenerator {
     size_t structeq_cache_cap;
     unsigned long structeq_counter;
 
-    // Interface-typed map keys, Task 1 (vtable ABI shift): cache of
-    // synthesized per-concrete-type value-equality comparators emitted at
-    // interface vtable slot 0 (`goo.typeeq.<id>`), Goo Type* -> LLVM function
-    // value. Keyed by TYPE IDENTITY, exactly like structeq_cache_keys/vals
-    // above (NOT used for TYPE_STRUCT concretes — those delegate straight to
-    // structeq_cache_keys/vals; see codegen_get_or_emit_type_eq, equality.c).
-    const Type** typeeq_cache_keys;
-    LLVMValueRef* typeeq_cache_vals;
-    size_t typeeq_cache_size;
-    size_t typeeq_cache_cap;
+    // Gives each `goo.typeeq.<id>` its number (equality.c).
     unsigned long typeeq_counter;
-    // Single shared panic-stub eq (`goo.uncmpeq`) for uncomparable dynamic
-    // concrete types (slice/map/func) boxed into an interface; emitted at
-    // most once per module. NULL until first requested.
-    LLVMValueRef uncmpeq_fn;
 
     // Function-generics Task 8: substitution environment for lowering a
     // generic function's TYPE_PARAM types to their concrete bindings during

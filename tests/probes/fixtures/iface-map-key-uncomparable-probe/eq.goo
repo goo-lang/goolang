@@ -1,0 +1,13 @@
+package main
+
+import "fmt"
+
+type Holder struct {
+	v any
+}
+
+func main() {
+	a := Holder{map[string]int{}}
+	fmt.Println(a == Holder{1})
+	fmt.Println(a == a)
+}

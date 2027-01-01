@@ -91,6 +91,11 @@ Moved verbatim from `CLAUDE.md` on 2026-12-22. Update this file, not `CLAUDE.md`
   take any writer, including a user-defined one. Conversion to a named
   non-struct type (`IntSlice(x)`) works, so a named slice can carry a method
   set the way Go's does.
+- **`==` and `!=` with an interface** on one side or on both, in an expression, in a `switch` and
+  in a struct field: the same dynamic type and equal dynamic values. A dynamic type without `==`
+  panics (`comparing uncomparable type T`). A comparison allocates nothing. `any == error` is
+  refused so far, because an `error` is not an interface value in Goo. Gated by
+  `examples/iface_equality.goo` and `tests/golden/reject/iface_*`.
 - **Type sets** as constraints: `[T interface{ ~int | ~string }]`, or a declared interface with
   such a union. The call checks each type argument, and `<`, `<=`, `>` and `>=` on two values of
   `T` need a set where each term has them. A term is a predeclared bool, string, integer or float

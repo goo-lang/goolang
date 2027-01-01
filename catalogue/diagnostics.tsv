@@ -182,8 +182,11 @@ a7b6673c	init_functions.c	func init must have no type parameters
 6ba8d8af	init_order.c	initialization cycle: '%s' depends on itself
 62fbc0a2	init_order.c	out of memory ordering declarations
 f5005733	interface_checker.c	%s does not implement %s (%s method %s)
+2a85e613	interface_checker.c	Cannot compare incompatible types %s and %s
 116975ed	interface_checker.c	function '%s' has comptime parameters and cannot be %s
+731e753c	interface_checker.c	invalid operation: %s %s %s (%s cannot be compared)
 166bfc11	interface_checker.c	method '%s' has comptime parameters and cannot satisfy an interface method
+5db64eee	interface_checker.c	operator %s is not defined on the interface %s
 0a13c878	lane_ownership.c	lane body may not capture '%s' — a lane body may reach no partition state except its own *Lane context
 d86e1dc7	lane_ownership.c	lane view '%s' (derived from the *Lane context) may not be passed to another goroutine
 e9d0b1ee	lane_ownership.c	lanes.Partition: count %lld must divide the length %llu
@@ -270,7 +273,6 @@ b0e4fa95	operator_types.c	Logical operation requires boolean operands
 1f46d183	operator_types.c	invalid operation: %s %s %s (%s can only be compared to nil)
 3225bd31	operator_types.c	invalid operation: %s %s %s (nullable payload type %s does not support equality)
 73b659c7	operator_types.c	invalid operation: %s %s %s (struct containing %s cannot be compared)
-b1710517	operator_types.c	invalid operation: %s %s %s (struct containing an interface field is not supported yet: comparing it needs a run-time dynamic compare)
 2759fa01	operator_types.c	operator %% not defined on %s
 31dda717	operator_types.c	operator %s is not defined on %s: its constraint %s permits a type without it
 4506abd1	operator_types.c	operator %s not defined on nullable type %s
@@ -375,7 +377,6 @@ d86ea0ff	switch_checker.c	select case: undefined variable '%s'
 be5fd5dd	switch_checker.c	select send requires a channel, got %s
 4cef5445	switch_checker.c	select send: cannot use %s as %s channel element
 8c410339	switch_checker.c	switch cannot compare two enum values yet (%s). Use match.
-b9ccac45	switch_checker.c	switch cannot compare two interface values yet (%s and %s). Use a type switch.
 3aebdcc8	switch_checker.c	switch on an array-typed value is not supported (v1 limitation: array-tag switch lowering is not implemented; Go allows this)
 2be34b01	type_syntax.c	'%s' cannot be in a type set (bool, string, integer and float types only)
 6c217a99	type_syntax.c	Invalid type node
