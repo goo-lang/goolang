@@ -1,0 +1,12 @@
+// A defined type has none of the methods of its source type (#855).
+package main
+
+type Point struct{ x int }
+
+func (p Point) Name() string { return "point" }
+
+type Spot Point
+
+func main() {
+	println(Spot{1}.Name())
+}

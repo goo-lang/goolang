@@ -182,6 +182,14 @@ TYPES_SRCS = \
 	$(SRCDIR)/types/tc_fctx.c \
 	$(SRCDIR)/types/terminating_stmt.c \
 	$(SRCDIR)/types/type_checker.c \
+	$(SRCDIR)/types/declaration_checker.c \
+	$(SRCDIR)/types/defined_type.c \
+	$(SRCDIR)/types/function_checker.c \
+	$(SRCDIR)/types/interface_checker.c \
+	$(SRCDIR)/types/package_checker.c \
+	$(SRCDIR)/types/statement_checker.c \
+	$(SRCDIR)/types/switch_checker.c \
+	$(SRCDIR)/types/type_syntax.c \
 	$(SRCDIR)/types/type_identity.c \
 	$(SRCDIR)/types/types.c \
 	$(SRCDIR)/types/untyped_const.c \
@@ -196,6 +204,12 @@ CODEGEN_SRCS = \
 	$(SRCDIR)/codegen/binary_ops.c \
 	$(SRCDIR)/codegen/call_arguments.c \
 	$(SRCDIR)/codegen/call_codegen.c \
+	$(SRCDIR)/codegen/builtin_call_codegen.c \
+	$(SRCDIR)/codegen/format_codegen.c \
+	$(SRCDIR)/codegen/library_call_codegen.c \
+	$(SRCDIR)/codegen/method_call_codegen.c \
+	$(SRCDIR)/codegen/print_codegen.c \
+	$(SRCDIR)/codegen/runtime_call_codegen.c \
 	$(SRCDIR)/codegen/cfctx.c \
 	$(SRCDIR)/codegen/codegen.c \
 	$(SRCDIR)/codegen/codegen_context.c \
@@ -237,6 +251,13 @@ CODEGEN_SRCS = \
 	$(SRCDIR)/codegen/scope_exit.c \
 	$(SRCDIR)/codegen/start_codegen.c \
 	$(SRCDIR)/codegen/statement_codegen.c \
+	$(SRCDIR)/codegen/defer_codegen.c \
+	$(SRCDIR)/codegen/go_codegen.c \
+	$(SRCDIR)/codegen/loop_codegen.c \
+	$(SRCDIR)/codegen/multi_assign_codegen.c \
+	$(SRCDIR)/codegen/return_codegen.c \
+	$(SRCDIR)/codegen/select_codegen.c \
+	$(SRCDIR)/codegen/switch_codegen.c \
 	$(SRCDIR)/codegen/static_data.c \
 	$(SRCDIR)/codegen/symbols.c \
 	$(SRCDIR)/codegen/type_mapping.c \
@@ -346,6 +367,14 @@ GOO_TYPES_SRCS = \
 	$(SRCDIR)/types/tc_fctx.c \
 	$(SRCDIR)/types/terminating_stmt.c \
 	$(SRCDIR)/types/type_checker.c \
+	$(SRCDIR)/types/declaration_checker.c \
+	$(SRCDIR)/types/defined_type.c \
+	$(SRCDIR)/types/function_checker.c \
+	$(SRCDIR)/types/interface_checker.c \
+	$(SRCDIR)/types/package_checker.c \
+	$(SRCDIR)/types/statement_checker.c \
+	$(SRCDIR)/types/switch_checker.c \
+	$(SRCDIR)/types/type_syntax.c \
 	$(SRCDIR)/types/type_identity.c \
 	$(SRCDIR)/types/types.c \
 	$(SRCDIR)/types/untyped_const.c \
@@ -865,7 +894,7 @@ stencil-kernel-bench: $(COMPILER) $(RUNTIME_LIB)
 	echo "stencil-kernel-bench: PASS (8-lane and serial compiled, ran, and produced bit-identical output)"
 
 # NOTE: the empty-interface type-switch guard that used to live here
-# (type_check_type_switch_stmt, src/types/type_checker.c) was lifted by the
+# (type_check_type_switch_stmt, src/types/switch_checker.c) was lifted by the
 # RTTI concrete-type-switch plan Task 2 — per-type vtable identity
 # (post-#132) makes the empty-interface case safe for concrete switch cases
 # now, same as the assert-side lift in Task 1 (see the NOTE that used to

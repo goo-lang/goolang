@@ -1,8 +1,8 @@
-diff --git a/src/codegen/statement_codegen.c b/src/codegen/statement_codegen.c
-index 68a983f0..d68ef523 100644
---- a/src/codegen/statement_codegen.c
-+++ b/src/codegen/statement_codegen.c
-@@ -3291,6 +3291,14 @@ static void go_thunk_call(CodeGenerator* codegen, LLVMValueRef callee, LLVMValue
+diff --git a/src/codegen/go_codegen.c b/src/codegen/go_codegen.c
+index 0eebe865..8944f445 100644
+--- a/src/codegen/go_codegen.c
++++ b/src/codegen/go_codegen.c
+@@ -343,6 +343,14 @@ static void go_thunk_call(CodeGenerator* codegen, LLVMValueRef callee, LLVMValue
                                                   (unsigned)i, "ld_arg_ptr");
          LLVMTypeRef fty = LLVMStructGetTypeAtIndex(box_struct, (unsigned)i);
          call_args[i] = LLVMBuildLoad2(codegen->builder, fty, field, "ld_arg");

@@ -7,7 +7,7 @@
 // zero-value `var mu sync.Mutex` (an 8-byte NULL alloca) is usable without
 // any explicit constructor call, matching Go. This suite therefore always
 // starts a slot as a plain `void* slot = NULL;` and passes `&slot`, exactly
-// as call_codegen.c does, then reads the allocated struct back through the
+// as method_call_codegen.c does, then reads the allocated struct back through the
 // (non-opaque) goo_gmutex_t / goo_waitgroup_t definitions in runtime.h.
 //
 // WHY FOUR ROWS FORK. goo_panic (runtime.c) is noreturn: by default it

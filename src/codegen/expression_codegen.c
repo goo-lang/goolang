@@ -1,5 +1,6 @@
 #include "codegen.h"
 #include "goo_assert.h"
+#include "object_layout.h"   // GOO_MAPKEY_*
 #include "release_decision.h"   // release_plan_key_is_owned, for map key ownership
 #include "src/codegen/alloc.h"
 #include "src/codegen/arc_locals.h"

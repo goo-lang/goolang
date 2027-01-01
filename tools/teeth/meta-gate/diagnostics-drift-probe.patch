@@ -1,8 +1,9 @@
 diff --git a/catalogue/diagnostics.tsv b/catalogue/diagnostics.tsv
+index 6cc19c39..d6c6c963 100644
 --- a/catalogue/diagnostics.tsv
 +++ b/catalogue/diagnostics.tsv
-@@ -121,7 +121,6 @@
- dd765f84	extern_check.c	wrong number of arguments to '%s': want %s%zu, got %zu
+@@ -151,7 +151,6 @@ b3e164ea	function_checker.c	comptime parameter type cannot be a type parameter (
+ 59eeee00	function_checker.c	variadic parameter must be the final parameter
  54f1e032	generic_call_checker.c	%s declares %zu type parameters; explicit instantiation with a single bracketed type argument is only supported for single-type-parameter generic functions
  8a28d345	generic_call_checker.c	%s does not implement %s (%s method %s)
 -aa1d4fe7	generic_call_checker.c	%s is marked generic but has no function signature

@@ -82,7 +82,6 @@ _GOO_DEPS = [
     "//include:program_dump_h",
     "//include:qir_ownership_h",
     "//include:release_decision_h",
-    "//include:runtime_h",
     "//include:sim_driver_h",
     "//include:sim_faults_h",
     "//include:sim_seed_run_h",

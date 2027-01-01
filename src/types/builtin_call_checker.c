@@ -481,6 +481,7 @@ static Type* check_named_operand(TypeChecker* checker, CallExprNode* call, ASTNo
     // type" test — so `IntSlice([]int)` passes and
     // `IntSlice([]string)` does not.
     int ok = type_equals(named, src) ||
+             (named->kind == TYPE_STRUCT && src->kind == TYPE_STRUCT && type_struct_fields_equal(named, src)) ||
              (type_is_numeric(named) &&
               (type_is_numeric(src) || src->kind == TYPE_CHAR));
     if (!ok) {
@@ -502,7 +503,7 @@ static Type* check_named_operand(TypeChecker* checker, CallExprNode* call, ASTNo
     return named;
 }
 
-// Conversion to a NAMED non-struct type: `IntSlice(xs)`, `MyInt(n)`.
+// Conversion to a NAMED type: `IntSlice(xs)`, `MyInt(n)`, `Spot(point)`.
 //
 // type_check_type_decl registers a type name as a Variable whose
 // `type` IS the named Type and whose is_builtin flag marks it "not a
@@ -514,12 +515,9 @@ static Type* check_named_operand(TypeChecker* checker, CallExprNode* call, ASTNo
 // Builtin FUNCTIONS (len/append/...) also carry is_builtin, but their
 // Variable's type is TYPE_FUNCTION, which is not a convertible kind.
 //
-// Deliberately NOT handled: a named STRUCT type. `T{...}` is the
-// composite-literal form, and Go's struct-to-struct conversion between
-// identical underlying types is a separate feature with no caller
-// asking for it. A named INTERFACE is excluded for the same reason —
-// `I(x)` is not a conversion in Go, it is an assignment to an
-// interface, and admitting it here would bypass satisfaction checking.
+// Deliberately NOT handled: a named INTERFACE. `I(x)` is an assignment
+// to an interface, and admitting it here would bypass satisfaction
+// checking.
 static bool check_named_conversion(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
                                    const char* name, Type** result) {
     if (name_is_user_shadowed(checker, name)) {
@@ -530,7 +528,7 @@ static bool check_named_conversion(TypeChecker* checker, CallExprNode* call, AST
     bool convertible_kind = named &&
         (named->kind == TYPE_SLICE || named->kind == TYPE_MAP ||
          named->kind == TYPE_STRING || named->kind == TYPE_BOOL ||
-         type_is_numeric(named));
+         named->kind == TYPE_STRUCT || type_is_numeric(named));
     if (!convertible_kind) {
         return false;
     }

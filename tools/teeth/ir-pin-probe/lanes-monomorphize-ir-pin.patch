@@ -1,8 +1,8 @@
 diff --git a/src/codegen/call_codegen.c b/src/codegen/call_codegen.c
-index db00036f..cb264a42 100644
+index 19e38513..9dcbb318 100644
 --- a/src/codegen/call_codegen.c
 +++ b/src/codegen/call_codegen.c
-@@ -202,7 +202,17 @@ static ValueInfo* codegen_generate_pkg_selector_call(CodeGenerator* codegen,
+@@ -105,7 +105,17 @@ ValueInfo* codegen_generate_pkg_selector_call(CodeGenerator* codegen,
      // before main's body is emitted since codegen_monomorphize completes at the
      // top of the main-pass generate_file (codegen.c).
      if (!fn && call->comptime_value_arg_count > 0) {
