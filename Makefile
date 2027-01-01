@@ -204,6 +204,12 @@ CODEGEN_SRCS = \
 	$(SRCDIR)/codegen/binary_ops.c \
 	$(SRCDIR)/codegen/call_arguments.c \
 	$(SRCDIR)/codegen/call_codegen.c \
+	$(SRCDIR)/codegen/builtin_call_codegen.c \
+	$(SRCDIR)/codegen/format_codegen.c \
+	$(SRCDIR)/codegen/library_call_codegen.c \
+	$(SRCDIR)/codegen/method_call_codegen.c \
+	$(SRCDIR)/codegen/print_codegen.c \
+	$(SRCDIR)/codegen/runtime_call_codegen.c \
 	$(SRCDIR)/codegen/cfctx.c \
 	$(SRCDIR)/codegen/codegen.c \
 	$(SRCDIR)/codegen/codegen_context.c \
