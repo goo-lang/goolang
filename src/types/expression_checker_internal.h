@@ -58,4 +58,9 @@ bool check_builtin_call(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
 // pointer to a function.
 bool check_nil_pointer_conversion(const TypeChecker* checker, CallExprNode* call, ASTNode* expr);
 
+// call_checker.c
+
+// A call expression, which includes `g(f())` with several results. NULL after a diagnostic.
+Type* type_check_call(TypeChecker* checker, ASTNode* expr);
+
 #endif

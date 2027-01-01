@@ -48,6 +48,25 @@ fdd7d2f8	builtin_call_checker.c	make: length must be an integer, got %s
 81e97b17	builtin_call_checker.c	new expects exactly one type argument
 eac627ad	builtin_call_checker.c	out of memory checking %s call
 21f30586	builtin_call_checker.c	recover() is not supported in v1; panics terminate the program (use !T error unions for recoverable errors)
+e1bfb417	call_checker.c	Cannot call non-function type %s
+eaae9839	call_checker.c	a call with several results cannot be the argument here: assign the results to variables first
+6f1be456	call_checker.c	a call with several results must be the only argument
+fc7feb54	call_checker.c	argument %zu: %s does not implement %s (%s method %s)
+158c4cf6	call_checker.c	argument %zu: cannot use %s as %s
+90495226	call_checker.c	call to %s: not enough arguments (have %zu, want at least %zu)
+6ccff607	call_checker.c	call to %s: wrong number of arguments (have %zu, want %zu)
+eb6a8946	call_checker.c	cannot spread %s into variadic parameter ...%s
+26f4aa75	call_checker.c	comptime call to '%s' from within a package is not yet supported
+3b76dbe1	call_checker.c	error.Error() takes no arguments
+eadc8476	call_checker.c	fmt.%s: %s is not a writer (needs a Write([]byte) (int, error) method)
+98e6119f	call_checker.c	fmt.%s: missing writer argument
+cd86afa3	call_checker.c	fmt.Fprintf: the format must be a string
+6ef6a1ab	call_checker.c	main is the program entry point and cannot be called
+221f402d	call_checker.c	out of memory recording comptime instantiation of '%s'
+d95d73f5	call_checker.c	spread argument requires a variadic function
+2ec180db	call_checker.c	spread call must supply exactly the fixed arguments then one slice (want %zu args, got %zu)
+1e2612c8	call_checker.c	type used as value
+a690aa61	call_checker.c	used as value
 344da34d	const_range.c	constant %s%s overflows %s
 6c3e70e3	const_range.c	constant %s%s truncated to integer
 3db45fe5	expression_checker.c	%s has no method '%s'
@@ -55,7 +74,6 @@ eac627ad	builtin_call_checker.c	out of memory checking %s call
 cd910274	expression_checker.c	Array index must be integer, got %s
 d38ad429	expression_checker.c	Cannot %s a receive-only channel (%s)
 854b1602	expression_checker.c	Cannot %s a send-only channel (%s)
-1c4e9f3c	expression_checker.c	Cannot call non-function type %s
 3b3a965c	expression_checker.c	Cannot index type %s
 235b4ff2	expression_checker.c	Cannot receive from non-channel type %s
 dca472df	expression_checker.c	Cannot send %s to channel of %s
@@ -75,49 +93,32 @@ d7a87198	expression_checker.c	Undefined variable '%s'
 a7ab266b	expression_checker.c	Unknown literal type
 edfaf2ed	expression_checker.c	Use of moved variable '%s' (moved at %s:%d:%d)
 117800e2	expression_checker.c	Use of uninitialized variable '%s'
-2eeb0da4	expression_checker.c	a call with several results cannot be the argument here: assign the results to variables first
-7f7924f3	expression_checker.c	a call with several results must be the only argument
 8fa93cc7	expression_checker.c	ambiguous selector '%s' (found via %s and %s)
-586ada72	expression_checker.c	argument %zu: %s does not implement %s (%s method %s)
-723ce8e1	expression_checker.c	argument %zu: cannot use %s as %s
 d788b871	expression_checker.c	array index %lld must not be negative
 5b8557cd	expression_checker.c	array index %llu out of bounds [0:%zu]
-51237c76	expression_checker.c	call to %s: not enough arguments (have %zu, want at least %zu)
-2a7fc57c	expression_checker.c	call to %s: wrong number of arguments (have %zu, want %zu)
 5e432fae	expression_checker.c	cannot capture '%s' in a closure: declared via a form not yet supported for capture (multi-value ':=', an if-let binding, or a for-range loop variable) — bind it with a plain 'name := value' first
 221cd220	expression_checker.c	cannot capture loop variable '%s' in a closure (per-iteration capture semantics not yet supported; copy it to a local first: %s := %s)
 92b6e388	expression_checker.c	cannot slice an array that is not in a variable (type %s)
-83e32644	expression_checker.c	cannot spread %s into variadic parameter ...%s
 5e962e05	expression_checker.c	catch can only be used with error union types, got %s
 25dd013a	expression_checker.c	catch handler value of type %s is not assignable to %s
-44a7e298	expression_checker.c	comptime call to '%s' from within a package is not yet supported
 44872581	expression_checker.c	duplicate default arm in match
-4813e230	expression_checker.c	error.Error() takes no arguments
 cc9fd316	expression_checker.c	expression nesting exceeds %d levels
 73c69287	expression_checker.c	extern \"C\": '%s' can only be called
 c78f5eed	expression_checker.c	floating-point constant overflow
-aebba07d	expression_checker.c	fmt.%s: %s is not a writer (needs a Write([]byte) (int, error) method)
-82166315	expression_checker.c	fmt.%s: missing writer argument
-ad39190f	expression_checker.c	fmt.Fprintf: the format must be a string
 46f91576	expression_checker.c	impossible type assertion: %s does not implement %s (%s method %s)
 1e213422	expression_checker.c	integer constant overflow
 c731ac0b	expression_checker.c	invalid slice bounds: %llu is less than %llu
 8492db87	expression_checker.c	invalid type assertion: cannot resolve target type
 a34c7b60	expression_checker.c	invalid type assertion: operand is not an interface type
-78877d78	expression_checker.c	main is the program entry point and cannot be called
 026001c3	expression_checker.c	method values on interface types are not supported in v1 (call the method directly, or bind from the concrete type)
 73bc2cb0	expression_checker.c	method values on sync.%s are not supported in v1 (call %s directly)
-7c5ffc3c	expression_checker.c	out of memory recording comptime instantiation of '%s'
 cd5d5062	expression_checker.c	slice bound %lld must not be negative
 373a9233	expression_checker.c	slice bound %llu out of range for an array of length %zu
 848bca85	expression_checker.c	slice bound is a constant that needs more than 64 bits
-8f95dcde	expression_checker.c	spread argument requires a variadic function
-cb246e2a	expression_checker.c	spread call must supply exactly the fixed arguments then one slice (want %zu args, got %zu)
 9b8ce6d2	expression_checker.c	try can only be used with error union types, got %s
 b6e496c8	expression_checker.c	try operand error type %s does not match the enclosing function's error type %s
 9dc70cb8	expression_checker.c	try requires the enclosing function to return an error union (!T)
 becfcd8f	expression_checker.c	type parameter %s (constraint %s) has no method '%s'
-ae5d1e4f	expression_checker.c	type used as value
 6ce08d33	expression_checker.c	used as value
 c58b3aeb	extern_check.c	'%s' already declared
 e67c47ed	extern_check.c	extern \"C\": %s %s %s, and C %s has 32 bits. Use %s%s32 or %s%s64.
