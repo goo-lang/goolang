@@ -180,17 +180,9 @@ typedef struct {
 // the message.
 char* driver_read_file(const char* filename);
 
-// Returns a new string: a copy of `output_file`. When that is NULL, it is `input_file`
-// without a .go or .goo suffix, and then `ext`.
-char* get_output_filename(const char* input_file, const char* output_file,
-                          const char* ext);
-
 // Returns a copy that the caller frees. NULL, with no message, when `str` is NULL
 // or there is no memory.
 char* driver_str_dup(const char* str);
-
-// True when the name ends in _test.go or _test.goo. False for NULL.
-bool is_test_source_name(const char* fname);
 
 // options.c
 

@@ -183,29 +183,6 @@ char* driver_read_file(const char* filename) {
     return buffer;
 }
 
-char* get_output_filename(const char* input_file, const char* output_file,
-                          const char* ext) {
-    if (output_file) {
-        return xstrdup(output_file);
-    }
-
-    // Generate default output name
-    char* base = xstrdup(input_file);
-    char* dot = strrchr(base, '.');
-    // Accept both Goo's own `.goo` and real Go's `.go` so the compiler can be
-    // pointed at actual Go source files (Go-compatibility). Strip either so
-    // `foo.go`/`foo.goo` default to `foo<ext>` (".out" executable, ".ll" IR).
-    if (dot && (strcmp(dot, ".goo") == 0 || strcmp(dot, ".go") == 0)) {
-        *dot = '\0';
-    }
-
-    char* result = xmalloc(strlen(base) + strlen(ext) + 1);
-    sprintf(result, "%s%s", base, ext);
-
-    free(base);
-    return result;
-}
-
 // A local strdup — house idiom (see import_resolver.c, ast/*.c)
 // rather than POSIX strdup, to avoid -std=c23 feature-macro friction.
 char* driver_str_dup(const char* str) {
@@ -319,17 +296,6 @@ static void compute_source_dir(const char* filename, char* out_buf, size_t out_s
     if (len >= out_size) len = out_size - 1;
     memcpy(out_buf, filename, len);
     out_buf[len] = '\0';
-}
-
-// Is this one of a package's test files? The suffix set is Go's, extended with
-// the .goo spelling — the same pair is_buildable_source gates on when
-// `include_tests` is set (src/package/import_resolver.c), so the file set the
-// resolver COLLECTS and the file set discovery SCANS cannot drift apart.
-bool is_test_source_name(const char* fname) {
-    if (!fname) return false;
-    size_t fl = strlen(fname);
-    return (fl >= 8 && memcmp(fname + fl - 8, "_test.go", 8) == 0) ||
-           (fl >= 9 && memcmp(fname + fl - 9, "_test.goo", 9) == 0);
 }
 
 static void compilation_free(Compilation* c) {

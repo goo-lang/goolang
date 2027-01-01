@@ -13,6 +13,17 @@
 #include "test_discovery.h"
 #include "src/compiler/goo_internal.h"
 
+// Is this one of a package's test files? The suffix set is Go's, extended with
+// the .goo spelling — the same pair is_buildable_source gates on when
+// `include_tests` is set (src/package/import_resolver.c), so the file set the
+// resolver COLLECTS and the file set discovery SCANS cannot drift apart.
+static bool is_test_source_name(const char* fname) {
+    if (!fname) return false;
+    size_t fl = strlen(fname);
+    return (fl >= 8 && memcmp(fname + fl - 8, "_test.go", 8) == 0) ||
+           (fl >= 9 && memcmp(fname + fl - 9, "_test.goo", 9) == 0);
+}
+
 // `goo test` on a package with no _test files: Go reports it and exits 0
 // rather than treating it as an error, so a whole-tree run is not derailed
 // by a package that simply has no tests yet.

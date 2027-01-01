@@ -28,6 +28,11 @@
 #error "GOO_VERSION is not defined: build through make or bazel (src/compiler/version.bzl)"
 #endif
 
+// Returns a new string: a copy of `output_file`. When that is NULL, it is `input_file`
+// without a .go or .goo suffix, and then `ext`.
+static char* get_output_filename(const char* input_file, const char* output_file,
+                                 const char* ext);
+
 // P5.4: usage goes to stdout when explicitly requested (help subcommand,
 // -h) and to stderr on error paths — stdout carries only requested output.
 void print_usage(FILE* out, const char* program_name) {
@@ -727,4 +732,27 @@ CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
         return NULL;
     }
     return options;
+}
+
+static char* get_output_filename(const char* input_file, const char* output_file,
+                                 const char* ext) {
+    if (output_file) {
+        return xstrdup(output_file);
+    }
+
+    // Generate default output name
+    char* base = xstrdup(input_file);
+    char* dot = strrchr(base, '.');
+    // Accept both Goo's own `.goo` and real Go's `.go` so the compiler can be
+    // pointed at actual Go source files (Go-compatibility). Strip either so
+    // `foo.go`/`foo.goo` default to `foo<ext>` (".out" executable, ".ll" IR).
+    if (dot && (strcmp(dot, ".goo") == 0 || strcmp(dot, ".go") == 0)) {
+        *dot = '\0';
+    }
+
+    char* result = xmalloc(strlen(base) + strlen(ext) + 1);
+    sprintf(result, "%s%s", base, ext);
+
+    free(base);
+    return result;
 }
