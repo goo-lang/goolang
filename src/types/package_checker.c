@@ -331,12 +331,15 @@ static int check_unit_signatures(TypeChecker* checker, ASTNode** programs,
     }
     size_t n = 0;
     for (size_t i = 0; i < program_count; i++) {
-        for (ASTNode* d = ((ProgramNode*)programs[i])->decls; d; d = d->next) {
+        for (ASTNode* d = ((ProgramNode*)programs[i])->decls; d && n < unit.count; d = d->next) {
             unit.decls[n].decl = d;
             unit.decls[n].file = i;
             n++;
         }
     }
+    // Equal to the first count. The GCC analyser does not see that, and reports an
+    // entry that the loop above did not fill.
+    unit.count = n;
 
     struct DeclUnit* saved_unit = checker->decl_unit;
     checker->decl_unit = &unit;

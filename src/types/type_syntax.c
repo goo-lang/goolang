@@ -488,7 +488,8 @@ static bool lay_out_variant_fields(TypeChecker* checker, Type* payload, ASTNode*
             return false;
         }
         // Grouped fields `a, b int` are one node with two names, as in a struct (#766).
-        for (size_t k = 0; k < fd->name_count; k++) {
+        // The second condition is always true here. clang-analyzer needs it.
+        for (size_t k = 0; k < fd->name_count && fidx < payload->data.struct_type.field_count; k++) {
             payload->data.struct_type.fields[fidx].name = xstrdup(fd->names[k]);
             payload->data.struct_type.fields[fidx].type = ft;
             payload->data.struct_type.fields[fidx].offset = off;
@@ -531,7 +532,8 @@ static Type* variant_payload_type(TypeChecker* checker, EnumVariantNode* vn) {
 static bool lay_out_enum_variants(TypeChecker* checker, Type* result, ASTNode* variants) {
     size_t max_payload = 0, max_align = 4;
     size_t idx = 0;
-    for (ASTNode* v = variants; v; v = v->next) {
+    // The second condition ends the loop only after the last variant. clang-analyzer needs it.
+    for (ASTNode* v = variants; v && idx < result->data.enum_type.variant_count; v = v->next) {
         if (v->type != AST_ENUM_VARIANT) {
             continue;
         }
@@ -797,12 +799,8 @@ static bool add_interface_method(TypeChecker* checker, FuncDeclNode* fn,
                                  InterfaceMethodList* list) {
     if (!interface_params_are_runtime(checker, fn->params) ||
         !interface_variadic_is_final(checker, fn->params)) {
-        // Fix round 3 (minor 4): free the InterfaceMethod
-        // list partially built for EARLIER members of this
-        // interface before erroring out (names are strdup'd
-        // and list nodes calloc'd). Only the refused-parameter
-        // paths do this — the other error paths of an interface
-        // type leak the list and are deliberately left untouched.
+        // The list of the EARLIER members is freed here, and left empty
+        // for the caller, which frees it after each failure.
         free_interface_methods(list->head);
         list->head = NULL;
         list->tail = NULL;
@@ -855,6 +853,7 @@ static Type* interface_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
     for (ASTNode* m = it->methods; m; m = m->next) {
         if ((m->type == AST_IDENTIFIER) || (m->type == AST_BASIC_TYPE)) {
             if (!add_embedded_interface(checker, m, &list)) {
+                free_interface_methods(list.head);
                 return NULL;
             }
             continue;
@@ -863,17 +862,20 @@ static Type* interface_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
             continue;
         }
         if (!add_interface_method(checker, (FuncDeclNode*)m, &list)) {
+            free_interface_methods(list.head);
             return NULL;
         }
     }
 
     if (!method_names_are_unique(checker, list.head, type_node->pos)) {
+        free_interface_methods(list.head);
         return NULL;
     }
 
     // Empty interface (`interface {}`) is valid — every type satisfies it.
     Type* result = type_new(TYPE_INTERFACE);
     if (!result) {
+        free_interface_methods(list.head);
         return NULL;
     }
     result->data.interface.methods = sort_interface_methods(list.head);
