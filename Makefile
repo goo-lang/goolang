@@ -251,6 +251,13 @@ CODEGEN_SRCS = \
 	$(SRCDIR)/codegen/scope_exit.c \
 	$(SRCDIR)/codegen/start_codegen.c \
 	$(SRCDIR)/codegen/statement_codegen.c \
+	$(SRCDIR)/codegen/defer_codegen.c \
+	$(SRCDIR)/codegen/go_codegen.c \
+	$(SRCDIR)/codegen/loop_codegen.c \
+	$(SRCDIR)/codegen/multi_assign_codegen.c \
+	$(SRCDIR)/codegen/return_codegen.c \
+	$(SRCDIR)/codegen/select_codegen.c \
+	$(SRCDIR)/codegen/switch_codegen.c \
 	$(SRCDIR)/codegen/static_data.c \
 	$(SRCDIR)/codegen/symbols.c \
 	$(SRCDIR)/codegen/type_mapping.c \
