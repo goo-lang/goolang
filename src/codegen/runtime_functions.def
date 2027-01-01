@@ -135,7 +135,7 @@ RUNTIME_FUNCTION(goo_hash_bytes, uint64_t, uint64_t, PTR(const char), int64_t)
 RUNTIME_FUNCTION(goo_iface_key_eq, int, int64_t, int64_t)
 
 // Interfaces.
-RUNTIME_FUNCTION(goo_iface_equal, int, PTR(void), PTR(void), PTR(void), PTR(void))
+RUNTIME_FUNCTION(goo_iface_equal, int, PTR(void), int64_t, PTR(void), int64_t)
 RUNTIME_FUNCTION(goo_iface_convert, PTR(void), PTR(void), int64_t)
 RUNTIME_FUNCTION(goo_iface_format, goo_string_t, PTR(void), PTR(void))
 RUNTIME_FUNCTION(goo_panic_iface_conversion, void, PTR(const char), PTR(void), PTR(const char))

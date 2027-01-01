@@ -55,11 +55,14 @@ LLVMValueRef codegen_emit_interface_eq(CodeGenerator* codegen, LLVMValueRef a, L
         return NULL;
     }
     LLVMBuilderRef builder = codegen->builder;
+    LLVMTypeRef word = LLVMInt64TypeInContext(codegen->context);
+    LLVMValueRef a_data = LLVMBuildExtractValue(builder, a, 1, "ifeq.adata");
+    LLVMValueRef b_data = LLVMBuildExtractValue(builder, b, 1, "ifeq.bdata");
     LLVMValueRef args[4] = {
         LLVMBuildExtractValue(builder, a, 0, "ifeq.avt"),
-        LLVMBuildExtractValue(builder, a, 1, "ifeq.adata"),
+        LLVMBuildPtrToInt(builder, a_data, word, "ifeq.aword"),
         LLVMBuildExtractValue(builder, b, 0, "ifeq.bvt"),
-        LLVMBuildExtractValue(builder, b, 1, "ifeq.bdata"),
+        LLVMBuildPtrToInt(builder, b_data, word, "ifeq.bword"),
     };
     LLVMValueRef equal = LLVMBuildCall2(builder, LLVMGlobalGetValueType(equal_fn), equal_fn,
                                         args, 4, "ifeq");

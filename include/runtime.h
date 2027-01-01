@@ -470,7 +470,7 @@ typedef struct GooStrKey { char* ptr; int64_t len; } GooStrKey;
 // vtable) and not the vtables: a type has one vtable for each interface. Field 0
 // of the descriptor compares two values of the type. It is NULL for a type without
 // `==`, and then this panics, as Go does.
-int goo_iface_equal(void* a_vtable, void* a_data, void* b_vtable, void* b_data);
+int goo_iface_equal(void* a_vtable, int64_t a_data, void* b_vtable, int64_t b_data);
 
 // goo_iface_equal for two interface-typed map keys. Each slot is a pointer to a
 // heap copy of the `{vtable, data}` pair (codegen/map_key.c).

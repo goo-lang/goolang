@@ -1157,7 +1157,7 @@ double goo_math_log(double x) {
 // pointer. Codegen casts each slot per the declared map K/V types.
 
 // The equality of two interface values, see runtime.h.
-int goo_iface_equal(void* a_vtable, void* a_data, void* b_vtable, void* b_data) {
+int goo_iface_equal(void* a_vtable, int64_t a_data, void* b_vtable, int64_t b_data) {
     if (a_vtable == NULL || b_vtable == NULL) {
         return a_vtable == b_vtable;
     }
@@ -1174,13 +1174,13 @@ int goo_iface_equal(void* a_vtable, void* a_data, void* b_vtable, void* b_data) 
     // ISO C forbids an object-pointer to function-pointer cast; POSIX requires
     // it (dlsym), so __extension__ marks this one as deliberate for -Wpedantic.
     GooKeyEqFn eq = __extension__ (GooKeyEqFn)desc[0];
-    return eq((int64_t)(intptr_t)a_data, (int64_t)(intptr_t)b_data);
+    return eq(a_data, b_data);
 }
 
 int goo_iface_key_eq(int64_t a, int64_t b) {
     void** ia = (void**)(intptr_t)a;  // -> { vtable, data }
     void** ib = (void**)(intptr_t)b;
-    return goo_iface_equal(ia[0], ia[1], ib[0], ib[1]);
+    return goo_iface_equal(ia[0], (int64_t)(intptr_t)ia[1], ib[0], (int64_t)(intptr_t)ib[1]);
 }
 
 // The vtable of the same dynamic type for another interface: the entry `column`
