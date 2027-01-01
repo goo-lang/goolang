@@ -312,6 +312,10 @@ CURRENT_SRCS = $(LEXER_SRCS) $(PARSER_SRCS) $(AST_SRCS) $(TYPES_SRCS) $(CODEGEN_
 # where it would be an upward edge into src/types and src/lexer.
 COMPILER_SRCS = \
 	$(COMPILERDIR)/goo.c \
+	$(COMPILERDIR)/options.c \
+	$(COMPILERDIR)/package_graph.c \
+	$(COMPILERDIR)/run_program.c \
+	$(COMPILERDIR)/test_program.c \
 	$(COMPILERDIR)/program_dump.c \
 	$(COMPILERDIR)/sim_driver.c \
 	$(COMPILERDIR)/sim_network_report.c \
