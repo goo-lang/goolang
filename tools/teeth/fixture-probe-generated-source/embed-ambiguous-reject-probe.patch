@@ -1,8 +1,11 @@
-diff --git a/src/types/type_checker.c b/src/types/type_checker.c
-index d73f425e..02ec158b 100644
---- a/src/types/type_checker.c
-+++ b/src/types/type_checker.c
-@@ -5950,6 +5950,29 @@ static bool struct_field_names_are_unique(TypeChecker* checker, const Type* resu
+diff --git a/src/types/type_syntax.c b/src/types/type_syntax.c
+index 7e553ab0..6af32f81 100644
+--- a/src/types/type_syntax.c
++++ b/src/types/type_syntax.c
+@@ -432,12 +432,35 @@ static bool struct_field_names_are_unique(TypeChecker* checker, const Type* resu
+                            "duplicate field name '%s' in struct",
+                            result->data.struct_type.fields[a].name);
+                 return false;
              }
          }
      }
@@ -32,3 +35,6 @@ index d73f425e..02ec158b 100644
      return true;
  }
  
+ // Build a TYPE_STRUCT directly. The struct's fields chain
+ // is a list of VarDeclNode entries (one per field), since
+ // the parser reuses VarDeclNode for struct fields (same

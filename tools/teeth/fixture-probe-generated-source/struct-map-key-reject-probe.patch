@@ -1,8 +1,8 @@
-diff --git a/src/types/type_checker.c b/src/types/type_checker.c
-index d73f425e..f34974a3 100644
---- a/src/types/type_checker.c
-+++ b/src/types/type_checker.c
-@@ -6431,9 +6431,10 @@ static bool map_key_type_is_valid(TypeChecker* checker, Type* key_type, Position
+diff --git a/src/types/type_syntax.c b/src/types/type_syntax.c
+index a3460897..39e2d849 100644
+--- a/src/types/type_syntax.c
++++ b/src/types/type_syntax.c
+@@ -923,9 +923,10 @@ static bool map_key_type_is_valid(TypeChecker* checker, Type* key_type, Position
      }
      if (key_type->kind == TYPE_STRUCT && struct_reject_why &&
          strcmp(struct_reject_why, "noncomparable") == 0) {
