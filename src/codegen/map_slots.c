@@ -154,8 +154,8 @@ LLVMValueRef codegen_map_handle(CodeGenerator* codegen, ValueInfo* map_val) {
 // Interface-typed map keys (Task 2): box a concrete key value into the map's
 // declared TYPE_INTERFACE key type before codegen_map_key_to_slot packs it —
 // mirrors the box-before-slot pattern every interface-typed map VALUE site
-// already applies via codegen_interface_box (expression_codegen.c's map
-// literal and `m[k] = v` arms). Every call site that packs a user-supplied
+// already applies via codegen_interface_box (the map literal in
+// expression_codegen.c and `m[k] = v` in assignment_codegen.c). Every call site that packs a user-supplied
 // key (assignment, plain/comma-ok read, delete, compound-assign RMW, map
 // literal entries) calls this FIRST, then passes the (possibly rewritten)
 // key_val on to codegen_map_key_to_slot.

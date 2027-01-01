@@ -3352,7 +3352,7 @@ test_suite(
 #
 # This is the negative counterpart to the ptr_recv_probe golden (which gates
 # the four *valid* receiver/value dispatch branches). Together they regression-
-# gate the whole method-dispatch path added in call_codegen.c.
+# gate the whole method-dispatch path added in method_call_codegen.c.
 goo_reject_probe(
     name = "ptr_recv_nonaddr_probe__ptr_recv_nonaddr",
     src = "//tests/probes/fixtures:ptr-recv-nonaddr-probe/ptr_recv_nonaddr.goo",
@@ -3991,7 +3991,7 @@ goo_fixture(
 # `var f func(int) int` is the {NULL,NULL} fat pointer, so `f == nil` reads
 # its fn-ptr word and is true; after `f = dbl` it is false and `f != nil` is
 # true, and the assigned value still calls. Exercises the typecheck exception
-# (operator_types.c) and the codegen fn-ptr compare (expression_codegen.c).
+# (operator_types.c) and the codegen fn-ptr compare (operator_codegen.c).
 # The probe panics on any wrong answer, so a clean rc=0 is the pass signal.
 #
 # funcval-nilcmp-probe: funcval == nil / != nil must be correct (exit 0)
@@ -4592,7 +4592,7 @@ test_suite(
 # by owner ruling (2026-12-09): the diagnostic begins "fmt.Println: ..." and the
 # snippet prints the source line, so the alternative "Println" matched any error
 # and the recipe never checked the text. The target pins the phrase of the real
-# diagnostic (call_codegen.c), which the source line does not hold. A control
+# diagnostic (print_codegen.c), which the source line does not hold. A control
 # that rewords it (println-badtype-probe-text.patch) turns the target red; the
 # recipe regex stayed green under it.
 goo_reject_probe(

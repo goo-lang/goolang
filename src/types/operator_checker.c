@@ -125,7 +125,7 @@ static bool check_compound_operator(TypeChecker* checker, TokenType base_op,
 // successful returns (the `_ = rhs` short-circuit just below, and the
 // switch-based exit at the bottom). That establishes the invariant codegen
 // now relies on: after a successful checker pass, every AST_BINARY_EXPR
-// carries its result type in `node_type` — codegen (expression_codegen.c,
+// carries its result type in `node_type` — codegen (operator_codegen.c,
 // codegen_generate_binary_expr) reads that recording instead of re-invoking
 // this function mid-codegen. If a new successful-return path is ever added
 // here, it MUST set `expr->node_type` before returning, or codegen's

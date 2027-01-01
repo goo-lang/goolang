@@ -183,6 +183,7 @@ TYPES_SRCS = \
 	$(SRCDIR)/types/terminating_stmt.c \
 	$(SRCDIR)/types/type_checker.c \
 	$(SRCDIR)/types/declaration_checker.c \
+	$(SRCDIR)/types/defined_type.c \
 	$(SRCDIR)/types/function_checker.c \
 	$(SRCDIR)/types/interface_checker.c \
 	$(SRCDIR)/types/package_checker.c \
@@ -203,6 +204,12 @@ CODEGEN_SRCS = \
 	$(SRCDIR)/codegen/binary_ops.c \
 	$(SRCDIR)/codegen/call_arguments.c \
 	$(SRCDIR)/codegen/call_codegen.c \
+	$(SRCDIR)/codegen/builtin_call_codegen.c \
+	$(SRCDIR)/codegen/format_codegen.c \
+	$(SRCDIR)/codegen/library_call_codegen.c \
+	$(SRCDIR)/codegen/method_call_codegen.c \
+	$(SRCDIR)/codegen/print_codegen.c \
+	$(SRCDIR)/codegen/runtime_call_codegen.c \
 	$(SRCDIR)/codegen/cfctx.c \
 	$(SRCDIR)/codegen/codegen.c \
 	$(SRCDIR)/codegen/codegen_context.c \
@@ -217,11 +224,16 @@ CODEGEN_SRCS = \
 	$(SRCDIR)/codegen/escape_prepass.c \
 	$(SRCDIR)/codegen/evaluation_order.c \
 	$(SRCDIR)/codegen/expression_codegen.c \
+	$(SRCDIR)/codegen/assignment_codegen.c \
+	$(SRCDIR)/codegen/operator_codegen.c \
 	$(SRCDIR)/codegen/extern_codegen.c \
 	$(SRCDIR)/codegen/extern_decl.c \
 	$(SRCDIR)/codegen/extern_symbols.c \
 	$(SRCDIR)/codegen/freestanding.c \
 	$(SRCDIR)/codegen/function_codegen.c \
+	$(SRCDIR)/codegen/comma_ok_codegen.c \
+	$(SRCDIR)/codegen/constant_codegen.c \
+	$(SRCDIR)/codegen/variable_codegen.c \
 	$(SRCDIR)/codegen/function_frame.c \
 	$(SRCDIR)/codegen/function_values.c \
 	$(SRCDIR)/codegen/generator.c \
@@ -244,6 +256,13 @@ CODEGEN_SRCS = \
 	$(SRCDIR)/codegen/scope_exit.c \
 	$(SRCDIR)/codegen/start_codegen.c \
 	$(SRCDIR)/codegen/statement_codegen.c \
+	$(SRCDIR)/codegen/defer_codegen.c \
+	$(SRCDIR)/codegen/go_codegen.c \
+	$(SRCDIR)/codegen/loop_codegen.c \
+	$(SRCDIR)/codegen/multi_assign_codegen.c \
+	$(SRCDIR)/codegen/return_codegen.c \
+	$(SRCDIR)/codegen/select_codegen.c \
+	$(SRCDIR)/codegen/switch_codegen.c \
 	$(SRCDIR)/codegen/static_data.c \
 	$(SRCDIR)/codegen/symbols.c \
 	$(SRCDIR)/codegen/type_mapping.c \
@@ -293,6 +312,10 @@ CURRENT_SRCS = $(LEXER_SRCS) $(PARSER_SRCS) $(AST_SRCS) $(TYPES_SRCS) $(CODEGEN_
 # where it would be an upward edge into src/types and src/lexer.
 COMPILER_SRCS = \
 	$(COMPILERDIR)/goo.c \
+	$(COMPILERDIR)/options.c \
+	$(COMPILERDIR)/package_graph.c \
+	$(COMPILERDIR)/run_program.c \
+	$(COMPILERDIR)/test_program.c \
 	$(COMPILERDIR)/program_dump.c \
 	$(COMPILERDIR)/sim_driver.c \
 	$(COMPILERDIR)/sim_network_report.c \
@@ -354,6 +377,7 @@ GOO_TYPES_SRCS = \
 	$(SRCDIR)/types/terminating_stmt.c \
 	$(SRCDIR)/types/type_checker.c \
 	$(SRCDIR)/types/declaration_checker.c \
+	$(SRCDIR)/types/defined_type.c \
 	$(SRCDIR)/types/function_checker.c \
 	$(SRCDIR)/types/interface_checker.c \
 	$(SRCDIR)/types/package_checker.c \
@@ -560,7 +584,7 @@ goo: $(COMPILER)
 # THE VERSION. One source: src/compiler/version.bzl, which Bazel reads too.
 # Override for a release: make GOO_VERSION=0.2.0 lexer. The override reaches
 # Bazel as --//src/compiler:version, so both builds stamp the same string, and
-# src/compiler/goo.c has no fallback literal that could drift.
+# src/compiler/options.c has no fallback literal that could drift.
 #
 # DELIBERATELY NOT DERIVED FROM `git describe`. The reproducible-build gate
 # builds `git archive HEAD`, which carries no .git, so anything derived inside
@@ -1383,7 +1407,7 @@ dist: $(COMPILER) $(RUNTIME_LIB)
 # A GOO_DEBUG compiler, built by the legacy rules in its OWN object directory
 # and never into bin/goo (scripts/assert_corpus.sh reads it). Its own BUILDDIR,
 # because the objects in build/ are up to date for Make and would be linked
-# without GOO_DEBUG; only goo.c, compiled on the link line, would carry it,
+# without GOO_DEBUG; only COMPILER_SRCS, compiled on the link line, would carry it,
 # and `goo --version` would then report "asserts: on" for a build whose
 # asserts are mostly compiled out. Output: $(DEBUG_BUILDDIR)/legacy/bin/goo.
 DEBUG_BUILDDIR ?= $(BUILDDIR)/debug
@@ -1736,7 +1760,7 @@ escape-arm-coverage-selftest: $(COMPILER) $(SRC_OBJS)
 #
 # The link set is deliberately SMALL -- lexer, parser, ast, errors. No type
 # checker, no codegen, no LLVM. parse_input() is self-contained (it owns its
-# lexer and resets disambiguation state on entry, see src/compiler/goo.c:549),
+# lexer and resets disambiguation state on entry, see src/compiler/package_graph.c),
 # so nothing had to be refactored to reach it.
 #
 # NOT in verify-core: a fuzz run has no fixed duration. What verify-core holds

@@ -35,7 +35,7 @@ exports_files(
 # They were first sent to phase 3 on the grounds that type_checker.c "has 7
 # LLVM references". Every one is inside a // comment. LLVM enters this tree
 # through include/codegen.h and include/codegen_cfctx.h only, and reaches the
-# 14 files in src/codegen/ plus src/compiler/goo.c -- nothing here.
+# 14 files in src/codegen/ plus the driver in src/compiler/ -- nothing here.
 
 # The escape/release analysis units, with their REAL dependency edges.
 #
@@ -418,6 +418,7 @@ goo_cc_library(
         "builtin_call_checker.c",
         "call_checker.c",
         "declaration_checker.c",
+        "defined_type.c",
         "expression_checker.c",
         "expression_checker_internal.h",
         "extern_check.c",

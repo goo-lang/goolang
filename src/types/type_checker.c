@@ -108,6 +108,7 @@ void type_checker_free(TypeChecker* checker) {
     scope_free(checker->import_builtins);
     free(checker->value_decl_order);   // the array only: the nodes are borrowed
     init_order_discard(checker);       // a failed check leaves its unit open
+    discard_waiting_types(checker);
 
     // Free builtin types
     if (checker->builtin_types) {

@@ -1,0 +1,1 @@
+type 'Wire' cannot copy qir.Qubit

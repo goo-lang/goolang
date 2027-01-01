@@ -329,7 +329,7 @@ LLVMValueRef binary_op_signed_divrem(CodeGenerator* codegen, LLVMValueRef left,
 
 // T3 (P2.5): widen the narrower of an int/float pair to match the wider —
 // the same widen-narrower-to-wider rule codegen_widen_operands
-// (expression_codegen.c) applies to its two operands, but standalone: the
+// (operator_codegen.c) applies to its two operands, but standalone: the
 // nullable-equality path
 // extracts its operands from struct fields (a payload) rather than the
 // plain evaluated-expression shape that inline logic operates on, so it

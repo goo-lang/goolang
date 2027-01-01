@@ -4,7 +4,7 @@ load("//tools:defs.bzl", "goo_cc_library")
 exports_files(["no_heap.c"])
 
 # Makefile CODEGEN_SRCS. This package is the whole LLVM surface of the compiler apart from
-# src/compiler/goo.c.
+# the compiler driver in src/compiler/.
 #
 # THE MODULES, from the bottom. Each target is one module: hdrs is its interface, a header in
 # srcs is private to it, and deps names the modules that it calls. Bazel refuses a cycle in deps,
@@ -305,6 +305,7 @@ goo_cc_library(
         ":equality",
         ":type_mapping",
         "//include:codegen_h",
+        "//include:object_layout_h",
         "//third_party/llvm:llvm_c",
     ],
 )
@@ -586,7 +587,7 @@ goo_cc_library(
     visibility = ["//tests/unit/codegen:__pkg__"],
     deps = [
         "//include:codegen_h",
-        "//include:runtime_h",
+        "//include:object_layout_h",
         "//third_party/llvm:llvm_c",
     ],
 )
@@ -650,20 +651,42 @@ goo_cc_library(
 goo_cc_library(
     name = "codegen",
     srcs = [
+        "assignment_codegen.c",
+        "builtin_call_codegen.c",
         "call_codegen.c",
+        "call_codegen_internal.h",
         "codegen.c",
+        "comma_ok_codegen.c",
+        "comma_ok_codegen.h",
         "composite_codegen.c",
+        "constant_codegen.c",
+        "defer_codegen.c",
         "error_union_codegen.c",
         "expression_codegen.c",
+        "expression_codegen_internal.h",
         "extern_codegen.c",
+        "format_codegen.c",
         "function_codegen.c",
+        "go_codegen.c",
         "held_calls.c",
+        "library_call_codegen.c",
+        "loop_codegen.c",
         "lowlevel_codegen.c",
+        "method_call_codegen.c",
         "monomorphize.c",
+        "multi_assign_codegen.c",
+        "operator_codegen.c",
+        "print_codegen.c",
+        "return_codegen.c",
+        "runtime_call_codegen.c",
+        "select_codegen.c",
         "start_codegen.c",
         "statement_codegen.c",
+        "statement_codegen_internal.h",
         "static_data.c",
         "static_data.h",
+        "switch_codegen.c",
+        "variable_codegen.c",
     ],
     visibility = [
         "//src/compiler:__pkg__",
@@ -712,9 +735,10 @@ goo_cc_library(
         "//include:freestanding_h",
         "//include:init_functions_h",
         "//include:local_escape_h",
+        "//include:object_layout_h",
         "//include:param_escape_h",
+        "//include:qir_sim_limits_h",
         "//include:release_decision_h",
-        "//include:runtime_h",
         "//include:shim_signatures_h",
         "//include:types_h",
         "//src/ast",

@@ -4,7 +4,7 @@
 // fixture:
 //   - struct-field MUTATION: a ?T field is reassigned post-construction
 //     (h.val = nil, then h.val = 9) via the ordinary selector-lvalue
-//     assignment path (expression_codegen.c's shared `target->goo_type->
+//     assignment path (assignment_codegen.c's shared `target->goo_type->
 //     kind == TYPE_NULLABLE` handling — the same code path
 //     nullable_assign_probe/nullable_width_probe already pin for plain
 //     identifiers, now exercised through a field GEP instead), read back via

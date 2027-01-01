@@ -48,10 +48,15 @@ goo_version_flag(
 # Makefile:99 COMPILER_SRCS minus test_discovery.c (its own library above).
 _GOO_SRCS = [
     "goo.c",
+    "goo_internal.h",
+    "options.c",
+    "package_graph.c",
     "program_dump.c",
+    "run_program.c",
     "sim_driver.c",
     "sim_network_report.c",
     "sim_seed_run.c",
+    "test_program.c",
 ]
 
 # Spelled out rather than using goo_cc_library because that macro only wraps cc_library and
@@ -82,7 +87,6 @@ _GOO_DEPS = [
     "//include:program_dump_h",
     "//include:qir_ownership_h",
     "//include:release_decision_h",
-    "//include:runtime_h",
     "//include:sim_driver_h",
     "//include:sim_faults_h",
     "//include:sim_seed_run_h",

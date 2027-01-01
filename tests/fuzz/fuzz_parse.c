@@ -10,7 +10,7 @@
 // WHY THIS IS CHEAP. The seam already existed and nothing had to be refactored
 // to reach it. `parse_input(const char*, const char*)` is declared in
 // include/parser.h, owns its lexer, resets the M10 disambiguation state on
-// entry, and writes the global `ast_root` — src/compiler/goo.c:549 documents
+// entry, and writes the global `ast_root` — src/compiler/package_graph.c documents
 // exactly this and relies on it to parse many files in one process. That is
 // already the property a fuzzer needs, so this file is a caller and not a
 // rewrite.
@@ -53,7 +53,7 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     // and the process reaches its RSS limit in minutes — which libFuzzer would
     // report as an OOM and blame on the last input, hiding whatever real
     // finding came next. Detaching (rather than only freeing) matches what
-    // goo.c does, so a later parse cannot see a stale tree.
+    // package_graph.c does, so a later parse cannot see a stale tree.
     if (ast_root) {
         ast_node_free(ast_root);
         ast_root = NULL;

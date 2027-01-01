@@ -10,7 +10,7 @@ GOO_VERSION below is the version both builds stamp into bin/goo:
 
 A release overrides it in one place: `make GOO_VERSION=0.2.0 lexer`, which
 reaches Bazel as --//src/compiler:version=0.2.0. A plain `bazel build` gets the
-default below. src/compiler/goo.c has no fallback literal, so a build that
+default below. src/compiler/options.c has no fallback literal, so a build that
 forgets the define fails to compile instead of printing a stale version.
 
 Keep the GOO_VERSION line in exactly this form, `GOO_VERSION = "x.y.z"`. The

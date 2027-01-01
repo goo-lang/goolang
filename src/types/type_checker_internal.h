@@ -21,6 +21,13 @@ int type_check_register_label(TypeChecker* checker, char* name, Position pos);
 
 // declaration_checker.c
 
+// Binds `name` to `type` as the name of a type, in the current scope. Returns false
+// after a diagnostic: the scope has that name.
+bool bind_type_name(TypeChecker* checker, const char* name, Type* type, Position pos);
+
+// Does a value of `type` contain a value of `type`? Then it has no size.
+bool type_holds_itself(const Type* type);
+
 // Can the one value, of type `vt`, give `names` values (2 or more)? Returns 0
 // after a diagnostic.
 int check_single_value_count(TypeChecker* checker, const ASTNode* value,
@@ -45,6 +52,31 @@ bool short_decl_reuses(const TypeChecker* checker, const char* name);
 // a forward reference works. Returns 0 on failure.
 int declare_type_shells(TypeChecker* checker, ASTNode* decls);
 
+// defined_type.c
+
+// Gives `type`, a new object, the name of its declaration. Methods, messages and the
+// identity of the type use it. A struct, an enum and an interface have a field for it,
+// and the other kinds replace the text of their literal (`[]int`).
+void set_declared_name(Type* type, const char* name);
+
+// Is the right side of a type declaration the name of a type?
+bool is_named_source(const ASTNode* source);
+
+// Declares `type Name Source`, where is_named_source(Source): a new type with the
+// definition of Source. Returns 0 after a diagnostic.
+int check_defined_type(TypeChecker* checker, const TypeDeclNode* declaration);
+
+// Gives the fields of `source`, which has all of them now, to the types that wait for
+// them. Returns false when one of these types contains a value of itself.
+bool complete_defined_types(TypeChecker* checker, const Type* source);
+
+// Checks the struct types whose fields other types wait for. No check of a type can be
+// in progress: these fields can name that type. Returns false after a diagnostic.
+bool check_awaited_types(TypeChecker* checker);
+
+// Empties the list of the types that wait. A declaration that failed leaves one.
+void discard_waiting_types(TypeChecker* checker);
+
 // function_checker.c
 
 // Declares the type and the name of a function or method, and does not check its
@@ -52,6 +84,10 @@ int declare_type_shells(TypeChecker* checker, ASTNode* decls);
 int declare_function_signature(TypeChecker* checker, FuncDeclNode* func);
 
 // package_checker.c
+
+// Checks the type `name` now, if the unit declares it and has not come to it yet.
+// Returns false only when that check failed, and then its diagnostic is printed.
+bool check_pending_type(TypeChecker* checker, const char* name);
 
 // The type that the program declares as `name`, also a later one. NULL if there
 // is none, or if its own check failed. `*failed` tells which.

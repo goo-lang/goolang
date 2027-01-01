@@ -56,7 +56,7 @@ Automated gates in `make verify-core` check every capability below:
 | **No-GC Ownership & Escape Elision** | Automatic ARC + `owned` / `borrowed` + `arena {}` | `src/types/param_escape.c`, `block_escape.c`, `release_decision.c` | ✅ Verified |
 | **Exact Replay** | `goo run --sim --seed=7`, `goo test --sim --seeds=500` | `src/runtime/sim/` | ✅ Verified |
 | **CSP & Data-Parallel Lanes** | `go`, `chan`, `select`, `lanes.Map`, `lanes.RunFar` | `src/runtime/concurrency.c`, `far_transport.c`, `goostd/lanes/` | ✅ Verified |
-| **Linear Quantum Types & QIR/QASM3** | `import "qir"`, `--emit-qir`, `--emit-qasm3` | `src/types/qir_ownership.c`, `call_codegen.c`, `qasm3_codegen.c` | ✅ Verified |
+| **Linear Quantum Types & QIR/QASM3** | `import "qir"`, `--emit-qir`, `--emit-qasm3` | `src/types/qir_ownership.c`, `library_call_codegen.c`, `qasm3_codegen.c` | ✅ Verified |
 
 ---
 

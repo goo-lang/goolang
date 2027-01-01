@@ -1,8 +1,8 @@
-diff --git a/src/codegen/call_codegen.c b/src/codegen/call_codegen.c
-index 4c6bfa44..b181cd4b 100644
---- a/src/codegen/call_codegen.c
-+++ b/src/codegen/call_codegen.c
-@@ -5001,7 +5001,7 @@ static int codegen_emit_fmt_value(CodeGenerator* codegen, TypeChecker* checker,
+diff --git a/src/codegen/print_codegen.c b/src/codegen/print_codegen.c
+index aef4bf55..9f35ca6b 100644
+--- a/src/codegen/print_codegen.c
++++ b/src/codegen/print_codegen.c
+@@ -547,7 +547,7 @@ int codegen_emit_fmt_value(CodeGenerator* codegen, TypeChecker* checker,
      // codegen error, not a type-mismatched goo_print call that only
      // surfaces (as invalid IR) at the LLVM verifier.
      codegen_error(codegen, pos,
