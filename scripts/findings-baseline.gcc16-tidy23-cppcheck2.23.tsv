@@ -14,7 +14,7 @@
 # IMPROVEMENT. A count above what is recorded here is a REGRESSION and fails
 # the gate. Suppressed rows (docs/misra/findings-suppressions.tsv) never
 # appear here at all. Never edit by hand.
-# 3894 accepted findings, from ../../../../../../goofix.TyR1/modules/rows.Uc4a/host.sarif.
+# 3752 accepted findings, from ../../../../../../goofix.TyR1/modules/rows.ibJw/host.sarif.
 Cppcheck	arrayIndexOutOfBoundsCond	src/lexer/token.c	253	27	Either the condition 'type<TOKEN_COUNT' is redundant or the array 'token_strings[137]' is accessed at index 137, which is out of bounds.	f0d9cd535ec173191eac1a2523305a1d4a4f6b15452c3309bfb296c8a5825be5
 Cppcheck	constParameterCallback	src/runtime/concurrency.c	182	23	Parameter 'info' can be declared as pointer to const. However it seems that 'goo_segv_handler' is a callback function, if 'info' is declared with const you might also need to cast function pointer(s).	98d75cc91551456569cf62e303453e64621e06c76f09f83ddafba121d2f0ec81
 Cppcheck	constParameterCallback	src/runtime/concurrency.c	256	56	Parameter 'arg' can be declared as pointer to const. However it seems that 'scheduler_main_loop' is a callback function, if 'arg' is declared with const you might also need to cast function pointer(s).	2cf337c93eec47d0e0e6667ce1f6e72dbf8ace2add8c8cb3fed21e662c7c19bb
@@ -25,6 +25,8 @@ Cppcheck	constParameterPointer	src/codegen/codegen.c	915	32	Parameter 'key_type'
 Cppcheck	constParameterPointer	src/codegen/composite_codegen.c	108	43	Parameter 'expr' can be declared as pointer to const	cc3b663fb7a3d4637cc528c59f0c4fdf49462040c32831d4794827f637a5d9cf
 Cppcheck	constParameterPointer	src/codegen/composite_codegen.c	30	62	Parameter 'expr' can be declared as pointer to const	53efbbbbe1b2ee5604fc3d94fd51a2355dd133f1e6f652d2e8ad7860d9068baa
 Cppcheck	constParameterPointer	src/codegen/composite_codegen.c	565	56	Parameter 'recv_static_type' can be declared as pointer to const	6df39635ac3a4f10bd46ba8d648745e44284b780dcabfc9643a7170b725a0cdf
+Cppcheck	constParameterPointer	src/codegen/defer_codegen.c	166	85	Parameter 'type' can be declared as pointer to const	5927db831ba103242eb7db518741b20292cc8e6abff5cb09c463a153a7b66f27
+Cppcheck	constParameterPointer	src/codegen/defer_codegen.c	614	55	Parameter 'stmt' can be declared as pointer to const	e5a127932d62c7449b2eb528dbce205c1e2f88cb400b5226857b67c956decd92
 Cppcheck	constParameterPointer	src/codegen/error_union_codegen.c	237	59	Parameter 'value_type' can be declared as pointer to const	cef6960416a81c6a58bb34a05828159316cce62b3c34e55f1e86993af6d87540
 Cppcheck	constParameterPointer	src/codegen/error_union_codegen.c	714	67	Parameter 'function_return_type' can be declared as pointer to const	c30ceaf7a21af0657990d94860978b7d89b3a93c1b83a1fb54743608e50da894
 Cppcheck	constParameterPointer	src/codegen/expression_codegen.c	1523	70	Parameter 'expr' can be declared as pointer to const	cf27e39f2b741957eb2a8f45e2fb3f860693d038109fc4b4ff2e4f96017f731a
@@ -34,6 +36,7 @@ Cppcheck	constParameterPointer	src/codegen/expression_codegen.c	28	77	Parameter 
 Cppcheck	constParameterPointer	src/codegen/function_codegen.c	2083	82	Parameter 'var_type' can be declared as pointer to const	1696d522d09d2d1e1cf6a1c313d0de69bf2afae37bb05bb55ebec583cdfeaa4d
 Cppcheck	constParameterPointer	src/codegen/interface_codegen.c	1085	69	Parameter 'iface_type' can be declared as pointer to const	ae8bf97c4af27dc865e1e2f93840931a9b9a713d1f4c5d871885ea210f359089
 Cppcheck	constParameterPointer	src/codegen/interface_codegen.c	1237	75	Parameter 'target' can be declared as pointer to const	6888674fe5d73d954da596e5555df05ec6d66b351e1c7f83cd524e5ec79f097b
+Cppcheck	constParameterPointer	src/codegen/loop_codegen.c	118	77	Parameter 'stmt' can be declared as pointer to const	aacaff9515561b686b7bd7bc3b0809945e4834c732986d0ad15b34c5675e7d4f
 Cppcheck	constParameterPointer	src/codegen/method_call_codegen.c	265	63	Parameter 'expr' can be declared as pointer to const	029cf5b4e6d5dd373bc7510b8d67fc58f71679ecd87bb8f1e630f84fa3893b86
 Cppcheck	constParameterPointer	src/codegen/method_call_codegen.c	266	84	Parameter 'recv_type' can be declared as pointer to const	9c33b806f6b637f6e9fc31d4a194a0f283e5cdaec0d3b09c08b24551e2cb0d0f
 Cppcheck	constParameterPointer	src/codegen/method_call_codegen.c	48	75	Parameter 'recv_type' can be declared as pointer to const	1864ae0881716104b322f0df9d6daba07182a2adcebb2cd22194a15689b8ed6b
@@ -47,11 +50,7 @@ Cppcheck	constParameterPointer	src/codegen/qasm3_codegen.c	1431	45	Parameter 'co
 Cppcheck	constParameterPointer	src/codegen/qasm3_codegen.c	159	48	Parameter 'ctx' can be declared as pointer to const	f162ea76f1644f0cbca7c4512d5f92cbeac7e024b319364b3d717faba02062ff
 Cppcheck	constParameterPointer	src/codegen/runtime_call_codegen.c	433	75	Parameter 'checker' can be declared as pointer to const	d2a90429ffde30294fc8c77bccf3fa404d2961d9e07e37c545dc6a3d9ff644c9
 Cppcheck	constParameterPointer	src/codegen/runtime_integration.c	775	58	Parameter 'codegen' can be declared as pointer to const	96024717a8277b4a68ffce7485a188f31f38fd07cbfd8eb0c72069cb71af600d
-Cppcheck	constParameterPointer	src/codegen/statement_codegen.c	1378	77	Parameter 'stmt' can be declared as pointer to const	0b9996ab13d2495cd167af200f145b45d357f2f472f7dfe3444309b0b31c7314
-Cppcheck	constParameterPointer	src/codegen/statement_codegen.c	1575	81	Parameter 'stmt' can be declared as pointer to const	0b9996ab13d2495cd167af200f145b45d357f2f472f7dfe3444309b0b31c7314
-Cppcheck	constParameterPointer	src/codegen/statement_codegen.c	3446	66	Parameter 'goo_type' can be declared as pointer to const	417a45abb571add6fc4c5511510d46ff0d9b99e31e09d41cf718f487e787499a
-Cppcheck	constParameterPointer	src/codegen/statement_codegen.c	3982	55	Parameter 'stmt' can be declared as pointer to const	b9e6a1ad26150beb5286e0da85032c1610447c5126c0e9d824a9cdd03797c163
-Cppcheck	constParameterPointer	src/codegen/statement_codegen.c	5162	68	Parameter 'checker' can be declared as pointer to const	442bc2732abede7f50c29be7c61b2396d2b9cddf4303e30716859eb1f6698bb4
+Cppcheck	constParameterPointer	src/codegen/statement_codegen.c	655	68	Parameter 'checker' can be declared as pointer to const	442bc2732abede7f50c29be7c61b2396d2b9cddf4303e30716859eb1f6698bb4
 Cppcheck	constParameterPointer	src/codegen/type_mapping.c	15	49	Parameter 'codegen' can be declared as pointer to const	2085c38e5c555547700df0b84ef0b8c034f4c91f36290086f4d540e5fa19704c
 Cppcheck	constParameterPointer	src/codegen/value_scope.c	12	36	Parameter 'codegen' can be declared as pointer to const	1e11f1ea11875cdd25e69b281d51065cce72fbb90b5ad2166c79fc3ac7d8f82e
 Cppcheck	constParameterPointer	src/compiler/goo.c	774	43	Parameter 'g' can be declared as pointer to const	d1bfa78b8e920028bafd2907d3e165b1935f64f90630dbdf4686c6e55bd2741e
@@ -114,6 +113,7 @@ Cppcheck	constVariablePointer	src/codegen/composite_codegen.c	1951	11	Variable '
 Cppcheck	constVariablePointer	src/codegen/composite_codegen.c	526	15	Variable 'elem' can be declared as pointer to const	1ae18f8164aae395b330eb835856f89b4cd7e0a6d7cbd26dadfc90261890f6b7
 Cppcheck	constVariablePointer	src/codegen/composite_codegen.c	613	11	Variable 'recv_param_type' can be declared as pointer to const	4b846a92304b510e25a46b6c5d165d4158a35d280a9cc71259eb646ff306da5a
 Cppcheck	constVariablePointer	src/codegen/composite_codegen.c	910	22	Variable 'owner_pkg' can be declared as pointer to const	78948da235d915c6f0c87c932a0cfb7127b1716cac706b265a13c0c7897c9386
+Cppcheck	constVariablePointer	src/codegen/defer_codegen.c	143	20	Variable 'cv' can be declared as pointer to const	855fa77e996adbadf814ddbcca83b809359e40e02e5af8671d8d5112de5b9fb7
 Cppcheck	constVariablePointer	src/codegen/error_union_codegen.c	171	19	Variable 'cur' can be declared as pointer to const	f389d968212ab8fc70d70a9a336b3c13cadd93a0d3b59f92e6dd0ca0ce4af63e
 Cppcheck	constVariablePointer	src/codegen/error_union_codegen.c	391	15	Variable 'err_arm_type' can be declared as pointer to const	acdacd398c00fe6eff3760bdd37610675491d995e62a245265da3d2d160b8831
 Cppcheck	constVariablePointer	src/codegen/error_union_codegen.c	544	15	Variable 'recv_type' can be declared as pointer to const	e0c6faeebcd886b4c793178968da9ba686154d665a7738bf80edf52668080ffb
@@ -145,6 +145,8 @@ Cppcheck	constVariablePointer	src/codegen/function_codegen.c	2795	19	Variable 'e
 Cppcheck	constVariablePointer	src/codegen/function_codegen.c	2916	23	Variable 'base_type' can be declared as pointer to const	87ca89635f2e73bbb5f64eb0137deb8686cb4aa15f6f07515b7040bcb64679aa
 Cppcheck	constVariablePointer	src/codegen/function_codegen.c	3429	19	Variable 'probe' can be declared as pointer to const	e7eaf73dea3b550ef847d192c04474cd548b55d9ca3c25458382dc004a90a49e
 Cppcheck	constVariablePointer	src/codegen/function_codegen.c	892	11	Variable 'recv_type' can be declared as pointer to const	bdbaad52e4abbe4d8c2e3de61607a6a6c70faece5f9b89c38e4f5c5ff2a4ef0c
+Cppcheck	constVariablePointer	src/codegen/go_codegen.c	250	11	Variable 'callee_type' can be declared as pointer to const	d03e89ad33335484842f88bcf18b8bc00589ef57cc87855963a4eff914176c33
+Cppcheck	constVariablePointer	src/codegen/go_codegen.c	292	19	Variable 'call' can be declared as pointer to const	8aa267df625f263ce5332b017ba2f0e5d971182e3961962a49bf7132e29c0da6
 Cppcheck	constVariablePointer	src/codegen/interface_codegen.c	178	14	Variable 'tk_owner' can be declared as pointer to const	7d3183bf397e1e14cf684ef860b8ec7edcce570ad7f5bf51c39cfbe49b2c0969
 Cppcheck	constVariablePointer	src/codegen/interface_codegen.c	211	18	Variable 'owner_pkg' can be declared as pointer to const	b32410e146653da134b5e8e814ec5fa965470593e6eacb27c1771dc617215060
 Cppcheck	constVariablePointer	src/codegen/interface_codegen.c	245	26	Variable 'oowner_pkg' can be declared as pointer to const	1966f992e769c795dcea223ee1ae2d215451c21f98019192620f05e0fd927103
@@ -165,6 +167,7 @@ Cppcheck	constVariablePointer	src/codegen/method_call_codegen.c	815	18	Variable 
 Cppcheck	constVariablePointer	src/codegen/method_call_codegen.c	860	26	Variable 'oowner_pkg' can be declared as pointer to const	295c3fbaa0e509eafb5a14456b64c07ac62fb7f2bdab2b1aaf3d4e9736d6a6c3
 Cppcheck	constVariablePointer	src/codegen/monomorphize.c	679	25	Variable 'ncall_ident' can be declared as pointer to const	2b68029f2fb1e20a180efcec1779879be209661633cf9cc1de478439938b82ea
 Cppcheck	constVariablePointer	src/codegen/monomorphize.c	858	25	Variable 'ncall_ident' can be declared as pointer to const	2b68029f2fb1e20a180efcec1779879be209661633cf9cc1de478439938b82ea
+Cppcheck	constVariablePointer	src/codegen/multi_assign_codegen.c	233	19	Variable 'v' can be declared as pointer to const	16245be53faf076f43d9927da74e91310f155bed5c37f7409c387a1093665c08
 Cppcheck	constVariablePointer	src/codegen/print_codegen.c	101	22	Variable 'wowner' can be declared as pointer to const	639ef862a229fe7c5ea830a63bcaff582e2ecbf03d7ed564855bdf6a833bcbe5
 Cppcheck	constVariablePointer	src/codegen/print_codegen.c	585	19	Variable 'a' can be declared as pointer to const	13d427f02895aaed0f060be0cae5b76fa59df6e6e7d6a40bdfe402aa72e6f7c5
 Cppcheck	constVariablePointer	src/codegen/print_codegen.c	69	11	Variable 'bytes_t' can be declared as pointer to const	40993c305663a2576a04a934c9141161316bd69aef4772f835a8b0f77dbf385a
@@ -179,26 +182,13 @@ Cppcheck	constVariablePointer	src/codegen/qasm3_codegen.c	503	35	Variable 'av' c
 Cppcheck	constVariablePointer	src/codegen/qasm3_codegen.c	873	39	Variable 'sel' can be declared as pointer to const	299aef3162eeb435246569acf18dae8ad1fbb41bf48b957708c99dc7a25b8381
 Cppcheck	constVariablePointer	src/codegen/qasm3_codegen.c	914	31	Variable 'sv' can be declared as pointer to const	0c8dfaf6982ace9300970eff9cb9f2a3a9e6064a2a9e55744c231fa7bae0663a
 Cppcheck	constVariablePointer	src/codegen/qasm3_codegen.c	984	37	Variable 'cb' can be declared as pointer to const	e6127c1abfd8269eaae2de7590876f6947e3a5416d6272dee76918da1462b4aa
+Cppcheck	constVariablePointer	src/codegen/return_codegen.c	199	11	Variable 'function_return_type' can be declared as pointer to const	93110e443417fa4f21d7a79cba31ef08b4fca261f0a6751b1cd2e01c9ec65ca6
 Cppcheck	constVariablePointer	src/codegen/runtime_call_codegen.c	341	19	Variable 'a' can be declared as pointer to const	29efa4fa6bf01cd0b117aa0c93d98b0e1cfeaad14517d434c52b3e1a8488d1d7
-Cppcheck	constVariablePointer	src/codegen/statement_codegen.c	1141	19	Variable 'c' can be declared as pointer to const	901af7573d673efd64446e6f5670b3025b86e435c4fff5d9fbc6c82d3971b83d
-Cppcheck	constVariablePointer	src/codegen/statement_codegen.c	1278	27	Variable 't' can be declared as pointer to const	5b2f9c127a72496ba5d5fddbed2861b5d15e0afb97d5b04a5dc86e5ea002cb7a
-Cppcheck	constVariablePointer	src/codegen/statement_codegen.c	232	19	Variable 'v' can be declared as pointer to const	efc8186ac2691abadf07e8bf7c512edb670ed0141e9e604134c6270bba547045
-Cppcheck	constVariablePointer	src/codegen/statement_codegen.c	2576	25	Variable 'gid' can be declared as pointer to const	4bbb85012d389efd290ee43477feadddc6afeba5eca9cf42db0f7ca2859db6a3
-Cppcheck	constVariablePointer	src/codegen/statement_codegen.c	2597	25	Variable 'gid' can be declared as pointer to const	4bbb85012d389efd290ee43477feadddc6afeba5eca9cf42db0f7ca2859db6a3
-Cppcheck	constVariablePointer	src/codegen/statement_codegen.c	2631	25	Variable 'cid' can be declared as pointer to const	5719462a02046a32434fed38b046aafe7c2dd084fe97656fdd89cf58e50388ed
-Cppcheck	constVariablePointer	src/codegen/statement_codegen.c	2700	15	Variable 'callee_type' can be declared as pointer to const	fe739de9f13d301638a7a8dcb3805cd8b709b45c06d289b23df1ceb34a982c4c
-Cppcheck	constVariablePointer	src/codegen/statement_codegen.c	2754	19	Variable 'a' can be declared as pointer to const	55c7944ae01f98b4f8a0840487bb184a6040dfe06a1f6407072179c46317695d
-Cppcheck	constVariablePointer	src/codegen/statement_codegen.c	3677	15	Variable 'et' can be declared as pointer to const	72b2542f410bcd35b42fccca26b3f6a254f3347e145229e131a976d52ffb6c4f
-Cppcheck	constVariablePointer	src/codegen/statement_codegen.c	4034	25	Variable 'ident' can be declared as pointer to const	0e3ad3c7fbea106b5b8d452228c492c4c214c3a7ef3b9f1b0e9cf15373c02e6c
-Cppcheck	constVariablePointer	src/codegen/statement_codegen.c	4035	20	Variable 'cv' can be declared as pointer to const	c041c1b029428b3e8fb741659a2a2eb9af9de1f08ee4ffb648e5c8e697a5658a
-Cppcheck	constVariablePointer	src/codegen/statement_codegen.c	4046	19	Variable 'a' can be declared as pointer to const	cb46a0aa00b0127ce81e5cb4103d7f20ddde4e98d1ea9342380aa9586525f82c
-Cppcheck	constVariablePointer	src/codegen/statement_codegen.c	4401	19	Variable 'a' can be declared as pointer to const	cb46a0aa00b0127ce81e5cb4103d7f20ddde4e98d1ea9342380aa9586525f82c
-Cppcheck	constVariablePointer	src/codegen/statement_codegen.c	4703	25	Variable 'select_case' can be declared as pointer to const	a908e5afbefce1b621faa628056c7d2d7a91399f28af410d90c97b232a5d987b
-Cppcheck	constVariablePointer	src/codegen/statement_codegen.c	4995	23	Variable 'widen_ty' can be declared as pointer to const	3e552adecd28120e38bb5993b9898e766d41c25d315566e0748dd6523a057ffc
-Cppcheck	constVariablePointer	src/codegen/statement_codegen.c	5038	19	Variable 'chan_goo' can be declared as pointer to const	83c84c6d13c10842571089e513a8cb33cfc82ae4062374b9d0f59594dc2bc8db
-Cppcheck	constVariablePointer	src/codegen/statement_codegen.c	5169	18	Variable 'asm_stmt' can be declared as pointer to const	5e90f8bd5c29c10a9b64834ed07b3c0da1c7bd011c50388aa2556aa6e1fe3550
-Cppcheck	constVariablePointer	src/codegen/statement_codegen.c	702	27	Variable 'got' can be declared as pointer to const	9511c1b176ac3f01cf4e6a46e6fdd5fdef88b953652aba5023c9e902866c5aaa
-Cppcheck	constVariablePointer	src/codegen/statement_codegen.c	983	19	Variable 'c' can be declared as pointer to const	3bcb80dc2fcdde94c43cd2f99e71ce52ef7b9638d89bdbe1598111d39813a9cb
+Cppcheck	constVariablePointer	src/codegen/select_codegen.c	337	21	Variable 'select_stmt' can be declared as pointer to const	f875ccd23a67bab2ec4ad8420c5a77f09441c4efb4ca3279b3a43bb7e4aefc1b
+Cppcheck	constVariablePointer	src/codegen/select_codegen.c	444	11	Variable 'widen_ty' can be declared as pointer to const	597c829138eba1a9aa16d1ab784797ae3f40eaac2c23f6141dad71f1010d6877
+Cppcheck	constVariablePointer	src/codegen/statement_codegen.c	662	18	Variable 'asm_stmt' can be declared as pointer to const	5e90f8bd5c29c10a9b64834ed07b3c0da1c7bd011c50388aa2556aa6e1fe3550
+Cppcheck	constVariablePointer	src/codegen/switch_codegen.c	39	19	Variable 'c' can be declared as pointer to const	a4768ab9170cb55fe3ca06f0c32279791b4df9fb7f4d8200a1caa280cd6f3061
+Cppcheck	constVariablePointer	src/codegen/switch_codegen.c	79	19	Variable 'c' can be declared as pointer to const	db6402c8ac38622fcef0216389d0859a8d8c7cc5bc087aeee36bd50a259af222
 Cppcheck	constVariablePointer	src/codegen/type_mapping.c	259	22	Variable 'field' can be declared as pointer to const	92621cb07cff6ee29e7773e288e193a249ad18ac04d9071f7503599452c9d70b
 Cppcheck	constVariablePointer	src/compiler/goo.c	943	25	Variable 'spec' can be declared as pointer to const	2fbcbc165241126127c17a0cf193f5420734aa84e441ab1835be40f1ff0c988e
 Cppcheck	constVariablePointer	src/compiler/program_dump.c	971	30	Variable 'd' can be declared as pointer to const	59a7ff3ae5a54b904dd33fde98ba719d1fe4d33886f98a3167f3c995ad7e56f7
@@ -537,14 +527,7 @@ Cppcheck	misra-c2012-10.3	src/codegen/monomorphize.c	708	40	misra violation (use
 Cppcheck	misra-c2012-10.3	src/codegen/monomorphize.c	760	32	misra violation (use --rule-texts=<file> to get proper output)	721dbd863f6542088d31ab8fca74107db634b8e4cf3bd0e2cdfb7866df577a5a
 Cppcheck	misra-c2012-10.3	src/codegen/print_codegen.c	689	23	misra violation (use --rule-texts=<file> to get proper output)	74ab110590fd0774cfbf0c0dd3faf4ede8946240b95a8becb96dd54cd6db7556
 Cppcheck	misra-c2012-10.3	src/codegen/qasm3_codegen.c	488	33	misra violation (use --rule-texts=<file> to get proper output)	a02938bb8ea0ac7518feb25abba17b8cd5f1e5516faa57774c10dc97614a62a0
-Cppcheck	misra-c2012-10.3	src/codegen/statement_codegen.c	1185	24	misra violation (use --rule-texts=<file> to get proper output)	fd2bb4b348dcbad82afd157e7dbda3d33e8c9af6cd8458ea3dbceedc332c371f
-Cppcheck	misra-c2012-10.3	src/codegen/statement_codegen.c	1288	34	misra violation (use --rule-texts=<file> to get proper output)	3091061fc555e17bda560d50e91d0bba1ed95f80ad72c45cf72b3d834805667c
-Cppcheck	misra-c2012-10.3	src/codegen/statement_codegen.c	1862	29	misra violation (use --rule-texts=<file> to get proper output)	2a2b43d5999fa0cb59abaaec30a3518a6c06022ccab71719e4ad765916a83066
-Cppcheck	misra-c2012-10.3	src/codegen/statement_codegen.c	1864	28	misra violation (use --rule-texts=<file> to get proper output)	57cfd4f7f454e19771dfccadb57e0b66929187b62f244a56b21e5edf7bab219f
-Cppcheck	misra-c2012-10.3	src/codegen/statement_codegen.c	4228	23	misra violation (use --rule-texts=<file> to get proper output)	273ced096df351a58c942fea349ba9125a1e5035af786d0cabc49f67439f7449
-Cppcheck	misra-c2012-10.3	src/codegen/statement_codegen.c	4229	21	misra violation (use --rule-texts=<file> to get proper output)	45f16734f38c88d659df5c267c2e254d0a674314bbff3f172fc13749b91e1eed
-Cppcheck	misra-c2012-10.3	src/codegen/statement_codegen.c	960	23	misra violation (use --rule-texts=<file> to get proper output)	7425c7155dda435521933016ae65d2ef62af2b984f0b61e82bea90d1a3568d7e
-Cppcheck	misra-c2012-10.3	src/codegen/statement_codegen.c	977	22	misra violation (use --rule-texts=<file> to get proper output)	a33945b29b5827de707ec57c16903dc5d85c55aef403430f9b2a0829059fc78f
+Cppcheck	misra-c2012-10.3	src/codegen/switch_codegen.c	345	26	misra violation (use --rule-texts=<file> to get proper output)	c65d00489303af4ed6d6395739aa7b430878b0859309d1944d0731bafd4425e0
 Cppcheck	misra-c2012-10.3	src/package/import_resolver.c	118	17	misra violation (use --rule-texts=<file> to get proper output)	d51fbbcf8366695b6eda3835e5f32d65bcf2a353c14c03587e9c5258e3342c47
 Cppcheck	misra-c2012-10.3	src/runtime/concurrency.c	333	18	misra violation (use --rule-texts=<file> to get proper output)	83f4306dfc72b820142cbb8da4ceb21cbe68503dd481afba9f35a6d50254111e
 Cppcheck	misra-c2012-10.3	src/runtime/concurrency.c	335	21	misra violation (use --rule-texts=<file> to get proper output)	8e715bbe33c1163c4985f71bf052febebdd20fdcdba38c199400a852fa2fecab
@@ -604,6 +587,13 @@ Cppcheck	misra-c2012-10.4	src/ast/json_writer.c	80	16	misra violation (use --rul
 Cppcheck	misra-c2012-10.4	src/ast/json_writer.c	83	13	misra violation (use --rule-texts=<file> to get proper output)	57db321d91aa1460f3b4b49d6e4bcef43f7d21ee9d4df4dc62415a19b31a2d1c
 Cppcheck	misra-c2012-10.4	src/ast/json_writer.c	84	51	misra violation (use --rule-texts=<file> to get proper output)	b0a156b1683eff3805302ce4dd3d5d077dd7589b0d436baa30af86d1a53bd8e3
 Cppcheck	misra-c2012-10.4	src/ast/json_writer.c	99	23	misra violation (use --rule-texts=<file> to get proper output)	4dd11056fadb4e6aa3cecaa10515399df295812e22cbbe6084237431a7758cce
+Cppcheck	misra-c2012-10.4	src/codegen/arc_locals.c	412	47	misra violation (use --rule-texts=<file> to get proper output)	8e6bdc6d9762e4d22f8dc15ef21e6b1d37173fa173086ff209ed4e3363cb6da3
+Cppcheck	misra-c2012-10.4	src/codegen/arc_locals.c	423	47	misra violation (use --rule-texts=<file> to get proper output)	cac30ae072555e10f58fbcd9eb7a5c2febb3c59b884f6a373190f65e4f047f8b
+Cppcheck	misra-c2012-10.4	src/codegen/arc_locals.c	451	47	misra violation (use --rule-texts=<file> to get proper output)	cac30ae072555e10f58fbcd9eb7a5c2febb3c59b884f6a373190f65e4f047f8b
+Cppcheck	misra-c2012-10.4	src/codegen/arc_locals.c	453	68	misra violation (use --rule-texts=<file> to get proper output)	572c6fbd7636193c1c01bc7ffba00a393680db5bffc1c5f6fab5198b2b4b53d8
+Cppcheck	misra-c2012-10.4	src/codegen/arc_locals.c	613	75	misra violation (use --rule-texts=<file> to get proper output)	f9a785498008aa4e438971b8da13624469fb6438753fc5b2aac37c75c4b49436
+Cppcheck	misra-c2012-10.4	src/codegen/arc_locals.c	672	53	misra violation (use --rule-texts=<file> to get proper output)	fed94026df083707b493c65364c757605cd64935906f1ef8d0d693681c9aa525
+Cppcheck	misra-c2012-10.4	src/codegen/arc_locals.c	73	59	misra violation (use --rule-texts=<file> to get proper output)	30db6aae03782ff7cc28065c1a39acdc6fb3e8bb9ca4b43f2059177a1cfd3a87
 Cppcheck	misra-c2012-10.4	src/codegen/backend_link.c	126	53	misra violation (use --rule-texts=<file> to get proper output)	1b5d42fe295d1c1cb1712c2ed541bf9d68de39e8aa8ebb1eb2507dda62ae2161
 Cppcheck	misra-c2012-10.4	src/codegen/backend_link.c	264	68	misra violation (use --rule-texts=<file> to get proper output)	e14dd03385ac587701eab2e152165b5a52e8d9a2872769e3d99fdf2406719ef2
 Cppcheck	misra-c2012-10.4	src/codegen/backend_link.c	95	58	misra violation (use --rule-texts=<file> to get proper output)	0937015e9a86a29e72c4aa6e4334de1019c2b84416f11015c34409640c07943c
@@ -642,6 +632,12 @@ Cppcheck	misra-c2012-10.4	src/codegen/composite_codegen.c	45	17	misra violation 
 Cppcheck	misra-c2012-10.4	src/codegen/composite_codegen.c	462	15	misra violation (use --rule-texts=<file> to get proper output)	b08ba75e120c4e26bd6895ae780218e6e9e2e680b269718c9cce49c25248e14f
 Cppcheck	misra-c2012-10.4	src/codegen/composite_codegen.c	463	20	misra violation (use --rule-texts=<file> to get proper output)	b5d2d8ff2f3772b9bdaa895ba6f0530eb446e5e3b30be990b48581d5d896120a
 Cppcheck	misra-c2012-10.4	src/codegen/composite_codegen.c	575	92	misra violation (use --rule-texts=<file> to get proper output)	3a9d3cc8f1e206b6f5d171f4d47e63a7e67cca5c7d09807e326eebfc5e774cee
+Cppcheck	misra-c2012-10.4	src/codegen/defer_codegen.c	118	85	misra violation (use --rule-texts=<file> to get proper output)	d4940d7f7572bff2fa4288e16c32c20045fb440947a0294fb013744b75e20dae
+Cppcheck	misra-c2012-10.4	src/codegen/defer_codegen.c	241	14	misra violation (use --rule-texts=<file> to get proper output)	5e759fdd49c285da3e3e030bfcc09bca64290e834191545dccdf31092200b12f
+Cppcheck	misra-c2012-10.4	src/codegen/defer_codegen.c	243	24	misra violation (use --rule-texts=<file> to get proper output)	8757d214b8e95303981dcc2843495af76722ab26e74b53746c637f336a460916
+Cppcheck	misra-c2012-10.4	src/codegen/defer_codegen.c	320	21	misra violation (use --rule-texts=<file> to get proper output)	256c06a0b0b95c470bde434f9906940738d4865835b9b46e8c8c0acb0dd40d74
+Cppcheck	misra-c2012-10.4	src/codegen/defer_codegen.c	606	53	misra violation (use --rule-texts=<file> to get proper output)	c807e68f23ff86a95883466ae481ac17c969a7fa5676b91beaa0109e51835082
+Cppcheck	misra-c2012-10.4	src/codegen/defer_codegen.c	659	37	misra violation (use --rule-texts=<file> to get proper output)	16c53e42d4c3bd03b73e2884f245de5b7d71da7cd232f53d5ab7be370847311d
 Cppcheck	misra-c2012-10.4	src/codegen/equality.c	186	84	misra violation (use --rule-texts=<file> to get proper output)	990c866d5f175344f89f2dc80f16f8b13147929fca7853d76729a5c6ed103163
 Cppcheck	misra-c2012-10.4	src/codegen/equality.c	375	80	misra violation (use --rule-texts=<file> to get proper output)	3a0770b748883ff823f9605a1b05f4a80f58e4be5af99b07c261a67f63a4f529
 Cppcheck	misra-c2012-10.4	src/codegen/error_union_codegen.c	563	69	misra violation (use --rule-texts=<file> to get proper output)	5aa228d036fb52a007c937aa6a186f435cfc19061cbfb723e3fb1ae580cb2cf6
@@ -683,6 +679,11 @@ Cppcheck	misra-c2012-10.4	src/codegen/function_codegen.c	872	48	misra violation 
 Cppcheck	misra-c2012-10.4	src/codegen/function_codegen.c	904	65	misra violation (use --rule-texts=<file> to get proper output)	580e5ff4d29261bc3d3f3276faa38395c3f793e3c6f0318f633afa9f81c1bd20
 Cppcheck	misra-c2012-10.4	src/codegen/function_codegen.c	910	49	misra violation (use --rule-texts=<file> to get proper output)	19eb3939f10ab39d21f2d8619d8db282d058c242ff2b71565c4e4ca41ee51f02
 Cppcheck	misra-c2012-10.4	src/codegen/function_codegen.c	915	65	misra violation (use --rule-texts=<file> to get proper output)	38e01e1d50a80cb3283262cbb3d93dfd2efb0215832d57996d26beb17186cad9
+Cppcheck	misra-c2012-10.4	src/codegen/go_codegen.c	185	30	misra violation (use --rule-texts=<file> to get proper output)	070fa58973984662688a0981bb4db823965e2321abf65e0d827eaa5aed6b8ae5
+Cppcheck	misra-c2012-10.4	src/codegen/go_codegen.c	188	30	misra violation (use --rule-texts=<file> to get proper output)	a0994948ca0ac3a6f42feb67486591285cab5ece66d59de16e84de604f23cf89
+Cppcheck	misra-c2012-10.4	src/codegen/go_codegen.c	191	40	misra violation (use --rule-texts=<file> to get proper output)	4d5f6242891902a7f240b9605ea00b8880aed8202d4035d40e92617e02c963ab
+Cppcheck	misra-c2012-10.4	src/codegen/go_codegen.c	318	20	misra violation (use --rule-texts=<file> to get proper output)	77a76e5830e10e581c16d1bff9bc0773f30d65068171296df41875d096ce1083
+Cppcheck	misra-c2012-10.4	src/codegen/go_codegen.c	376	20	misra violation (use --rule-texts=<file> to get proper output)	01d4565a17f475b41a91aef992b88ec8627b34667c4922275f8963a3c026e4ce
 Cppcheck	misra-c2012-10.4	src/codegen/interface_codegen.c	1124	87	misra violation (use --rule-texts=<file> to get proper output)	7bb154f32b920f66dfc32017cdc290a8d243a70dd21d2180fb412de73bd87999
 Cppcheck	misra-c2012-10.4	src/codegen/interface_codegen.c	1132	44	misra violation (use --rule-texts=<file> to get proper output)	05a2dbfda2ad706952ce1b714ad22aea9a60aef89d6334cdee8d856913351155
 Cppcheck	misra-c2012-10.4	src/codegen/interface_codegen.c	1135	51	misra violation (use --rule-texts=<file> to get proper output)	dfc5ee68fc33c1dd430f4a659fe6ebce828b118ca73bb7e9911a7b4d962f728b
@@ -733,6 +734,8 @@ Cppcheck	misra-c2012-10.4	src/codegen/monomorphize.c	876	35	misra violation (use
 Cppcheck	misra-c2012-10.4	src/codegen/monomorphize.c	88	107	misra violation (use --rule-texts=<file> to get proper output)	c463bafbd27354ea9d2baf38c7014e3c050dcb8cbe4ace3b62800601879528eb
 Cppcheck	misra-c2012-10.4	src/codegen/monomorphize.c	890	45	misra violation (use --rule-texts=<file> to get proper output)	dc2ed5cd1717ca8adf574d56bfe765209a4f159b24c4062c1a46f231ad5884a9
 Cppcheck	misra-c2012-10.4	src/codegen/monomorphize.c	910	35	misra violation (use --rule-texts=<file> to get proper output)	029948edac659d4c62f6b357b1acc971466188524f643e2b2eabaefbdb02a4f5
+Cppcheck	misra-c2012-10.4	src/codegen/multi_assign_codegen.c	171	5	misra violation (use --rule-texts=<file> to get proper output)	02ed0b05f076231066b955d5dbf0a1491babdd015f8e270963cb4d2a34c6732b
+Cppcheck	misra-c2012-10.4	src/codegen/multi_assign_codegen.c	234	16	misra violation (use --rule-texts=<file> to get proper output)	3b464d1855e794a77adc2ae44a1ce05ea627f6254f6755740488880d3f54ddb9
 Cppcheck	misra-c2012-10.4	src/codegen/print_codegen.c	313	15	misra violation (use --rule-texts=<file> to get proper output)	edc7987af28556ac420784f6dc8ae1b6948b5caa7f025b95b45d5a09fdadf259
 Cppcheck	misra-c2012-10.4	src/codegen/print_codegen.c	440	15	misra violation (use --rule-texts=<file> to get proper output)	edc7987af28556ac420784f6dc8ae1b6948b5caa7f025b95b45d5a09fdadf259
 Cppcheck	misra-c2012-10.4	src/codegen/print_codegen.c	623	17	misra violation (use --rule-texts=<file> to get proper output)	18b310d052f882b44a41c3354e72a40c3828ab9fbf509c8ce7b4c6cdc71235a5
@@ -762,50 +765,17 @@ Cppcheck	misra-c2012-10.4	src/codegen/qasm3_codegen.c	794	48	misra violation (us
 Cppcheck	misra-c2012-10.4	src/codegen/qasm3_codegen.c	83	51	misra violation (use --rule-texts=<file> to get proper output)	15c517ea2a91b6acc07e4686088462e172674b1e86457a05d9c58a671692ebdf
 Cppcheck	misra-c2012-10.4	src/codegen/qasm3_codegen.c	84	43	misra violation (use --rule-texts=<file> to get proper output)	919b2b1bf36412405f17f1205a7a9f76bb396a79e4936fadb88c049e2913ab98
 Cppcheck	misra-c2012-10.4	src/codegen/qasm3_codegen.c	85	65	misra violation (use --rule-texts=<file> to get proper output)	9d6814dcd3129b4ceee89b37c87cc86eb21bbdbefd2cac741f07e2a564692eb1
+Cppcheck	misra-c2012-10.4	src/codegen/return_codegen.c	385	38	misra violation (use --rule-texts=<file> to get proper output)	f4cdec71096a7ac516da0047166c23f5d6a955ac630ff8f9dff3a57d77fef92c
 Cppcheck	misra-c2012-10.4	src/codegen/runtime_call_codegen.c	349	21	misra violation (use --rule-texts=<file> to get proper output)	07849fca60f04de9adc57094b172ec6b53452a55ace42079db524fe0419eb1f8
 Cppcheck	misra-c2012-10.4	src/codegen/runtime_call_codegen.c	491	49	misra violation (use --rule-texts=<file> to get proper output)	ee4366ff80decd9ebafb845cd31d84191e8192122f55b962a526b7335e6e170f
 Cppcheck	misra-c2012-10.4	src/codegen/runtime_integration.c	26	91	misra violation (use --rule-texts=<file> to get proper output)	cfa18f6f7175158be6a38af04b5332ac4d5a618f6cd0279fdae4192e9925758c
 Cppcheck	misra-c2012-10.4	src/codegen/runtime_integration.c	36	21	misra violation (use --rule-texts=<file> to get proper output)	ddcfbb9c9e8b406238a633ca58fc08db9f933c277db0045089f0606d7dcdef66
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	1064	16	misra violation (use --rule-texts=<file> to get proper output)	dc51c3db06208ee42d5a10895f692e25bd7f83497d6bd119d3733c9cdece4075
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	1142	22	misra violation (use --rule-texts=<file> to get proper output)	b694289e1f7b7aa87fb6fef3682ed8d5b8ac127b0f5c90c70071637175e95f03
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	1288	53	misra violation (use --rule-texts=<file> to get proper output)	f4d4b3c23eea262c707d7083434f7d23faad4d1d2c63becebd52160bf010efce
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	191	5	misra violation (use --rule-texts=<file> to get proper output)	7d41e391151beb575fe057c26982927eb9341e3a84e03d30e5e66e73bf0c49d7
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	233	16	misra violation (use --rule-texts=<file> to get proper output)	fa5ff998a890d241d7de715d9f6a5947554515949588c6ef691f10a11d00d1ec
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	2424	42	misra violation (use --rule-texts=<file> to get proper output)	beea80df534c6eade094d449334612d75a4300c58a06c94ff75f80c7e1bed1a5
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	2436	40	misra violation (use --rule-texts=<file> to get proper output)	4fd20ee104e20447351929bf53b513acc53290623417266487e8ab8f453a91a3
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	2574	30	misra violation (use --rule-texts=<file> to get proper output)	3215ca6e885fd952d4983de34d70668a77432cab23022262eead34f1795d10e8
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	2596	37	misra violation (use --rule-texts=<file> to get proper output)	5bbf59a7935e94ef82001a59cbf5f298b4c4d6849137d0a76d695f61367a8da8
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	2615	47	misra violation (use --rule-texts=<file> to get proper output)	184c9fd3bf59fcbf0dc3df0f548e00e8396ce1561f36d72ebbf2162ce2e22572
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	2758	19	misra violation (use --rule-texts=<file> to get proper output)	eca1672d226026dffc4758dace860b099432de14d0ff3ea154e1f42499062ea1
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	2791	19	misra violation (use --rule-texts=<file> to get proper output)	eca1672d226026dffc4758dace860b099432de14d0ff3ea154e1f42499062ea1
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	2822	19	misra violation (use --rule-texts=<file> to get proper output)	eca1672d226026dffc4758dace860b099432de14d0ff3ea154e1f42499062ea1
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	2835	19	misra violation (use --rule-texts=<file> to get proper output)	eca1672d226026dffc4758dace860b099432de14d0ff3ea154e1f42499062ea1
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	3001	59	misra violation (use --rule-texts=<file> to get proper output)	58f18357d46da27844c74ae720c74e5a1b6d70c759ed6ec6d0347cd03765c218
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	3458	47	misra violation (use --rule-texts=<file> to get proper output)	8da0ff8792d6781ed6401e2d2295c6c2e3b5c578fa7cbb2d03a838a7fb9e3186
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	3469	47	misra violation (use --rule-texts=<file> to get proper output)	026d94372592c3c6b1d99a1bde7d387c9435db066888709e7b972dd348ad9024
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	3497	47	misra violation (use --rule-texts=<file> to get proper output)	026d94372592c3c6b1d99a1bde7d387c9435db066888709e7b972dd348ad9024
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	3499	68	misra violation (use --rule-texts=<file> to get proper output)	55714d84c3fba17195bb4b654a8564d9172012467b5d0ca38d9db3feaa9c7fc4
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	3624	75	misra violation (use --rule-texts=<file> to get proper output)	948a73aee8ebaee3c1f1ad439dab41c772dc70a5be6934ce7380ac3a05f30192
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	3683	53	misra violation (use --rule-texts=<file> to get proper output)	5c5aa986b0955b9faa0e1cf66c4cd53cba8fdb34a3cca13511d86e1de623fb96
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	3866	28	misra violation (use --rule-texts=<file> to get proper output)	08ea352ee8af309eab26b3dcdc2035960d63cf645183638526137630b42e5989
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	3871	43	misra violation (use --rule-texts=<file> to get proper output)	ba74de13f9ec14844b7f45a19d30b2d15e0ea2606fa14ed59310099d56803d51
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	3872	50	misra violation (use --rule-texts=<file> to get proper output)	6993368e7e139bb0b745a3e7b0f939f761195929b1c4dea43aad2bb99560120e
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	3873	46	misra violation (use --rule-texts=<file> to get proper output)	fda93e86e1c54e8c9bfaafb85ef3e3907c655b7f7e0b547e424e02d44f330e08
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	4009	39	misra violation (use --rule-texts=<file> to get proper output)	7f93cb96312cfc5278b937fff0f86fe9bc49d0f0bf85ff0730cb31a0c9036cbe
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	4047	25	misra violation (use --rule-texts=<file> to get proper output)	8aefa9c32398d4ea2a45c50ec5ecaa6b0988a72de93cf0c7d99f28e16f8cc262
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	4129	15	misra violation (use --rule-texts=<file> to get proper output)	d7e7fe6c312b3f9cf9d3415bf978bf9c102ef094a354709e2fe87b53ca7644df
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	4228	43	misra violation (use --rule-texts=<file> to get proper output)	b6b3c7ddf6e7e29cb585e98540d420c46f515e74c868f180227235d5adb29dd4
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	4229	39	misra violation (use --rule-texts=<file> to get proper output)	040fcb87b18c3f0a52296b9545f5f01243e37562d13386a3012a36864326463e
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	4236	29	misra violation (use --rule-texts=<file> to get proper output)	1759028625bb9e60515de357e3f0803e7907bd4ce3f8a71ad76516acd4b1621e
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	4379	28	misra violation (use --rule-texts=<file> to get proper output)	db035cddaaabe3e4fb34951e4ba77c4e183a42171abc1ff4d9e19042e88c55d7
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	4414	25	misra violation (use --rule-texts=<file> to get proper output)	c03b42548c1b96c0c7b812b0bb644ba5b63409fe13ccacc5af559641766eb72b
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	4420	15	misra violation (use --rule-texts=<file> to get proper output)	d7e7fe6c312b3f9cf9d3415bf978bf9c102ef094a354709e2fe87b53ca7644df
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	4536	71	misra violation (use --rule-texts=<file> to get proper output)	3b64ee5c3d324cba99b2b49ac47f6c9dab6fa7fbe8ef259ba24a27ce6a71b5b2
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	4546	71	misra violation (use --rule-texts=<file> to get proper output)	5c7054db46137df22d57c7061d5e57b275fbcd0d3c75dd76910811bb807910b5
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	4557	45	misra violation (use --rule-texts=<file> to get proper output)	85a5e710a1d841d81e8480be40d49ba9c7cb26b2d8db6d5ae3104be91e93ed33
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	4582	20	misra violation (use --rule-texts=<file> to get proper output)	f811d82ee7cc76063b5bf50e4822a0f0efb3bb3c63ade5ca9798262441b60059
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	4599	5	misra violation (use --rule-texts=<file> to get proper output)	222d32c7d73a072903012165ee43969e2d5703c7fee6c210d422cc2fd6ef55ed
-Cppcheck	misra-c2012-10.4	src/codegen/statement_codegen.c	984	22	misra violation (use --rule-texts=<file> to get proper output)	b694289e1f7b7aa87fb6fef3682ed8d5b8ac127b0f5c90c70071637175e95f03
+Cppcheck	misra-c2012-10.4	src/codegen/select_codegen.c	345	20	misra violation (use --rule-texts=<file> to get proper output)	933d57e0fc407843406d460b9260ba75ec480b8c09bbe1fa5e3f954644822346
+Cppcheck	misra-c2012-10.4	src/codegen/select_codegen.c	357	5	misra violation (use --rule-texts=<file> to get proper output)	a09479e34f424a6537f44cafac5c1392652ade350a16286180b69c170494aeef
+Cppcheck	misra-c2012-10.4	src/codegen/switch_codegen.c	139	16	misra violation (use --rule-texts=<file> to get proper output)	3b51ac1fcd8d94f32eb35864c9a5d68d4482368f618b1893207aa884e44478bf
+Cppcheck	misra-c2012-10.4	src/codegen/switch_codegen.c	345	45	misra violation (use --rule-texts=<file> to get proper output)	58f36db978e8730930662b109eda3a5d33e6c5604948f090d090ebeaebec3b96
+Cppcheck	misra-c2012-10.4	src/codegen/switch_codegen.c	520	22	misra violation (use --rule-texts=<file> to get proper output)	43e6333f67d0babc434ada2829963ad559fa24c8f59a4fd1799f1c44eecece2e
+Cppcheck	misra-c2012-10.4	src/codegen/switch_codegen.c	80	22	misra violation (use --rule-texts=<file> to get proper output)	43e6333f67d0babc434ada2829963ad559fa24c8f59a4fd1799f1c44eecece2e
 Cppcheck	misra-c2012-10.4	src/codegen/type_mapping.c	203	16	misra violation (use --rule-texts=<file> to get proper output)	c66048ee33b74bad781010faeb0236f7af42b3dd80ffe5eac15d6fec22b191ed
 Cppcheck	misra-c2012-10.4	src/codegen/type_mapping.c	235	80	misra violation (use --rule-texts=<file> to get proper output)	d3c43ad1a48b412873e15a49f0c548504b9cd25b4afaab952fc7fece338e6acc
 Cppcheck	misra-c2012-10.4	src/codegen/type_mapping.c	248	44	misra violation (use --rule-texts=<file> to get proper output)	d1007d39de99d2d0cd0c6a26e3f1c455cfce980dc6e55717d2be33ba9c566271
@@ -1255,7 +1225,7 @@ Cppcheck	misra-c2012-11.8	src/codegen/lowlevel_codegen.c	357	52	misra violation 
 Cppcheck	misra-c2012-11.8	src/codegen/lowlevel_codegen.c	374	63	misra violation (use --rule-texts=<file> to get proper output)	a1151ada0286e314426833c69d2f401eb2d01a183ecf03561a3c361ce9be1043
 Cppcheck	misra-c2012-11.8	src/codegen/lowlevel_codegen.c	375	52	misra violation (use --rule-texts=<file> to get proper output)	d7b04839cb713d6e8f47135a5723f3f6584bc1e282693ff6152b6d0df546c951
 Cppcheck	misra-c2012-11.8	src/codegen/method_call_codegen.c	785	17	misra violation (use --rule-texts=<file> to get proper output)	719bbf2290d420efb30763a8f749e9d38558b8532255d9cb0ce5e4597ad8ceeb
-Cppcheck	misra-c2012-11.8	src/codegen/statement_codegen.c	5179	48	misra violation (use --rule-texts=<file> to get proper output)	b146604ba2e1615447bb06d88d18c0160e0eaae632516800151a88e333c7ffe7
+Cppcheck	misra-c2012-11.8	src/codegen/statement_codegen.c	672	48	misra violation (use --rule-texts=<file> to get proper output)	b146604ba2e1615447bb06d88d18c0160e0eaae632516800151a88e333c7ffe7
 Cppcheck	misra-c2012-11.8	src/compiler/goo.c	1849	21	misra violation (use --rule-texts=<file> to get proper output)	59a5b0d47c0b58ce8bbc22223ce57f4550b54727e8009fc0e16f5ebe6989884f
 Cppcheck	misra-c2012-11.8	src/errors/error.c	156	14	misra violation (use --rule-texts=<file> to get proper output)	965d4de4ec4e2ffdd7ad95549f9ee833ee90d5622ee40772d7f9470c2828fabe
 Cppcheck	misra-c2012-11.8	src/errors/error.c	157	14	misra violation (use --rule-texts=<file> to get proper output)	548b290ecce5937c8043878b3c4a22d8bc026494e0a7fe940c202fd26cda899e
@@ -1273,10 +1243,9 @@ Cppcheck	misra-c2012-11.8	src/runtime/runtime.c	568	17	misra violation (use --ru
 Cppcheck	misra-c2012-11.8	src/types/release_decision.c	2141	38	misra violation (use --rule-texts=<file> to get proper output)	7b210da36095bafe1880d63f9082f83a03a65a145f3dff8165cbbc24ca85f672
 Cppcheck	misra-c2012-11.8	src/types/release_decision.c	2142	34	misra violation (use --rule-texts=<file> to get proper output)	c3e9f517143b7c5d75e89592d209e613d494ce16a4962ff19a7c88189edac0cc
 Cppcheck	misra-c2012-11.8	src/types/release_decision.c	2192	23	misra violation (use --rule-texts=<file> to get proper output)	eaac00e182533b48d25962f59e5470987916216d085b68ce52aec5e6ec514500
+Cppcheck	misra-c2012-11.9	src/codegen/defer_codegen.c	243	38	misra violation (use --rule-texts=<file> to get proper output)	01831b205a1175e90de5f3a32ae3a324b69086975b0d6b20e805c3c834bb844e
 Cppcheck	misra-c2012-11.9	src/codegen/format_codegen.c	437	35	misra violation (use --rule-texts=<file> to get proper output)	0e0cf913aea533ef6546d84b27b9c2da66c06912ddcf4082a70d85b7a4639dc0
 Cppcheck	misra-c2012-11.9	src/codegen/print_codegen.c	521	25	misra violation (use --rule-texts=<file> to get proper output)	737e80f0cbd8e27a0606af7f967651d8d65ac4cdf427cecf4af29e371b645416
-Cppcheck	misra-c2012-11.9	src/codegen/statement_codegen.c	4047	38	misra violation (use --rule-texts=<file> to get proper output)	fff692acf36537811fd84b498dc071a019818a7ca6e140b5dd5a04a75a1d49e6
-Cppcheck	misra-c2012-11.9	src/codegen/statement_codegen.c	4414	38	misra violation (use --rule-texts=<file> to get proper output)	77dd396b8f52812ceb0dcd6d6db6e5c37ccea754206a382e1293c23bd9a89423
 Cppcheck	misra-c2012-11.9	src/codegen/value_format.c	419	25	misra violation (use --rule-texts=<file> to get proper output)	6c3f5064e6445be31c2bfeb91722fb5e14a2810691fe729aff62f044697dc0b8
 Cppcheck	misra-c2012-11.9	src/types/shim_signatures.c	281	16	misra violation (use --rule-texts=<file> to get proper output)	a1c844367468b74ce0a6a41b471427d862bdf83e8cd9ed2eec90bd703e4594b0
 Cppcheck	misra-c2012-11.9	src/types/terminating_stmt.c	101	34	misra violation (use --rule-texts=<file> to get proper output)	46613121278b8f03ccef6c9f3f5c553f019c6adbc3febf875c7bef8dab14a705
@@ -1321,21 +1290,20 @@ Cppcheck	misra-c2012-14.2	src/codegen/interface_codegen.c	980	5	misra violation 
 Cppcheck	misra-c2012-14.2	src/codegen/library_call_codegen.c	450	5	misra violation (use --rule-texts=<file> to get proper output)	988b77f185972ce224281a0d56f958c96d8f055b3709285ed4f95bf53fa1cc39
 Cppcheck	misra-c2012-14.2	src/codegen/method_call_codegen.c	522	5	misra violation (use --rule-texts=<file> to get proper output)	e8d6226a665eab0bcad687377d407078734429c3145a77011d3482cf098dd151
 Cppcheck	misra-c2012-14.2	src/codegen/method_call_codegen.c	664	5	misra violation (use --rule-texts=<file> to get proper output)	e8d6226a665eab0bcad687377d407078734429c3145a77011d3482cf098dd151
+Cppcheck	misra-c2012-14.2	src/codegen/multi_assign_codegen.c	245	9	misra violation (use --rule-texts=<file> to get proper output)	718b4c52a545dc093438d3fd490a1d172fd717300aacfc3523e2206d24ed337a
+Cppcheck	misra-c2012-14.2	src/codegen/multi_assign_codegen.c	351	5	misra violation (use --rule-texts=<file> to get proper output)	718b4c52a545dc093438d3fd490a1d172fd717300aacfc3523e2206d24ed337a
 Cppcheck	misra-c2012-14.2	src/codegen/print_codegen.c	594	5	misra violation (use --rule-texts=<file> to get proper output)	5f8959d487122ce24dd58c6ab2b55a0b21b507a5522dcc47afea060810a4f43f
 Cppcheck	misra-c2012-14.2	src/codegen/qasm3_codegen.c	1333	17	misra violation (use --rule-texts=<file> to get proper output)	9b4682943efff7c838c551e8d081491f1b2e182d98ec520e12334322eae0da29
 Cppcheck	misra-c2012-14.2	src/codegen/qasm3_codegen.c	446	21	misra violation (use --rule-texts=<file> to get proper output)	5b2d2271703047c2ab734b1933636798e9cbc29e8f3a6a964cd7200b3563c0fd
 Cppcheck	misra-c2012-14.2	src/codegen/qasm3_codegen.c	497	17	misra violation (use --rule-texts=<file> to get proper output)	6c613376b5497052e7173c96ce4ce5c8d3b2ece6f37923aec4735c6d6a5c127a
+Cppcheck	misra-c2012-14.2	src/codegen/return_codegen.c	211	5	misra violation (use --rule-texts=<file> to get proper output)	5c0e7d94146db41a16a56a77b2a6bc0324e8102f21d05cfe10db0eda83bb208d
 Cppcheck	misra-c2012-14.2	src/codegen/runtime_call_codegen.c	357	5	misra violation (use --rule-texts=<file> to get proper output)	2d797f3a07e0d46f8aa923697461ac8f81cf32cbdf7b67412fff2ebb47a12599
-Cppcheck	misra-c2012-14.2	src/codegen/statement_codegen.c	1002	5	misra violation (use --rule-texts=<file> to get proper output)	91d95af5c298bdc0bfa6860e78ad84431ec660286d2db6103980754e388000b3
-Cppcheck	misra-c2012-14.2	src/codegen/statement_codegen.c	1047	5	misra violation (use --rule-texts=<file> to get proper output)	91d95af5c298bdc0bfa6860e78ad84431ec660286d2db6103980754e388000b3
-Cppcheck	misra-c2012-14.2	src/codegen/statement_codegen.c	1163	5	misra violation (use --rule-texts=<file> to get proper output)	8257610e38a9c1727b026df1da2d9b5a3883aef773748f7cafed585944249084
-Cppcheck	misra-c2012-14.2	src/codegen/statement_codegen.c	1180	5	misra violation (use --rule-texts=<file> to get proper output)	8257610e38a9c1727b026df1da2d9b5a3883aef773748f7cafed585944249084
-Cppcheck	misra-c2012-14.2	src/codegen/statement_codegen.c	1258	5	misra violation (use --rule-texts=<file> to get proper output)	8257610e38a9c1727b026df1da2d9b5a3883aef773748f7cafed585944249084
-Cppcheck	misra-c2012-14.2	src/codegen/statement_codegen.c	2169	13	misra violation (use --rule-texts=<file> to get proper output)	69afaaad1561cc49a71a58cc5ad9fc98aab48be15a05c14c25ec30d0adfe397a
-Cppcheck	misra-c2012-14.2	src/codegen/statement_codegen.c	240	9	misra violation (use --rule-texts=<file> to get proper output)	f2afe0c734f5e47e251a4cc181571d9a0610afbedae206293351162099c43660
-Cppcheck	misra-c2012-14.2	src/codegen/statement_codegen.c	2762	9	misra violation (use --rule-texts=<file> to get proper output)	aeb2e11b504168827061b410878d1ede499595f0c2450faff55a62fdf31a240c
-Cppcheck	misra-c2012-14.2	src/codegen/statement_codegen.c	344	5	misra violation (use --rule-texts=<file> to get proper output)	f2afe0c734f5e47e251a4cc181571d9a0610afbedae206293351162099c43660
-Cppcheck	misra-c2012-14.2	src/codegen/statement_codegen.c	995	5	misra violation (use --rule-texts=<file> to get proper output)	91d95af5c298bdc0bfa6860e78ad84431ec660286d2db6103980754e388000b3
+Cppcheck	misra-c2012-14.2	src/codegen/switch_codegen.c	122	5	misra violation (use --rule-texts=<file> to get proper output)	42708ebc6d7608ac9015ba40e054367c16e96b2aeffa048d26f75d98dfb9ea34
+Cppcheck	misra-c2012-14.2	src/codegen/switch_codegen.c	274	5	misra violation (use --rule-texts=<file> to get proper output)	5de2bd3be8a00b563fe3c6382c4431e8ff9cc7d10d6af12872a225b9ea4abd6f
+Cppcheck	misra-c2012-14.2	src/codegen/switch_codegen.c	39	5	misra violation (use --rule-texts=<file> to get proper output)	b68971ab7474fb061cbfb45193a755a570649912e360340f466bd4e4910ccbac
+Cppcheck	misra-c2012-14.2	src/codegen/switch_codegen.c	414	5	misra violation (use --rule-texts=<file> to get proper output)	c28466e2d8c89239bf61990c80432b68d6b38280d16fde876f521e754199848f
+Cppcheck	misra-c2012-14.2	src/codegen/switch_codegen.c	427	5	misra violation (use --rule-texts=<file> to get proper output)	5de2bd3be8a00b563fe3c6382c4431e8ff9cc7d10d6af12872a225b9ea4abd6f
+Cppcheck	misra-c2012-14.2	src/codegen/switch_codegen.c	95	5	misra violation (use --rule-texts=<file> to get proper output)	42708ebc6d7608ac9015ba40e054367c16e96b2aeffa048d26f75d98dfb9ea34
 Cppcheck	misra-c2012-14.2	src/comptime/comptime_intrinsics.c	339	9	misra violation (use --rule-texts=<file> to get proper output)	a0d17373ae35de46e7ea206ea8a3fa429ea5ddc7c6b82d85478157d976fb89e4
 Cppcheck	misra-c2012-14.2	src/comptime/comptime_intrinsics.c	344	13	misra violation (use --rule-texts=<file> to get proper output)	a0d17373ae35de46e7ea206ea8a3fa429ea5ddc7c6b82d85478157d976fb89e4
 Cppcheck	misra-c2012-14.2	src/comptime/comptime_intrinsics.c	347	13	misra violation (use --rule-texts=<file> to get proper output)	a0d17373ae35de46e7ea206ea8a3fa429ea5ddc7c6b82d85478157d976fb89e4
@@ -1480,6 +1448,26 @@ Cppcheck	misra-c2012-15.6	src/codegen/alloc.c	32	5	misra violation (use --rule-t
 Cppcheck	misra-c2012-15.6	src/codegen/alloc.c	40	5	misra violation (use --rule-texts=<file> to get proper output)	6699238598be739a69e09bae75e794c91e212056012d068f6c66023383aaa9f2
 Cppcheck	misra-c2012-15.6	src/codegen/alloc.c	67	5	misra violation (use --rule-texts=<file> to get proper output)	4077d9cdaa564abcf126d65246976c27ce35363fcbbaafeea3279d82e602274b
 Cppcheck	misra-c2012-15.6	src/codegen/alloc.c	86	5	misra violation (use --rule-texts=<file> to get proper output)	ec7ef746a10103d5a93f4135d2f6d163aef5a0126a49a28840bfc2404c59c89c
+Cppcheck	misra-c2012-15.6	src/codegen/arc_locals.c	111	9	misra violation (use --rule-texts=<file> to get proper output)	ed7c576aa41bca27e58d52b9f12459ccb362b50a147ba234bf7353e6094ff13a
+Cppcheck	misra-c2012-15.6	src/codegen/arc_locals.c	370	5	misra violation (use --rule-texts=<file> to get proper output)	1911d22e41b8755af083ec170947acaeb88405408c1a9d7a872337ee39f297ce
+Cppcheck	misra-c2012-15.6	src/codegen/arc_locals.c	377	9	misra violation (use --rule-texts=<file> to get proper output)	26a1fa3c8ecbf8e31d0a6eda66c17e9a88c4c55edc7b583541d00331ec4bdffd
+Cppcheck	misra-c2012-15.6	src/codegen/arc_locals.c	381	5	misra violation (use --rule-texts=<file> to get proper output)	65c6060f6d27f137261f053169874ac74e69dfcd36db76b8efc7948fdabf15fc
+Cppcheck	misra-c2012-15.6	src/codegen/arc_locals.c	401	5	misra violation (use --rule-texts=<file> to get proper output)	b09ea3458b7c6f7064a902e931980659e19cd227340512c5dc2839caf6d1ddaa
+Cppcheck	misra-c2012-15.6	src/codegen/arc_locals.c	541	5	misra violation (use --rule-texts=<file> to get proper output)	c5d87b039cc95f3443228c254879d5178eb757222505a6f118f885f15d6c6cd3
+Cppcheck	misra-c2012-15.6	src/codegen/arc_locals.c	564	5	misra violation (use --rule-texts=<file> to get proper output)	1f77545325f83bb2bf72fec4bae7977de0ec42ea6b84305fa976b47690cc21cf
+Cppcheck	misra-c2012-15.6	src/codegen/arc_locals.c	565	5	misra violation (use --rule-texts=<file> to get proper output)	6d66a682805a2146909276451683820b5ccf3a871a6b9df14d3739177b9e3358
+Cppcheck	misra-c2012-15.6	src/codegen/arc_locals.c	572	5	misra violation (use --rule-texts=<file> to get proper output)	3627f46e48d39f7f8f85199ef4780d3390ca1b4c2cf461369fe820849deb4bd1
+Cppcheck	misra-c2012-15.6	src/codegen/arc_locals.c	595	5	misra violation (use --rule-texts=<file> to get proper output)	d5d698414a5a3d1ef79faaee271023175c90fe1be79aadb40f2c58110ca3f3d1
+Cppcheck	misra-c2012-15.6	src/codegen/arc_locals.c	602	9	misra violation (use --rule-texts=<file> to get proper output)	cb249e8d2317a9377b4f2a0ec6f11a82a022f2fad06598da36e90119c57e892b
+Cppcheck	misra-c2012-15.6	src/codegen/arc_locals.c	610	5	misra violation (use --rule-texts=<file> to get proper output)	bfb36f7a10448ba0320f812e3eee6f66a727a7f973bbf600c5635a4951ebc2fc
+Cppcheck	misra-c2012-15.6	src/codegen/arc_locals.c	615	9	misra violation (use --rule-texts=<file> to get proper output)	59993be65e95ef70632b88562d5cdad18f8281f1858ae72048726af438bb77bf
+Cppcheck	misra-c2012-15.6	src/codegen/arc_locals.c	682	17	misra violation (use --rule-texts=<file> to get proper output)	8afab49fb1f2ae92ead4c61ec16adf9954cdea82b754ded71ac19f27be60f83c
+Cppcheck	misra-c2012-15.6	src/codegen/arc_locals.c	71	5	misra violation (use --rule-texts=<file> to get proper output)	949897e9648d8fe720c853f90ba5ce95a39c654b64f99a12e9b3c3d72adc88be
+Cppcheck	misra-c2012-15.6	src/codegen/arc_locals.c	73	5	misra violation (use --rule-texts=<file> to get proper output)	fac0a32ae78b319c90431c9cbcb60f485ee73b6d8b70870d95dde444eeb7268c
+Cppcheck	misra-c2012-15.6	src/codegen/arc_locals.c	730	5	misra violation (use --rule-texts=<file> to get proper output)	7f39d925f946d243afaa69964cdb3ba3a56462340b27f1988a02bfd582e69442
+Cppcheck	misra-c2012-15.6	src/codegen/arc_locals.c	78	5	misra violation (use --rule-texts=<file> to get proper output)	b4a25e58bf9ccec5381f11174c954baff14021f585e8bcdd99c173f3da9be42a
+Cppcheck	misra-c2012-15.6	src/codegen/arc_locals.c	82	9	misra violation (use --rule-texts=<file> to get proper output)	bb3133c4e519e4e99279e2f39d8d60f45d2fa5fe555d76986e98ce61d8e35bb8
+Cppcheck	misra-c2012-15.6	src/codegen/arc_locals.c	83	9	misra violation (use --rule-texts=<file> to get proper output)	023133a791db13291e3d11088357617a325fd7cb76b7c2ae3dda4b97f31641f3
 Cppcheck	misra-c2012-15.6	src/codegen/backend_emit.c	124	5	misra violation (use --rule-texts=<file> to get proper output)	cc45f48d893aa6724bd452c7c0a36197d48a7f73cff1ef3302a5af3ee071b609
 Cppcheck	misra-c2012-15.6	src/codegen/backend_emit.c	28	5	misra violation (use --rule-texts=<file> to get proper output)	f96aafdfa9b08d6be17d546690f29484cec2e8d0789950f2e9fbf4522e00102c
 Cppcheck	misra-c2012-15.6	src/codegen/backend_emit.c	46	5	misra violation (use --rule-texts=<file> to get proper output)	f96aafdfa9b08d6be17d546690f29484cec2e8d0789950f2e9fbf4522e00102c
@@ -1662,6 +1650,8 @@ Cppcheck	misra-c2012-15.6	src/codegen/composite_codegen.c	820	18	misra violation
 Cppcheck	misra-c2012-15.6	src/codegen/composite_codegen.c	821	18	misra violation (use --rule-texts=<file> to get proper output)	653cada8ad898aa191adaa5ebee5ff6cd1fad0c1022bd04dc5a6c240f650285e
 Cppcheck	misra-c2012-15.6	src/codegen/composite_codegen.c	822	13	misra violation (use --rule-texts=<file> to get proper output)	e3e0190cb69917762a6f424780c78e9f25ea23d5bbf8da4cdd9e2f8b9741d9b5
 Cppcheck	misra-c2012-15.6	src/codegen/composite_codegen.c	88	5	misra violation (use --rule-texts=<file> to get proper output)	0834343fa1957324c274cf92aea2285e5f759bd59faea22055402b48ba7b6203
+Cppcheck	misra-c2012-15.6	src/codegen/defer_codegen.c	698	5	misra violation (use --rule-texts=<file> to get proper output)	579729ceeee27a0b5f3847a5faade1fae8ef9c284f1af7828fac8ed896d5661b
+Cppcheck	misra-c2012-15.6	src/codegen/defer_codegen.c	701	5	misra violation (use --rule-texts=<file> to get proper output)	6659b5ef7b8081b5cea0cf34ef294e8af619cacfb77b557e790d89c534451a25
 Cppcheck	misra-c2012-15.6	src/codegen/equality.c	157	5	misra violation (use --rule-texts=<file> to get proper output)	23b8004088a6c06a4f36b6cf5f133c00f4324822fdba18ed52205824d3ee5adc
 Cppcheck	misra-c2012-15.6	src/codegen/equality.c	170	5	misra violation (use --rule-texts=<file> to get proper output)	6dfa6d22c97be1b642e7128eb94be5da9d70c0e8789d1fbc4a4c9526c1db02fd
 Cppcheck	misra-c2012-15.6	src/codegen/equality.c	178	5	misra violation (use --rule-texts=<file> to get proper output)	42d8c4fae8b16594702450bb30f751e88273f25f070a9d43c14eb80c7c8f2dcb
@@ -1859,6 +1849,7 @@ Cppcheck	misra-c2012-15.6	src/codegen/function_codegen.c	895	9	misra violation (
 Cppcheck	misra-c2012-15.6	src/codegen/function_codegen.c	906	9	misra violation (use --rule-texts=<file> to get proper output)	69db98e8cfc931f07fe42fec48df0a50c8cfd188714e95717b100ef5cf7ddb61
 Cppcheck	misra-c2012-15.6	src/codegen/function_codegen.c	910	5	misra violation (use --rule-texts=<file> to get proper output)	9777cf04aec43f260d927d80d6d8d5ca0bb1da1fef3c6d34b945254903f781ea
 Cppcheck	misra-c2012-15.6	src/codegen/function_codegen.c	924	5	misra violation (use --rule-texts=<file> to get proper output)	69db98e8cfc931f07fe42fec48df0a50c8cfd188714e95717b100ef5cf7ddb61
+Cppcheck	misra-c2012-15.6	src/codegen/go_codegen.c	64	9	misra violation (use --rule-texts=<file> to get proper output)	9c996cbb5eab2f12b9b6e80ea7642c5422ae332e7409444058269394acd6d9ed
 Cppcheck	misra-c2012-15.6	src/codegen/interface_codegen.c	1014	9	misra violation (use --rule-texts=<file> to get proper output)	7c028e8ff9f02e35d887b017bc12724c363ac6b474f08d42655200bdd2c0f57a
 Cppcheck	misra-c2012-15.6	src/codegen/interface_codegen.c	1039	9	misra violation (use --rule-texts=<file> to get proper output)	7ce9d52bc5b6ea7aa8cf7e5ebffc0868708eb1b2230fb8843aea326f8a09791a
 Cppcheck	misra-c2012-15.6	src/codegen/interface_codegen.c	1041	9	misra violation (use --rule-texts=<file> to get proper output)	d62a25e1ec9b2d7059f401352322638b74d505f13878702fd10afe35d5f1f8d1
@@ -1939,6 +1930,8 @@ Cppcheck	misra-c2012-15.6	src/codegen/library_call_codegen.c	63	5	misra violatio
 Cppcheck	misra-c2012-15.6	src/codegen/library_call_codegen.c	67	9	misra violation (use --rule-texts=<file> to get proper output)	52af61c0ee57068ce6f7ed954a4954eb1d46494b6cc27276098e68a37a769b44
 Cppcheck	misra-c2012-15.6	src/codegen/library_call_codegen.c	80	5	misra violation (use --rule-texts=<file> to get proper output)	69703cdfeed7c3a63f431ec110df0e778f7930d9dc33b1b409c4a9b36d3aefab
 Cppcheck	misra-c2012-15.6	src/codegen/library_call_codegen.c	835	5	misra violation (use --rule-texts=<file> to get proper output)	ab9222d730a3106774d31399e9d037871ff816ca5471b75f7faffb7275b33983
+Cppcheck	misra-c2012-15.6	src/codegen/loop_codegen.c	252	5	misra violation (use --rule-texts=<file> to get proper output)	0b25d03038a1616b01b23f2c0e5aad65df9b925a5bd0456f4e1e9a23ba82155c
+Cppcheck	misra-c2012-15.6	src/codegen/loop_codegen.c	377	5	misra violation (use --rule-texts=<file> to get proper output)	0b25d03038a1616b01b23f2c0e5aad65df9b925a5bd0456f4e1e9a23ba82155c
 Cppcheck	misra-c2012-15.6	src/codegen/lowlevel_codegen.c	12	5	misra violation (use --rule-texts=<file> to get proper output)	2958fa5bf275db0f174c8d2faa4e92ff6782170ebbe2db7e6a5319d0e7348c30
 Cppcheck	misra-c2012-15.6	src/codegen/lowlevel_codegen.c	137	5	misra violation (use --rule-texts=<file> to get proper output)	2774c6627dc7ea52586a1b436ae681e30e6eda4db897823f595dc67ea021a25b
 Cppcheck	misra-c2012-15.6	src/codegen/lowlevel_codegen.c	143	5	misra violation (use --rule-texts=<file> to get proper output)	ec5fcfad0660b4d0931fae6bf943dfe532f7655ba8d3d13eb9e1751da7cabe86
@@ -2017,6 +2010,8 @@ Cppcheck	misra-c2012-15.6	src/codegen/monomorphize.c	859	9	misra violation (use 
 Cppcheck	misra-c2012-15.6	src/codegen/monomorphize.c	862	9	misra violation (use --rule-texts=<file> to get proper output)	f6c0a9ca59d4015271172e63ddb86850895d6a84dfde68bcc1713c015847599f
 Cppcheck	misra-c2012-15.6	src/codegen/monomorphize.c	974	21	misra violation (use --rule-texts=<file> to get proper output)	672a6c525b57bcbd8dc9b60cee5f3929322ac298116fc08101f078fd00b76e8d
 Cppcheck	misra-c2012-15.6	src/codegen/monomorphize.c	986	9	misra violation (use --rule-texts=<file> to get proper output)	26c8cf17ecb6ba411baf4eb2c4959171535ceae2740c41894b930728b299795b
+Cppcheck	misra-c2012-15.6	src/codegen/multi_assign_codegen.c	169	5	misra violation (use --rule-texts=<file> to get proper output)	56b9e81cedd3f0914477165312ce42424af0bf75d34d281c7883caf64d1d06d5
+Cppcheck	misra-c2012-15.6	src/codegen/multi_assign_codegen.c	233	5	misra violation (use --rule-texts=<file> to get proper output)	522c1752919562bfa36dfbbeb8e9f4994da4917fbd1b7fa4675ce58a6b5e0764
 Cppcheck	misra-c2012-15.6	src/codegen/nullable_codegen.c	103	5	misra violation (use --rule-texts=<file> to get proper output)	61d3398b78280eeff8076081d613ae2724c9eb74a7ab6277597e6ac7c7166f82
 Cppcheck	misra-c2012-15.6	src/codegen/nullable_codegen.c	13	5	misra violation (use --rule-texts=<file> to get proper output)	f39039212397e396c45a5d82a7731c9123bed232a12858c5c568caf702a222e1
 Cppcheck	misra-c2012-15.6	src/codegen/nullable_codegen.c	160	5	misra violation (use --rule-texts=<file> to get proper output)	61d3398b78280eeff8076081d613ae2724c9eb74a7ab6277597e6ac7c7166f82
@@ -2105,152 +2100,21 @@ Cppcheck	misra-c2012-15.6	src/codegen/runtime_call_codegen.c	49	9	misra violatio
 Cppcheck	misra-c2012-15.6	src/codegen/runtime_integration.c	62	5	misra violation (use --rule-texts=<file> to get proper output)	2b543b2c0ac8245d924abba792a1547e20cf418bd878157e579f37f0c5f2260f
 Cppcheck	misra-c2012-15.6	src/codegen/runtime_integration.c	776	5	misra violation (use --rule-texts=<file> to get proper output)	20c52c6988864303990276ec67902549102cb91d49675f926844ed8e101950a2
 Cppcheck	misra-c2012-15.6	src/codegen/runtime_integration.c	789	5	misra violation (use --rule-texts=<file> to get proper output)	20c52c6988864303990276ec67902549102cb91d49675f926844ed8e101950a2
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	1004	9	misra violation (use --rule-texts=<file> to get proper output)	4622b6a830c9e1addc448cf64c23855e8777b6f588ba40c1611a58f62dc4e6ba
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	1117	5	misra violation (use --rule-texts=<file> to get proper output)	8d4813a56350c1beca93d0bed586f41d6f5fb8b55ec0d91f3a2f3a2028c7d69f
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	1128	5	misra violation (use --rule-texts=<file> to get proper output)	85b5021fab0da6378d63db2815383d2b9cba008ab1f97c819b6095fc95cbecc2
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	1134	9	misra violation (use --rule-texts=<file> to get proper output)	471d198ee3eeb5b4953f242a4bf34921d36c2925625d0d8998f1ce94603afc17
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	1141	5	misra violation (use --rule-texts=<file> to get proper output)	4d82fe02abd53a2fb2dc0bebacacb3b754fc184d970f24c26bab0e8b916790f0
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	1149	5	misra violation (use --rule-texts=<file> to get proper output)	e0dee29ed3746738f7445a59c73b6c8fcb2842627e5e3462844dade70158a682
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	1165	9	misra violation (use --rule-texts=<file> to get proper output)	2601d4f209fc73517a86b063b338541d7fc731abd2becfe655e67065722cae8b
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	118	5	misra violation (use --rule-texts=<file> to get proper output)	8c9996af579d31f27dcf02fc7d179c686fd6c6066ba481bf166093edd7b4cfba
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	1182	9	misra violation (use --rule-texts=<file> to get proper output)	dbd1fb1887e31505568dc3b409d28d3d068012de4d0334cdce25e7508427866f
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	119	5	misra violation (use --rule-texts=<file> to get proper output)	c95d86f28d0b7ece979525fbd593e0821992499f16aa1aa5e0b4d52be57cc5a7
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	121	5	misra violation (use --rule-texts=<file> to get proper output)	6f03366ba98739950c9ffff545f2109c9133a3708e8bcfb136edcd397faaf6d9
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	1278	13	misra violation (use --rule-texts=<file> to get proper output)	860ee09d8ddc7fa1562c88554f57ef73b9f2ba5acfd5cfcab2c5416eadfbb37a
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	1528	5	misra violation (use --rule-texts=<file> to get proper output)	61ded37a1b1328729bb04126ae3d4494687723be4bbb818f7c6228b70506391f
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	1658	5	misra violation (use --rule-texts=<file> to get proper output)	61ded37a1b1328729bb04126ae3d4494687723be4bbb818f7c6228b70506391f
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	1790	5	misra violation (use --rule-texts=<file> to get proper output)	5a83b2f270d91c3ca10bdd34afc7f4b3e98a6ba5b1ac31b39afed149f85952b9
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	1801	9	misra violation (use --rule-texts=<file> to get proper output)	aa50744b1189354a89f16c52308c1891d294dafd39920ede288f5875285c7309
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	1811	13	misra violation (use --rule-texts=<file> to get proper output)	94f1823b77a8c17f55ba2e3e4939e9b1a86f5736ab74bb9be02e2ffda0bfeb6e
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	189	5	misra violation (use --rule-texts=<file> to get proper output)	4cc685a39db609542b4162f300dbbc55f918c5b6764d23e769e5180e44899f09
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2034	9	misra violation (use --rule-texts=<file> to get proper output)	61ded37a1b1328729bb04126ae3d4494687723be4bbb818f7c6228b70506391f
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2087	13	misra violation (use --rule-texts=<file> to get proper output)	b0df38efd49e5c1cc549e008c98f8383c354310dfe17b99b6d1632e35fe8fc5b
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2118	5	misra violation (use --rule-texts=<file> to get proper output)	61ded37a1b1328729bb04126ae3d4494687723be4bbb818f7c6228b70506391f
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2148	5	misra violation (use --rule-texts=<file> to get proper output)	d9b6232cebc427279656c62e108bc58db66fa87baebb77991c81b3d6892576d3
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2185	21	misra violation (use --rule-texts=<file> to get proper output)	d5e5d230195d02f050b2de5124d27dac17d7c244903b4feca0db7bd751c4ef20
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2192	17	misra violation (use --rule-texts=<file> to get proper output)	d75a583fa373c43e543b3cece928fd5cedcd3d9db81f8233506d60a32f5d94d7
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2196	21	misra violation (use --rule-texts=<file> to get proper output)	925d0ceb45fc9ef3bb9c740bcc8e9f68968f380c495ed30b76eefa97670ca1fc
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2203	21	misra violation (use --rule-texts=<file> to get proper output)	022cefa45fdcf1f201f0b6db21f3feaab938e835cd6c1376af8be97880b2b33c
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2279	13	misra violation (use --rule-texts=<file> to get proper output)	d5e5d230195d02f050b2de5124d27dac17d7c244903b4feca0db7bd751c4ef20
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	232	5	misra violation (use --rule-texts=<file> to get proper output)	c63944e59fa39f11a946c2b808ab5141afb90d9891c09669384e2a40abd714c2
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2494	5	misra violation (use --rule-texts=<file> to get proper output)	c8fd77b9b6a52c70136f838c2402b079849e45f025c898c703dbdf5f7b946bde
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2495	5	misra violation (use --rule-texts=<file> to get proper output)	771a8f53713be5c9d10514b5d77b737bf714bb6af3505bdbc62253f1c28cb976
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2498	9	misra violation (use --rule-texts=<file> to get proper output)	4daa6a34ab678aecc1d519b1a53f8b299a4ffb35f3d1e5713d171c1faed78020
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2508	5	misra violation (use --rule-texts=<file> to get proper output)	972c45b98b448fbbb386c7e3a5f371f079e96a4d886bf5731b1f51beb41ce95f
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2530	13	misra violation (use --rule-texts=<file> to get proper output)	9a01038413a593c0678ba10e008ee869c3de935575ec8a3207e0181fd9913f53
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2578	9	misra violation (use --rule-texts=<file> to get proper output)	39adc25bd28b0e3c685f1f4ceff1d5e703dfd369a38bc554c7aceeddba3878e5
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2599	9	misra violation (use --rule-texts=<file> to get proper output)	39adc25bd28b0e3c685f1f4ceff1d5e703dfd369a38bc554c7aceeddba3878e5
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2657	5	misra violation (use --rule-texts=<file> to get proper output)	9a01038413a593c0678ba10e008ee869c3de935575ec8a3207e0181fd9913f53
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2742	9	misra violation (use --rule-texts=<file> to get proper output)	9f7d345e215fb5fea57ab65caeb4a6430a2b030af7808251bc931c76e2ca3f9c
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2754	5	misra violation (use --rule-texts=<file> to get proper output)	f5c34d58b39a87702328076f40b31ea78d0f1ceb6fb10cc7f4379a30071d6a3c
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2838	9	misra violation (use --rule-texts=<file> to get proper output)	99241fbc0ec0c21b2f36396de2344aaaeb3a7f1edbb3dfe7c07289b8481bcfa7
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2849	5	misra violation (use --rule-texts=<file> to get proper output)	9f7d345e215fb5fea57ab65caeb4a6430a2b030af7808251bc931c76e2ca3f9c
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2891	5	misra violation (use --rule-texts=<file> to get proper output)	9d93b073c6d73ba9a7cdeb1cb110a2ef4d1f63e05b878993d28fdfbabfd7c7c3
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2896	5	misra violation (use --rule-texts=<file> to get proper output)	23171ea24140b846f907d7f0d3d6e0ff5381aac6e5a5077e82acaddcb9cd6132
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2898	9	misra violation (use --rule-texts=<file> to get proper output)	7c3727549bc072c3aa0d402a3d370464333c40349caa388f389ee5ed4d46b893
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2900	9	misra violation (use --rule-texts=<file> to get proper output)	6ae8b965959b0312871ba178112b1a0bbfc08786479b37604eff9f5afb5808d0
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2924	5	misra violation (use --rule-texts=<file> to get proper output)	8177955967fa3a080e1a98d3de7f03b5682adb59eb25c00aa1344707acf9dabf
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2929	5	misra violation (use --rule-texts=<file> to get proper output)	23171ea24140b846f907d7f0d3d6e0ff5381aac6e5a5077e82acaddcb9cd6132
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2932	9	misra violation (use --rule-texts=<file> to get proper output)	6ae8b965959b0312871ba178112b1a0bbfc08786479b37604eff9f5afb5808d0
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	2999	5	misra violation (use --rule-texts=<file> to get proper output)	b5ae0d3f06785279c946550404b2220f23338d72ecc1a950b196b023db2135ee
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3001	5	misra violation (use --rule-texts=<file> to get proper output)	e0410de690cbe959010ec9440bc4f68daa1e3302c6325ecb614487cc34879a6d
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3006	5	misra violation (use --rule-texts=<file> to get proper output)	e5f2c1c1488332e1571592a84db07cfeaf9bf39f341bd3fd4d955db3c15b6481
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3012	5	misra violation (use --rule-texts=<file> to get proper output)	3d66af0eb197af748bfd8c709f71f9d07be2957115b250d914e2b11ffe40cd28
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3013	5	misra violation (use --rule-texts=<file> to get proper output)	60b3a498ab54ea46d62646436d680e5fc080156ec94b613c74be92d40091d5a3
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3025	9	misra violation (use --rule-texts=<file> to get proper output)	7c3b734b168d073b1e27a1f54bdcb8de72b1fdf6d04ba671200021e6cc41822e
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3026	9	misra violation (use --rule-texts=<file> to get proper output)	4278049cc506f7e7f64926a4ed2f7fd673951f62fff9dcf503119fbcb6268db8
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3058	13	misra violation (use --rule-texts=<file> to get proper output)	8067edf869e2f5428e56b984134d9234f6d4fa691bb5c4c3d12d3011ccf433f5
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3061	13	misra violation (use --rule-texts=<file> to get proper output)	d4b10f329afc5a4d2ed9c1f23b577679d8660207068ea4721add119f5c6e21ef
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3109	13	misra violation (use --rule-texts=<file> to get proper output)	276fd6fa11db956146c8672e930c4ede5b5fd986813c6fdd33140906da199dba
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3187	5	misra violation (use --rule-texts=<file> to get proper output)	3d66af0eb197af748bfd8c709f71f9d07be2957115b250d914e2b11ffe40cd28
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3188	5	misra violation (use --rule-texts=<file> to get proper output)	60b3a498ab54ea46d62646436d680e5fc080156ec94b613c74be92d40091d5a3
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3341	5	misra violation (use --rule-texts=<file> to get proper output)	2faef2f7dde0f104b6d1f31ea718b54d9fc15926f54c8a12ce35add3d66f382b
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3348	9	misra violation (use --rule-texts=<file> to get proper output)	11dd35337b5941af6339df193480dd9301d885f195adc380eaf11e9f62616b9d
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3352	5	misra violation (use --rule-texts=<file> to get proper output)	67961283a551ce26f70e4b1916d19dcfe70e0f4935de26d16e0bd8ba2e55f1fd
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3402	5	misra violation (use --rule-texts=<file> to get proper output)	99f906d94d415883333f6a0911418982bb5455826cb2aec4a0cd5ece7fb1b8fe
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3403	5	misra violation (use --rule-texts=<file> to get proper output)	5db7e61f144741055ee9eb3aa4f46bac14623574a0dfd1aadf3a17887dca8306
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3406	5	misra violation (use --rule-texts=<file> to get proper output)	7e9bb41615e135caadccd870fc855608c9a9baf3f8552e7ca34b2a2b400bf8cf
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3412	5	misra violation (use --rule-texts=<file> to get proper output)	9426be912fb5778fd56958e4406b248333b2346e4ece23fd9a37234e1f23aab9
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3437	5	misra violation (use --rule-texts=<file> to get proper output)	5cac6b331fffe5426f214ddbec208b35629a9a6f8c371eecfdcec04270357407
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3442	5	misra violation (use --rule-texts=<file> to get proper output)	831be81e0059ddbc9a9637bd1f57f8ef6fa8d20452a9fb627432b95116870fbe
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3443	5	misra violation (use --rule-texts=<file> to get proper output)	22a5f35e236ae2657cc5abbf5f23a924f883d56a160f24eb360a350af4278bef
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3447	5	misra violation (use --rule-texts=<file> to get proper output)	c00ecefd1ef0154da80ada64b7174467208fd567c447bbe1fa64c05582e006e1
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3542	5	misra violation (use --rule-texts=<file> to get proper output)	686fb8ef9d032679ec6ba58706c3b89195eeb577cd98ebd279956b09379cc179
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3544	5	misra violation (use --rule-texts=<file> to get proper output)	fb292029ef7f4a13e6e56333f313c88e3fe50c25e9add35ad83316188ddc1b70
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3578	5	misra violation (use --rule-texts=<file> to get proper output)	4af85ff8a8f2fd09f3fe1f629db9b7635e245c1c98a2257c2c4841cf8b312996
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3580	5	misra violation (use --rule-texts=<file> to get proper output)	f32d4588a1e4741ec5dbd32e20d763a26e4aaabeef79ad0bb0ec790a3d44842f
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3581	5	misra violation (use --rule-texts=<file> to get proper output)	bfcd0f63a94a8403ddac80c1e36c2cfcd11ed6e0803cce0f9afccb20286ff281
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3583	5	misra violation (use --rule-texts=<file> to get proper output)	c1bc06b1b3d1edbf14ffc61840cd5e1294f4f81b75755cadc4a654526ffdccc3
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3606	5	misra violation (use --rule-texts=<file> to get proper output)	60a94330822373d968adab3c59b5a57bce8d2ab535bde9ecc8ea0195ec2387a9
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3613	9	misra violation (use --rule-texts=<file> to get proper output)	eb28823b33b6d3d57b8246d4700b2f950bf6d745ee65e06243d86732c5348297
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3621	5	misra violation (use --rule-texts=<file> to get proper output)	9ae6aba2874f790086f36d81ad6b68b0f2fa25f36f45a7092070f1061c6beac2
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3626	9	misra violation (use --rule-texts=<file> to get proper output)	d3eaade47d466aabb3a5065823d14f3905577175d143e01d134b9e299c191ccf
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3693	17	misra violation (use --rule-texts=<file> to get proper output)	657a426ca16d4f0eb7998912b20f2ba5328100ba8dabee7974da7c54d42765a4
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3831	5	misra violation (use --rule-texts=<file> to get proper output)	ed721d11e99dcb250db41a92fd91cf4bf50793c5e048b50bd21861d7d07d6c09
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3837	5	misra violation (use --rule-texts=<file> to get proper output)	2cad5f852b6a63d733e8142893528dc0a0f52800a5d7bc31bff5829492f1fb9e
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3846	5	misra violation (use --rule-texts=<file> to get proper output)	9a90725c3428dac1dfa49b5f767f87ac3b191ff7d8acff0fa65dc79762a961ad
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3856	9	misra violation (use --rule-texts=<file> to get proper output)	b7adc5e0cc52d392fecbfc7126a35317102420d3f3b50bc414e5983ecf4fc30a
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3861	9	misra violation (use --rule-texts=<file> to get proper output)	6a34ae3b1aa45eb808a2b7145735b6b7337361de47c692ab5f656004e958eeb3
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3866	5	misra violation (use --rule-texts=<file> to get proper output)	966747d1303738340f44308b6a04e5af300828468ac090b2bda693c93a922cfd
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3867	5	misra violation (use --rule-texts=<file> to get proper output)	dbe5174e15b9726feda359eb0241b03765a0e4a88670e160f3f78fe0d42c137d
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3879	13	misra violation (use --rule-texts=<file> to get proper output)	aac05ecbd70974fd2ac72a0e97539e0a29287bf765a1609a784e5a7fefc0b95d
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3882	13	misra violation (use --rule-texts=<file> to get proper output)	2c8c9176e32140a24d7c568511046c43b0ec4f5937741cd38b0fddbdf78676af
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3922	9	misra violation (use --rule-texts=<file> to get proper output)	6f7c305b41155c1ceef3dcf0f6fff084929cf7f77c68385055b984445085fb36
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3925	9	misra violation (use --rule-texts=<file> to get proper output)	0340b5cba375cc2aee4e26510a21fe6f63a7c46dd320c8bb0101a62bc18f90f5
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3928	9	misra violation (use --rule-texts=<file> to get proper output)	6963375d931c6362cc738c4bd94c022ee4ed2515f4ad7993b357c98aeb7583ea
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	3930	9	misra violation (use --rule-texts=<file> to get proper output)	61ded37a1b1328729bb04126ae3d4494687723be4bbb818f7c6228b70506391f
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4005	9	misra violation (use --rule-texts=<file> to get proper output)	cf84d09d0d567eecd75498d613f8f4e64897c826639b03f0abb4100d755eb943
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4036	9	misra violation (use --rule-texts=<file> to get proper output)	acbd37c49014cfafbe2645fb22aff0bab026f75d9ad659f8a3670de9a9f38306
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4046	5	misra violation (use --rule-texts=<file> to get proper output)	859eb1ae18292bf623018d02a82b950a7bc86a50395b803c5f52601b8f63f090
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4075	13	misra violation (use --rule-texts=<file> to get proper output)	0949349db8fa2ad9a84b5b3c7600c6a2a19bafd980de50a2c62a5c9d8c10fd47
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4097	13	misra violation (use --rule-texts=<file> to get proper output)	c215b16ca89d2d49af964c74a70b4e1d9e08952e54d4a699d4a29f99f360bc75
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4113	13	misra violation (use --rule-texts=<file> to get proper output)	945073932c8027198dc74c3c9ab184906d262e980602657c0fd78f867df29370
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4252	13	misra violation (use --rule-texts=<file> to get proper output)	c52447d6da429baff2eb872d4d3708e1a5f67a14d3ffabd2b75b5ad0d5f67fc1
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4279	5	misra violation (use --rule-texts=<file> to get proper output)	067385e5ee95b835ad53a27db3a3a6d1d1ff9e5f8c788e040414f3b7a0e34065
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4282	5	misra violation (use --rule-texts=<file> to get proper output)	0340b5cba375cc2aee4e26510a21fe6f63a7c46dd320c8bb0101a62bc18f90f5
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4285	5	misra violation (use --rule-texts=<file> to get proper output)	00cac1770672aaa4462ad42133bd67abdc53a1f5fee750ece6ef8036962c7032
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4286	5	misra violation (use --rule-texts=<file> to get proper output)	6963375d931c6362cc738c4bd94c022ee4ed2515f4ad7993b357c98aeb7583ea
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4288	5	misra violation (use --rule-texts=<file> to get proper output)	61ded37a1b1328729bb04126ae3d4494687723be4bbb818f7c6228b70506391f
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4301	5	misra violation (use --rule-texts=<file> to get proper output)	fafbbd5a0cf0b5b71c7e0c35c5431f2d6e0a168f608b333dd6ed9d9ad95ac5a6
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4311	5	misra violation (use --rule-texts=<file> to get proper output)	4b0930cfffbd61e408e3d96447de18250da3c3ea37a6206109bf6a5050d1dd8c
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4325	5	misra violation (use --rule-texts=<file> to get proper output)	ebee997cdc1bd72a7ef0d13c9a1af0a439f079573ca1c536a3ff2866f9936e27
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4328	5	misra violation (use --rule-texts=<file> to get proper output)	dc4b8e4053acea89c871f530ea6b8a6cc68d4a97552c2aea393a4859b7720105
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4379	5	misra violation (use --rule-texts=<file> to get proper output)	c7580d94a3b57ae78b9f7e0905b6fff5aa75e6586002ed43e18418a3e0ae6f4b
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4401	5	misra violation (use --rule-texts=<file> to get proper output)	859eb1ae18292bf623018d02a82b950a7bc86a50395b803c5f52601b8f63f090
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4411	9	misra violation (use --rule-texts=<file> to get proper output)	cf84d09d0d567eecd75498d613f8f4e64897c826639b03f0abb4100d755eb943
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4451	13	misra violation (use --rule-texts=<file> to get proper output)	383ebca09bdab535529d15b1d41bc7b328063e32b5d59ba537aa6949cfbaebd2
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4522	9	misra violation (use --rule-texts=<file> to get proper output)	7d38bf83caf55c6d077e64f0998c9e1f46a1f14a13410dd317a3f60298afdef4
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4569	5	misra violation (use --rule-texts=<file> to get proper output)	182d34bc25050d5a7758cfac4c1851d3c460a159c1530dfc95a800e7f097105a
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	462	5	misra violation (use --rule-texts=<file> to get proper output)	262870919748c9cfe2d27936c401a6b7940c0c2498fbd2d67e559bfd520535da
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4917	5	misra violation (use --rule-texts=<file> to get proper output)	00ab3e931ae7766cd58c41714c2c94bd1c500e9fdefa735ceb629ebdaff7791b
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4932	13	misra violation (use --rule-texts=<file> to get proper output)	4c9b54f42a7c768c05bc01295561822ce7c18e9863f67e7c7341418c5db548f9
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	4950	13	misra violation (use --rule-texts=<file> to get proper output)	66d90233c0deb713d6adace4934642787e7abe2f06fe42b286bde971f4901751
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	5019	13	misra violation (use --rule-texts=<file> to get proper output)	4c9b54f42a7c768c05bc01295561822ce7c18e9863f67e7c7341418c5db548f9
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	502	13	misra violation (use --rule-texts=<file> to get proper output)	0eb6a59e7adc66a585b1b4cbff0b89c24f6a642663452e53e432a27d76c89621
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	5042	17	misra violation (use --rule-texts=<file> to get proper output)	9b55544a9cf8d9c05036f6c973f66a038ab0810aef56358f28cf15bbbbf217af
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	5045	13	misra violation (use --rule-texts=<file> to get proper output)	ed7609568b3e5bc19ee1375cab49701acf7585d104301a469ebed2dcb2a1e975
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	506	17	misra violation (use --rule-texts=<file> to get proper output)	67e84e2cc12e0717d648e12f892e94780602f666998dea441edf252c81507645
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	5087	5	misra violation (use --rule-texts=<file> to get proper output)	acbe8b58f4cfbb30947bca0b8464c48833222e0f40a197fee67466b27aa06c96
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	5121	5	misra violation (use --rule-texts=<file> to get proper output)	48e09ca880110b54f3c220ca60d1c2e9c1664daef6948e9ce2253cf725df1b83
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	5136	5	misra violation (use --rule-texts=<file> to get proper output)	bc19d4e50e295d62360928d970d7801070005a0ecda02788675c18b68fc42586
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	5140	5	misra violation (use --rule-texts=<file> to get proper output)	23171ea24140b846f907d7f0d3d6e0ff5381aac6e5a5077e82acaddcb9cd6132
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	5149	5	misra violation (use --rule-texts=<file> to get proper output)	6a3012a11870907f8c8139459faec0d766c8dbfa9342acd50cadbbc2db3393fb
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	5167	5	misra violation (use --rule-texts=<file> to get proper output)	010af2576ab34c88c4b7752aa348b974dfac4e72c3d4faced30bacf976b4847a
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	535	13	misra violation (use --rule-texts=<file> to get proper output)	61ded37a1b1328729bb04126ae3d4494687723be4bbb818f7c6228b70506391f
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	540	13	misra violation (use --rule-texts=<file> to get proper output)	61ded37a1b1328729bb04126ae3d4494687723be4bbb818f7c6228b70506391f
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	550	13	misra violation (use --rule-texts=<file> to get proper output)	78c50cbf3b773ce89393b74d58497892576bae7171438651fafa5caa086772c5
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	799	5	misra violation (use --rule-texts=<file> to get proper output)	fd779ab25c6f108c2467a32e379e470644962b42d5c3d76be3c78ad7be8f1f73
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	826	9	misra violation (use --rule-texts=<file> to get proper output)	c797f6bd7e46af5ae34793606d4ffe3388af0dc66cb97ae708253992cda906a9
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	848	5	misra violation (use --rule-texts=<file> to get proper output)	65ae857c771f12d57c70d3b560710b543ac7a01153553e2556fd9ec7a8b8ec16
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	868	5	misra violation (use --rule-texts=<file> to get proper output)	990de6c83ca0afdfd92c205a576ff7d14294a9a11b5e83d8eb2ebbb7be896e2b
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	889	9	misra violation (use --rule-texts=<file> to get proper output)	b0df38efd49e5c1cc549e008c98f8383c354310dfe17b99b6d1632e35fe8fc5b
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	92	9	misra violation (use --rule-texts=<file> to get proper output)	54e460e25d669885eaf23e526b40bac253631a4793013f76c1e7bc957907434a
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	934	9	misra violation (use --rule-texts=<file> to get proper output)	36906fa24a8fa8428e0e6513b73e625b004ce6a7d91e3990f4f1dd179a19d662
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	950	5	misra violation (use --rule-texts=<file> to get proper output)	ff3369fe36e7f27396d978d8461ae412df2af8a92146c06e6a759b53ca47eeb9
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	956	5	misra violation (use --rule-texts=<file> to get proper output)	7d6b09af0f8dc12ee841f74feaae89e49755ba14ef019851d575bd1d67f4bc47
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	983	5	misra violation (use --rule-texts=<file> to get proper output)	92eab2f9911b235f2d1f619dabda7abdfe25dac39543d79213e0e97a8b41ffc2
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	992	5	misra violation (use --rule-texts=<file> to get proper output)	e0dee29ed3746738f7445a59c73b6c8fcb2842627e5e3462844dade70158a682
-Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	997	9	misra violation (use --rule-texts=<file> to get proper output)	0f4edc9011f34350423799b5aa555ccbdc3bc7454a534a2c783334c046faa9f9
+Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	30	5	misra violation (use --rule-texts=<file> to get proper output)	262870919748c9cfe2d27936c401a6b7940c0c2498fbd2d67e559bfd520535da
+Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	450	9	misra violation (use --rule-texts=<file> to get proper output)	c797f6bd7e46af5ae34793606d4ffe3388af0dc66cb97ae708253992cda906a9
+Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	471	5	misra violation (use --rule-texts=<file> to get proper output)	fd779ab25c6f108c2467a32e379e470644962b42d5c3d76be3c78ad7be8f1f73
+Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	482	5	misra violation (use --rule-texts=<file> to get proper output)	65ae857c771f12d57c70d3b560710b543ac7a01153553e2556fd9ec7a8b8ec16
+Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	502	5	misra violation (use --rule-texts=<file> to get proper output)	990de6c83ca0afdfd92c205a576ff7d14294a9a11b5e83d8eb2ebbb7be896e2b
+Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	523	9	misra violation (use --rule-texts=<file> to get proper output)	b0df38efd49e5c1cc549e008c98f8383c354310dfe17b99b6d1632e35fe8fc5b
+Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	580	5	misra violation (use --rule-texts=<file> to get proper output)	acbe8b58f4cfbb30947bca0b8464c48833222e0f40a197fee67466b27aa06c96
+Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	614	5	misra violation (use --rule-texts=<file> to get proper output)	48e09ca880110b54f3c220ca60d1c2e9c1664daef6948e9ce2253cf725df1b83
+Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	629	5	misra violation (use --rule-texts=<file> to get proper output)	bc19d4e50e295d62360928d970d7801070005a0ecda02788675c18b68fc42586
+Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	633	5	misra violation (use --rule-texts=<file> to get proper output)	23171ea24140b846f907d7f0d3d6e0ff5381aac6e5a5077e82acaddcb9cd6132
+Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	642	5	misra violation (use --rule-texts=<file> to get proper output)	6a3012a11870907f8c8139459faec0d766c8dbfa9342acd50cadbbc2db3393fb
+Cppcheck	misra-c2012-15.6	src/codegen/statement_codegen.c	660	5	misra violation (use --rule-texts=<file> to get proper output)	010af2576ab34c88c4b7752aa348b974dfac4e72c3d4faced30bacf976b4847a
+Cppcheck	misra-c2012-15.6	src/codegen/switch_codegen.c	65	5	misra violation (use --rule-texts=<file> to get proper output)	22e1842fa5ef6c96befa3ce209a8d0e167e5296e11098d869c599361638b07e3
+Cppcheck	misra-c2012-15.6	src/codegen/switch_codegen.c	79	5	misra violation (use --rule-texts=<file> to get proper output)	94a91b602da584e9a293a9650fadeb3aada36f0631930456cf5546b869666036
+Cppcheck	misra-c2012-15.6	src/codegen/switch_codegen.c	97	9	misra violation (use --rule-texts=<file> to get proper output)	8cd2ac6287a046b47d571883b249b04f28df304f34ab15daa5271c396fc56f51
 Cppcheck	misra-c2012-15.6	src/codegen/type_mapping.c	137	5	misra violation (use --rule-texts=<file> to get proper output)	e3f3915ae6961986bdcb835cc24f9fd222a250678b186840504ba7c5a0514cba
 Cppcheck	misra-c2012-15.6	src/codegen/type_mapping.c	176	5	misra violation (use --rule-texts=<file> to get proper output)	0a9211d7878582886e2b9f01edd4930773d8dd6ff21e2ced5e486728f0e9e487
 Cppcheck	misra-c2012-15.6	src/codegen/type_mapping.c	179	5	misra violation (use --rule-texts=<file> to get proper output)	a3de93fe319ac1088159ef04d9ce116360acdec1a7968800dd4a379a893aeddd
@@ -3454,6 +3318,8 @@ Cppcheck	misra-c2012-15.7	src/codegen/composite_codegen.c	444	87	misra violation
 Cppcheck	misra-c2012-15.7	src/codegen/composite_codegen.c	45	85	misra violation (use --rule-texts=<file> to get proper output)	2e22c72632d93eb4c94e7486489093317f154ca88f2af3b1f0a61b778488a882
 Cppcheck	misra-c2012-15.7	src/codegen/composite_codegen.c	463	90	misra violation (use --rule-texts=<file> to get proper output)	c76a2c20a04f2dc19beb6cbd6f78d4da561bf9a079ea7da37eb6575044a00337
 Cppcheck	misra-c2012-15.7	src/codegen/composite_codegen.c	887	5	misra violation (use --rule-texts=<file> to get proper output)	fcc5cc79a568ef50e81d93b95dcbf19bc6fc0f25d650413f5fef14f6756881b0
+Cppcheck	misra-c2012-15.7	src/codegen/defer_codegen.c	456	5	misra violation (use --rule-texts=<file> to get proper output)	9a18b5d609d1a07645c79f4560c0fe93d5cc69e3c2e0a6a99887602d537f8780
+Cppcheck	misra-c2012-15.7	src/codegen/defer_codegen.c	494	5	misra violation (use --rule-texts=<file> to get proper output)	9a18b5d609d1a07645c79f4560c0fe93d5cc69e3c2e0a6a99887602d537f8780
 Cppcheck	misra-c2012-15.7	src/codegen/error_union_codegen.c	288	9	misra violation (use --rule-texts=<file> to get proper output)	f8884096fc007d9be8a9fb40462d81003e6ec15be50c4e2b017568639f8abf60
 Cppcheck	misra-c2012-15.7	src/codegen/error_union_codegen.c	43	95	misra violation (use --rule-texts=<file> to get proper output)	dd3701c38891018a1bb9b79534cc565193dd0551fa8d38a2d903078fb9308009
 Cppcheck	misra-c2012-15.7	src/codegen/error_union_codegen.c	451	5	misra violation (use --rule-texts=<file> to get proper output)	f8884096fc007d9be8a9fb40462d81003e6ec15be50c4e2b017568639f8abf60
@@ -3483,6 +3349,8 @@ Cppcheck	misra-c2012-15.7	src/codegen/function_codegen.c	2231	17	misra violation
 Cppcheck	misra-c2012-15.7	src/codegen/function_codegen.c	2232	13	misra violation (use --rule-texts=<file> to get proper output)	4870a6f9a93def6dfcc2c3fd36986cc28662f84c8f14677dcb94969076b86335
 Cppcheck	misra-c2012-15.7	src/codegen/function_codegen.c	2413	9	misra violation (use --rule-texts=<file> to get proper output)	4870a6f9a93def6dfcc2c3fd36986cc28662f84c8f14677dcb94969076b86335
 Cppcheck	misra-c2012-15.7	src/codegen/interface_codegen.c	258	9	misra violation (use --rule-texts=<file> to get proper output)	dc609905e4da284bda08b8b581a4033f73ec90ba9fc7aa72e9c0ef1f1905b7dc
+Cppcheck	misra-c2012-15.7	src/codegen/loop_codegen.c	585	5	misra violation (use --rule-texts=<file> to get proper output)	246545f0b7a63ebeed28bc64deb5ae69c778c83e8a5995e144e1b327e76fd128
+Cppcheck	misra-c2012-15.7	src/codegen/loop_codegen.c	710	5	misra violation (use --rule-texts=<file> to get proper output)	246545f0b7a63ebeed28bc64deb5ae69c778c83e8a5995e144e1b327e76fd128
 Cppcheck	misra-c2012-15.7	src/codegen/method_call_codegen.c	93	93	misra violation (use --rule-texts=<file> to get proper output)	780c62672be073a9af91e173e7b5f451c8923905ab54140812e9d6dd04688226
 Cppcheck	misra-c2012-15.7	src/codegen/method_call_codegen.c	97	86	misra violation (use --rule-texts=<file> to get proper output)	92f9f89d03fc54a008dfd941125fb13c9a026fb3eaa1c0be8ec0cc472dd2a862
 Cppcheck	misra-c2012-15.7	src/codegen/method_call_codegen.c	98	5	misra violation (use --rule-texts=<file> to get proper output)	3fbac52d6cfe5580bfd6f1853dea8a9c5b342bab85f96219e47b7b8fa51b12eb
@@ -3492,13 +3360,7 @@ Cppcheck	misra-c2012-15.7	src/codegen/qasm3_codegen.c	441	81	misra violation (us
 Cppcheck	misra-c2012-15.7	src/codegen/qasm3_codegen.c	866	17	misra violation (use --rule-texts=<file> to get proper output)	19ca64536d780fc985d31a935f05ffd9fc33d8de27735872175b29446e26bddc
 Cppcheck	misra-c2012-15.7	src/codegen/runtime_call_codegen.c	416	13	misra violation (use --rule-texts=<file> to get proper output)	ede2474bd3879f0235208fcffb54dffc6aff46f79c1ab833e268d162f6eb2354
 Cppcheck	misra-c2012-15.7	src/codegen/runtime_call_codegen.c	417	9	misra violation (use --rule-texts=<file> to get proper output)	ede2474bd3879f0235208fcffb54dffc6aff46f79c1ab833e268d162f6eb2354
-Cppcheck	misra-c2012-15.7	src/codegen/statement_codegen.c	1908	13	misra violation (use --rule-texts=<file> to get proper output)	1aae3229f16cd6d616987684e8a2339d8bf75173b910ff1fa79056354522b7cf
-Cppcheck	misra-c2012-15.7	src/codegen/statement_codegen.c	2010	9	misra violation (use --rule-texts=<file> to get proper output)	1aae3229f16cd6d616987684e8a2339d8bf75173b910ff1fa79056354522b7cf
-Cppcheck	misra-c2012-15.7	src/codegen/statement_codegen.c	2403	17	misra violation (use --rule-texts=<file> to get proper output)	1aae3229f16cd6d616987684e8a2339d8bf75173b910ff1fa79056354522b7cf
-Cppcheck	misra-c2012-15.7	src/codegen/statement_codegen.c	2640	5	misra violation (use --rule-texts=<file> to get proper output)	1aae3229f16cd6d616987684e8a2339d8bf75173b910ff1fa79056354522b7cf
-Cppcheck	misra-c2012-15.7	src/codegen/statement_codegen.c	4043	5	misra violation (use --rule-texts=<file> to get proper output)	1aae3229f16cd6d616987684e8a2339d8bf75173b910ff1fa79056354522b7cf
-Cppcheck	misra-c2012-15.7	src/codegen/statement_codegen.c	4278	5	misra violation (use --rule-texts=<file> to get proper output)	1aae3229f16cd6d616987684e8a2339d8bf75173b910ff1fa79056354522b7cf
-Cppcheck	misra-c2012-15.7	src/codegen/statement_codegen.c	5049	5	misra violation (use --rule-texts=<file> to get proper output)	1aae3229f16cd6d616987684e8a2339d8bf75173b910ff1fa79056354522b7cf
+Cppcheck	misra-c2012-15.7	src/codegen/select_codegen.c	604	5	misra violation (use --rule-texts=<file> to get proper output)	139b5f18406a4e94624c42bfc8550fcdcaf6e6fd44e701bdf8af9cb23be71d2d
 Cppcheck	misra-c2012-15.7	src/codegen/type_mapping.c	572	9	misra violation (use --rule-texts=<file> to get proper output)	d14d2ae8b4529463d5b5e33396d9e30d0b70159502f8a2281c46d6d0e0af24df
 Cppcheck	misra-c2012-15.7	src/codegen/type_mapping.c	595	9	misra violation (use --rule-texts=<file> to get proper output)	d14d2ae8b4529463d5b5e33396d9e30d0b70159502f8a2281c46d6d0e0af24df
 Cppcheck	misra-c2012-15.7	src/compiler/goo.c	401	17	misra violation (use --rule-texts=<file> to get proper output)	a0975b89fdd5745233ef746f7cd5d18d602b743b9cb8727dfec5d7a3a25e637e
@@ -3778,7 +3640,6 @@ Cppcheck	nullPointer	src/types/types.c	749	17	Possible null pointer dereference:
 Cppcheck	nullPointerOutOfMemory	src/codegen/function_codegen.c	1177	58	If memory allocation fails, then there is a possible null pointer dereference: env_fields	62d03658fef153f41eb2072bef6a76094251fe264e30fe3a73ebdb1129dd0524
 Cppcheck	nullPointerOutOfMemory	src/codegen/function_codegen.c	1264	58	If memory allocation fails, then there is a possible null pointer dereference: env_fields	62d03658fef153f41eb2072bef6a76094251fe264e30fe3a73ebdb1129dd0524
 Cppcheck	nullPointerOutOfMemory	src/codegen/monomorphize.c	90	45	If memory allocation fails, then there is a possible null pointer dereference: out	d81c504fef22c861697d088f24358d56cbf10127be9ca181db5857609e942e01
-Cppcheck	nullPointerOutOfMemory	src/codegen/statement_codegen.c	2828	13	If memory allocation fails, then there is a possible null pointer dereference: call_args	4727f412ec8b5a64e238be7283bf65260d2fde63addbe165266b40755d477793
 Cppcheck	nullPointerOutOfMemory	src/comptime/comptime.c	118	24	If memory allocation fails, then there is a possible null pointer dereference: concat	9eb4ec21d92eb72fb4e251a78416c7b29ce1efe3dee2c06011643bac4e2c2288
 Cppcheck	nullPointerOutOfMemory	src/comptime/comptime.c	119	24	If memory allocation fails, then there is a possible null pointer dereference: concat	1f773ab03f47149c9a7d7db9fd44a41bc08a12f102fb7e391911c0099133d9a5
 Cppcheck	nullPointerRedundantCheck	src/codegen/composite_codegen.c	187	9	Either the condition 'base_type' is redundant or there is possible null pointer dereference: base_type.	8abf70dc59ad5df91af8f4d3f3179d2f69831c6aa5933455c5e7844c22d19c65
@@ -3839,11 +3700,11 @@ clang-tidy	clang-analyzer-core.NonNullParamChecker	src/comptime/comptime_types.c
 clang-tidy	clang-analyzer-core.NullDereference	src/codegen/call_codegen.c	451	26	Array access (via field 'param_types') results in a null pointer dereference	7579ac9befd2ca8f673660cffb57a5ddb94b44d9e83a1f7b1c9f3ed77d9c754a
 clang-tidy	clang-analyzer-core.NullDereference	src/codegen/call_codegen.c	462	15	Access to field 'next' results in a dereference of a null pointer (loaded from variable 'arg')	e94368b69bf45c8d6c9368b6da5cb3251254daded86b3ce3439cc5b4425d7fec
 clang-tidy	clang-analyzer-core.NullDereference	src/codegen/composite_codegen.c	218	13	Access to field 'kind' results in a dereference of a null pointer (loaded from variable 'base_type')	71ff6b6d809ac39bb6533feeadb42059afcce5312e2a0d24873d42bc81c32232
+clang-tidy	clang-analyzer-core.NullDereference	src/codegen/defer_codegen.c	118	20	Access to field 'type' results in a dereference of a null pointer (loaded from field 'function')	c51220f86ce143cd7bff469908f8dd7141169639e8dda53062457d79d8f28488
 clang-tidy	clang-analyzer-core.NullDereference	src/codegen/expression_codegen.c	1819	13	Access to field 'type' results in a dereference of a null pointer (loaded from field 'left')	27d5c3bc8a5b936a6ab31fc0ad43bb9d2e52df96be7e184ec2cb84a0d3ba1e1e
 clang-tidy	clang-analyzer-core.NullDereference	src/codegen/expression_codegen.c	3104	17	Access to field 'kind' results in a dereference of a null pointer (loaded from field 'goo_type')	eaa9f69de3b824774861fa25b429c706ecb40b1a460809f918183d2580db8eb4
 clang-tidy	clang-analyzer-core.NullDereference	src/codegen/interface_codegen.c	230	21	Access to field 'kind' results in a dereference of a null pointer (loaded from variable 'concrete')	70e567d5e9403d83c8f0ad47876451e15a0e450060196dbc68b0afbd2365dc41
 clang-tidy	clang-analyzer-core.NullDereference	src/codegen/method_call_codegen.c	672	30	Array access (via field 'param_types') results in a null pointer dereference	a061ddb8df873f694734c22f6b38d551f0bf361a12fc69f3de096c586362bcd3
-clang-tidy	clang-analyzer-core.NullDereference	src/codegen/statement_codegen.c	4759	35	Access to field 'node_type' results in a dereference of a null pointer (loaded from field 'comm')	c295130199285d5bda2744a8a25a253b2421a230708a84da917d147214b3bdf6
 clang-tidy	clang-analyzer-core.NullDereference	src/runtime/channels.c	203	20	Access to field 'mutex' results in a dereference of a null pointer (loaded from variable 'ch')	367539a6202da69d6076223db6efff209fe7b2fb3ff885f552f94f5b219d07d1
 clang-tidy	clang-analyzer-core.NullDereference	src/runtime/channels.c	409	20	Access to field 'mutex' results in a dereference of a null pointer (loaded from variable 'ch')	367539a6202da69d6076223db6efff209fe7b2fb3ff885f552f94f5b219d07d1
 clang-tidy	clang-analyzer-core.NullDereference	src/types/block_escape.c	652	45	Dereference of null pointer	01e14c70cc7cf5d299849161f8a937d782eaf0977649ba2abcb785ae3219692b
@@ -3858,10 +3719,7 @@ clang-tidy	clang-analyzer-optin.performance.Padding	src/types/shim_signatures.c	
 clang-tidy	clang-analyzer-optin.portability.UnixAPI	src/parser/lexer_bridge.c	750	21	Call to 'malloc' has an allocation size of 0 bytes	12ca965921d4c83f345d4807212c258957d9dd798a8c01d8539abcadcf1dca3d
 clang-tidy	clang-analyzer-security.ArrayBound	src/codegen/composite_codegen.c	1627	13	Out of bound access to memory after the end of the heap area	31b09068071029f6e46cad4762d5a90b885c12acf2bdb74ae59c46a55c38b84d
 clang-tidy	clang-analyzer-security.ArrayBound	src/codegen/composite_codegen.c	1745	9	Out of bound access to memory after the end of the heap area	1c30c8cece773b405d93fab308811c5ad05c770e7b33d680287942825fb87ead
-clang-tidy	clang-analyzer-security.ArrayBound	src/codegen/statement_codegen.c	4116	9	Out of bound access to memory after the end of the heap area	8bc2b8eea01fdd235d172b5a2701dedfa8558bb2b652774cf70119ba5f29f533
-clang-tidy	clang-analyzer-security.ArrayBound	src/codegen/statement_codegen.c	632	43	Out of bound access to memory around the field 'loop_continue_bb'	a5ac59f48745df6c9af04437cdd2b861c0f2337fc92e1faa72f8bc25c2308299
-clang-tidy	clang-analyzer-security.ArrayBound	src/codegen/statement_codegen.c	655	43	Out of bound access to memory after the end of the field 'loop_break_bb'	fbd644a5684072dc2d889b5a603ee2a8f1d681a899310b7bccc8fd05de3577ab
-clang-tidy	clang-analyzer-security.ArrayBound	src/codegen/statement_codegen.c	676	43	Out of bound access to memory after the end of the field 'loop_continue_bb'	b82f12e4b7f205baf7499b0b1d53f1457a5f4be5e9dcec32251c7fb2016ab99f
+clang-tidy	clang-analyzer-security.ArrayBound	src/codegen/switch_codegen.c	124	43	Out of bound access to memory after the end of the heap area	bd7b77a343ec421ba4199ae4f74beda88f22143460b531f973a94f3f885b24a7
 clang-tidy	clang-analyzer-security.ArrayBound	src/parser/lexer_bridge.c	758	5	Potential out of bound access to the heap area with tainted index	5c10139a64720e5caf3a7a03b2160427633e2d51544d43bdcd2280f20848d512
 clang-tidy	clang-analyzer-security.ArrayBound	src/runtime/runtime.c	936	9	Out of bound access to memory after the end of the heap area	7b2b61825fd1ef1e08d482915987a9227d049341f1d39cdf53ced1158d1af63b
 clang-tidy	clang-analyzer-security.ArrayBound	src/runtime/runtime.c	939	5	Out of bound access to memory after the end of the heap area	cdc56be75413ec8fb977dca5cafacc28650e8831b99a48f080c940ca166389fc
