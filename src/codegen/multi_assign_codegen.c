@@ -152,26 +152,6 @@ static bool hold_assigned_values(CodeGenerator* codegen, TypeChecker* checker,
     }
     return true;
 }
-
-// The type of result `i` of a function, or NULL.
-Type* codegen_result_type_at(const Type* results, size_t i) {
-    return (results && (results->kind == TYPE_STRUCT) &&
-            (i < results->data.struct_type.field_count))
-               ? results->data.struct_type.fields[i].type
-               : NULL;
-}
-
-bool hold_returned_values(CodeGenerator* codegen, TypeChecker* checker, ASTNode* values,
-                          const Type* results) {
-    size_t i = 0;
-    for (ASTNode* value = values; value; value = value->next) {
-        if (!codegen_hold_for(codegen, checker, value, codegen_result_type_at(results, i))) {
-            return false;
-        }
-        i++;
-    }
-    return true;
-}
 #endif
 
 // Multi-name `a, b, c := v1, v2, v3` / `a, b, c = v1, v2, v3` and the

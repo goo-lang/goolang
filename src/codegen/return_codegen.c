@@ -11,6 +11,31 @@
 #include <string.h>
 #include "src/codegen/statement_codegen_internal.h"
 
+#if LLVM_AVAILABLE
+
+// The type of result `i` of a function, or NULL.
+static Type* result_type(const Type* results, size_t i) {
+    return (results && (results->kind == TYPE_STRUCT) &&
+            (i < results->data.struct_type.field_count))
+               ? results->data.struct_type.fields[i].type
+               : NULL;
+}
+
+// Runs the calls of each value in `values` before the statement uses them.
+// Value `i` gets the type of result `i`. False on failure.
+static bool hold_returned_values(CodeGenerator* codegen, TypeChecker* checker, ASTNode* values,
+                                 const Type* results) {
+    size_t i = 0;
+    for (ASTNode* value = values; value; value = value->next) {
+        if (!codegen_hold_for(codegen, checker, value, result_type(results, i))) {
+            return false;
+        }
+        i++;
+    }
+    return true;
+}
+#endif
+
 static bool is_result_tuple(const Type* type) {
     return type && (type->kind == TYPE_STRUCT) && !type->name && !type->data.struct_type.name;
 }
@@ -183,26 +208,13 @@ static int return_several(CodeGenerator* codegen, TypeChecker* checker, const AS
     LLVMValueRef agg = LLVMGetUndef(ret_llvm);
     unsigned i = 0;
     for (ASTNode* v = return_stmt->values; v; v = v->next, i++) {
-        TupleSlot slot = {codegen_result_type_at(function_return_type, i), ret_llvm, i};
+        TupleSlot slot = {result_type(function_return_type, i), ret_llvm, i};
         if (!return_tuple_field(codegen, checker, v, &slot, &agg)) {
             return 0;
         }
     }
     codegen_emit_return(codegen, agg);
     return 1;
-}
-
-// Auto-load an lvalue: a selector/index returns the field address, which
-// must be dereferenced to the value before it is used as one.
-void load_lvalue_in_place(CodeGenerator* codegen, ValueInfo* value, const char* name) {
-    if (value->is_lvalue && value->goo_type) {
-        LLVMTypeRef type = codegen_type_to_llvm(codegen, value->goo_type);
-        if (type) {
-            value->llvm_value =
-                LLVMBuildLoad2(codegen->builder, type, value->llvm_value, name);
-            value->is_lvalue = 0;
-        }
-    }
 }
 
 // The one returned value in the form of the declared return type: error union,

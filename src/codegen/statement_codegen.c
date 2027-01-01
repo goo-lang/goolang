@@ -556,6 +556,19 @@ int codegen_generate_if_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNo
 }
 #if LLVM_AVAILABLE
 
+// Auto-load an lvalue: a selector/index returns the field address, which
+// must be dereferenced to the value before it is used as one.
+void load_lvalue_in_place(CodeGenerator* codegen, ValueInfo* value, const char* name) {
+    if (value->is_lvalue && value->goo_type) {
+        LLVMTypeRef type = codegen_type_to_llvm(codegen, value->goo_type);
+        if (type) {
+            value->llvm_value =
+                LLVMBuildLoad2(codegen->builder, type, value->llvm_value, name);
+            value->is_lvalue = 0;
+        }
+    }
+}
+
 // Unsafe statement generation
 int codegen_generate_unsafe_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
 #if !LLVM_AVAILABLE

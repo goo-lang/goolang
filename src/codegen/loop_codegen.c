@@ -10,7 +10,6 @@
 #include "src/codegen/map_slots.h"
 #include "src/codegen/nil_check.h"
 #include "src/codegen/values.h"
-#include "src/codegen/statement_codegen_internal.h"
 
 #if LLVM_AVAILABLE
 
