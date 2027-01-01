@@ -719,7 +719,7 @@ yield-stress: $(RUNTIME_LIB)
 # deadlock-probe and deadlock-goroutine-probe: the gates are the Bazel tests
 # //tests/probes:deadlock_probe and //tests/probes:deadlock_goroutine_probe now
 # (their Make recipes are deleted). Their comments are kept above the targets in
-# tests/probes/BUILD and at the head of scripts/env_probes.sh.
+# tests/probes/scheduler.bzl and at the head of scripts/env_probes.sh.
 
 # The gates link-cleanup, opt-differs, link-spaces, link-libs, run-exit,
 # emit-llvm, subcommand and gpu-kernel-reject are the Bazel tests of the same
@@ -756,7 +756,7 @@ yield-stress: $(RUNTIME_LIB)
 
 # stencil-race-runbook-probe: the gate is the Bazel test
 # //tests/probes:stencil_race_runbook_probe now (its Make recipe is deleted).
-# Its comment is kept above the target in tests/probes/BUILD.
+# Its comment is kept above the target in tests/probes/scheduler.bzl.
 
 # stencil-kernel-bench (M2-B2 Task 5): a sibling of //tests/probes:stencil_parallel_probe for
 # the comptime-specialized numeric kernel API (goostd/lanes.StencilStep)
@@ -1086,7 +1086,7 @@ verify: verify-core-bazel $(VERIFY_ALL_DEPS)
 # composite-literal-reject-probe, embed-iface-probe, globalcall-init-probe,
 # outoftree-probe, rawstring-cr-probe and reldir-import-probe: each gate is the
 # Bazel test //tests/probes:<name with underscores> now (their Make recipes are
-# deleted). Their comments are kept above the targets in tests/probes/BUILD.
+# deleted). Their comments are kept above the targets in tests/probes/*.bzl.
 
 # readline-probe: the gate is the Bazel test //tests/probes:readline_probe now
 # (its Make recipe is deleted). Its comment is at the head of scripts/env_probes.sh.

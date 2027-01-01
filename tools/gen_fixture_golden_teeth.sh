@@ -40,13 +40,13 @@ emit() {  # $1 gate: write the diff of the touched files, restore them
 # expected_of GATE: print the expected file path from the Bazel target.
 expected_of() {
     python3 - "$1" <<'PY'
-import re, sys
+import glob, re, sys
 gate = sys.argv[1].replace("-", "_")
-text = open("tests/probes/BUILD").read()
-m = re.search(r'name = "%s",\s+src = "[^"]+",\s+expected = "([^"]+)"' % re.escape(gate), text)
-if not m:
-    sys.exit("no expected file for " + gate)
-lab = m.group(1)
+text = "\n".join(open(f).read() for f in ["tests/probes/BUILD"] + sorted(glob.glob("tests/probes/*.bzl")))
+found = re.findall(r'name = "%s",\s+src = "[^"]+",\s+expected = "([^"]+)"' % re.escape(gate), text)
+if len(found) != 1:
+    sys.exit("%d expected files for %s, and there must be one" % (len(found), gate))
+lab = found[0]
 if lab.startswith("//"):
     pkg, f = lab[2:].split(":")
     print(pkg + "/" + f)

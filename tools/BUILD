@@ -367,7 +367,7 @@ sh_test(
     ] + glob(["testdata/sysroot_lock/**"]),
 )
 
-# Scripts that the self-test family (tests/probes/BUILD) runs as its own gates.
+# Scripts that the self-test family (tests/probes/*.bzl) runs as its own gates.
 exports_files([
     "clang_tidy_to_sarif.py",
     "cppcheck_lane_check.py",

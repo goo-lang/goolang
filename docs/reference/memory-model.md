@@ -93,7 +93,7 @@ A function of an imported package leaves the same blocks as the same function in
 
 `package_release_probe` counts the blocks that stay for each form of call, with one number for
 `main`, a package of one file and a package of two files (`_PACKAGE_RELEASE_ROWS`,
-tests/probes/BUILD). It has the forms that leak in all three.
+tests/probes/memory.bzl). It has the forms that leak in all three.
 
 ### Find a wrong release
 

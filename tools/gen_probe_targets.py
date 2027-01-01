@@ -633,7 +633,7 @@ def main():
         # omitted in silence. Stop, and name the gates.
         print("gen_probe_targets: FAIL these gates write their source with "
               "printf: %s. Move each source to tests/probes/fixtures/ and "
-              "declare its target by hand (tests/probes/BUILD)."
+              "declare its target by hand (the .bzl file of its subject in tests/probes/)."
               % " ".join(printf_gates), file=sys.stderr)
         sys.exit(2)
 
