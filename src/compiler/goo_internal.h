@@ -12,7 +12,6 @@
 #include "freestanding.h"
 #include "lexer.h"
 #include "test_discovery.h"
-#include "token.h"
 #include "types.h"
 
 // Name the synthesized `goo test` entry file carries through every phase
@@ -192,8 +191,11 @@ void driver_print_usage(FILE* out, const char* program_name);
 // Writes the version, the LLVM state and the assert state to stdout.
 void driver_print_version(void);
 
-// Returns the options, which borrow from argv, or NULL after a message. `argv` holds
-// no subcommand: `mode` does. -h and --version stop the process here.
+// Returns the options, or NULL after a message. `argv` holds no subcommand: `mode`
+// does. -h and --version stop the process here. The caller frees the struct,
+// output_file, linker, target_cpu, sim_faults, sim_trace_dir, `tests` (test_list_free), and
+// link_libs and link_flags with each string. input_files and its strings are on the heap
+// only when input_is_dir (main does not free them). input_file and run_args borrow.
 CompilerOptions* driver_parse_arguments(int argc, char* argv[], GooMode mode);
 
 // package_graph.c
@@ -202,8 +204,9 @@ CompilerOptions* driver_parse_arguments(int argc, char* argv[], GooMode mode);
 // to a Package must have NULL arrays and ast_count 0.
 void pkg_graph_free(PkgGraph* g);
 
-// Adds each package that `imports` reaches to `g`, which starts at zero, and sets
-// package_path in each spec. -1: it gave the message, and `g` must still be freed.
+// Before the first call, set `g` to zero and then its source_dir. More calls add to the
+// same graph. Adds each package that `imports` reaches, and sets package_path in each
+// spec that is not a shim import. -1: it gave the message, and `g` must still be freed.
 int walk_program_imports(PkgGraph* g, ASTNode* imports);
 
 // Returns the ordered_count entries in the order of their start code; the caller frees

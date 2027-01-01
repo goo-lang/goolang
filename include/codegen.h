@@ -320,7 +320,7 @@ struct CodeGenerator {
 
     // P3.11: extra libraries to link (driver-set from -l/--link flags, e.g.
     // "m"), appended to the link argv after the runtime archive. Borrowed
-    // from CompilerOptions (src/compiler/goo.c) — codegen does not own or
+    // from CompilerOptions (src/compiler/goo_internal.h) — codegen does not own or
     // free these strings, only the driver does.
     const char** link_libs;
     size_t link_lib_count;

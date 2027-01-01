@@ -349,7 +349,7 @@ PkgEntry** pkg_graph_start_order(PkgGraph* g) {
 // print the resolved packages in topological order (leaves first) followed by
 // "main". Returns true on success. `source_dir` (P4.5) is the main .goo
 // file's directory, threaded down so "./name" and bare-name-fallback imports
-// resolve the same way here as they do in the real compile path below.
+// resolve the same way here as they do in compile_imported_packages (goo.c).
 bool dump_package_graph(ProgramNode* main_prog, const char* source_dir) {
     PkgGraph g;
     memset(&g, 0, sizeof(g));
