@@ -231,6 +231,11 @@ bool codegen_hold_args(CodeGenerator* codegen, TypeChecker* checker, const CallE
 }
 
 bool codegen_hold_operands(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
+    ASTNode** constant = ast_constant_slot(expr);
+    if (constant && *constant) {
+        // The literal of the value takes the place of the expression, so no operand runs.
+        return true;
+    }
     switch (expr->type) {
         case AST_IDENTIFIER:
         case AST_LITERAL:
