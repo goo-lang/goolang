@@ -110,9 +110,78 @@ static ValueInfo* lower_string_conversion(CodeGenerator* codegen, TypeChecker* c
     return value_info_new(NULL, result, type_checker_get_builtin(checker, TYPE_STRING));
 }
 
+// The value of one element of append(slice, e1, ...), in the LLVM type of the slice's
+// elements. Returns NULL after an error.
+static LLVMValueRef append_element_value(CodeGenerator* codegen, TypeChecker* checker,
+                                         Type* slice_t, LLVMTypeRef elem_llvm, ASTNode* elem) {
+    ValueInfo* ev = codegen_generate_expression(codegen, checker, elem);
+    if (!ev) { return NULL; }
+    if (!codegen_coerce_arg_to_param(codegen, checker, slice_t->data.slice.element_type, ev,
+                                     elem->pos)) {
+        value_info_free(ev);
+        return NULL;
+    }
+    LLVMValueRef elem_val = ev->llvm_value;
+    if (ev->is_lvalue) {
+        LLVMTypeRef et = ev->goo_type ? codegen_type_to_llvm(codegen, ev->goo_type) : elem_llvm;
+        elem_val = LLVMBuildLoad2(codegen->builder, et, elem_val, "append_elem");
+    }
+
+    // Coerce the element to the slice's element type — the slot that
+    // holds it is elem_llvm-sized and the runtime copies
+    // elem_llvm's size, so a mismatched-width value stored raw
+    // either leaves undef upper bytes (an int8 -5 appended onto
+    // []int64 read back as 251) or OOB-writes past a narrower
+    // slot (a float64 appended onto []float32 stores 8 bytes into
+    // a 4-byte slot). Same source-signedness rule as the var-decl,
+    // constant-rebuild, and literal-element fixes, now centralized
+    // in codegen_coerce_to_type.
+    int append_src_signed = ev->goo_type ? type_is_signed(ev->goo_type) : 1;
+    elem_val = codegen_coerce_to_type(codegen, elem_val, append_src_signed, elem_llvm);
+    value_info_free(ev);
+    return elem_val;
+}
+
+// append(slice, e1, e2, ...) with two or more elements. Go evaluates every element
+// before it appends the first: an element can read the array that the call writes
+// (`v = append(v, room[1], room[2])`, where v is a part of room). So the elements go
+// into an array on the stack, and ONE runtime call copies them. One call also grows the
+// array at most once, so the release of a replaced array (`L = append(L, ...)`) has one
+// old array to free, as for a single element.
+static bool append_many(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
+                        const CallExprNode* call, LLVMValueRef slice_slot, LLVMTypeRef elem_llvm) {
+    LLVMValueRef bulk_fn = LLVMGetNamedFunction(codegen->module, "goo_slice_append_bulk");
+    if (!bulk_fn) {
+        codegen_error(codegen, expr->pos, "goo_slice_append_bulk not found in module");
+        return false;
+    }
+    unsigned count = 0;
+    for (const ASTNode* elem = call->args->next; elem; elem = elem->next) {
+        count++;
+    }
+    LLVMTypeRef array_llvm = LLVMArrayType(elem_llvm, count);
+    LLVMValueRef array_slot = codegen_create_entry_alloca(codegen, array_llvm, "append_elems");
+    LLVMTypeRef i64_l = LLVMInt64TypeInContext(codegen->context);
+    unsigned index = 0;
+    for (ASTNode* elem = call->args->next; elem; elem = elem->next) {
+        LLVMValueRef value = append_element_value(codegen, checker, expr->node_type, elem_llvm,
+                                                  elem);
+        if (!value) { return false; }
+        LLVMValueRef at[] = { LLVMConstInt(i64_l, 0, 0), LLVMConstInt(i64_l, index, 0) };
+        LLVMValueRef slot = LLVMBuildInBoundsGEP2(codegen->builder, array_llvm, array_slot, at, 2,
+                                                  "append_elems_at");
+        LLVMBuildStore(codegen->builder, value, slot);
+        index++;
+    }
+    LLVMValueRef args[] = { slice_slot, array_slot, LLVMConstInt(i64_l, count, 0),
+                            LLVMSizeOf(elem_llvm) };
+    LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(bulk_fn), bulk_fn, args, 4, "");
+    return true;
+}
+
 static ValueInfo* lower_append(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
                                CallExprNode* call) {
-    // append(dst, elem) -> slice, OR append(dst, s...) -> slice (Task
+    // append(dst, elems) -> slice, OR append(dst, s...) -> slice (Task
     // 4's bulk arm, selected by `has_spread`). Both share the same
     // dst-in-slot / possibly-regrown-header shape: dst is spilled to
     // a temp alloca so goo_slice_append{,_bulk}'s in-place amortized
@@ -167,36 +236,17 @@ static ValueInfo* lower_append(CodeGenerator* codegen, TypeChecker* checker, AST
         LLVMValueRef elem_size = LLVMSizeOf(elem_llvm);
         LLVMValueRef args[] = { slice_slot, src_data, src_len, elem_size };
         LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(bulk_fn), bulk_fn, args, 4, "");
+    } else if (!call->args->next) {
+        // append(s) has no element: the result is s.
+    } else if (call->args->next->next) {
+        if (!append_many(codegen, checker, expr, call, slice_slot, elem_llvm)) { return NULL; }
     } else {
         LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_slice_append");
         if (!fn) { codegen_error(codegen, expr->pos, "goo_slice_append not found in module"); return NULL; }
 
-        ValueInfo* ev = codegen_generate_expression(codegen, checker, call->args->next);
-        if (!ev) return NULL;
-        if (!codegen_coerce_arg_to_param(codegen, checker,
-                                         slice_t->data.slice.element_type, ev,
-                                         call->args->next->pos)) {
-            value_info_free(ev);
-            return NULL;
-        }
-        LLVMValueRef elem_val = ev->llvm_value;
-        if (ev->is_lvalue) {
-            LLVMTypeRef et = ev->goo_type ? codegen_type_to_llvm(codegen, ev->goo_type) : elem_llvm;
-            elem_val = LLVMBuildLoad2(codegen->builder, et, elem_val, "append_elem");
-        }
-
-        // Coerce the element to the slice's element type — the slot
-        // below is elem_llvm-sized and goo_slice_append copies
-        // elem_llvm's size, so a mismatched-width value stored raw
-        // either leaves undef upper bytes (an int8 -5 appended onto
-        // []int64 read back as 251) or OOB-writes past a narrower
-        // slot (a float64 appended onto []float32 stores 8 bytes into
-        // a 4-byte slot). Same source-signedness rule as the var-decl,
-        // constant-rebuild, and literal-element fixes, now centralized
-        // in codegen_coerce_to_type.
-        int append_src_signed = ev->goo_type ? type_is_signed(ev->goo_type) : 1;
-        elem_val = codegen_coerce_to_type(codegen, elem_val, append_src_signed, elem_llvm);
-        value_info_free(ev);
+        LLVMValueRef elem_val = append_element_value(codegen, checker, slice_t, elem_llvm,
+                                                     call->args->next);
+        if (!elem_val) { return NULL; }
 
         LLVMValueRef elem_slot = codegen_create_entry_alloca(codegen, elem_llvm, "append_elem_slot");
         LLVMBuildStore(codegen->builder, elem_val, elem_slot);
@@ -960,7 +1010,7 @@ bool codegen_lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker,
         *result = lower_cap(codegen, checker, call);
         return true;
     }
-    if (strcmp(func_name->name, "append") == 0 && call->args && call->args->next
+    if (strcmp(func_name->name, "append") == 0 && call->args
         && !call_codegen_name_is_user_shadowed(checker, func_name->name)) {
         *result = lower_append(codegen, checker, expr, call);
         return true;

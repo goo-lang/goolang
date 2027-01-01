@@ -1,0 +1,32 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// The first new element is a fresh string and the second belongs to the caller. One
+// borrowed element is enough to stop the release of every element of xs.
+func borrowed(v string) int {
+	xs := strings.Split("a,b,c", ",")
+	xs = append(xs, strings.ToUpper("q"), v)
+	return len(xs)
+}
+
+// An append with no element gives back the same array, so nothing was replaced and the
+// release of a replaced array must not run.
+func noElement() int {
+	var xs []int
+	for i := 0; i < 20; i++ {
+		xs = append(xs, i, i)
+		xs = append(xs)
+	}
+	return len(xs) + xs[39]
+}
+
+func main() {
+	v := "caller" + "-owned"
+	fmt.Println(borrowed(v), v)
+	fmt.Println(borrowed(v), v)
+	fmt.Println(noElement())
+}

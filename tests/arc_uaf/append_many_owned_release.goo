@@ -1,0 +1,23 @@
+package main
+
+import "fmt"
+
+// A self-append with several elements grows the array at most once, and the
+// release of the replaced array runs once for it. The elements read the array
+// that the call replaces. The leakcheck file makes a lost array an error.
+func fill(n int) int {
+	var xs []int
+	for i := 0; i < n; i++ {
+		xs = append(xs, i, i+1)
+		xs = append(xs, xs[0]+1, xs[len(xs)-1], 7)
+	}
+	sum := 0
+	for _, x := range xs {
+		sum += x
+	}
+	return sum
+}
+
+func main() {
+	fmt.Println(fill(1), fill(100))
+}
