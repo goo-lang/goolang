@@ -33,7 +33,7 @@ int generate_scoped_statements(CodeGenerator* codegen, TypeChecker* checker, AST
 #if LLVM_AVAILABLE
 
 // The type of result `i` when `results` is a result tuple, else NULL.
-Type* result_type(const Type* results, size_t i);
+Type* codegen_result_type_at(const Type* results, size_t i);
 
 // Runs the calls of each value in `values` before the statement uses them.
 // Value `i` gets the type of result `i`. False on failure.

@@ -154,7 +154,7 @@ static bool hold_assigned_values(CodeGenerator* codegen, TypeChecker* checker,
 }
 
 // The type of result `i` of a function, or NULL.
-Type* result_type(const Type* results, size_t i) {
+Type* codegen_result_type_at(const Type* results, size_t i) {
     return (results && (results->kind == TYPE_STRUCT) &&
             (i < results->data.struct_type.field_count))
                ? results->data.struct_type.fields[i].type
@@ -165,7 +165,7 @@ bool hold_returned_values(CodeGenerator* codegen, TypeChecker* checker, ASTNode*
                           const Type* results) {
     size_t i = 0;
     for (ASTNode* value = values; value; value = value->next) {
-        if (!codegen_hold_for(codegen, checker, value, result_type(results, i))) {
+        if (!codegen_hold_for(codegen, checker, value, codegen_result_type_at(results, i))) {
             return false;
         }
         i++;

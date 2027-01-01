@@ -183,7 +183,7 @@ static int return_several(CodeGenerator* codegen, TypeChecker* checker, const AS
     LLVMValueRef agg = LLVMGetUndef(ret_llvm);
     unsigned i = 0;
     for (ASTNode* v = return_stmt->values; v; v = v->next, i++) {
-        TupleSlot slot = {result_type(function_return_type, i), ret_llvm, i};
+        TupleSlot slot = {codegen_result_type_at(function_return_type, i), ret_llvm, i};
         if (!return_tuple_field(codegen, checker, v, &slot, &agg)) {
             return 0;
         }
