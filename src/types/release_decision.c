@@ -724,13 +724,10 @@ static bool call_reads_slices_only(Collected* c, const CallExprNode* call) {
         || call_is_named(c, call, "strings", "Join");
 }
 
-// THE ONE PLACE THIS MODULE READS A TYPE, and only to skip. A bool, number or
-// string argument reaches no array, so passing one (`strings.ToUpper(w)` with
-// w ranging over xs) must not read as handing the callee xs's array, which is
-// what local_escape's "w may hold xs" would otherwise say. A missing type, or
-// any other kind, keeps the site: the check can only lose a refusal for a value
-// whose type proves it holds no array.
-static bool type_holds_no_array(const Type* t) {
+// THE TWO PLACES WHERE THIS MODULE READS A TYPE, and only to skip. A missing type, or
+// any kind that is not in the list, is false: the check can only lose a refusal for a
+// value whose type proves that it holds no pointer, or no array.
+static bool type_has_no_pointer(const Type* t) {
     if (!t) {
         return false;
     }
@@ -746,12 +743,18 @@ static bool type_holds_no_array(const Type* t) {
         case TYPE_UINT64:
         case TYPE_FLOAT32:
         case TYPE_FLOAT64:
-        case TYPE_STRING:
         case TYPE_CHAR:
             return true;
         default:
             return false;
     }
+}
+
+// A bool, number or string argument reaches no array, so passing one
+// (`strings.ToUpper(w)` with w ranging over xs) must not read as handing the callee
+// xs's array, which is what local_escape's "w may hold xs" would otherwise say.
+static bool type_holds_no_array(const Type* t) {
+    return type_has_no_pointer(t) || (t && t->kind == TYPE_STRING);
 }
 
 // A callee can write each array that it can reach through an argument. For a bare
@@ -1953,6 +1956,51 @@ static bool range_rebinds_source(Collected* c, const char* name) {
     return false;
 }
 
+static bool value_holds_local(Collected* c, const ParamEscapeResult* pe, ASTNode* v, const char* name);
+
+static bool list_holds_local(Collected* c, const ParamEscapeResult* pe, ASTNode* list, const char* name) {
+    for (ASTNode* v = list; v; v = v->next) {
+        if (value_holds_local(c, pe, v, name)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Can the value of `v` point into the memory that the local `name` holds?
+//
+// More exact than expr_names_local, which answers for each mention: the literal
+// `&Node{val: head.val, next: nil}` mentions head and keeps nothing of it. A part whose
+// type has no pointer keeps nothing, and neither does a part that is fresh memory. A
+// part without a type, or one that the scanner cannot read, counts as a pointer.
+static bool value_holds_local(Collected* c, const ParamEscapeResult* pe, ASTNode* v, const char* name) {
+    if (!v || type_has_no_pointer(v->node_type)) {
+        return false;
+    }
+    switch (v->type) {
+        case AST_STRUCT_LITERAL:
+            return list_holds_local(c, pe, ((StructLiteralNode*)v)->field_values, name);
+        case AST_SLICE_EXPR:      // a slice literal (SliceLitNode)
+            return list_holds_local(c, pe, ((SliceLitNode*)v)->elements, name);
+        case AST_ARRAY_LITERAL:
+            return list_holds_local(c, pe, ((ArrayLitNode*)v)->elements, name);
+        case AST_PAREN_EXPR:      // a map literal (MapLitNode)
+            return list_holds_local(c, pe, ((MapLitNode*)v)->keys, name)
+                || list_holds_local(c, pe, ((MapLitNode*)v)->values, name);
+        default:
+            break;
+    }
+    if (is_addr_of_composite(v)) {
+        return value_holds_local(c, pe, ((UnaryExprNode*)v)->operand, name);
+    }
+    // A method value is fresh memory that holds its receiver, see has_alias.
+    if (binding_is_owned(c, pe, v) && !is_method_value(v)) {
+        return false;
+    }
+    bool unknown = false;
+    return expr_names_local(v, name, &unknown) || unknown;
+}
+
 // Does another local hold a second pointer to what this one holds?
 //
 // THIS IS THE CONDITION NOTHING ELSE PROVIDES. `p := last` keeps a pointer to
@@ -1996,10 +2044,19 @@ static bool has_alias(Collected* c, const ParamEscapeResult* pe, const char* nam
     GOO_ASSERT(name != NULL);
     for (size_t i = 0; i < c->count; i++) {
         LocalRecord* other = &c->items[i];
-        if (strcmp(other->name, name) == 0) continue;   // its own values are not aliases
+        const bool own = strcmp(other->name, name) == 0;
         for (size_t j = 0; j < other->value_count; j++) {
             ASTNode* v = other->values[j];
             if (!v) continue;                       // nothing bound, nothing held
+            // Its own value is not a second holder (`s = s + "x"` copies), except
+            // when it is built around the old one: after `head = &Node{next: head}`
+            // the new node holds the node that this store would release.
+            if (own) {
+                if ((is_composite_value(v) || is_method_value(v)) && value_holds_local(c, pe, v, name)) {
+                    return true;
+                }
+                continue;
+            }
             // Fresh: cannot alias -- EXCEPT a composite literal, which is
             // fresh memory built FROM its elements. `Holder{p: x}` and
             // `[]*Box{x}` hold x, and the store release on `x = ...` freed the

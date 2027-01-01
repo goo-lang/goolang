@@ -352,6 +352,14 @@ does not fail is no proof that its releases are correct.
     (`strings.Split`, then `go show(parts[1])`). The array has a count and its
     elements do not, so `owns_elems` is false for such a local.
   Fixtures tests/arc_uaf/go_shared_{release,outlives,rebind,kept,elems}.goo.
+- **A literal that holds the old value of its own target refuses the release.**
+  `head = &Node{next: head}` makes the new node hold the old one, so the store
+  must not free it. Condition 7 once skipped each value of the local itself, which
+  is correct for `s = s + "x"` (a copy). For a literal it was a use after free: a list
+  of three nodes printed 5 and not 103. A part of the literal that has a type with no
+  pointer does not count, so `p = &Point{x: p.x + 1}` still frees the old point.
+  ITS COST: the local leaks each value. Fixtures
+  tests/arc_uaf/own_literal_{rebind,release}.goo.
 - **A multi-assign target gets no store release.** `a, b = x, y` stores
   without freeing what the slots held. A LEAK, never a use-after-free, and
   untested rather than proven absent.

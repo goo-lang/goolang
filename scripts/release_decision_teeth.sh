@@ -130,6 +130,9 @@ MUTATIONS=(
 # without making the value outlive the function, so local_escape reports nothing
 # and condition 1 passes. Row 41.
 "alias-refusal	        if (has_alias((Collected*)c, pe, r->name)) return RELEASE_NO_ALIASED;	        if (has_alias((Collected*)c, pe, r->name) && false) return RELEASE_NO_ALIASED;"
+# CONDITION 7 FOR THE LOCAL ITSELF. `head = &Node{next: head}` makes the new value
+# hold the old one. Rows 175 and 176.
+"own-literal	                if ((is_composite_value(v) || is_method_value(v)) && value_holds_local(c, pe, v, name)) {	                if ((is_composite_value(v) || is_method_value(v)) && value_holds_local(c, pe, v, name) && false) {"
 # CONDITION 7 FOR A SELF-APPENDED LOCAL. This is the guard PR #376 shipped
 # without: condition 7 asked only of a local bound more than once, a
 # self-append is not a binding, and codegen freed the replaced array under
@@ -170,7 +173,7 @@ MUTATIONS=(
 # them run. A gate whose work can shrink to nothing while its verdict holds
 # still is not a gate. Change this number in the same commit that adds or
 # removes a mutation, and give the reason in the message.
-EXPECTED_MUTATIONS=21
+EXPECTED_MUTATIONS=22
 [ "${#MUTATIONS[@]}" -eq "$EXPECTED_MUTATIONS" ] \
     || die "mutation table holds ${#MUTATIONS[@]} entries, expected $EXPECTED_MUTATIONS"
 
