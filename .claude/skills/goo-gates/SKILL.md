@@ -15,8 +15,8 @@ Background on the build and on `make verify-core` is in `docs/reference/build.md
   the same name or an allowlist entry. The reasons today are, for example, a
   nested `bazel` or `make` (`flip-probe`, `flag-parity-probe`,
   `no-skip-probe`), podman, and a sanitizer build.
-- **Add a gate as a Bazel target.** (1) Write the target in
-  `tests/probes/BUILD` with the macro of its family: `goo_probe`,
+- **Add a gate as a Bazel target.** (1) Write the target in the
+  `.bzl` file of its subject in `tests/probes/`, with the macro of its family: `goo_probe`,
   `goo_expect_probe` or `goo_reject_probe` for a fixture probe
   (`tools/goo_probe.bzl`), `goo_script_probe` for a whole shell script (same
   file), `goo_valgrind_probe` for a valgrind gate (`tools/goo_valgrind.bzl`),

@@ -1,0 +1,13 @@
+diff --git a/tools/makefiles.py b/tools/makefiles.py
+index 3fd51f0f..b922412e 100755
+--- a/tools/makefiles.py
++++ b/tools/makefiles.py
+@@ -20,7 +20,7 @@ def main():
+     listed = re.search(r"^MK_PARTS\s*:=((?:.*\\\n)*.*)", makefile.read_text(), re.M)
+     parts = re.findall(r"\S+\.mk", listed[1]) if listed else []
+     present = {p.relative_to(root).as_posix() for p in (root / "mk").glob("*.mk")}
+-    if set(parts) != present:
++    if present - set(parts):  # RED CONTROL of makefiles-test: an absent part gives no error.
+         sys.exit(f"makefiles: MK_PARTS in {makefile} and the directory mk/ differ: "
+                  f"{' '.join(sorted(set(parts) ^ present))}")
+     print(makefile, *(root / p for p in parts), sep="\n")

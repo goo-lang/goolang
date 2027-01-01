@@ -31,6 +31,8 @@ if [ "${1:-}" = "--self-test" ]; then
     mk() {
         rm -rf "$W/t"; mkdir -p "$W/t/tests/probes" "$W/t/tools"
         cp "$ROOT/Makefile"      "$W/t/"
+        cp -rL "$ROOT/mk"        "$W/t/"
+        cp "$ROOT/tools/makefiles.py" "$W/t/tools/"
         cp "$ROOT/$CENSUS"       "$W/t/$CENSUS"
         cp "$ROOT/$TARGET"       "$W/t/$TARGET"
         cp "$ROOT/$GEN"          "$W/t/$GEN"

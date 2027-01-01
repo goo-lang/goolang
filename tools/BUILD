@@ -19,7 +19,7 @@ sh_test(
         "parity-allowlist.txt",
         "parity-gates.txt",
         "parity.sh",
-        "//:Makefile",
+        "//:makefiles",
     ],
 )
 
@@ -105,7 +105,17 @@ sh_test(
     name = "gen_probe_targets_test",
     size = "small",
     srcs = ["gen_probe_targets_test.py"],
-    data = ["gen_probe_targets.py"],
+    data = [
+        "gen_probe_targets.py",
+        "makefiles.py",
+    ],
+)
+
+sh_test(
+    name = "makefiles_test",
+    size = "small",
+    srcs = ["makefiles_test.py"],
+    data = ["makefiles.py"],
 )
 
 # Unit test of the tool behind goo_defect_tests (tools/goo_defect.bzl).
@@ -367,7 +377,7 @@ sh_test(
     ] + glob(["testdata/sysroot_lock/**"]),
 )
 
-# Scripts that the self-test family (tests/probes/BUILD) runs as its own gates.
+# Scripts that the self-test family (tests/probes/*.bzl) runs as its own gates.
 exports_files([
     "clang_tidy_to_sarif.py",
     "cppcheck_lane_check.py",
@@ -380,6 +390,7 @@ exports_files([
     "sarif_merge.py",
     "host_fingerprint.sh",
     "lanes_stamp.py",
+    "makefiles.py",
     "bazel_local.sh",
     "bazel_local_test.sh",
     "families.tsv",

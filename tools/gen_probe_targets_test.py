@@ -15,6 +15,7 @@ runs no compiler, so it is the same on every machine.
 """
 import importlib.util
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -435,6 +436,10 @@ class PrintfRowRefusal(unittest.TestCase):
             path = os.path.join(d, "census.txt")
             with open(path, "w") as f:
                 f.write(census_text)
+            os.mkdir(os.path.join(d, "tools"))
+            shutil.copy(os.path.join(HERE, "makefiles.py"), os.path.join(d, "tools"))
+            with open(os.path.join(d, "Makefile"), "w") as f:
+                f.write("some-probe:\n")
             return subprocess.run(
                 [sys.executable, "-I", os.path.join(HERE, "gen_probe_targets.py"), path],
                 capture_output=True, text=True, cwd=d)

@@ -130,7 +130,7 @@ self_test() {
 
 # golden_fixtures: print the fixture paths of the golden family, read from the
 # Bazel side (ruling R23): the `src` of each goo_fixture target in
-# tests/probes/BUILD and tests/probes/generated.bzl, named by the row's
+# tests/probes/BUILD and tests/probes/*.bzl, named by the row's
 # bazel_target in tools/families.tsv. The Make recipes are not read: they are
 # deleted. The cases of asi-gocompat-probe are the committed sources in
 # tests/probes/asi_gocompat/. $1 is the root that holds tools/families.tsv and
@@ -158,7 +158,7 @@ golden_fixtures() {
       label="$(awk -v n="$name" '
         $0 ~ "name = \"" n "\"," {f=1; next}
         f && /^[ \t]*src = / {gsub(/.*src = "|".*/, ""); print; exit}
-        f && /^[ \t]*\)/ {exit}' "$data/tests/probes/BUILD" "$data/tests/probes/generated.bzl" 2>/dev/null)"
+        f && /^[ \t]*\)/ {exit}' "$data/tests/probes/BUILD" "$data"/tests/probes/*.bzl)"
       out=""
       case "$label" in
         //*:*) out="$data/${label#//}"; out="${out%%:*}/${label##*:}" ;;

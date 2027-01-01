@@ -134,7 +134,7 @@ that link. Three parts in `tools/san` close the gap:
   probe that links the archive with `CC_PROBE`.
 - `plain_runtime = True` on a `goo_script_probe` keeps the bare compiler and an
   archive with no sanitizer code. Eight targets use it, each with its reason in
-  `tests/probes/BUILD`. They say nothing about the runtime under a sanitizer.
+  the `.bzl` files of `tests/probes/`. They say nothing about the runtime under a sanitizer.
 
 To see if the instrumentation is the cause of a red test, change one variable:
 

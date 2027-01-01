@@ -32,9 +32,9 @@ scan() {
 
 # The lint file holds the fixtures of its own self-test, so it is not scanned.
 default_files() {
-    local root="$1"
+    local root="$1" makefiles="$2"
     {
-        [ -f "$root/Makefile" ] && echo "$root/Makefile"
+        [ -z "$makefiles" ] || echo "$makefiles"
         for d in scripts tools tests/probes; do
             [ -d "$root/$d" ] && find "$root/$d" \( -type f -o -type l \) -name '*.sh' ! -name 'fixed_tmp_lint.sh'
         done
@@ -122,6 +122,10 @@ if [ -z "${FIXED_TMP_ROOT:-}" ] && [ -n "${TEST_SRCDIR:-}" ] && [ -n "${TEST_WOR
     FIXED_TMP_ROOT="$TEST_SRCDIR/$TEST_WORKSPACE"
 fi
 root="${FIXED_TMP_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
-mapfile -t files < <(default_files "$root")
+makefiles=
+if [ -f "$root/Makefile" ]; then
+    makefiles="$(python3 "$root/tools/makefiles.py" "$root")" || { echo "fixed-tmp-lint: TOOL FAILURE no list of makefiles" >&2; exit 2; }
+fi
+mapfile -t files < <(default_files "$root" "$makefiles")
 run "${files[@]}"
 exit $?

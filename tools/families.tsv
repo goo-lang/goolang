@@ -224,6 +224,7 @@ local-escape-test	unit test binary	//tests/unit/types:local_escape_test	tools/te
 loopcapture-reject-probe	fixture probe (example)	//tests/probes:loopcapture_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 lvalue-probe	fixture probe (golden)	//tests/probes:lvalue_probe	tools/teeth/fixture-probe-golden/lvalue-probe.patch
 m10-probe	fixture probe (golden)	//tests/probes:m10_probe	tools/teeth/fixture-probe-golden/m10-probe.patch
+makefiles-test	meta-gate	//tools:makefiles_test	tools/teeth/meta-gate/makefiles-test.patch
 map-addr-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:map_addr_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 map-nilfunc-abort-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:map_nilfunc_abort_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 map-probe	fixture probe (golden)	//tests/probes:map_probe	tools/teeth/fixture-probe-golden/map-probe.patch

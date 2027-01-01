@@ -7,13 +7,13 @@
 # The gate has two producers that name its build mode in two places, and the
 # control flips BOTH, so the Make recipe and the Bazel target see the defect:
 #   scripts/<gate>.sh    the `get_fixture_bin KEY ... on` line (Make compiles)
-#   tests/probes/BUILD   the `"KEY": (..., "on", ...)` entry (Bazel builds)
+#   tests/probes/BUILD or a .bzl file beside it   the `"KEY": (..., "on", ...)` entry (Bazel builds)
 # `revert` flips the same two spots back. It edits nothing else.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 [ "$#" -eq 2 ] || { echo "usage: $0 apply|revert <gate>" >&2; exit 2; }
 exec python3 -I - "$1" "$2" <<'PY'
-import re, sys
+import glob, re, sys
 action, gate = sys.argv[1], sys.argv[2]
 # gate -> (script, build key)
 TABLE = {
@@ -29,13 +29,19 @@ if action not in ("apply", "revert") or gate not in TABLE:
 script, key = TABLE[gate]
 frm, to = ("on", "off") if action == "apply" else ("off", "on")
 
-def edit(path, pattern, repl):
-    s = open(path).read()
-    new, n = re.subn(pattern, repl, s, flags=re.M)
-    if n != 1:
-        sys.exit("arc-release-off: %s: %d matches of %r, expected 1" % (path, n, pattern))
-    open(path, "w").write(new)
+def edit(paths, pattern, repl):
+    changed = {}
+    total = 0
+    for path in paths:
+        new, n = re.subn(pattern, repl, open(path).read(), flags=re.M)
+        total += n
+        if n:
+            changed[path] = new
+    if total != 1:
+        sys.exit("arc-release-off: %s: %d matches of %r, expected 1" % (" ".join(paths), total, pattern))
+    for path, new in changed.items():
+        open(path, "w").write(new)
 
-edit(script, r"^(get_fixture_bin %s \S+ \S+ )%s\b" % (re.escape(key), frm), r"\g<1>%s" % to)
-edit("tests/probes/BUILD", r'("%s": \([^\n]*?, )"%s"' % (re.escape(key), frm), r'\g<1>"%s"' % to)
+edit([script], r"^(get_fixture_bin %s \S+ \S+ )%s\b" % (re.escape(key), frm), r"\g<1>%s" % to)
+edit(["tests/probes/BUILD"] + sorted(glob.glob("tests/probes/*.bzl")), r'("%s": \([^\n]*?, )"%s"' % (re.escape(key), frm), r'\g<1>"%s"' % to)
 PY

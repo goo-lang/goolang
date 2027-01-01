@@ -34,8 +34,6 @@ import re
 import subprocess
 import sys
 
-MAKEFILE = "Makefile"
-
 # Fixtures that cannot pass until phase 3c brings NNG in.
 NNG_FIXTURES = {
     "far_shim_probe", "lanes_allreduce_probe", "lanes_jacobi_probe",
@@ -45,10 +43,10 @@ NNG_FIXTURES = {
 }
 
 
-def recipe(gate):
+def recipe(gate, makefiles):
     out = subprocess.run(
         ["awk", "-v", "p=^%s:" % gate,
-         "$0~p{f=1;next} f&&/^[^\\t]/{exit} f", MAKEFILE],
+         "$0~p{f=1;next} f&&/^[^\\t]/{exit} f", *makefiles],
         capture_output=True, text=True)
     return out.stdout
 
@@ -620,9 +618,11 @@ def main():
         elif cat == "printf":
             printf_gates.append(gate)
 
+    makefiles = subprocess.run([sys.executable, "tools/makefiles.py", "."], check=True,
+                               stdout=subprocess.PIPE, text=True).stdout.split()
     targets, omitted = [], []
     for gate in wanted:
-        t, why = parse(gate, recipe(gate))
+        t, why = parse(gate, recipe(gate, makefiles))
         if t:
             targets.append(t)
         else:
@@ -633,7 +633,7 @@ def main():
         # omitted in silence. Stop, and name the gates.
         print("gen_probe_targets: FAIL these gates write their source with "
               "printf: %s. Move each source to tests/probes/fixtures/ and "
-              "declare its target by hand (tests/probes/BUILD)."
+              "declare its target by hand (the .bzl file of its subject in tests/probes/)."
               % " ".join(printf_gates), file=sys.stderr)
         sys.exit(2)
 

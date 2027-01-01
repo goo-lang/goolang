@@ -114,7 +114,9 @@ def input_files(db_path):
     misra_json = os.environ.get("MISRA_JSON", os.path.join(REPO, "docs/misra/tools/misra.json"))
     misra_supp = os.environ.get("MISRA_SUPPRESSIONS", os.path.join(REPO, "docs/misra/misra-suppressions.txt"))
     files.update(_walk_files(os.path.dirname(os.path.abspath(misra_json))))
-    for extra in (misra_supp, "Makefile", "scripts/analyzer_lanes_probe.sh",
+    makefiles = subprocess.run([sys.executable, "-I", os.path.join(REPO, "tools/makefiles.py"), REPO],
+                               check=True, stdout=subprocess.PIPE, text=True).stdout.split("\n")[:-1]
+    for extra in (misra_supp, *makefiles, "tools/makefiles.py", "scripts/analyzer_lanes_probe.sh",
                   "tools/gen_compile_commands.sh", "tools/cppcheck_xml_to_sarif.py",
                   "tools/cppcheck_lane_check.py", "tools/cppcheck_parts.py",
                   "tools/lanes_stamp.py"):
