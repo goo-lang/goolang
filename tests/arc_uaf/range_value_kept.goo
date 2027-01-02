@@ -1,0 +1,97 @@
+package main
+
+import "fmt"
+
+// The value variable of a range is an element with a name (#887). A local that keeps it, or a
+// part of it, keeps the element after the slice gets a new value. Each function makes new
+// objects of the same size after that store, which get the memory of an element that was
+// released too early. A function that returns its result would make the slice escape.
+
+type T struct{ v int }
+type B struct{ p *T }
+
+func name() {
+	xs := []string{fmt.Sprint("key", 1)}
+	s := ""
+	for _, x := range xs {
+		s = x
+	}
+	xs = []string{}
+	t := fmt.Sprint("zz", 9)
+	fmt.Println(s, t, len(xs))
+}
+
+func part() {
+	xs := []string{fmt.Sprint("key", 3)}
+	s := ""
+	for _, x := range xs {
+		s = x[1:]
+	}
+	xs = []string{}
+	t := fmt.Sprint("zz", 9)
+	fmt.Println(s, t, len(xs))
+}
+
+func assigned() {
+	xs := []string{fmt.Sprint("key", 4)}
+	s := ""
+	for _, s = range xs {
+	}
+	xs = []string{}
+	t := fmt.Sprint("zz", 9)
+	fmt.Println(s, t, len(xs))
+}
+
+func second() {
+	xs := []string{fmt.Sprint("key", 5), fmt.Sprint("key", 6)}
+	s, t := "", ""
+	for _, x := range xs {
+		s, t = x, s
+	}
+	xs = []string{}
+	u, v := fmt.Sprint("zz", 8), fmt.Sprint("zz", 9)
+	fmt.Println(s, t, u, v, len(xs))
+}
+
+func pointer() {
+	xs := []*T{&T{v: 5}}
+	b := &B{}
+	for _, x := range xs {
+		b = &B{p: x}
+	}
+	xs = []*T{}
+	t := &T{v: 6}
+	fmt.Println(b.p.v, t.v, len(xs))
+}
+
+func maps() {
+	xs := []map[string]int{map[string]int{"a": 7}}
+	kept := map[string]int{}
+	for _, m := range xs {
+		kept = m
+	}
+	xs = []map[string]int{}
+	other := map[string]int{"b": 8}
+	fmt.Println(kept["a"], len(kept), other["b"], len(xs))
+}
+
+// The loop only reads each element, so the slice must still release them.
+func readOnly() {
+	xs := []string{fmt.Sprint("key", 1), fmt.Sprint("key", 22)}
+	n := 0
+	for _, x := range xs {
+		n = n + len(x)
+	}
+	xs = []string{}
+	fmt.Println(n, len(xs))
+}
+
+func main() {
+	name()
+	part()
+	assigned()
+	second()
+	pointer()
+	maps()
+	readOnly()
+}

@@ -1,0 +1,40 @@
+[arc?] distant: xs -> RELEASE_NO_ESCAPES
+[arc?] distant: z -> RELEASE_OK
+[arc] distant: will release z at function exit (field=0, dtor=none)
+[arc?] direct: xs -> RELEASE_NO_ESCAPES
+[arc?] direct: z -> RELEASE_OK
+[arc] direct: will release z at function exit (field=0, dtor=none)
+[arc?] fill: xs -> RELEASE_NO_NO_BINDING
+[arc?] fill: ys -> RELEASE_NO_ESCAPES
+[arc?] callee: xs -> RELEASE_NO_ESCAPES
+[arc?] callee: z -> RELEASE_OK
+[arc] callee: will release z at function exit (field=0, dtor=none)
+[arc?] field: xs -> RELEASE_NO_ESCAPES
+[arc?] field: z -> RELEASE_OK
+[arc] field: will release z at function exit (field=0, dtor=none)
+[arc?] element: xs -> RELEASE_NO_ESCAPES
+[arc?] element: z -> RELEASE_OK
+[arc] element: will release z at function exit (field=0, dtor=none)
+[arc?] fillPointer: xs -> RELEASE_NO_NO_BINDING
+[arc?] calleePointer: xs -> RELEASE_NO_ESCAPES
+[arc?] calleePointer: z -> RELEASE_OK
+[arc] calleePointer: will release z at function exit (field=0, dtor=none)
+[arc?] released: adj -> RELEASE_OK
+[arc] released: will release adj at function exit (field=0, dtor=none)
+[arc?] released: ps -> RELEASE_OK
+[arc] released: will release ps at function exit (field=0, dtor=none)
+[arc?] released: i -> RELEASE_NO_LOOP_SCOPE
+[arc] released: releases the array a self-append of adj replaced
+[arc] released: releases the array a self-append of ps replaced
+[arc?] array: xs -> RELEASE_NO_ESCAPES
+[arc?] array: z -> RELEASE_OK
+[arc] array: will release z at function exit (field=0, dtor=none)
+[arc?] anyOne: xs -> RELEASE_NO_ESCAPES
+[arc?] anyOne: three -> RELEASE_NO_ESCAPES
+[arc?] anyOne: z -> RELEASE_OK
+[arc] anyOne: will release z at function exit (field=0, dtor=none)
+[arc?] pair: xs -> RELEASE_NO_ESCAPES
+[arc?] pair: n -> RELEASE_NO_NOT_OWNED
+[arc?] pair: z -> RELEASE_OK
+[arc] pair: will release z at function exit (field=0, dtor=none)
+[arc?] two: xs -> RELEASE_NO_NO_BINDING

@@ -591,6 +591,144 @@ static TestRow rows[] = {
         { { "iface", 2, { true, true }, true, false },
           { "spread", 2, { true, true }, true, false } }, 2
     },
+    {
+        // The append is in the caller, so the caller must know (#888).
+        41, "a callee that stores a view of a slice into the slice keeps it, a plain store does not",
+        "package main\n"
+        "type T struct { v int; sub []T }\n"
+        "func view(xs []T) { ys := xs[0:1]\n"
+        " xs[1] = T{sub: ys} }\n"
+        "func plain(xs []int) { xs[1] = xs[0] + 1 }\n",
+        { { "view", 1, { true }, true, false },
+          { "plain", 1, { false }, true, false } }, 2
+    },
+    {
+        42, "a param stored into a container that has its taint already -> true",
+        // The caller still has the array in both, so a outlives the call. Nothing keeps h.
+        "package main\n"
+        "type H struct { xs []string }\n"
+        "var shelf []string\n"
+        "func put(ys []string, a string) {\n"
+        "    if len(a) == 0 {\n"
+        "        ys = []string{a}\n"
+        "    }\n"
+        "    ys[0] = a\n"
+        "}\n"
+        "func field(h *H, a string) {\n"
+        "    ys := h.xs\n"
+        "    if len(a) == 0 {\n"
+        "        ys = []string{a}\n"
+        "    }\n"
+        "    ys[0] = a\n"
+        "}\n",
+        { { "put", 2, { false, true }, false, false },
+          { "field", 2, { false, true }, false, false } }, 2
+    },
+    {
+        43, "an element of p stored into p after p got another value -> true",
+        // The element goes to memory that is not the slice of the caller, so what it holds
+        // outlives the call. COST: h is marked too. The walk has no order, so t can also be an
+        // element of h.xs, and a store of that one into p is then a store from outside.
+        "package main\n"
+        "type H struct { xs []string }\n"
+        "var shelf []string\n"
+        "func assigned(h *H, p []string) {\n"
+        "    t := p[0]\n"
+        "    p = h.xs\n"
+        "    p[0] = t\n"
+        "}\n"
+        "func later(p []string) {\n"
+        "    t := p[0]\n"
+        "    for i := 0; i < 2; i++ {\n"
+        "        p[0] = t\n"
+        "        p = shelf\n"
+        "    }\n"
+        "}\n"
+        "func address(p []string) {\n"
+        "    t := p[0]\n"
+        "    q := &p\n"
+        "    *q = shelf\n"
+        "    p[0] = t\n"
+        "}\n",
+        { { "assigned", 2, { true, true }, false, false },
+          { "later", 1, { true }, false, false },
+          { "address", 1, { true }, false, false } }, 3
+    },
+    {
+        44, "an element of p stored into a local that shadows p, or after a receive -> true",
+        "package main\n"
+        "type H struct { xs []string }\n"
+        "var shelf []string\n"
+        "func shadowed(h *H, p []string) {\n"
+        "    t := p[0]\n"
+        "    if len(t) == 1 {\n"
+        "        p := h.xs\n"
+        "        p[0] = t\n"
+        "    }\n"
+        "}\n"
+        "func received(c chan []string, p []string) {\n"
+        "    t := p[0]\n"
+        "    select {\n"
+        "    case p = <-c:\n"
+        "    }\n"
+        "    p[0] = t\n"
+        "}\n",
+        { { "shadowed", 2, { true, true }, false, false },
+          { "received", 2, { false, true }, false, false } }, 2
+    },
+    {
+        45, "an element of p stored back into p -> false",
+        // PRECISION. Each caller would leak its slice or its map.
+        "package main\n"
+        "type T struct { s string }\n"
+        "func swap(p []string) {\n"
+        "    t := p[0]\n"
+        "    p[0] = p[1]\n"
+        "    p[1] = t\n"
+        "}\n"
+        "func update(m map[string]T, k string) {\n"
+        "    x := m[k]\n"
+        "    x.s = \"b\"\n"
+        "    m[k] = x\n"
+        "}\n"
+        "func part(p []string) {\n"
+        "    ys := p[1:]\n"
+        "    ys[0], ys[1] = ys[1], ys[0]\n"
+        "}\n",
+        { { "swap", 1, { false }, false, false },
+          { "update", 2, { false, false }, false, false },
+          { "part", 1, { false }, false, false } }, 3
+    },
+    {
+        46, "an element of p stored into p before p gets another value, with no local -> true",
+        // No local is declared, so only the lost slot asks for the second walk, and only
+        // that walk sees that the store can go into the shelf.
+        "package main\n"
+        "var shelf []string\n"
+        "var more bool\n"
+        "func f(p []string) {\n"
+        "    for more {\n"
+        "        p[0] = p[1:][0]\n"
+        "        p = shelf\n"
+        "    }\n"
+        "}\n",
+        { { "f", 1, { true }, false, false } }, 1
+    },
+    {
+        // The call takes the address of p with no `&p` in the source, and then p is the shelf.
+        // The mark of the receiver is what keeps the element, see EscapeHooks.keeps_own_slot.
+        47, "a method with a pointer receiver changes p before the store -> true",
+        "package main\n"
+        "type S []string\n"
+        "var shelf S\n"
+        "func (s *S) reset() { *s = shelf }\n"
+        "func f(p S) {\n"
+        "    t := p[0]\n"
+        "    p.reset()\n"
+        "    p[0] = t\n"
+        "}\n",
+        { { "f", 1, { true }, false, false } }, 1
+    },
 };
 
 // returns_fresh rows (finding C2). A table of their own, because they assert

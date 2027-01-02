@@ -1,0 +1,132 @@
+package main
+
+import "fmt"
+
+// An element can hold a view of the array that it is in (#888). An append that moves the
+// elements must not release that array, also when a callee stored the view.
+
+type T struct {
+	v   int
+	sub []T
+}
+type P struct {
+	v int
+	p *int
+}
+type N struct {
+	v    int
+	next *N
+}
+type A struct {
+	a [2]int
+	s []int
+}
+
+// The array is two types away, and the second type comes later in the file.
+type C struct {
+	v int
+	d *D
+}
+type D struct{ cs []C }
+
+func distant() int {
+	xs := []C{{v: 100}, {v: 2}}
+	xs[1] = C{v: 2, d: &D{cs: xs[0:1]}}
+	xs = append(xs, C{v: 3})
+	z := []C{{v: 7}, {v: 7}}
+	return xs[1].d.cs[0].v*10 + len(z)
+}
+
+func direct() int {
+	xs := []T{{v: 100}, {v: 2}}
+	xs[1] = T{v: 2, sub: xs[0:1]}
+	xs = append(xs, T{v: 3})
+	z := []T{{v: 7}, {v: 7}}
+	return xs[1].sub[0].v*10 + len(z)
+}
+
+func fill(xs []T) {
+	ys := xs[0:1]
+	xs[1] = T{v: 2, sub: ys}
+}
+
+func callee() int {
+	xs := []T{{v: 100}, {v: 2}}
+	fill(xs)
+	xs = append(xs, T{v: 3})
+	z := []T{{v: 7}, {v: 7}}
+	return xs[1].sub[0].v*10 + len(z)
+}
+
+func field() int {
+	xs := []P{{v: 100}, {v: 2}}
+	xs[1] = P{v: 2, p: &xs[0].v}
+	xs = append(xs, P{v: 3})
+	z := []P{{v: 7}, {v: 7}}
+	return *xs[1].p*10 + len(z)
+}
+
+func element() int {
+	xs := []N{{v: 100}, {v: 2}}
+	xs[1] = N{v: 2, next: &xs[0]}
+	xs = append(xs, N{v: 3})
+	z := []N{{v: 7}, {v: 7}}
+	return xs[1].next.v*10 + len(z)
+}
+
+func fillPointer(xs []N) { xs[1] = N{v: 2, next: &xs[0]} }
+
+func calleePointer() int {
+	xs := []N{{v: 100}, {v: 2}}
+	fillPointer(xs)
+	xs = append(xs, N{v: 3})
+	z := []N{{v: 7}, {v: 7}}
+	return xs[1].next.v*10 + len(z)
+}
+
+// No element of these two can point into its own array, so the append must release it.
+func released() int {
+	adj := [][]int{{1}, {2}}
+	ps := []*N{&N{v: 1}, &N{v: 2}}
+	for i := 0; i < 20; i++ {
+		adj[0] = append(adj[0], i)
+		adj = append(adj, []int{i})
+		ps[0], ps[1] = ps[1], ps[0]
+		ps = append(ps, &N{v: i})
+	}
+	return len(adj)*100 + len(ps) + ps[0].v
+}
+
+func array() int {
+	xs := []A{{}, {}}
+	xs[0].a[0] = 100
+	xs[1] = A{s: xs[0].a[0:2]}
+	xs = append(xs, A{})
+	z := []A{{}, {}}
+	return xs[1].s[0]*10 + len(z)
+}
+
+func anyOne() int {
+	xs := []any{1, 2}
+	xs[1] = xs[0:1]
+	var three any = 3
+	xs = append(xs, three)
+	z := []any{7, 7}
+	return xs[1].([]any)[0].(int)*10 + len(z)
+}
+
+func pair() int {
+	xs := []T{{v: 100}, {v: 2}}
+	n := 0
+	xs[1], n = two(xs)
+	xs = append(xs, T{v: 3})
+	z := []T{{v: 7}, {v: 7}}
+	return xs[1].sub[0].v*10 + len(z) + n
+}
+
+func two(xs []T) (T, int) { return T{sub: xs[0:1]}, 0 }
+
+func main() {
+	fmt.Println(direct(), callee(), field(), element())
+	fmt.Println(array(), anyOne(), pair(), calleePointer(), distant(), released())
+}

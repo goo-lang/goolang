@@ -1,0 +1,185 @@
+package main
+
+import "fmt"
+
+// A store into an element, where the container has the taint of the value already. An earlier
+// assignment in a branch that does not run, or another element, is enough for that. The old
+// rule then marked nothing, and freed a value that the container still holds. Each function
+// makes a new object of the same size before it reads, which gets the memory of a value that
+// was released too early.
+
+type T struct{ v int }
+type K struct{ s string }
+type H struct{ xs []string }
+type G struct{ m map[int]*T }
+
+var shelf = []string{"", ""}
+
+func text(n int) string { return fmt.Sprint("key", n) }
+
+// The array is memory of the caller, and the local dies at the end of the function.
+func atExit(h *H) {
+	a := text(1)
+	y := a + "x"
+	ys := h.xs
+	if len(y) == 0 {
+		ys = []string{y}
+	}
+	ys[0] = a
+}
+
+func atExitMap(g *G) {
+	p := &T{v: 1}
+	m := g.m
+	if p.v == 0 {
+		m = map[int]*T{2: p}
+	}
+	m[1] = p
+}
+
+// The array and the value are memory of the caller, which must learn that the array keeps it.
+func put(ys []string, a string) {
+	y := a + "x"
+	if len(y) == 0 {
+		ys = []string{y}
+	}
+	ys[0] = a
+}
+
+func param() {
+	a := text(2)
+	ys := []string{""}
+	put(ys, a)
+	a = "q"
+	t := fmt.Sprint("zz", 9)
+	fmt.Println(ys[0], t, a)
+}
+
+// The value dies in the middle of the function, at the assignment of its variable.
+func pair() {
+	a := text(3)
+	y := a + "x"
+	ys := []string{y}
+	n := 0
+	ys[0], n = a, 1
+	a = "q"
+	t := fmt.Sprint("zz", 9)
+	fmt.Println(ys[0], t, a, n)
+}
+
+func part() {
+	a := text(4)
+	y := a + "x"
+	ys := []string{y}
+	ys[0] = a[1:]
+	a = "q"
+	t := fmt.Sprint("zz", 9)
+	fmt.Println(ys[0], t, a)
+}
+
+func field() {
+	a := text(5)
+	y := a + "x"
+	ks := []K{K{s: y}}
+	ks[0] = K{s: a}
+	a = "q"
+	t := fmt.Sprint("zz", 9)
+	fmt.Println(ks[0].s, t, a)
+}
+
+// An element of p goes back into p, but p names other memory then.
+func assigned(h *H, p []string) {
+	t := p[0]
+	p = h.xs
+	p[0] = t
+}
+
+func later(p []string) {
+	t := p[0]
+	for i := 0; i < 2; i++ {
+		p[0] = t
+		p = shelf
+	}
+}
+
+func address(p []string) {
+	t := p[1]
+	q := &p
+	*q = shelf
+	p[1] = t
+}
+
+func shadowed(h *H, p []string) {
+	t := p[0]
+	{
+		p := h.xs
+		p[0] = t
+	}
+}
+
+func received(h *H, p []string) {
+	t := p[0]
+	c := make(chan []string, 1)
+	c <- h.xs
+	select {
+	case p = <-c:
+	}
+	p[0] = t
+}
+
+func callAssigned(h *H) {
+	a := text(6)
+	xs := []string{a}
+	assigned(h, xs)
+}
+
+func callLater() {
+	a := text(7)
+	xs := []string{a}
+	later(xs)
+}
+
+func callAddress() {
+	a := text(8)
+	xs := []string{"", a}
+	address(xs)
+}
+
+func callShadowed(h *H) {
+	a := text(9)
+	xs := []string{a}
+	shadowed(h, xs)
+}
+
+func callReceived(h *H) {
+	a := text(0)
+	xs := []string{a}
+	received(h, xs)
+}
+
+func main() {
+	h := &H{xs: []string{""}}
+	atExit(h)
+	t := fmt.Sprint("zz", 9)
+	fmt.Println(h.xs[0], t)
+	g := &G{m: map[int]*T{}}
+	atExitMap(g)
+	p := &T{v: 7}
+	fmt.Println(g.m[1].v, p.v)
+	param()
+	pair()
+	part()
+	field()
+	h1, h2, h3 := &H{xs: []string{""}}, &H{xs: []string{""}}, &H{xs: []string{""}}
+	callAssigned(h1)
+	t1 := fmt.Sprint("zz", 1)
+	callLater()
+	t2 := fmt.Sprint("zz", 2)
+	callAddress()
+	t3 := fmt.Sprint("zz", 3)
+	callShadowed(h2)
+	t4 := fmt.Sprint("zz", 4)
+	callReceived(h3)
+	t5 := fmt.Sprint("zz", 5)
+	fmt.Println(h1.xs[0], t1, shelf[0], t2, shelf[1], t3, h2.xs[0], t4, h3.xs[0], t5)
+}

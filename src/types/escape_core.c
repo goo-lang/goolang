@@ -127,6 +127,7 @@ bool escape_env_add_or_union(LocalEnv* env, const char* name, const TaintSet* va
     }
     env->vars[env->count].name = xstrdup(name);
     env->vars[env->count].taint = escape_taint_copy(value);
+    env->vars[env->count].own_slot = ESCAPE_NO_SLOT;
     env->count++;
     return true;
 }
@@ -245,11 +246,13 @@ static size_t source_slot(EscapeCtx* ctx, ASTNode* expr) {
 }
 
 static bool is_assign_op(TokenType op);
-static void assign_to_lvalue(EscapeCtx* ctx, ASTNode* lhs, const TaintSet* rhs_taint,
+typedef struct StoredValue StoredValue;
+static void assign_to_lvalue(EscapeCtx* ctx, ASTNode* lhs, const StoredValue* stored,
                              bool* env_changed);
 static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call);
 static void handle_go_call(EscapeCtx* ctx, ASTNode* call_node, EscapeReasons why);
 static void handle_defer_call(EscapeCtx* ctx, ASTNode* call_node);
+static bool type_is_scalar(const Type* t);
 
 static bool is_assign_op(TokenType op) {
     switch (op) {
@@ -384,35 +387,137 @@ static LocalVar* named_local(EscapeCtx* ctx, const IdentifierNode* id) {
     return escape_env_find(ctx->env, id->name);
 }
 
+// Is `part` the type `whole`, or a part of it that has no pointer before it?
+static bool type_has_part(const Type* whole, const Type* part) {
+    if (!whole || type_equals(whole, part)) { return true; }
+    if (whole->kind == TYPE_ARRAY) { return type_has_part(whole->data.array.element_type, part); }
+    if (whole->kind != TYPE_STRUCT) { return false; }
+    for (size_t i = 0; i < whole->data.struct_type.field_count; i++) {
+        if (type_has_part(whole->data.struct_type.fields[i].type, part)) { return true; }
+    }
+    return false;
+}
+
+// More struct types than this on one path answer "can point".
+enum { MAX_POINTED_TYPES = 16 };
+
+// Can a value of type `t` lead to an address inside an array of `elem`? `seen` holds the
+// structs of this walk, which can contain themselves. An interface, a function, a channel and
+// an unknown type fail closed, because they can hold any value. So does a struct with no
+// fields, which can be a type that is not complete yet.
+static bool type_may_point_into(const Type* t, const Type* elem, const Type** seen, size_t* seen_count) {
+    if (!t) { return true; }
+    if (type_is_scalar(t)) { return false; }
+    switch (t->kind) {
+        case TYPE_STRING:
+            return false;
+        case TYPE_POINTER:
+            return type_has_part(elem, t->data.pointer.pointee_type)
+                || type_may_point_into(t->data.pointer.pointee_type, elem, seen, seen_count);
+        case TYPE_SLICE:
+            return type_has_part(elem, t->data.slice.element_type)
+                || type_may_point_into(t->data.slice.element_type, elem, seen, seen_count);
+        case TYPE_ARRAY:
+            return type_may_point_into(t->data.array.element_type, elem, seen, seen_count);
+        case TYPE_MAP:
+            return type_may_point_into(t->data.map.key_type, elem, seen, seen_count)
+                || type_may_point_into(t->data.map.value_type, elem, seen, seen_count);
+        case TYPE_STRUCT:
+            for (size_t i = 0; i < *seen_count; i++) {
+                if (type_equals(seen[i], t)) { return false; }
+            }
+            if (*seen_count == MAX_POINTED_TYPES || t->data.struct_type.field_count == 0U) { return true; }
+            seen[(*seen_count)++] = t;
+            for (size_t i = 0; i < t->data.struct_type.field_count; i++) {
+                if (type_may_point_into(t->data.struct_type.fields[i].type, elem, seen, seen_count)) {
+                    return true;
+                }
+            }
+            return false;
+        default:
+            return true;
+    }
+}
+
+// Can an element of this container hold an address inside the container's own array? After
+// `xs[1] = T{sub: xs[:1]}`, an append that moves the elements releases the array that the new
+// one still points into (#888). A map has no array that moves, and nothing releases the array
+// of an array variable.
+static bool may_hold_own_array(const Type* container) {
+    if (!container) { return true; }
+    if (container->kind != TYPE_SLICE) { return false; }
+    const Type* elem = container->data.slice.element_type;
+    const Type* seen[MAX_POINTED_TYPES];
+    size_t seen_count = 0;
+    return !elem || type_may_point_into(elem, elem, seen, &seen_count);
+}
+
 // THE SELF-STORE RULE — is `lhs` an index of a plain local, and which one?
 //
-// `m[k] = m[k] + 1` stores m's OWN contents back into m. That says nothing
-// about whether m outlives the boundary, but the store sink below marked it
-// anyway: the right side carries m's bit out of the AST_INDEX_EXPR arm, and a
-// non-identifier lvalue marks the whole of rhs_taint.
+// `m[k] = m[k] + x` stores m's OWN contents back into m. That says nothing about
+// whether m outlives the boundary, but the right side carries m's bit out of the
+// AST_INDEX_EXPR arm, and the store sink below marked m on account of it.
+// docs/adr/0002-measurements/t4_self_store_findings.md has the measurement.
 //
-// Measured at bench/daemon/daemon.goo:31 — this ONE shape was why the daemon's
-// `counts` map refused to release. Narrowed first: a plain write, a parameter
-// key, a write in a loop and a write with an import ALL released before this
-// rule existed. Only the compound update refused.
-//
-// Worth 640,000 of 2,209,982 bytes per 2,000 requests (29.0%), MEASURED. See
-// docs/adr/0002-measurements/t4_self_store_findings.md.
-//
-// Returns the base's LocalVar so the caller can subtract its taint, or NULL
-// when the rule does not apply. NULL for a non-index lvalue, for a compound
-// base (`obj.field[k]`), and for a base that is not a plain local — a package
-// global is absent from the environment, and marking stays conservative there.
+// NULL when the rule does not apply: for a non-index lvalue, for a compound base
+// (`obj.field[k]`), for a base that is not a plain local, where marking stays
+// conservative, and for a slice that can hold its own array.
 static LocalVar* self_store_base(EscapeCtx* ctx, ASTNode* lhs) {
     if (!lhs || lhs->type != AST_INDEX_EXPR) return NULL;
     ASTNode* base = ((IndexExprNode*)lhs)->expr;
-    if (!base || base->type != AST_IDENTIFIER) return NULL;
+    if (!base || base->type != AST_IDENTIFIER || may_hold_own_array(base->node_type)) return NULL;
     return named_local(ctx, (const IdentifierNode*)base);
 }
 
-static void assign_to_lvalue(EscapeCtx* ctx, ASTNode* lhs, const TaintSet* rhs_taint, bool* env_changed) {
+void escape_lose_own_slot(EscapeCtx* ctx, LocalVar* lv) {
+    if (lv && lv->own_slot != ESCAPE_NO_SLOT && !ctx->hooks->keeps_own_slot) {
+        lv->own_slot = ESCAPE_NO_SLOT;
+        ctx->own_slot_lost = true;
+    }
+}
+
+// The right side of an assignment: its expressions, and everything that they may hold.
+struct StoredValue {
+    const TaintSet* taint;
+    ASTNode*        first;
+    bool            is_list;    // `first` starts the value list of a multiple assignment
+};
+
+// What the stored value holds APART FROM what is in `base` already.
+//
+// TWO THINGS ARE EXEMPT: a read of the elements of `base` in this statement, and the own
+// slot of `base`, which a value has that came out of it before (`x := m[k]; m[k] = x`).
+// Another bit that the base has too is NOT, because a shared bit does not prove a shared
+// fate. In
+//
+//     ys := h.xs                          // memory of the caller
+//     if c { ys = []string{a + "x"} }     // and now ys has the bit of a
+//     ys[0] = a
+//
+// the caller keeps a. Such a store lost its mark before, and the release of a, here or
+// in the caller, left ys[0] with freed memory (tests/arc_uaf/store_shared_taint.goo).
+//
+// The sinks inside the value had their full taint in the first walk, and a mark is never
+// taken back, so the smaller taint of this walk loses none of them.
+static TaintSet taint_apart_from(EscapeCtx* ctx, const LocalVar* base, const StoredValue* stored) {
+    GOO_ASSERT(ctx->stored_into == NULL);   // a store is a statement and does not nest
+    ctx->stored_into = base;
+    TaintSet rest = escape_taint_new(ctx->slot_count);
+    for (ASTNode* v = stored->first; v; v = stored->is_list ? v->next : NULL) {
+        TaintSet t = escape_expr_taint(ctx, v);
+        escape_taint_union_into(&rest, &t);
+        escape_taint_free(&t);
+    }
+    ctx->stored_into = NULL;
+    if (rest.bits && base->own_slot < rest.n) {
+        rest.bits[base->own_slot] = false;
+    }
+    return rest;
+}
+
+static void assign_to_lvalue(EscapeCtx* ctx, ASTNode* lhs, const StoredValue* stored, bool* env_changed) {
     if (!lhs) {
-        escape_mark(ctx, rhs_taint, ESCAPE_REASON_UNCLASSIFIED);
+        escape_mark(ctx, stored->taint, ESCAPE_REASON_UNCLASSIFIED);
         return;
     }
     if (lhs->type == AST_IDENTIFIER) {
@@ -422,46 +527,23 @@ static void assign_to_lvalue(EscapeCtx* ctx, ASTNode* lhs, const TaintSet* rhs_t
         }
         LocalVar* lv = named_local(ctx, (const IdentifierNode*)lhs);
         if (lv) {
-            if (escape_taint_union_into(&lv->taint, rhs_taint)) *env_changed = true;
+            if (escape_taint_union_into(&lv->taint, stored->taint)) *env_changed = true;
+            escape_lose_own_slot(ctx, lv);
             return;
         }
-        escape_mark(ctx, rhs_taint, ESCAPE_REASON_GLOBAL_STORE);
+        escape_mark(ctx, stored->taint, ESCAPE_REASON_GLOBAL_STORE);
         return;
     }
-    // WHY SUBTRACTING THE BASE'S WHOLE TAINT IS SOUND, and not only its own
-    // bit: every bit in the base's taint is marked WHENEVER the base is
-    // marked, because marking the base marks that same set. So a bit removed
-    // here stays attached to the base's fate through every other sink. Local
-    // row 32 pins exactly that, with `g = m` after a self-store.
-    //
-    // It also needs no seventh EscapeHooks member. A "self-bit" is per-pass —
-    // local_escape finds one by name, block_escape matches an alloc site — but
-    // this function is shared by all three, and the base's taint is a thing
-    // every pass already has.
-    //
-    // `escapes[]` only ever goes true (see escape_core.h), so a subtraction can
-    // never RETRACT a mark an earlier fixpoint iterate made. That makes the
-    // rule safe against iteration order, and it also means the rule must hold
-    // on the FIRST walk to give anything back.
-    LocalVar* base_lv = self_store_base(ctx, lhs);
-    TaintSet reduced = { 0 };
-    bool use_reduced = false;
-    if (base_lv) {
-        reduced = escape_taint_copy(rhs_taint);
-        // Fail CLOSED. A failed copy leaves bits NULL with n non-zero, and
-        // marking that set would mark NOTHING — under-marking is the one bug
-        // class that dangles a pointer, so fall back to the unreduced set.
-        use_reduced = (reduced.n == 0) || (reduced.bits != NULL);
-        if (use_reduced) {
-            size_t n = reduced.n < base_lv->taint.n ? reduced.n : base_lv->taint.n;
-            if (!base_lv->taint.bits) n = 0;
-            for (size_t i = 0; i < n; i++) {
-                if (base_lv->taint.bits[i]) reduced.bits[i] = false;
-            }
-        }
+    const LocalVar* base = self_store_base(ctx, lhs);
+    TaintSet rest = { 0 };
+    if (base) {
+        rest = taint_apart_from(ctx, base, stored);
     }
-    escape_mark(ctx, use_reduced ? &reduced : rhs_taint, ESCAPE_REASON_CONTAINER_STORE);
-    escape_taint_free(&reduced);
+    // Fail CLOSED. A failed allocation leaves bits NULL with n non-zero, and marking that
+    // set marks NOTHING, so take the whole taint then.
+    const bool use_rest = base && (rest.n == 0 || rest.bits != NULL);
+    escape_mark(ctx, use_rest ? &rest : stored->taint, ESCAPE_REASON_CONTAINER_STORE);
+    escape_taint_free(&rest);
 
     // Sink #2b: a SUBSCRIPT of the target is a stored reference too.
     //
@@ -835,6 +917,39 @@ static bool method_value_may_keep_base(const EscapeCtx* ctx, const SelectorExprN
            !ctx->hooks->method_drops_receiver(ctx, sel->func_decl);
 }
 
+// Does `expr` name the container of the element store in progress?
+static bool reads_stored_into(EscapeCtx* ctx, const ASTNode* expr) {
+    return ctx->stored_into && expr && expr->type == AST_IDENTIFIER
+        && named_local(ctx, (const IdentifierNode*)expr) == ctx->stored_into;
+}
+
+// READING `m[k]` YIELDS THE STORED VALUE, WHICH CANNOT ALIAS `k`.
+//
+// The index's taint used to be unioned into the result, so a local
+// used as a read key rode the result into whatever sink consumed
+// it. That is over-approximation and not soundness: goo_map_get
+// stores nothing, and a slice index is an integer.
+//
+// THE INDEX IS STILL WALKED, and that is the load-bearing half of
+// this function. escape_expr_taint applies sinks as it goes -- a call in
+// key position still marks its retained arguments, and an
+// unrecognised node still hits the default arm. Only the RESULT
+// drops the index's bits.
+//
+// A KEY USED IN A **WRITE** IS UNAFFECTED. mark_lvalue_parts
+// handles it from the lvalue side, and `m[k] = k` still marks k
+// through the stored value.
+static TaintSet index_taint(EscapeCtx* ctx, IndexExprNode* ie) {
+    TaintSet base = escape_expr_taint(ctx, ie->expr);
+    TaintSet idx = escape_expr_taint(ctx, ie->index);
+    escape_taint_free(&idx);
+    if (reads_stored_into(ctx, ie->expr)) {
+        escape_taint_free(&base);
+        return escape_taint_new(ctx->slot_count);
+    }
+    return base;
+}
+
 static TaintSet expr_taint_untyped(EscapeCtx* ctx, ASTNode* expr) {
     size_t n = ctx->slot_count;
     if (!expr) return escape_taint_new(n);
@@ -866,6 +981,9 @@ static TaintSet expr_taint_untyped(EscapeCtx* ctx, ASTNode* expr) {
             // the scalar rule would read `&y` on an int as pointing nowhere
             // (local_escape_test row 60). The operand is a place, not a value.
             const bool address_of = u->operator == TOKEN_BIT_AND;
+            if (address_of && u->operand && u->operand->type == AST_IDENTIFIER) {
+                escape_lose_own_slot(ctx, named_local(ctx, (const IdentifierNode*)u->operand));
+            }
             {
                 size_t idx = source_slot(ctx, expr);
                 if (idx != ESCAPE_NO_SLOT) {
@@ -892,29 +1010,8 @@ static TaintSet expr_taint_untyped(EscapeCtx* ctx, ASTNode* expr) {
         }
         case AST_POSTFIX_EXPR:
             return escape_expr_taint(ctx, ((PostfixExprNode*)expr)->operand);
-        case AST_INDEX_EXPR: {
-            // READING `m[k]` YIELDS THE STORED VALUE, WHICH CANNOT ALIAS `k`.
-            //
-            // The index's taint used to be unioned into the result, so a local
-            // used as a read key rode the result into whatever sink consumed
-            // it. That is over-approximation and not soundness: goo_map_get
-            // stores nothing, and a slice index is an integer.
-            //
-            // THE INDEX IS STILL WALKED, and that is the load-bearing half of
-            // this arm. escape_expr_taint applies sinks as it goes -- a call in
-            // key position still marks its retained arguments, and an
-            // unrecognised node still hits the default arm. Only the RESULT
-            // drops the index's bits.
-            //
-            // A KEY USED IN A **WRITE** IS UNAFFECTED. mark_lvalue_parts
-            // handles it from the lvalue side, and `m[k] = k` still marks k
-            // through the stored value.
-            IndexExprNode* ie = (IndexExprNode*)expr;
-            TaintSet base = escape_expr_taint(ctx, ie->expr);
-            TaintSet idx = escape_expr_taint(ctx, ie->index);
-            escape_taint_free(&idx);
-            return base;
-        }
+        case AST_INDEX_EXPR:
+            return index_taint(ctx, (IndexExprNode*)expr);
         case AST_SLICE_INDEX_EXPR: {
             SliceIndexExprNode* se = (SliceIndexExprNode*)expr;
             TaintSet base = escape_expr_taint(ctx, se->expr);
@@ -1139,7 +1236,8 @@ static void escape_walk_expr_stmt(EscapeCtx* ctx, ASTNode* e, bool* env_changed)
         BinaryExprNode* b = (BinaryExprNode*)e;
         if (is_assign_op(b->operator)) {
             TaintSet rhs = escape_expr_taint(ctx, b->right);
-            assign_to_lvalue(ctx, b->left, &rhs, env_changed);
+            const StoredValue stored = { .taint = &rhs, .first = b->right, .is_list = false };
+            assign_to_lvalue(ctx, b->left, &stored, env_changed);
             escape_taint_free(&rhs);
             return;
         }
@@ -1161,6 +1259,35 @@ static void escape_walk_expr_stmt(EscapeCtx* ctx, ASTNode* e, bool* env_changed)
     }
     TaintSet t = escape_expr_taint(ctx, e);
     escape_taint_free(&t);
+}
+
+// Whether the key variable of a range gets a value that the map holds: a pointer, or a
+// struct, an array or an interface that can have one (#886). A string key is a new copy. The
+// key of a range over another type is an index, or a value from a channel, which escaped when
+// the program sent it. A scalar key gets the taint too, and no use of a scalar reads it. A
+// node with no type fails closed.
+static bool range_key_is_in_map(const ASTNode* range) {
+    const Type* t = range->node_type;
+    return (!t || t->kind == TYPE_MAP) && !map_copies_key(range);
+}
+
+static void walk_select_cases(EscapeCtx* ctx, ASTNode* cases, bool* env_changed) {
+    for (ASTNode* c = cases; c; c = c->next) {
+        if (c->type != AST_SELECT_CASE) {
+            continue;
+        }
+        SelectCaseNode* sc = (SelectCaseNode*)c;
+        // comm is an EXPRESSION, so it goes to the shared helper
+        // and NOT to escape_walk_stmt. See that helper for what
+        // walking it as a statement used to cost.
+        escape_walk_expr_stmt(ctx, sc->comm, env_changed);
+        // `case p = <-ch` and `case p := <-ch`. The value escaped at the
+        // send, so only the variable changes here.
+        if (sc->bind_name) {
+            escape_lose_own_slot(ctx, escape_env_find(ctx->env, sc->bind_name));
+        }
+        escape_walk_stmt(ctx, sc->body, env_changed);
+    }
 }
 
 void escape_walk_stmt(EscapeCtx* ctx, ASTNode* stmt, bool* env_changed) {
@@ -1201,7 +1328,8 @@ void escape_walk_stmt(EscapeCtx* ctx, ASTNode* stmt, bool* env_changed) {
                     TaintSet t = escape_expr_taint(ctx, n->range_expr);
                     if (n->key_name && strcmp(n->key_name, "_") != 0) {
                         TaintSet empty = escape_taint_new(ctx->slot_count);
-                        if (ctx->hooks->bind(ctx, n->key_name, &empty)) *env_changed = true;
+                        const TaintSet* key = range_key_is_in_map(n->range_expr) ? &t : &empty;
+                        if (ctx->hooks->bind(ctx, n->key_name, key)) *env_changed = true;
                         escape_taint_free(&empty);
                     }
                     if (n->value_name && strcmp(n->value_name, "_") != 0) {
@@ -1297,9 +1425,10 @@ void escape_walk_stmt(EscapeCtx* ctx, ASTNode* stmt, bool* env_changed) {
                     escape_taint_union_into(&combined, &t);
                     escape_taint_free(&t);
                 }
+                const StoredValue stored = { .taint = &combined, .first = n->values, .is_list = true };
                 for (ASTNode* tgt = n->targets; tgt; tgt = tgt->next) {
                     if (!multi_assign_declares(n, tgt)) {
-                        assign_to_lvalue(ctx, tgt, &combined, env_changed);
+                        assign_to_lvalue(ctx, tgt, &stored, env_changed);
                     } else if (tgt->type == AST_IDENTIFIER) {
                         const char* nm = ((IdentifierNode*)tgt)->name;
                         if (strcmp(nm, "_") != 0) {
@@ -1350,20 +1479,9 @@ void escape_walk_stmt(EscapeCtx* ctx, ASTNode* stmt, bool* env_changed) {
                 break;
             }
 
-            case AST_SELECT_STMT: {
-                SelectStmtNode* n = (SelectStmtNode*)stmt;
-                for (ASTNode* c = n->cases; c; c = c->next) {
-                    if (c->type == AST_SELECT_CASE) {
-                        SelectCaseNode* sc = (SelectCaseNode*)c;
-                        // comm is an EXPRESSION, so it goes to the shared helper
-                        // and NOT to escape_walk_stmt. See that helper for what
-                        // walking it as a statement used to cost.
-                        escape_walk_expr_stmt(ctx, sc->comm, env_changed);
-                        escape_walk_stmt(ctx, sc->body, env_changed);
-                    }
-                }
+            case AST_SELECT_STMT:
+                walk_select_cases(ctx, ((SelectStmtNode*)stmt)->cases, env_changed);
                 break;
-            }
 
             case AST_UNSAFE_STMT:
                 escape_walk_stmt(ctx, ((UnsafeStmtNode*)stmt)->body, env_changed);
@@ -1402,6 +1520,10 @@ void escape_walk_stmt(EscapeCtx* ctx, ASTNode* stmt, bool* env_changed) {
                 escape_mark_all(ctx, ESCAPE_REASON_UNCLASSIFIED);
                 break;
         }
+    }
+    if (ctx->own_slot_lost) {
+        ctx->own_slot_lost = false;
+        *env_changed = true;
     }
 }
 

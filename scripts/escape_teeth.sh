@@ -98,7 +98,7 @@ die() {
 # for that reason and read as INCONCLUSIVE-build.
 # ---------------------------------------------------------------------------
 
-# SOUNDNESS x6, PRECISION x2.
+# SOUNDNESS x7, PRECISION x3.
 PARAM_MUTATIONS=(
 # The interprocedural return signal: F returns a value derived from its own
 # parameter. Suppressed here, every caller of such an F under-marks.
@@ -124,8 +124,12 @@ PARAM_MUTATIONS=(
 "method-decl-compared	    if (slot < own->reg->count && &own->reg->items[slot].decl->base == decl) {	    if (slot < own->reg->count) {"
 # PRECISION. The summaries of the earlier files, which hold each imported package.
 "method-earlier-files	    for (const ParamEscapeResult* r = result; r && !s; r = r->earlier) {	    for (const ParamEscapeResult* r = result; r && !s; r = NULL) {"
+# A LOCAL THAT SHADOWS A PARAMETER takes its own slot away (row 44). The second entry is
+# PRECISION: with no own slot, a swap through a temporary leaks the slice of the caller (45).
+"shadow-keeps-slot	    escape_lose_own_slot(ctx, escape_env_find(ctx->env, name));"
+"param-own-slot	            param->own_slot = i;"
 )
-PARAM_EXPECTED=8
+PARAM_EXPECTED=10
 
 # SOUNDNESS x4, PRECISION x2.
 BLOCK_MUTATIONS=(
@@ -207,8 +211,8 @@ LOCAL_EXPECTED=4
 # ---------------------------------------------------------------------------
 CORE_MUTATIONS=(
 "reason-return	                    escape_mark(ctx, &t, ESCAPE_REASON_RETURN);	                    escape_mark(ctx, &t, ESCAPE_REASON_UNCLASSIFIED);"
-"reason-global-store	        escape_mark(ctx, rhs_taint, ESCAPE_REASON_GLOBAL_STORE);	        escape_mark(ctx, rhs_taint, ESCAPE_REASON_UNCLASSIFIED);"
-"reason-container-store	    escape_mark(ctx, use_reduced ? &reduced : rhs_taint, ESCAPE_REASON_CONTAINER_STORE);	    escape_mark(ctx, use_reduced ? &reduced : rhs_taint, ESCAPE_REASON_UNCLASSIFIED);"
+"reason-global-store	        escape_mark(ctx, stored->taint, ESCAPE_REASON_GLOBAL_STORE);	        escape_mark(ctx, stored->taint, ESCAPE_REASON_UNCLASSIFIED);"
+"reason-container-store	    escape_mark(ctx, use_rest ? &rest : stored->taint, ESCAPE_REASON_CONTAINER_STORE);	    escape_mark(ctx, use_rest ? &rest : stored->taint, ESCAPE_REASON_UNCLASSIFIED);"
 "reason-subscript-store	            escape_mark(ctx, &idx, ESCAPE_REASON_SUBSCRIPT_STORE);	            escape_mark(ctx, &idx, ESCAPE_REASON_UNCLASSIFIED);"
 "reason-call-retain	        EscapeReasons why = ESCAPE_REASON_CALL_RETAIN;	        EscapeReasons why = ESCAPE_REASON_UNCLASSIFIED;"
 "reason-call-opaque	            why = ESCAPE_REASON_CALL_OPAQUE;	            why = ESCAPE_REASON_UNCLASSIFIED;"
@@ -227,7 +231,7 @@ CORE_MUTATIONS=(
 # DELETED, not renamed. The map-key sink disappears entirely.
 "subscript-mark-deleted	            escape_mark(ctx, &idx, ESCAPE_REASON_SUBSCRIPT_STORE);"
 # A NAME IS NOT A VARIABLE (issue #601). Each entry lets a store go to a local
-# that only has the NAME of the target. Local rows 70, 71 and 73.
+# that only has the NAME of the target. Local rows 70, 71 and 101.
 "package-var-as-local	        case IDENT_PACKAGE_LEVEL:	        case IDENT_PACKAGE_LEVEL: break;"
 "named-result-as-local	            if (func_binds_name(ctx->func, id->name)) { return NULL; }"
 "self-store-by-name	    return named_local(ctx, (const IdentifierNode*)base);	    return escape_env_find(ctx->env, ((const IdentifierNode*)base)->name);"
@@ -236,8 +240,34 @@ CORE_MUTATIONS=(
 # direction (rows 31, 39 and 75), the second one costs the release (15 and 40).
 "map-key-never-kept	    return key && key->kind == TYPE_STRING;	    return key != NULL;"
 "map-key-always-kept	    return key && key->kind == TYPE_STRING;	    return key && false;"
+# THE KEY OF A RANGE OVER A MAP IS A VALUE THAT THE MAP HOLDS (issue #886). The first
+# entry frees an object that the key still names (rows 88 and 89). The others cost the
+# release of a map with string keys, which a range copies (row 90).
+"range-key-empty	                        const TaintSet* key = range_key_is_in_map(n->range_expr) ? &t : &empty;	                        const TaintSet* key = &empty;"
+"range-key-always	                        const TaintSet* key = range_key_is_in_map(n->range_expr) ? &t : &empty;	                        const TaintSet* key = &t;"
+"range-key-string	    return (!t || t->kind == TYPE_MAP) && !map_copies_key(range);	    return !t || t->kind == TYPE_MAP;"
+# A SLICE THAT CAN HOLD ITS OWN ARRAY (issue #888). The first three entries release an array
+# that an element still points into (rows 92-94). The last one costs the release of each slice
+# that gets a value from itself (row 95).
+"own-array-never	    return !elem || type_may_point_into(elem, elem, seen, &seen_count);	    return !elem || (type_may_point_into(elem, elem, seen, &seen_count) && false);"
+"own-array-slice	            return type_has_part(elem, t->data.slice.element_type)	            return false"
+"own-array-pointer	            return type_has_part(elem, t->data.pointer.pointee_type)	            return false"
+"own-array-always	    return !elem || type_may_point_into(elem, elem, seen, &seen_count);	    return !elem || type_may_point_into(elem, elem, seen, &seen_count) || true;"
+# WHAT A STORE INTO A CONTAINER MAY LEAVE UNMARKED. The first entry is the rule before
+# 2027-01-02: it took away each bit that the container has too, and freed what the caller
+# still reads (row 96). The next two cost the release of a container that gets its own
+# elements back (rows 97 and 98). The others let a parameter keep its own slot when it names
+# other memory (parameter rows 43, 44 and 46).
+"store-shared-bit	        rest.bits[base->own_slot] = false;	        for (size_t i = 0; i < rest.n; i++) { if (base->taint.bits[i]) { rest.bits[i] = false; } }"
+"store-own-slot-unused	    if (rest.bits && base->own_slot < rest.n) {	    if (rest.bits && base->own_slot < rest.n && false) {"
+"store-own-read-unused	    if (reads_stored_into(ctx, ie->expr)) {	    if (reads_stored_into(ctx, ie->expr) && false) {"
+"param:own-slot-assigned	            escape_lose_own_slot(ctx, lv);"
+# Each new local asks for a second walk already, so row 46 declares none.
+"param:own-slot-no-rewalk	        ctx->own_slot_lost = true;"
+"param:own-slot-address	                escape_lose_own_slot(ctx, named_local(ctx, (const IdentifierNode*)u->operand));"
+"param:own-slot-received	            escape_lose_own_slot(ctx, escape_env_find(ctx->env, sc->bind_name));"
 )
-CORE_EXPECTED=21
+CORE_EXPECTED=35
 
 # The table sizes are PINNED, in the shape of scripts/grammar-tripwire.sh's
 # EXPECTED_SR. This is the #274 defect class, not a style rule: there, one
@@ -364,10 +394,13 @@ PY
 # function rather than a parameter on run_one, because the two differ in the
 # source path, the make variable, the object path AND the target name -- four
 # parameters to share nine lines is a worse trade than the duplication.
+# A label `param:NAME` asks the suite of param_escape. local_escape is the default, because
+# only its rows assert a reason.
 run_one_core() {  # label, line, replacement (may be empty)
-    local label="$1" line="$2" replacement="$3"
+    local label="$1" line="$2" replacement="$3" suite=local
+    case "$label" in param:*) suite=param; label="${label#param:}" ;; esac
     local mutant="$WORK/mut_core_${label}.c"
-    local bin="$TEETH_DIR/local_core_teeth_test"
+    local bin="$TEETH_DIR/${suite}_core_teeth_test"
 
     grep -qF -- "$line" "$CORE_SRC" \
         || die "mutation 'core/$label' target line not found; the script is stale"
@@ -384,14 +417,14 @@ PY
     [ $? -eq 0 ] || die "could not apply mutation 'core/$label'"
 
     rm -f "$TEETH_DIR/escape_core.o" "$bin"
-    if ! "$MAKE" local_core_teeth_test "TEETH_DIR=$TEETH_DIR" "CORE_ESCAPE_SRC=$mutant" WERROR= \
+    if ! "$MAKE" "${suite}_core_teeth_test" "TEETH_DIR=$TEETH_DIR" "CORE_ESCAPE_SRC=$mutant" WERROR= \
             > "$WORK/build_core_${label}.log" 2>&1; then
         VERDICT="INCONCLUSIVE-build"
         DETAIL="see $WORK/build_core_${label}.log"
         return 0
     fi
     "$bin" > "$WORK/run_core_${label}.log" 2>&1
-    read_verdict "$WORK/run_core_${label}.log" "local-escape-test" \
+    read_verdict "$WORK/run_core_${label}.log" "${suite}-escape-test" \
                  "no row notices this reason being wrong"
     if [ -z "$VERDICT" ]; then VERDICT="INCONCLUSIVE-crash"
     fi
@@ -517,17 +550,21 @@ run_reasons() {
     # The baseline compiles the UNMUTATED engine through the same rule and the
     # same link line every mutation uses. A fault in this script's own build
     # path would otherwise read as a table of caught conditions.
-    rm -f "$TEETH_DIR/escape_core.o" "$TEETH_DIR/local_core_teeth_test"
-    "$MAKE" local_core_teeth_test "TEETH_DIR=$TEETH_DIR" "CORE_ESCAPE_SRC=$CORE_SRC" WERROR= \
-        > "$WORK/build_core_base.log" 2>&1 \
-        || die "core baseline build failed; see $WORK/build_core_base.log"
-    "$TEETH_DIR/local_core_teeth_test" > "$WORK/run_core_base.log" 2>&1
-    local base_rc=$?
-    grep -qE "^local-escape-test: (PASS|FAIL|BROKEN)" "$WORK/run_core_base.log" \
-        || die "core baseline produced no verdict line"
-    [ "$base_rc" -eq 0 ] || die "core baseline is RED; fix that before reading any mutation"
     echo "== reasons (shared engine) =="
-    echo "baseline: $(grep -E "^local-escape-test: " "$WORK/run_core_base.log" | tail -1)"
+    local suite base_rc base_log
+    for suite in local param; do
+        base_log="$WORK/run_core_base_${suite}.log"
+        rm -f "$TEETH_DIR/escape_core.o" "$TEETH_DIR/${suite}_core_teeth_test"
+        "$MAKE" "${suite}_core_teeth_test" "TEETH_DIR=$TEETH_DIR" "CORE_ESCAPE_SRC=$CORE_SRC" WERROR= \
+            > "$WORK/build_core_base_${suite}.log" 2>&1 \
+            || die "core baseline build failed; see $WORK/build_core_base_${suite}.log"
+        "$TEETH_DIR/${suite}_core_teeth_test" > "$base_log" 2>&1
+        base_rc=$?
+        grep -qE "^${suite}-escape-test: (PASS|FAIL|BROKEN)" "$base_log" \
+            || die "core baseline of $suite produced no verdict line"
+        [ "$base_rc" -eq 0 ] || die "core baseline of $suite is RED; fix that before reading any mutation"
+        echo "baseline: $(grep -E "^${suite}-escape-test: " "$base_log" | tail -1)"
+    done
 
     local entry label rest line replacement
     for entry in "${CORE_MUTATIONS[@]}"; do

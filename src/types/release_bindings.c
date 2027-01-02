@@ -125,10 +125,10 @@ static void note_held_list(Collected* c, ASTNode* list) {
     }
 }
 
-// Record a range loop over `expr` whose body's stores are the log entries from
+// Record the range loop `loop` whose body's stores are the log entries from
 // `begin` to now. Same failure rule as log_store: an unrecorded range cannot
 // refuse.
-static void note_range_site(Collected* c, ASTNode* expr, size_t begin) {
+static void note_range_site(Collected* c, const ForStmtNode* loop, size_t begin) {
     if (c->range_count >= c->range_cap) {
         size_t ncap = (c->range_cap != 0U) ? (c->range_cap * 2U) : 4U;
         void* grown = realloc(c->range_sites, ncap * sizeof(*c->range_sites));
@@ -136,7 +136,8 @@ static void note_range_site(Collected* c, ASTNode* expr, size_t begin) {
         c->range_sites = grown;
         c->range_cap = ncap;
     }
-    c->range_sites[c->range_count].expr = expr;
+    c->range_sites[c->range_count].expr = loop->range_expr;
+    c->range_sites[c->range_count].value_name = loop->value_name;
     c->range_sites[c->range_count].begin = begin;
     c->range_sites[c->range_count].end = c->store_count;
     c->range_count++;
@@ -845,7 +846,7 @@ void walk_stmts(WalkCtx* ctx, ASTNode* stmt) {
                 size_t body_begin = ctx->out->store_count;
                 walk_stmts(ctx, n->body);
                 if (n->range_expr) {
-                    note_range_site(ctx->out, n->range_expr, body_begin);
+                    note_range_site(ctx->out, n, body_begin);
                 }
                 ctx->block_depth--;
                 break;

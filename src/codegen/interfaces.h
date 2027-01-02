@@ -85,7 +85,7 @@ LLVMValueRef fmt_float_bits(CodeGenerator* codegen, TypeKind kind);
 LLVMValueRef codegen_error_display_string(CodeGenerator* codegen, LLVMValueRef err_loaded, Position pos);
 
 // The goo_string of the C string `s`, as a constant.
-LLVMValueRef fmt_sprintf_lit(CodeGenerator* codegen, LLVMTypeRef string_llvm, const char* s);
+LLVMValueRef fmt_sprintf_lit(CodeGenerator* codegen, const char* s);
 
 // fmt.Sprintf %v value formatter: the string-building counterpart to
 // codegen_emit_fmt_value in call_codegen.c. Same recursive dispatch/shape (struct,

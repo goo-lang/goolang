@@ -1,0 +1,7 @@
+key1 zz9 0
+ey3 zz9 0
+key4 zz9 0
+key6 key5 zz8 zz9 0
+5 6 0
+7 1 8 0
+9 0

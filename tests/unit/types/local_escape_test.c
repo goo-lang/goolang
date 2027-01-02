@@ -1477,6 +1477,215 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "b", true, ESCAPE_REASON_CALL_OPAQUE, true } }, 1
     },
+    {
+        // The key of a range over a map is a value that the map holds (#886).
+        88, "for k := range m; return k, pointer key -> the key object escapes",
+        "package main\n"
+        "type T struct { v int }\n"
+        "func f() *T {\n"
+        "    p := &T{v: 1}\n"
+        "    m := map[*T]int{p: 1}\n"
+        "    for k := range m { return k }\n"
+        "    return nil\n"
+        "}\n",
+        "f", { { "p", true, ESCAPE_REASON_RETURN, false }, { "m", true, ESCAPE_REASON_RETURN, true } }, 2
+    },
+    {
+        89, "for k := range m; G = k.p, struct key that holds the pointer -> escapes",
+        "package main\n"
+        "type T struct { v int }\n"
+        "type K struct { p *T }\n"
+        "var G *T\n"
+        "func f() {\n"
+        "    p := &T{v: 1}\n"
+        "    m := map[K]int{K{p: p}: 1}\n"
+        "    for k := range m { G = k.p }\n"
+        "}\n",
+        "f", { { "m", true, ESCAPE_REASON_GLOBAL_STORE, true } }, 1
+    },
+    {
+        // The controls. An integer key and an index hold no pointer, and a range gives
+        // a new copy of a string key, so the map or the slice can still be released.
+        90, "for k := range m; return k, string key -> the map does not escape",
+        "package main\n"
+        "func f() string {\n"
+        "    m := map[string]int{\"a\": 1}\n"
+        "    for k := range m { return k }\n"
+        "    return \"\"\n"
+        "}\n",
+        "f", { { "m", false, 0, false } }, 1
+    },
+    {
+        91, "for k := range m and for i := range s, integer keys -> neither escapes",
+        "package main\n"
+        "func f() int {\n"
+        "    m := map[int]int{1: 1}\n"
+        "    s := []int{1, 2}\n"
+        "    for k := range m { return k }\n"
+        "    for i := range s { return i }\n"
+        "    return 0\n"
+        "}\n",
+        "f", { { "m", false, 0, false }, { "s", false, 0, false } }, 2
+    },
+    {
+        // An append that moves the elements releases the old array, and the element would
+        // still point into it (#888).
+        92, "xs[1] = T{sub: xs[:1]}, the element can point into the array -> CONTAINER_STORE",
+        "package main\n"
+        "type T struct { v int; sub []T }\n"
+        "func f() {\n"
+        "    xs := []T{{v: 1}, {v: 2}}\n"
+        "    xs[1] = T{sub: xs[0:1]}\n"
+        "}\n",
+        "f", { { "xs", true, ESCAPE_REASON_CONTAINER_STORE, true } }, 1
+    },
+    {
+        93, "xs[1] = xs[:1] in a slice of interfaces -> CONTAINER_STORE",
+        "package main\n"
+        "func f() {\n"
+        "    xs := []any{1, 2}\n"
+        "    xs[1] = xs[0:1]\n"
+        "}\n",
+        "f", { { "xs", true, ESCAPE_REASON_CONTAINER_STORE, true } }, 1
+    },
+    {
+        94, "xs[1] = T{p: &xs[0].v}, a pointer to a part of an element -> CONTAINER_STORE",
+        "package main\n"
+        "type T struct { v int; p *int }\n"
+        "func f() {\n"
+        "    xs := []T{{v: 1}, {v: 2}}\n"
+        "    xs[1] = T{p: &xs[0].v}\n"
+        "}\n",
+        "f", { { "xs", true, ESCAPE_REASON_CONTAINER_STORE, true } }, 1
+    },
+    {
+        // The controls. No value of these element types can point into the array.
+        95, "adj[i] = append(adj[i], 1) and ps[0], ps[1] = ps[1], ps[0] -> neither escapes",
+        "package main\n"
+        "type N struct { name string; ids []int; next *N }\n"
+        "func f() {\n"
+        "    adj := [][]int{{1}, {2}}\n"
+        "    adj[0] = append(adj[0], 1)\n"
+        "    ps := []*N{&N{}, &N{}}\n"
+        "    ps[0], ps[1] = ps[1], ps[0]\n"
+        "}\n",
+        "f", { { "adj", false, 0, false }, { "ps", false, 0, false } }, 2
+    },
+    {
+        // SOUNDNESS. A shared bit is no shared fate: ys can be memory of the caller, and the release
+        // of a at the end of f then leaves it with freed memory.
+        96, "ys[0] = a, and ys has the bit of a already -> CONTAINER_STORE",
+        "package main\n"
+        "type H struct { xs []string }\n"
+        "func f(h *H, s string) {\n"
+        "    a := s + \"x\"\n"
+        "    ys := h.xs\n"
+        "    if len(s) == 9 {\n"
+        "        ys = []string{a}\n"
+        "    }\n"
+        "    ys[0] = a\n"
+        "}\n",
+        "f", { { .name = "a", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_CONTAINER_STORE, .check_reasons = true } }, 1
+    },
+    {
+        // PRECISION. Without the own slot, each update through a temporary leaks the container.
+        97, "x := m[k]; m[k] = x, a value that came out of the map -> neither escapes",
+        "package main\n"
+        "type T struct { s string }\n"
+        "func f(s string) {\n"
+        "    m := map[string]T{}\n"
+        "    x := m[s]\n"
+        "    x.s = \"b\"\n"
+        "    m[s] = x\n"
+        "    xs := []string{s, s}\n"
+        "    t := xs[0]\n"
+        "    xs[0] = xs[1]\n"
+        "    xs[1] = t\n"
+        "}\n",
+        "f", { { .name = "m", .expected_escapes = false,
+                 .expected_reasons = 0, .check_reasons = true }, { .name = "xs", .expected_escapes = false,
+                 .expected_reasons = 0, .check_reasons = true } }, 2
+    },
+    {
+        // PRECISION. A read of the same container puts nothing new into it, whatever it holds.
+        98, "ps[0], ps[1] = ps[1], ps[0] with a local in ps -> the local stays",
+        "package main\n"
+        "func f() {\n"
+        "    a := new(int)\n"
+        "    ps := []*int{a, nil}\n"
+        "    ps[0], ps[1] = ps[1], ps[0]\n"
+        "}\n",
+        "f", { { .name = "a", .expected_escapes = false,
+                 .expected_reasons = 0, .check_reasons = true }, { .name = "ps", .expected_escapes = false,
+                 .expected_reasons = 0, .check_reasons = true } }, 2
+    },
+    {
+        99, "ps[0], ps[1] = ps[1], a -> only the value from outside escapes",
+        "package main\n"
+        "func f() {\n"
+        "    a := new(int)\n"
+        "    ps := []*int{a, nil}\n"
+        "    ps[0], ps[1] = ps[1], a\n"
+        "}\n",
+        "f", { { .name = "a", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_CONTAINER_STORE, .check_reasons = true }, { .name = "ps", .expected_escapes = false,
+                 .expected_reasons = 0, .check_reasons = true } }, 2
+    },
+    {
+        // The stored value puts nothing new into m, so m has no mark. But m can be memory of
+        // the caller here, and only the release plan knows that (release_decision_test row 178).
+        100, "x := m[1]; m = h.m; m[1] = x -> x is kept, m has no mark",
+        "package main\n"
+        "type H struct { m map[int]*int }\n"
+        "func f(h *H) {\n"
+        "    m := map[int]*int{}\n"
+        "    x := m[1]\n"
+        "    m = h.m\n"
+        "    m[1] = x\n"
+        "}\n",
+        "f", { { .name = "x", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_CONTAINER_STORE, .check_reasons = true },
+               { .name = "m", .expected_escapes = false,
+                 .expected_reasons = 0, .check_reasons = true } }, 2
+    },
+    {
+        // SOUNDNESS. The element leaves the local g through t and goes into the package
+        // variable, which outlives it. Only the name is equal (row 73 is the alias form).
+        101, "an element of a local into a package variable of the same name -> CONTAINER_STORE",
+        "package main\n"
+        "var g []string\n"
+        "func f(s string) {\n"
+        "    t := \"\"\n"
+        "    if len(s) == 1 {\n"
+        "        g := []string{s}\n"
+        "        t = g[0]\n"
+        "    }\n"
+        "    g[0] = t\n"
+        "}\n",
+        "f", { { .name = "g", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_CONTAINER_STORE, .check_reasons = true } }, 1
+    },
+    {
+        // COST, not a requirement: t has the bits of x and y too, and the walk cannot know
+        // that t came out of a. A better rule may change this row, a wrong one must not.
+        102, "a := []string{x, y}; t := a[0]; a[1] = t -> x and y are marked, a is not",
+        "package main\n"
+        "func f(s string) {\n"
+        "    x := s + \"x\"\n"
+        "    y := s + \"y\"\n"
+        "    a := []string{x, y}\n"
+        "    t := a[0]\n"
+        "    a[0] = a[1]\n"
+        "    a[1] = t\n"
+        "}\n",
+        "f", { { .name = "x", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_CONTAINER_STORE, .check_reasons = true },
+               { .name = "y", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_CONTAINER_STORE, .check_reasons = true },
+               { .name = "a", .expected_escapes = false,
+                 .expected_reasons = 0, .check_reasons = true } }, 3
+    },
 };
 
 

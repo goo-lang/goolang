@@ -105,6 +105,10 @@ MUTATIONS=(
 # EACH VALUE of a slice variable brings its elements, not only the first (#698).
 # Elem rows 50-54, 59 and 60.
 "bound-elems	                             && bound_elems_are_owned(&c, pe, nm);	                             && (bound_elems_are_owned(&c, pe, nm) || true);"
+# A RANGE VARIABLE IS AN ELEMENT WITH A NAME (#887). Elem rows 64 and 65. The second entry
+# costs the release of each slice that a loop reads, row 66.
+"range-element-held	                             && !range_element_is_held(&c, pe, nm)	                             && !(range_element_is_held(&c, pe, nm) && false)"
+"range-element-always	            && has_alias(c, pe, value)) {	            && (has_alias(c, pe, value) || true)) {"
 # WHICH LOCALS A go CALL HOLDS. A row that reads false loses the retain that
 # makes RELEASE_OK safe. Go rows 1 and 3-7.
 "go-call-holds	            pf->go_calls[k].held[i] = local_escape_go_call_holds(les, k, slot);	            pf->go_calls[k].held[i] = local_escape_go_call_holds(les, k, slot) && false;"
@@ -182,7 +186,7 @@ MUTATIONS=(
 # them run. A gate whose work can shrink to nothing while its verdict holds
 # still is not a gate. Change this number in the same commit that adds or
 # removes a mutation, and give the reason in the message.
-EXPECTED_MUTATIONS=22
+EXPECTED_MUTATIONS=24
 [ "${#MUTATIONS[@]}" -eq "$EXPECTED_MUTATIONS" ] \
     || die "mutation table holds ${#MUTATIONS[@]} entries, expected $EXPECTED_MUTATIONS"
 

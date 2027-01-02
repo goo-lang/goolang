@@ -503,6 +503,45 @@ does not fail is no proof that its releases are correct.
   all of xs (RELEASE_NO_ADDR_TAKEN, or RELEASE_NO_ALIASED for a named
   holder), not only its elements, because a self-append that outgrows the
   array would free memory the pointer still names.
+- **A `range` variable is an element with a name (#887).** After `for _, x := range
+  xs { s = x }` the local s holds an element, and no value that the plan records
+  names xs. So the slice keeps its elements when another local holds what x holds
+  (`range_element_is_held`, which asks `has_alias` for x). The array still goes,
+  because x is a copy. A loop that only reads x keeps the release of the elements.
+  Fixture: tests/arc_uaf/range_value_kept.goo.
+- **A slice must not be released at an append if an element points into it (#888).**
+  A store `xs[i] = v` marks nothing that xs holds already, because the value stays
+  where it was. That is wrong for `xs[1] = T{sub: xs[:1]}`: an append moves the
+  elements and frees the array that the new element still reads. The engine now
+  marks such a store when the element type can point into an array of itself
+  (`may_hold_own_array`, escape_core.c): through a slice or a pointer to the element
+  or to a part of it, or through an interface. The mark is in the shared engine,
+  because a callee can make the store and the caller the append. WHAT IT COSTS: a
+  slice of interfaces, or of structs that can point to their own type by value,
+  leaks when it stores one of its elements in itself. `[][]int` and `[]*Node` do not.
+  Fixture: tests/arc_uaf/slice_holds_own_array.goo.
+- **A store into an element marks the value, also if the container has its taint
+  already.** `m[k] = m[k] + x` puts nothing new into m, so it must not mark m. Until
+  2027-01-02 the rule for that form took the WHOLE taint of the container away from the
+  stored value. A shared bit does not prove a shared fate: after `ys := h.xs` and a
+  branch with `ys = []string{a + "x"}`, the store `ys[0] = a` marked nothing, and the
+  release of a left the caller with freed memory. Only two things are exempt now
+  (`taint_apart_from`, escape_core.c): a read of the elements of the same container in
+  the statement, and the own slot of the container, which a value has that came out of
+  it before (`x := m[k]; x++; m[k] = x`).
+  A parameter loses its own slot when it can name other memory: at an assignment, at a
+  receive in a select, at `&p`, and when a local shadows it. A method with a pointer
+  receiver can also change p, and there param_escape marks p itself. The engine then walks the function again, because a store before that place can run after it in a
+  loop. A local keeps its own slot, because that slot only permits the release of the
+  local, and the release plan refuses a local with a value that it does not own.
+  WHAT IT COSTS: a value that comes out of a container has the bits of all that the
+  container holds. So after `a := []string{x, y}` the exchange `t := a[0]; a[0] = a[1];
+  a[1] = t` marks x and y, and they leak. `a[0], a[1] = a[1], a[0]` does not. And
+  `row := grid[1]; row[0] = grid[0][0]` marks grid, if the elements can hold memory.
+  No program of the repository has these forms: 2,118 locals of the 1,042 that compile
+  are released, before and after (2027-01-02).
+  Fixtures: tests/arc_uaf/store_shared_taint.goo, and the leak control
+  store_back_owned.goo.
 - **Each value that a slice variable receives must bring owned elements**
   (`bound_elems_are_owned`, release_ownership.c). Until #698 only the elements of
   the FIRST literal counted, so `xs = []string{s}` or `xs := g()` and then an
@@ -541,7 +580,9 @@ does not fail is no proof that its releases are correct.
   emit it only for a temporary with no name: ADR 0005 also allowed a local, and
   each later read of that local was a use after free (issue #602). An interface
   key and a struct key are boxes that keep the pointers in them, so
-  `map_copies_key` (`escape_core.c`) must stay false for both.
+  `map_copies_key` (`escape_core.c`) must stay false for both. The key variable
+  of a `range` over such a map, or over a map with a pointer key, is one more name
+  for an object that the map holds (#886). A string key variable is a new copy.
 - **The entries of a map are a linked list, and the hash index only finds one.**
   The list fixes the iteration order (newest first), so a replay reads nothing
   else. The index (`goo_map_index_*`, `runtime.c`) starts at 9 entries and can be

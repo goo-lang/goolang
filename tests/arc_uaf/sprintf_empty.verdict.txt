@@ -1,0 +1,13 @@
+[arc?] empty: a -> RELEASE_OK
+[arc] empty: will release a at function exit (field=0, dtor=none)
+[arc?] empty: b -> RELEASE_OK
+[arc] empty: will release b at function exit (field=0, dtor=none)
+[arc?] empty: i -> RELEASE_NO_LOOP_SCOPE
+[arc] joined: released a nested concat operand
+[arc] joined: released a nested concat operand
+[arc] joined: released a nested concat operand
+[arc] joined: released a nested concat operand
+[arc?] elements: xs -> RELEASE_OK
+[arc] elements: xs owns its elements (stride=16)
+[arc] elements: will release xs at function exit (field=0, dtor=none)
+[arc] elements: releases the array a self-append of xs replaced
