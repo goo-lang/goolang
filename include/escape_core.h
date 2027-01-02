@@ -271,6 +271,9 @@ bool escape_taint_union_into(TaintSet* dst, const TaintSet* src);
 typedef struct {
     char*    name;   // owned
     TaintSet taint;
+    // The slot of the variable itself, or ESCAPE_NO_SLOT. block_escape never sets it,
+    // because its slots are not variables. See EscapeHooks.keeps_own_slot.
+    size_t   own_slot;
 } LocalVar;
 
 typedef struct {
@@ -297,8 +300,8 @@ typedef struct EscapeCtx EscapeCtx;
 typedef struct EscapeHooks {
     // Bind `name` to `value`. Returns true if the environment grew.
     //
-    // param_escape and block_escape pass escape_env_add_or_union straight
-    // through. local_escape needs more: a LOCAL is its source, so binding a
+    // block_escape passes escape_env_add_or_union straight through, and
+    // param_escape nearly does. local_escape needs more: a LOCAL is its source, so binding a
     // name must also register it and set its OWN bit. Making this a hook is
     // what removed five near-identical call sites from walk_stmt.
     bool (*bind)(EscapeCtx* ctx, const char* name, const TaintSet* value);
@@ -359,6 +362,16 @@ typedef struct EscapeHooks {
     // only together with that ordering, and with a row that pins it.
     bool defer_is_like_go;
 
+    // Does a variable keep LocalVar.own_slot when it gets another value? After `p = h.xs` the
+    // name p is memory of someone else, so a parameter loses the slot: nothing checks later
+    // what p was. A local keeps it. The slot only permits the release of that local, and the
+    // release plan refuses a local with a value that it does not own.
+    //
+    // A call `p.m()` can change p too, if the receiver of m is a pointer, and it has no `&p`
+    // node. That is safe only because param_escape marks p at the call: it has no
+    // method_drops_receiver hook (param_escape_test row 47).
+    bool keeps_own_slot;
+
     // A `go` call, with everything its arguments may hold. local_escape records
     // it, so that codegen can give the goroutine a reference to each. The
     // other two leave it NULL.
@@ -395,7 +408,20 @@ struct EscapeCtx {
     // of its block: a variable from outside the block is not a local of the unit,
     // also when a local in the block has its name.
     size_t min_arena_depth;
+
+    // The container of the element store in progress, or NULL. A read of its own
+    // elements then has no taint: `m[k] = m[k] + x` puts nothing into m that m did not
+    // hold before. Set only for the second walk of a stored value (assign_to_lvalue).
+    const LocalVar* stored_into;
+
+    // A parameter lost its own slot, so a store that the walk passed before needs another
+    // walk. escape_walk_stmt moves it to `env_changed`.
+    bool own_slot_lost;
 };
+
+// The variable `lv` can name other memory from here on. Does nothing for NULL, and nothing in
+// a pass that keeps the slot (EscapeHooks.keeps_own_slot).
+void escape_lose_own_slot(EscapeCtx* ctx, LocalVar* lv);
 
 // Mark every slot in `t` as escaping FOR REASON `why`. Bounded by slot_count,
 // because a taint set may be wider than the accumulator in the pass that built

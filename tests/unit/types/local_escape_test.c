@@ -1571,6 +1571,121 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "adj", false, 0, false }, { "ps", false, 0, false } }, 2
     },
+    {
+        // SOUNDNESS. A shared bit is no shared fate: ys can be memory of the caller, and the release
+        // of a at the end of f then leaves it with freed memory.
+        96, "ys[0] = a, and ys has the bit of a already -> CONTAINER_STORE",
+        "package main\n"
+        "type H struct { xs []string }\n"
+        "func f(h *H, s string) {\n"
+        "    a := s + \"x\"\n"
+        "    ys := h.xs\n"
+        "    if len(s) == 9 {\n"
+        "        ys = []string{a}\n"
+        "    }\n"
+        "    ys[0] = a\n"
+        "}\n",
+        "f", { { .name = "a", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_CONTAINER_STORE, .check_reasons = true } }, 1
+    },
+    {
+        // PRECISION. Without the own slot, each update through a temporary leaks the container.
+        97, "x := m[k]; m[k] = x, a value that came out of the map -> neither escapes",
+        "package main\n"
+        "type T struct { s string }\n"
+        "func f(s string) {\n"
+        "    m := map[string]T{}\n"
+        "    x := m[s]\n"
+        "    x.s = \"b\"\n"
+        "    m[s] = x\n"
+        "    xs := []string{s, s}\n"
+        "    t := xs[0]\n"
+        "    xs[0] = xs[1]\n"
+        "    xs[1] = t\n"
+        "}\n",
+        "f", { { .name = "m", .expected_escapes = false,
+                 .expected_reasons = 0, .check_reasons = true }, { .name = "xs", .expected_escapes = false,
+                 .expected_reasons = 0, .check_reasons = true } }, 2
+    },
+    {
+        // PRECISION. A read of the same container puts nothing new into it, whatever it holds.
+        98, "ps[0], ps[1] = ps[1], ps[0] with a local in ps -> the local stays",
+        "package main\n"
+        "func f() {\n"
+        "    a := new(int)\n"
+        "    ps := []*int{a, nil}\n"
+        "    ps[0], ps[1] = ps[1], ps[0]\n"
+        "}\n",
+        "f", { { .name = "a", .expected_escapes = false,
+                 .expected_reasons = 0, .check_reasons = true }, { .name = "ps", .expected_escapes = false,
+                 .expected_reasons = 0, .check_reasons = true } }, 2
+    },
+    {
+        99, "ps[0], ps[1] = ps[1], a -> only the value from outside escapes",
+        "package main\n"
+        "func f() {\n"
+        "    a := new(int)\n"
+        "    ps := []*int{a, nil}\n"
+        "    ps[0], ps[1] = ps[1], a\n"
+        "}\n",
+        "f", { { .name = "a", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_CONTAINER_STORE, .check_reasons = true }, { .name = "ps", .expected_escapes = false,
+                 .expected_reasons = 0, .check_reasons = true } }, 2
+    },
+    {
+        // The stored value puts nothing new into m, so m has no mark. But m can be memory of
+        // the caller here, and only the release plan knows that (release_decision_test row 178).
+        100, "x := m[1]; m = h.m; m[1] = x -> x is kept, m has no mark",
+        "package main\n"
+        "type H struct { m map[int]*int }\n"
+        "func f(h *H) {\n"
+        "    m := map[int]*int{}\n"
+        "    x := m[1]\n"
+        "    m = h.m\n"
+        "    m[1] = x\n"
+        "}\n",
+        "f", { { .name = "x", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_CONTAINER_STORE, .check_reasons = true },
+               { .name = "m", .expected_escapes = false,
+                 .expected_reasons = 0, .check_reasons = true } }, 2
+    },
+    {
+        // SOUNDNESS. The element leaves the local g through t and goes into the package
+        // variable, which outlives it. Only the name is equal (row 73 is the alias form).
+        101, "an element of a local into a package variable of the same name -> CONTAINER_STORE",
+        "package main\n"
+        "var g []string\n"
+        "func f(s string) {\n"
+        "    t := \"\"\n"
+        "    if len(s) == 1 {\n"
+        "        g := []string{s}\n"
+        "        t = g[0]\n"
+        "    }\n"
+        "    g[0] = t\n"
+        "}\n",
+        "f", { { .name = "g", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_CONTAINER_STORE, .check_reasons = true } }, 1
+    },
+    {
+        // COST, not a requirement: t has the bits of x and y too, and the walk cannot know
+        // that t came out of a. A better rule may change this row, a wrong one must not.
+        102, "a := []string{x, y}; t := a[0]; a[1] = t -> x and y are marked, a is not",
+        "package main\n"
+        "func f(s string) {\n"
+        "    x := s + \"x\"\n"
+        "    y := s + \"y\"\n"
+        "    a := []string{x, y}\n"
+        "    t := a[0]\n"
+        "    a[0] = a[1]\n"
+        "    a[1] = t\n"
+        "}\n",
+        "f", { { .name = "x", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_CONTAINER_STORE, .check_reasons = true },
+               { .name = "y", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_CONTAINER_STORE, .check_reasons = true },
+               { .name = "a", .expected_escapes = false,
+                 .expected_reasons = 0, .check_reasons = true } }, 3
+    },
 };
 
 

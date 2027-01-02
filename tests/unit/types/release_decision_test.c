@@ -2755,6 +2755,77 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "p", RELEASE_OK } }, 1
     },
+    {
+        // local_escape does not mark xs for a store of its own element, also when xs names other
+        // memory then (local_escape_test row 100). So each way to get other memory must be a
+        // refusal here: this row and the next three.
+        178, "t := xs[0]; xs = h.xs; xs[0] = t -> refuse",
+        "package main\n"
+        "type H struct { xs []string }\n"
+        "func f(h *H) {\n"
+        "    xs := []string{\"a\", \"b\"}\n"
+        "    t := xs[0]\n"
+        "    xs = h.xs\n"
+        "    xs[0] = t\n"
+        "}\n",
+        "f", { { "xs", RELEASE_NO_NOT_OWNED } }, 1
+    },
+    {
+        179, "the same with a receive in a select -> refuse",
+        "package main\n"
+        "type H struct { xs []string }\n"
+        "func f(c chan []string) {\n"
+        "    xs := []string{\"a\", \"b\"}\n"
+        "    t := xs[0]\n"
+        "    select {\n"
+        "    case xs = <-c:\n"
+        "    }\n"
+        "    xs[0] = t\n"
+        "}\n",
+        "f", { { "xs", RELEASE_NO_NOT_OWNED } }, 1
+    },
+    {
+        180, "the same with a store through the address -> refuse",
+        "package main\n"
+        "type H struct { xs []string }\n"
+        "func f(h *H) {\n"
+        "    xs := []string{\"a\", \"b\"}\n"
+        "    t := xs[0]\n"
+        "    q := &xs\n"
+        "    *q = h.xs\n"
+        "    xs[0] = t\n"
+        "}\n",
+        "f", { { "xs", RELEASE_NO_ALIASED } }, 1
+    },
+    {
+        181, "the same with a multiple assignment in a loop -> refuse",
+        "package main\n"
+        "type H struct { xs []string }\n"
+        "func f(h *H) {\n"
+        "    xs := []string{\"a\", \"b\"}\n"
+        "    t := xs[0]\n"
+        "    n := 0\n"
+        "    for i := 0; i < 2; i++ {\n"
+        "        xs[1] = t\n"
+        "        xs, n = h.xs, i\n"
+        "    }\n"
+        "    t = t[n:]\n"
+        "    xs[0] = t\n"
+        "}\n",
+        "f", { { "xs", RELEASE_NO_NOT_OWNED } }, 1
+    },
+    {
+        182, "t := xs[0]; xs[0] = xs[1]; xs[0] = t, a swap -> RELEASE",
+        "package main\n"
+        "type H struct { xs []string }\n"
+        "func f(h *H) {\n"
+        "    xs := []string{\"a\", \"b\"}\n"
+        "    t := xs[0]\n"
+        "    xs[0] = xs[1]\n"
+        "    xs[0] = t\n"
+        "}\n",
+        "f", { { "xs", RELEASE_OK } }, 1
+    },
 };
 
 // =============================================================================

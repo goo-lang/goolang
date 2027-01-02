@@ -193,6 +193,10 @@ static bool seed_local(EscapeCtx* ctx, const char* name, const TaintSet* value) 
     if (idx < seeded.n) seeded.bits[idx] = true;
     bool changed = escape_env_add_or_union(ctx->env, name, &seeded);
     escape_taint_free(&seeded);
+    LocalVar* local = escape_env_find(ctx->env, name);
+    if (local) {    // NULL after a failed allocation, and the local then has no exemption
+        local->own_slot = idx;
+    }
     return changed;
 }
 
@@ -251,6 +255,7 @@ static const EscapeHooks LOCAL_HOOKS = {
     // Before the extraction this difference was five near-identical edits
     // scattered through a 200-line copy of walk_stmt.
     .bind = seed_local,
+    .keeps_own_slot = true,
     // No expression is a source: a local is a NAME, seeded at its declaration.
     .expr_source_slot = NULL,
     .on_return = NULL,

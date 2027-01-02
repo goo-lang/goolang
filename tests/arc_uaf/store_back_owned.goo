@@ -1,0 +1,53 @@
+package main
+
+import "fmt"
+
+// The other side of store_shared_taint.goo: a value that came out of a container goes back
+// into it. That puts nothing new into the container, so the container is still released. The
+// leak check of this fixture is the test: a mark on the container would leak it.
+
+func update() {
+	m := map[string]int{}
+	for i := 0; i < 4; i++ {
+		x := m["a"]
+		x++
+		m["a"] = x
+	}
+	fmt.Println(m["a"])
+}
+
+func add() {
+	m := map[string]int{}
+	for i := 0; i < 4; i++ {
+		m["a"] = m["a"] + i
+	}
+	fmt.Println(m["a"])
+}
+
+func swap() {
+	xs := []string{"a", "b"}
+	t := xs[0]
+	xs[0] = xs[1]
+	xs[1] = t
+	xs[0], xs[1] = xs[1], xs[0]
+	fmt.Println(xs[0], xs[1])
+}
+
+func exchange(xs []string) {
+	t := xs[0]
+	xs[0] = xs[1]
+	xs[1] = t
+}
+
+func lent() {
+	xs := []string{"a", "b"}
+	exchange(xs)
+	fmt.Println(xs[0], xs[1])
+}
+
+func main() {
+	update()
+	add()
+	swap()
+	lent()
+}

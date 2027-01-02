@@ -1,0 +1,2 @@
+# Presence makes a definite leak a valgrind error (scripts/arc_uaf_probe.sh).
+# Without the own slot of a container, swap and lent lose the release of xs and leak 2 arrays.

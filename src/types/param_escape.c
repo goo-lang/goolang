@@ -155,9 +155,11 @@ typedef struct {
     bool*     return_escapes;  // accumulator, single bool, only ever set true
 } ParamOwner;
 
-// A parameter is bound to a NAME, so an ordinary environment union is the
-// whole job. local_escape is the pass that needs more here.
+// Only a parameter has its own slot here, and it does not get its name through this hook.
+// So a bind of that name is a local that shadows it. The environment is flat, and a store
+// into the local must not read as a store into the parameter.
 static bool param_bind(EscapeCtx* ctx, const char* name, const TaintSet* value) {
+    escape_lose_own_slot(ctx, escape_env_find(ctx->env, name));
     return escape_env_add_or_union(ctx->env, name, value);
 }
 
@@ -325,6 +327,10 @@ static void analyze_function_body(Registry* reg, const ParamEscapeResult* earlie
         seed.bits[i] = true;
         escape_env_add_or_union(&env, f->param_names[i], &seed);
         escape_taint_free(&seed);
+        LocalVar* param = escape_env_find(&env, f->param_names[i]);
+        if (param) {    // NULL after a failed allocation, and the parameter then has no exemption
+            param->own_slot = i;
+        }
     }
 
     // Named results are locals that a bare `return` reads back. Seeding them

@@ -1,0 +1,90 @@
+[arc?] text: n -> RELEASE_NO_NO_BINDING
+[arc?] atExit: h -> RELEASE_NO_NO_BINDING
+[arc?] atExit: a -> RELEASE_NO_ESCAPES
+[arc?] atExit: y -> RELEASE_OK
+[arc] atExit: will release y at function exit (field=0, dtor=none)
+[arc?] atExit: ys -> RELEASE_NO_NOT_OWNED
+[arc?] atExitMap: g -> RELEASE_NO_NO_BINDING
+[arc?] atExitMap: p -> RELEASE_NO_ESCAPES
+[arc?] atExitMap: m -> RELEASE_NO_NOT_OWNED
+[arc?] put: ys -> RELEASE_NO_NO_BINDING
+[arc?] put: a -> RELEASE_NO_NO_BINDING
+[arc?] put: y -> RELEASE_NO_ESCAPES
+[arc?] param: a -> RELEASE_NO_ESCAPES
+[arc?] param: ys -> RELEASE_OK
+[arc] param: will release ys at function exit (field=0, dtor=none)
+[arc?] param: t -> RELEASE_OK
+[arc] param: will release t at function exit (field=0, dtor=none)
+[arc?] pair: a -> RELEASE_NO_ESCAPES
+[arc?] pair: y -> RELEASE_OK
+[arc] pair: will release y at function exit (field=0, dtor=none)
+[arc?] pair: ys -> RELEASE_OK
+[arc] pair: will release ys at function exit (field=0, dtor=none)
+[arc?] pair: n -> RELEASE_NO_NOT_OWNED
+[arc?] pair: t -> RELEASE_OK
+[arc] pair: will release t at function exit (field=0, dtor=none)
+[arc?] part: a -> RELEASE_NO_ESCAPES
+[arc?] part: y -> RELEASE_OK
+[arc] part: will release y at function exit (field=0, dtor=none)
+[arc?] part: ys -> RELEASE_OK
+[arc] part: will release ys at function exit (field=0, dtor=none)
+[arc?] part: t -> RELEASE_OK
+[arc] part: will release t at function exit (field=0, dtor=none)
+[arc?] field: a -> RELEASE_NO_ESCAPES
+[arc?] field: y -> RELEASE_OK
+[arc] field: will release y at function exit (field=0, dtor=none)
+[arc?] field: ks -> RELEASE_OK
+[arc] field: will release ks at function exit (field=0, dtor=none)
+[arc?] field: t -> RELEASE_OK
+[arc] field: will release t at function exit (field=0, dtor=none)
+[arc?] assigned: h -> RELEASE_NO_NO_BINDING
+[arc?] assigned: p -> RELEASE_NO_NO_BINDING
+[arc?] assigned: t -> RELEASE_NO_ESCAPES
+[arc?] later: p -> RELEASE_NO_NO_BINDING
+[arc?] later: t -> RELEASE_NO_ESCAPES
+[arc?] later: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] address: p -> RELEASE_NO_NO_BINDING
+[arc?] address: t -> RELEASE_NO_ESCAPES
+[arc?] address: q -> RELEASE_NO_NOT_OWNED
+[arc?] shadowed: h -> RELEASE_NO_NO_BINDING
+[arc?] shadowed: p -> RELEASE_NO_NO_BINDING
+[arc?] shadowed: t -> RELEASE_NO_ESCAPES
+[arc?] shadowed: p -> RELEASE_NO_NOT_OWNED
+[arc?] received: h -> RELEASE_NO_NO_BINDING
+[arc?] received: p -> RELEASE_NO_NO_BINDING
+[arc?] received: t -> RELEASE_NO_ESCAPES
+[arc?] received: c -> RELEASE_NO_NOT_OWNED
+[arc?] callAssigned: h -> RELEASE_NO_NO_BINDING
+[arc?] callAssigned: a -> RELEASE_NO_ESCAPES
+[arc?] callAssigned: xs -> RELEASE_NO_ESCAPES
+[arc?] callLater: a -> RELEASE_NO_ESCAPES
+[arc?] callLater: xs -> RELEASE_NO_ESCAPES
+[arc?] callAddress: a -> RELEASE_NO_ESCAPES
+[arc?] callAddress: xs -> RELEASE_NO_ESCAPES
+[arc?] callShadowed: h -> RELEASE_NO_NO_BINDING
+[arc?] callShadowed: a -> RELEASE_NO_ESCAPES
+[arc?] callShadowed: xs -> RELEASE_NO_ESCAPES
+[arc?] callReceived: h -> RELEASE_NO_NO_BINDING
+[arc?] callReceived: a -> RELEASE_NO_ESCAPES
+[arc?] callReceived: xs -> RELEASE_NO_ESCAPES
+[arc?] main: h -> RELEASE_OK
+[arc] main: will release h at function exit (field=-1, dtor=none)
+[arc?] main: t -> RELEASE_OK
+[arc] main: will release t at function exit (field=0, dtor=none)
+[arc?] main: g -> RELEASE_OK
+[arc] main: will release g at function exit (field=-1, dtor=none)
+[arc?] main: p -> RELEASE_OK
+[arc] main: will release p at function exit (field=-1, dtor=none)
+[arc?] main: h1 -> RELEASE_NO_ESCAPES
+[arc?] main: h2 -> RELEASE_NO_ESCAPES
+[arc?] main: h3 -> RELEASE_NO_ESCAPES
+[arc?] main: t1 -> RELEASE_OK
+[arc] main: will release t1 at function exit (field=0, dtor=none)
+[arc?] main: t2 -> RELEASE_OK
+[arc] main: will release t2 at function exit (field=0, dtor=none)
+[arc?] main: t3 -> RELEASE_OK
+[arc] main: will release t3 at function exit (field=0, dtor=none)
+[arc?] main: t4 -> RELEASE_OK
+[arc] main: will release t4 at function exit (field=0, dtor=none)
+[arc?] main: t5 -> RELEASE_OK
+[arc] main: will release t5 at function exit (field=0, dtor=none)

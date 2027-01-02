@@ -520,6 +520,28 @@ does not fail is no proof that its releases are correct.
   slice of interfaces, or of structs that can point to their own type by value,
   leaks when it stores one of its elements in itself. `[][]int` and `[]*Node` do not.
   Fixture: tests/arc_uaf/slice_holds_own_array.goo.
+- **A store into an element marks the value, also if the container has its taint
+  already.** `m[k] = m[k] + x` puts nothing new into m, so it must not mark m. Until
+  2027-01-02 the rule for that form took the WHOLE taint of the container away from the
+  stored value. A shared bit does not prove a shared fate: after `ys := h.xs` and a
+  branch with `ys = []string{a + "x"}`, the store `ys[0] = a` marked nothing, and the
+  release of a left the caller with freed memory. Only two things are exempt now
+  (`taint_apart_from`, escape_core.c): a read of the elements of the same container in
+  the statement, and the own slot of the container, which a value has that came out of
+  it before (`x := m[k]; x++; m[k] = x`).
+  A parameter loses its own slot when it can name other memory: at an assignment, at a
+  receive in a select, at `&p`, and when a local shadows it. A method with a pointer
+  receiver can also change p, and there param_escape marks p itself. The engine then walks the function again, because a store before that place can run after it in a
+  loop. A local keeps its own slot, because that slot only permits the release of the
+  local, and the release plan refuses a local with a value that it does not own.
+  WHAT IT COSTS: a value that comes out of a container has the bits of all that the
+  container holds. So after `a := []string{x, y}` the exchange `t := a[0]; a[0] = a[1];
+  a[1] = t` marks x and y, and they leak. `a[0], a[1] = a[1], a[0]` does not. And
+  `row := grid[1]; row[0] = grid[0][0]` marks grid, if the elements can hold memory.
+  No program of the repository has these forms: 2,118 locals of the 1,042 that compile
+  are released, before and after (2027-01-02).
+  Fixtures: tests/arc_uaf/store_shared_taint.goo, and the leak control
+  store_back_owned.goo.
 - **Each value that a slice variable receives must bring owned elements**
   (`bound_elems_are_owned`, release_ownership.c). Until #698 only the elements of
   the FIRST literal counted, so `xs = []string{s}` or `xs := g()` and then an

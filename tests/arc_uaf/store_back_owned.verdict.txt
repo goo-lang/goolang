@@ -1,0 +1,14 @@
+[arc?] update: m -> RELEASE_OK
+[arc] update: will release m at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] update: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] update: x -> RELEASE_NO_NOT_OWNED
+[arc?] add: m -> RELEASE_OK
+[arc] add: will release m at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] add: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] swap: xs -> RELEASE_OK
+[arc] swap: will release xs at function exit (field=0, dtor=none)
+[arc?] swap: t -> RELEASE_NO_ESCAPES
+[arc?] exchange: xs -> RELEASE_NO_NO_BINDING
+[arc?] exchange: t -> RELEASE_NO_ESCAPES
+[arc?] lent: xs -> RELEASE_OK
+[arc] lent: will release xs at function exit (field=0, dtor=none)
