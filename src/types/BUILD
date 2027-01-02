@@ -380,6 +380,19 @@ goo_cc_library(
     ],
 )
 
+# The types that a constraint such as `~int | ~string` permits.
+goo_cc_library(
+    name = "type_set",
+    srcs = ["type_set.c"],
+    hdrs = ["type_set.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":tc_context",
+        ":types",
+        "//include:types_h",
+    ],
+)
+
 # The type rules of the binary operators.
 goo_cc_library(
     name = "operator_types",
@@ -388,6 +401,7 @@ goo_cc_library(
     visibility = ["//visibility:private"],
     deps = [
         ":tc_context",
+        ":type_set",
         ":types",
         "//include:types_h",
     ],
@@ -483,6 +497,7 @@ goo_cc_library(
         ":tc_context",
         ":tc_fctx",
         ":terminating_stmt",
+        ":type_set",
         ":types",
         ":untyped_const",
         "//include:c_abi_h",

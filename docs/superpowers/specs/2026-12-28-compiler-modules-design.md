@@ -132,6 +132,7 @@ The three largest functions (`codegen_generate_call_expr`, `type_check_call_expr
 | `:package_scope` | the current package, its scope and its comptime functions | 45 | done |
 | `:const_int` | the arithmetic of integer constants, from `expression_helpers.c` | 270 | done |
 | `:operator_types` | the type rules of the binary operators, from `expression_helpers.c` | 380 | done |
+| `:type_set` | the types that a constraint such as `~int \| ~string` permits, new code | 85 | done |
 | `:const_range` | does a constant fit the range of its type, from `expression_checker.c` and `type_checker.c` | 510 | done |
 | `:const_fold` | the value of a constant expression, the former `expression_helpers.c` | 620 | done |
 | `:untyped_const` | an untyped constant gets the type of its context, from `expression_checker.c` and `type_checker.c` | 850 | done |

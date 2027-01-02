@@ -1,0 +1,16 @@
+// No type outside the set is a type argument.
+package main
+
+type ordered interface{ ~int | ~string }
+
+type exact interface{ int8 | string }
+
+type ID int8
+
+func less[T ordered](x, y T) bool { return x < y }
+
+func only[T exact](x T) {}
+
+func main() {
+	println(less(1.5, 2.5))
+}

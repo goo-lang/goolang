@@ -1,0 +1,19 @@
+// Go permits this. Goo does not, and says so.
+package main
+
+type ordered interface{ ~int | ~string }
+
+type exact interface{ int8 | string }
+
+type ID int8
+
+func less[T ordered](x, y T) bool { return x < y }
+
+func only[T exact](x T) {}
+
+type both interface {
+	~int | ~string
+	String() string
+}
+
+func main() {}

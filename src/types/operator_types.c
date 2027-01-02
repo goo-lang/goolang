@@ -1,5 +1,11 @@
 #include "src/types/operator_types.h"
 
+#include "src/types/type_set.h"
+
+static const char* ordering_symbol(TokenType op) {
+    return op == TOKEN_LT ? "<" : op == TOKEN_LE ? "<=" : op == TOKEN_GT ? ">" : ">=";
+}
+
 Type* type_check_arithmetic_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos) {
     if (!checker || !left_type || !right_type) return NULL;
 
@@ -98,6 +104,23 @@ static int type_nullable_bases_comparable(const Type* a, const Type* b) {
     return type_equals(a, b);
 }
 
+// Each type argument must have the operator, so the constraint decides.
+static bool check_parameter_order(TypeChecker* checker, const Type* left_type,
+                                  const Type* right_type, TokenType op, Position pos) {
+    const Type* parameter = (left_type->kind == TYPE_PARAM) ? left_type : right_type;
+    if (op == TOKEN_EQ || op == TOKEN_NE || parameter->kind != TYPE_PARAM) {
+        return true;
+    }
+    const Type* constraint = parameter->data.type_param.constraint;
+    if (type_set_is_ordered(constraint)) {
+        return true;
+    }
+    type_error(checker, pos,
+               "operator %s is not defined on %s: its constraint %s permits a type without it",
+               ordering_symbol(op), type_to_string(parameter), type_to_string(constraint));
+    return false;
+}
+
 Type* type_check_comparison_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos) {
     if (!checker || !left_type || !right_type) return NULL;
 
@@ -112,6 +135,8 @@ Type* type_check_comparison_op(TypeChecker* checker, Type* left_type, Type* righ
                    type_to_string(left_type), type_to_string(right_type));
         return NULL;
     }
+
+    if (!check_parameter_order(checker, left_type, right_type, op, pos)) { return NULL; }
 
     // ?T == nil / nil == ?T: nil (TYPE_UNKNOWN) is always comparable to
     // any nullable type. Codegen reads the is_null flag directly — no
@@ -270,8 +295,7 @@ Type* type_check_comparison_op(TypeChecker* checker, Type* left_type, Type* righ
         // generate binary operation" (no ordering lowering exists for a
         // {i1,T} struct).
         if (op != TOKEN_EQ && op != TOKEN_NE) {
-            const char* op_str = op == TOKEN_LT ? "<" : op == TOKEN_LE ? "<="
-                                : op == TOKEN_GT ? ">" : ">=";
+            const char* op_str = ordering_symbol(op);
             Type* nullable_operand = type_is_nullable(left_type) ? left_type : right_type;
             type_error(checker, pos, "operator %s not defined on nullable type %s",
                       op_str, type_to_string(nullable_operand));

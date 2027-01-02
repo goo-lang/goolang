@@ -1,0 +1,18 @@
+// One term without < is enough to refuse the operator.
+package main
+
+type ordered interface{ ~int | ~string }
+
+type exact interface{ int8 | string }
+
+type ID int8
+
+func less[T ordered](x, y T) bool { return x < y }
+
+func only[T exact](x T) {}
+
+func bad[T interface{ ~int | ~bool }](x, y T) bool { return x < y }
+
+func main() {
+	println(bad(1, 2))
+}

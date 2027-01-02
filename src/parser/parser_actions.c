@@ -865,6 +865,10 @@ ASTNode* slice_lit_new(ASTNode* elements, ASTNode* elem_type) {
     return (ASTNode*)lit;
 }
 
+ASTNode* type_union_new(ASTNode* terms, ASTNode* term, Position pos) {
+    return (ASTNode*)ast_binary_expr_new(terms, TOKEN_BIT_OR, term, pos);
+}
+
 // The type name `package.name`. The checker finds the package.
 ASTNode* qualified_type_new(ASTNode* package, ASTNode* name, Position pos) {
     char* const package_name = xstrdup(((const IdentifierNode*)package)->name);

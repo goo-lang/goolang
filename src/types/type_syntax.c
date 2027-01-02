@@ -1,9 +1,11 @@
 // Makes the type that a type expression of the program names.
 #include "types.h"
+#include "goo_assert.h"
 #include "src/types/const_fold.h"
 #include <stdlib.h>
 #include <string.h>
 #include "src/types/type_checker_internal.h"
+#include "src/types/type_set.h"
 
 // Forward declarations for helper functions
 Type* type_from_ast(TypeChecker* checker, ASTNode* type_node);
@@ -648,6 +650,11 @@ static bool add_embedded_interface(TypeChecker* checker, ASTNode* m,
         type_error(checker, m->pos, "embedded type '%s' is not an interface", name);
         return false;
     }
+    if (type_is_type_set(et)) {
+        type_error(checker, m->pos, "cannot embed the constraint %s (not supported yet)",
+                   type_to_string(et));
+        return false;
+    }
     for (const InterfaceMethod* sm = et->data.interface.methods; sm; sm = sm->next) {
         InterfaceMethod* im = xcalloc(1, sizeof(InterfaceMethod));
         im->name = xstrdup(sm->name);
@@ -842,12 +849,71 @@ static bool method_names_are_unique(TypeChecker* checker, const InterfaceMethod*
     return true;
 }
 
+// Adds the term `name` or `~name` of a constraint to `set`. False after a message.
+static bool add_type_term(TypeChecker* checker, const ASTNode* term, TypeSet* set) {
+    const bool tilde = term->type == AST_UNARY_EXPR;
+    const ASTNode* operand = tilde ? ((const UnaryExprNode*)term)->operand : term;
+    GOO_ASSERT(operand->type == AST_IDENTIFIER);
+    const char* name = ((const IdentifierNode*)operand)->name;
+    const Type* type = predeclared_type(checker, name);
+    if (type && type_set_add(set, type, tilde)) {
+        return true;
+    }
+    // Goo has no uintptr, so no type argument can be one: the set without this term permits
+    // the same types. Go's library names it in cmp.Ordered.
+    if (strcmp(name, "uintptr") == 0 && !type_checker_lookup_variable(checker, name)) {
+        return true;
+    }
+    type_error(checker, term->pos,
+               "'%s' cannot be in a type set (bool, string, integer and float types only)", name);
+    return false;
+}
+
+// Adds each term of `a | b | c`. False after a message.
+static bool add_type_union(TypeChecker* checker, const ASTNode* terms, TypeSet* set) {
+    for (; terms->type == AST_BINARY_EXPR; terms = ((const BinaryExprNode*)terms)->left) {
+        if (!add_type_term(checker, ((const BinaryExprNode*)terms)->right, set)) {
+            return false;
+        }
+    }
+    return add_type_term(checker, terms, set);
+}
+
+// `interface { ~int | ~string }`. Go intersects several unions and permits methods beside
+// them. Here the union is the only member.
+static Type* type_set_from_ast(TypeChecker* checker, const InterfaceTypeNode* it) {
+    const ASTNode* terms = it->methods;
+    if (terms->next) {
+        type_error(checker, it->base.pos,
+                   "an interface with a type set cannot have another member (not supported yet)");
+        return NULL;
+    }
+    TypeSet set = {.is_restricted = true};
+    if (!add_type_union(checker, terms, &set)) {
+        return NULL;
+    }
+    Type* result = type_new(TYPE_INTERFACE);
+    result->data.interface.type_set = set;
+    return result;
+}
+
+static bool has_type_union(const InterfaceTypeNode* it) {
+    const ASTNode* m = it->methods;
+    while (m && (m->type != AST_UNARY_EXPR) && (m->type != AST_BINARY_EXPR)) {
+        m = m->next;
+    }
+    return m != NULL;
+}
+
 // P4-2: build a TYPE_INTERFACE from the method-signature list. Each
 // method is a bodyless FuncDeclNode (name + params + return_type);
 // turn it into an InterfaceMethod carrying a function Type so P4-3/4-4
 // can check satisfaction and dispatch.
 static Type* interface_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
     InterfaceTypeNode* it = (InterfaceTypeNode*)type_node;
+    if (has_type_union(it)) {
+        return type_set_from_ast(checker, it);
+    }
     InterfaceMethodList list = {0};
 
     for (ASTNode* m = it->methods; m; m = m->next) {
@@ -1107,7 +1173,7 @@ static Type* nullable_type_from_ast(TypeChecker* checker, ASTNode* type_node) {
 }
 
 // Helper function to convert AST type nodes to Type structures
-Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+Type* constraint_from_ast(TypeChecker* checker, ASTNode* type_node) {
     if (!checker || !type_node) return NULL;
     
     switch (type_node->type) {
@@ -1143,6 +1209,19 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
             type_error(checker, type_node->pos, "Invalid type node");
             return NULL;
     }
+}
+
+// No value has a type that is a set of types, so this refuses one. It would be worse than
+// useless: an interface without methods takes every value.
+Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+    Type* type = constraint_from_ast(checker, type_node);
+    if (type_is_type_set(type)) {
+        type_error(checker, type_node->pos,
+                   "cannot use %s as a type: it is a constraint, for type parameters only",
+                   type->data.interface.name ? type->data.interface.name : "a type set");
+        return NULL;
+    }
+    return type;
 }
 
 Type* type_from_signature(TypeChecker* checker, ASTNode* type_node) {

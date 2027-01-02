@@ -1,11 +1,9 @@
-diff --git a/catalogue/diagnostics.tsv b/catalogue/diagnostics.tsv
-index 6cc19c39..d6c6c963 100644
 --- a/catalogue/diagnostics.tsv
 +++ b/catalogue/diagnostics.tsv
-@@ -151,7 +151,6 @@ b3e164ea	function_checker.c	comptime parameter type cannot be a type parameter (
- 59eeee00	function_checker.c	variadic parameter must be the final parameter
+@@ -163,7 +163,6 @@ b3e164ea	function_checker.c	comptime parameter type cannot be a type parameter (
  54f1e032	generic_call_checker.c	%s declares %zu type parameters; explicit instantiation with a single bracketed type argument is only supported for single-type-parameter generic functions
  8a28d345	generic_call_checker.c	%s does not implement %s (%s method %s)
+ 6e9b2d9f	generic_call_checker.c	%s does not satisfy %s
 -aa1d4fe7	generic_call_checker.c	%s is marked generic but has no function signature
  f3a98b51	generic_call_checker.c	%s is not generic; it cannot be explicitly instantiated with a type argument
  c956e6d4	generic_call_checker.c	argument to comptime parameter '%s' must be a compile-time constant

@@ -1,0 +1,16 @@
+// A term is a predeclared type.
+package main
+
+type ordered interface{ ~int | ~string }
+
+type exact interface{ int8 | string }
+
+type ID int8
+
+func less[T ordered](x, y T) bool { return x < y }
+
+func only[T exact](x T) {}
+
+type set interface{ ~int | ID }
+
+func main() {}

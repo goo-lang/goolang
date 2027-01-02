@@ -57,7 +57,7 @@ int codegen_generate_function_instance(CodeGenerator* codegen, TypeChecker* chec
         int idx = 0;
         for (ASTNode* tp = tmpl->type_params; tp; tp = tp->next) {
             VarDeclNode* g = (VarDeclNode*)tp;
-            Type* bound = g->type ? type_from_ast(checker, g->type) : NULL;
+            Type* bound = g->type ? constraint_from_ast(checker, g->type) : NULL;
             for (size_t i = 0; i < g->name_count; i++)
                 type_checker_push_type_param(checker,
                     type_param(g->names[i], idx++, bound));

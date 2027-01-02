@@ -215,6 +215,9 @@ ASTNode* struct_field_new(ASTNode* name_ident, ASTNode* type);
 // `[]`, and the typed `[]T{...}` forms (incl. trailing-comma/empty variants).
 ASTNode* slice_lit_new(ASTNode* elements, ASTNode* elem_type);
 
+// type_union: adds `term` to the terms of a constraint, `~int | ~string`.
+ASTNode* type_union_new(ASTNode* terms, ASTNode* term, Position pos);
+
 // array_type and open_array_type: `[N]T`, and `[...]T` with a NULL length.
 ASTNode* qualified_type_new(ASTNode* package, ASTNode* name, Position pos);
 ASTNode* array_type_new(ASTNode* length, ASTNode* element_type, Position pos);

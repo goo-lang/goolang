@@ -106,10 +106,12 @@ def known_unstamped(path, kind, node, parent):
         # expression -- unlike a later reference to `v` inside a case body,
         # which resolves normally and does carry a type.
         return True
-    if kind == "IDENTIFIER" and re.search(r"\.methods\[\d+\]$", path):
+    if kind in ("IDENTIFIER", "UNARY_EXPR", "BINARY_EXPR") and re.search(
+            r"\.methods\[\d+\](\.(left|right|operand))*$", path):
         # examples/interface_embedding.goo: an embedded interface named in
         # another interface's method list (`interface { Reader; ... }`) is
-        # a type reference, not a checked expression.
+        # a type reference, not a checked expression. So is each term of a
+        # type set, `~int | ~string` (examples/type_set_probe.goo).
         return True
     if kind == "IDENTIFIER" and re.search(r"\.fields\[\d+\]$", path):
         # examples/match_probe.goo: a PATTERN_DESTRUCTURE field is a
