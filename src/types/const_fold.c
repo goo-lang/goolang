@@ -98,7 +98,8 @@ static bool ci_fold_typed_call(TypeChecker* checker, const CallExprNode* call, G
         return false;
     }
     if (call->function->type == AST_SELECTOR_EXPR) {
-        const Variable* member = goo_lookup_pkg_const(checker, call->function);
+        ASTNode* callee = call->function;
+        const Variable* member = goo_lookup_pkg_const(checker, callee);
         return member && variable_names_type(member) && ci_fold(checker, arg, CI_TYPED, out);
     }
     if (call->function->type != AST_IDENTIFIER) {

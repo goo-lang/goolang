@@ -1,0 +1,10 @@
+// The same rule in the element type of a slice.
+// Go: "cannot convert xs (variable of type []struct{n int}) to type convpkg.Rows".
+package main
+
+import "./convpkg"
+
+func main() {
+	var xs []struct{ n int }
+	_ = convpkg.Rows(xs)
+}

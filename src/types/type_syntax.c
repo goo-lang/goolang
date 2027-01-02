@@ -411,6 +411,8 @@ static bool lay_out_struct_fields(TypeChecker* checker, Type* result, ASTNode* f
             result->data.struct_type.fields[idx].type = ft;
             result->data.struct_type.fields[idx].offset = total_size;
             result->data.struct_type.fields[idx].is_embedded = fd->is_embedded;
+            result->data.struct_type.fields[idx].package =
+                name_is_exported(fd->names[k]) ? NULL : checker->current_package;
             total_size += ft->size ? ft->size : 8;
             idx++;
         }

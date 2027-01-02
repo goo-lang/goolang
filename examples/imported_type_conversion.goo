@@ -18,6 +18,11 @@ var order = sort.IntSlice([]int{3, 1, 2})
 
 type mine struct{ X, Y int }
 
+// Two types with the private fields of an imported type.
+type mineA convpkg.A
+
+type stamp time.Time
+
 type adder struct{ IntSlice func(int) int }
 
 func note(s string, n int) int {
@@ -79,6 +84,10 @@ func main() {
 	p := convpkg.Point(mine{1, 2})
 	fmt.Println(p.Sum(), convpkg.Pair(p).Y, mine(convpkg.Pair{5, 6}).X)
 	fmt.Println(convpkg.B(convpkg.NewA(9)).N())
+	a := mineA(convpkg.NewA(12))
+	fmt.Println(convpkg.B(convpkg.A(a)).N())
+	at := stamp(time.Now())
+	fmt.Println(time.Time(at).UnixNano() > 0)
 
 	// An interface holds the type of the conversion.
 	var v any = convpkg.Count(8)

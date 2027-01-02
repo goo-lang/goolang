@@ -398,6 +398,7 @@ static ValueInfo* lower_make(CodeGenerator* codegen, TypeChecker* checker, ASTNo
         // Length (2nd arg; the type checker guarantees it exists
         // and is an integer). Load if lvalue, then widen to i64
         // with signedness-correct extension.
+        GOO_ASSERT((call->args != NULL) && (call->args->next != NULL));
         ValueInfo* lv = codegen_generate_expression(codegen, checker, call->args->next);
         if (!lv) return NULL;
         if (lv->is_lvalue && lv->goo_type) {

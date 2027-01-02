@@ -303,6 +303,10 @@ typedef struct StructField {
     // `*Base`). Promotion (src/types/embedding.c) recurses only into flagged
     // members. Appended at the tail — rebuild needs `make clean`.
     int is_embedded;
+    // A field that is not exported belongs to the package that declares it, as in
+    // InterfaceMethod. NULL for an exported field and for a field of main. A type that is
+    // made from another one (`type Mine pkg.T`) keeps the fields, and so their package.
+    const struct Package* package;
 } StructField;
 
 // One variant of a tagged union: a named payload struct + its discriminant.

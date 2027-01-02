@@ -1112,7 +1112,8 @@ static bool check_error_constructor(TypeChecker* checker, CallExprNode* call, AS
 // The type `pkg.T` that the selector names, or NULL.
 static Type* imported_type_of(TypeChecker* checker, SelectorExprNode* selector) {
     const Package* package = type_checker_selector_package(checker, selector);
-    const Variable* named = package ? scope_lookup_variable(package->exports, selector->selector) : NULL;
+    Scope* exports = package ? package->exports : NULL;
+    const Variable* named = exports ? scope_lookup_variable(exports, selector->selector) : NULL;
     if (!named || !variable_names_type(named)) {
         return NULL;
     }
@@ -1148,17 +1149,6 @@ static Type* named_type_of(TypeChecker* checker, ASTNode* e) {
     return type;
 }
 
-// A field that only its package can name. Go does not take it for the field of the same
-// name in a struct of another package.
-static bool has_private_field(const Type* type) {
-    for (size_t i = 0; i < type->data.struct_type.field_count; i++) {
-        if (!name_is_exported(type->data.struct_type.fields[i].name)) {
-            return true;
-        }
-    }
-    return false;
-}
-
 // Conversion to a type of an imported package: `time.Duration(n)`.
 static bool check_imported_conversion(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
                                       Type** result) {
@@ -1173,12 +1163,6 @@ static bool check_imported_conversion(TypeChecker* checker, CallExprNode* call, 
     (void)snprintf(name, sizeof(name), "%s.%s", ((const IdentifierNode*)callee->expr)->name,
                    callee->selector);
     *result = check_named_operand(checker, call, expr, name, named);
-    const Type* from = *result ? call->args->node_type : NULL;
-    if (from && (named->kind == TYPE_STRUCT) && has_private_field(named) &&
-        (from->owner_package != named->owner_package)) {
-        type_error(checker, expr->pos, "cannot convert %s to %s", type_to_string(from), name);
-        *result = NULL;
-    }
     return true;
 }
 
