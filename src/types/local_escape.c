@@ -249,6 +249,11 @@ static bool local_method_drops_receiver(const EscapeCtx* ctx, const ASTNode* dec
     return !param_escape_method_keeps_receiver(own->summaries, decl);
 }
 
+static bool local_text_method_keeps(const EscapeCtx* ctx, const ASTNode* decl) {
+    const LocalOwner* own = (const LocalOwner*)ctx->owner;
+    return param_escape_text_method_keeps(own->summaries, decl);
+}
+
 static const EscapeHooks LOCAL_HOOKS = {
     // seed_local, NOT a plain environment union — a LOCAL is this pass's
     // source, so binding a name must also register it and set its own bit.
@@ -262,6 +267,7 @@ static const EscapeHooks LOCAL_HOOKS = {
     .callee_retention = local_callee_retention,
     .declared_retention = local_declared_retention,
     .method_drops_receiver = local_method_drops_receiver,
+    .text_method_keeps = local_text_method_keeps,
     // TRUE, and that is CONSERVATIVE RATHER THAN CORRECT — see
     // EscapeHooks.defer_is_like_go. This pass's boundary is the FUNCTION, so
     // param_escape's `false` is the precise answer. The value is preserved as

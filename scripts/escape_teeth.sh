@@ -98,7 +98,7 @@ die() {
 # for that reason and read as INCONCLUSIVE-build.
 # ---------------------------------------------------------------------------
 
-# SOUNDNESS x7, PRECISION x3.
+# SOUNDNESS x9, PRECISION x4.
 PARAM_MUTATIONS=(
 # The interprocedural return signal: F returns a value derived from its own
 # parameter. Suppressed here, every caller of such an F under-marks.
@@ -128,10 +128,15 @@ PARAM_MUTATIONS=(
 # PRECISION: with no own slot, a swap through a temporary leaks the slice of the caller (45).
 "shadow-keeps-slot	    escape_lose_own_slot(ctx, escape_env_find(ctx->env, name));"
 "param-own-slot	            param->own_slot = i;"
+# A METHOD THAT fmt CALLS can keep its receiver (#842, rows 48, 50 and 51, and the row of the
+# later package). The second entry is PRECISION: `return e.msg` keeps nothing (row 49).
+"text-method-unknown	            if (!reg.text_method_keeps && is_text_method_that_keeps(f, local_reasons)) {	            if (!reg.text_method_keeps && is_text_method_that_keeps(f, local_reasons) && false) {"
+"text-method-returns	           && (reasons[0] & ~(EscapeReasons)ESCAPE_REASON_RETURN) != 0U;	           && reasons[0] != ESCAPE_REASON_NONE;"
+"text-method-older	        if (param_escape_of_decl(r, decl)) { return !r->text_method_keeps; }	        if (param_escape_of_decl(r, decl)) { return false; }"
 )
-PARAM_EXPECTED=10
+PARAM_EXPECTED=13
 
-# SOUNDNESS x4, PRECISION x2.
+# SOUNDNESS x5, PRECISION x2.
 BLOCK_MUTATIONS=(
 # PRECISION. new(T) stops being discovered as an alloc site. An undiscovered
 # site answers `true` from the public lookup, so only a row that expects a
@@ -151,6 +156,8 @@ BLOCK_MUTATIONS=(
 # A variable from outside the block is not a local of the unit, also when a local
 # in the block has its name. Without the depth, block row 38 frees a live object.
 "outer-local-by-depth	        .min_arena_depth = u->depth,"
+# A METHOD THAT fmt CALLS can keep its receiver, and the arena goes (#842, block row 45).
+"text-method	    return param_escape_text_method_keeps(own->summaries, decl);	    return param_escape_text_method_keeps(own->summaries, decl) && false;"
 # NO retention-return ENTRY HERE, unlike the param table. Not an oversight --
 # MEASURED as impossible to catch, and param_escape_test row 26 is the standing
 # proof. Sink #1 marks a returned value before on_return records the signal, so
@@ -160,9 +167,9 @@ BLOCK_MUTATIONS=(
 # back would make this gate permanently red for a condition no fixture can
 # reach, which teaches readers to ignore UNGUARDED. See block row 33.
 )
-BLOCK_EXPECTED=6
+BLOCK_EXPECTED=7
 
-# SOUNDNESS x3, PRECISION x1 -- see the two dropped entries noted below for why
+# SOUNDNESS x4, PRECISION x1 -- see the two dropped entries noted below for why
 # this table is the shortest of the three.
 LOCAL_MUTATIONS=(
 # The local self-bit — the ONLY place a local becomes a taint source. Without
@@ -187,8 +194,10 @@ LOCAL_MUTATIONS=(
 "defer-is-like-go	    .defer_is_like_go = true,	    .defer_is_like_go = false,"
 # PRECISION. With no hook, each argument of a method call or of `pkg.F` is kept.
 "declared-retention	    .declared_retention = local_declared_retention,	    .declared_retention = NULL,"
+# A METHOD THAT fmt CALLS can keep its receiver (#842, local row 103).
+"text-method	    return param_escape_text_method_keeps(own->summaries, decl);	    return param_escape_text_method_keeps(own->summaries, decl) && false;"
 )
-LOCAL_EXPECTED=4
+LOCAL_EXPECTED=5
 
 # ---------------------------------------------------------------------------
 # THE REASON AXIS (ADR 0005). These mutate src/types/escape_core.c, the SHARED

@@ -268,6 +268,20 @@ does not fail is no proof that its releases are correct.
   too, and it keeps its facts. A selector with no path gets the safe answer.
   Fixtures: examples/pkg_named_strings.goo, examples/pkg_alias_fmt.goo and
   tests/arc_uaf/std_package_alias.goo.
+  **`fmt` calls into the program** (#842, 2027-01-02). `fmt` keeps no argument, but it
+  calls the method `String` or `Error` of one, and such a method can store its receiver.
+  param_escape finds out if the package, or an earlier one, has a text method that keeps
+  its receiver (`ParamEscapeResult.text_method_keeps`). A result that comes from the
+  receiver (`return e.msg`) does not count, because `fmt` only reads it. If there is one,
+  each argument of `fmt` whose type can have a method escapes. It is one fact and not one
+  for each type: such a method is rare, and a search by type must know aliases, embedded
+  fields and the value in an interface. A function of an earlier package has a summary
+  that is older than the method, so its arguments get the same rule. THE COST is a leak of
+  the printed objects in such a program only: the releases of 1,062 programs did not
+  change. Two methods keep nothing and still count: one that stores a NEW value in its
+  receiver and returns that field (`c.cache = c.v + "x"; return c.cache`), and one that
+  calls `String` of an interface value, because the analysis cannot see that callee.
+  Fixtures: tests/arc_uaf/text_method_keeps.goo and examples/arena_text_method.goo.
   **A pointer-receiver METHOD VALUE is promoted like the call it stands for**
   (fix/method-value-promote, 2026-12-12). `f := t.reg; f()` with
   `func (t *T) reg() { G = t }` left G pointing at a dead stack slot on main:

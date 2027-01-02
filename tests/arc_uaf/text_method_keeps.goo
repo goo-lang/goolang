@@ -1,0 +1,110 @@
+package main
+
+import "fmt"
+
+// fmt calls the method String or Error of an argument, and such a method can keep its
+// receiver. The object must then stay, also when no other name holds it (#842).
+
+type Node struct {
+	v    int
+	next *Node
+}
+
+var kept *Node
+
+func (n *Node) String() string {
+	kept = n
+	return "node"
+}
+
+type Failure struct{ code int }
+
+var last *Failure
+
+func (f *Failure) Error() string {
+	last = f
+	return "failure"
+}
+
+type List struct{ first *Node }
+
+var chain *Node
+
+func (l List) String() string {
+	chain = l.first
+	return "list"
+}
+
+func pointer(v int) {
+	n := &Node{v: v}
+	fmt.Println(n)
+}
+
+// The address of a local: the local must not stay in the frame.
+func address(v int) {
+	n := Node{v: v}
+	fmt.Println(&n)
+}
+
+func printf(v int) {
+	f := &Failure{code: v}
+	fmt.Printf("%v\n", f)
+}
+
+func sprint(v int) {
+	n := &Node{v: v}
+	s := fmt.Sprint(n)
+	fmt.Println(len(s))
+}
+
+func element(v int) {
+	n := &Node{v: v}
+	fmt.Println([]*Node{n})
+}
+
+func dynamic(v int) {
+	n := &Node{v: v}
+	var x any = n
+	fmt.Println(x)
+}
+
+func show(x any) { fmt.Println(x) }
+
+func helper(v int) {
+	n := &Node{v: v}
+	show(n)
+}
+
+// The receiver is a copy, and the copy holds the same node.
+func copied(v int) {
+	n := &Node{v: v}
+	l := List{first: n}
+	fmt.Println(l)
+}
+
+// A new object gets the memory of a released one.
+func fill(v int) int {
+	a := &Node{v: v}
+	b := &Node{v: v + 1}
+	f := &Failure{code: v + 2}
+	return a.v + b.v + f.code
+}
+
+func main() {
+	pointer(41)
+	fmt.Println(fill(1), kept.v)
+	address(42)
+	fmt.Println(fill(2), kept.v)
+	printf(43)
+	fmt.Println(fill(3), last.code)
+	sprint(44)
+	fmt.Println(fill(4), kept.v)
+	element(45)
+	fmt.Println(fill(5), kept.v)
+	dynamic(46)
+	fmt.Println(fill(6), kept.v)
+	helper(47)
+	fmt.Println(fill(7), kept.v)
+	copied(48)
+	fmt.Println(fill(8), chain.v)
+}

@@ -40,13 +40,10 @@
 //
 // STATUS, by consumer, because it differs:
 //
-//   - ARENAS (block_escape): still inert. No shim takes a user pointer — the
-//     parameter kinds are string, int64, float64, []string and error — so no
-//     arena value can reach a whitelisted call. `fmt.Println(node)` with a
-//     pointer or struct, the original motivating case, still does not
-//     type-check. When fmt gains pointer/struct formatting the whitelist
-//     activates for arenas automatically, and its entries must be re-verified
-//     against the then-live behaviour.
+//   - ARENAS (block_escape): live for fmt, which takes a pointer or a struct of
+//     the program. fmt keeps nothing itself. But it calls the methods String and
+//     Error of an argument, and those can keep it: see goo_callee_formats. No
+//     other shim takes a user pointer.
 //
 //   - LOCALS (local_escape): LIVE, and it is the difference between an ARC
 //     release consumer reclaiming something and reclaiming nothing. Measured
@@ -56,6 +53,7 @@
 //     docs/superpowers/specs/2026-07-28-daemon-alloc-attribution-findings.md.
 
 #include "ast.h"
+#include "types.h"
 #include <stdbool.h>
 
 // True iff `call_function` (a CallExprNode.function) names a whitelisted
@@ -68,6 +66,14 @@
 // type checker recorded (SelectorExprNode.package_path), so a program that was
 // not type-checked gets false for each package call.
 bool goo_callee_is_non_retaining(const ASTNode* call_function);
+
+// Does the call give its arguments to fmt? fmt keeps nothing, but it calls the methods String
+// and Error of an argument, and the program declares those. The caller must ask for them too.
+bool goo_callee_formats(const ASTNode* call_function);
+
+// Can fmt find a method String or Error in a value of type `t`? False only for a predeclared
+// type and for a list or a map of such values. True for NULL.
+bool goo_type_can_have_text_method(const Type* t);
 
 // Is `call` the conversion `string(b)` of a []byte, or `string(r)` of an integer? Each makes
 // new memory (goo_cstr_from_bytes, goo_string_from_rune), so it keeps nothing of its operand

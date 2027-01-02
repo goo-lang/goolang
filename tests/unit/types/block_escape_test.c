@@ -770,6 +770,22 @@ static TestRow rows[] = {
         "}\n",
         1, { false }
     },
+    {
+        // The arena goes at the end of the block, and the package variable stays (#842).
+        45, "fmt.Println(n) with a String method that keeps its receiver -> true",
+        "package main\n"
+        "import \"fmt\"\n"
+        "type Node struct { v int }\n"
+        "var kept *Node\n"
+        "func (n *Node) String() string { kept = n\n return \"node\" }\n"
+        "func f() {\n"
+        "    arena {\n"
+        "        n := new(Node)\n"
+        "        fmt.Println(n)\n"
+        "    }\n"
+        "}\n",
+        1, { true }
+    },
 };
 
 

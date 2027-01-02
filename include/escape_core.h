@@ -343,6 +343,11 @@ typedef struct EscapeHooks {
     // safe answer costs only a release in the caller.
     bool (*method_drops_receiver)(const EscapeCtx* ctx, const ASTNode* decl);
 
+    // Can the program give an argument to a method String or Error that keeps its receiver,
+    // through a call of the function that `decl` declares? fmt calls these two methods, and a
+    // NULL `decl` means fmt itself. Each pass must set this hook.
+    bool (*text_method_keeps)(const EscapeCtx* ctx, const ASTNode* decl);
+
     // Does a `defer f(x)` mark x escaping the way `go f(x)` does?
     //
     // FALSE at FUNCTION granularity (param_escape): a deferred call runs as
