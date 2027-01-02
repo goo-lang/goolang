@@ -712,7 +712,7 @@ static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
     // reader was facing -- ADR 0005's own argument, applied a second time.
     // Measured before the split: 578 / 86 / 12 locals respectively.
     const ASTNode* arg = call->args;
-    for (i = 0; i < argc; i++, arg = arg->next) {
+    for (i = 0; i < argc; i++) {
         bool retains;
         // The default is the EVIDENCED reason, so an arm that forgets to name
         // its cause claims evidence it does not have. That is the wrong
@@ -740,6 +740,7 @@ static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
         if (retains || text_method_keeps(ctx, call, arg)) {
             escape_mark(ctx, &arg_taints[i], why);
         }
+        arg = arg->next;
     }
 
     TaintSet result = escape_taint_new(n);
