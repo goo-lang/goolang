@@ -1,0 +1,14 @@
+value 0 1 2
+assigned 0 1 2
+inMap 0 1 2
+key 0 1 2
+inArray 0 1 2
+nested text1 text2 text3
+only 5 text2
+value 10 11 12
+assigned 10 11 12
+inMap 10 11 12
+key 10 11 12
+inArray 10 11 12
+nested text1 text2 text3
+only 5 text2

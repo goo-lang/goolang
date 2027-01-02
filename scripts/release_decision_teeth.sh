@@ -106,9 +106,20 @@ MUTATIONS=(
 # Elem rows 50-54, 59 and 60.
 "bound-elems	                             && bound_elems_are_owned(&c, pe, nm);	                             && (bound_elems_are_owned(&c, pe, nm) || true);"
 # A RANGE VARIABLE IS AN ELEMENT WITH A NAME (#887). Elem rows 64 and 65. The second entry
-# costs the release of each slice that a loop reads, row 66.
-"range-element-held	                             && !range_element_is_held(&c, pe, nm)	                             && !(range_element_is_held(&c, pe, nm) && false)"
-"range-element-always	            && has_alias(c, pe, value)) {	            && (has_alias(c, pe, value) || true)) {"
+# costs the release of each slice that a loop reads, row 66. range-value-* and the entries
+# after them: a loop over a literal that holds the local, rows 183 to 190.
+# number-holds-nothing costs the release of each object with a number that the program read,
+# row 191.
+"range-element-held	                             && !range_part_is_held(&c, pe, nm)	                             && !(range_part_is_held(&c, pe, nm) && false)"
+"range-element-always	            && range_variable_is_held(c, pe, &c->range_sites[i])) {	            && (range_variable_is_held(c, pe, &c->range_sites[i]) || true)) {"
+"number-holds-nothing	            if (!v || type_has_no_pointer(v->node_type)) continue;	            if (!v) continue;"
+"range-value-held	    return range_rebinds_source(c, name) || range_gives_value(c, pe, name);	    return range_rebinds_source(c, name) || (range_gives_value(c, pe, name) && false);"
+"range-value-always	            && range_variable_is_held(c, pe, site)) {	            && (range_variable_is_held(c, pe, site) || true)) {"
+"range-contents	        if (!range_reads_contents_of(site->expr, name) && value_holds_local(c, pe, site->expr, name)	        if (value_holds_local(c, pe, site->expr, name)"
+"range-key	    const char* const names[] = { site->key_name, site->value_name };	    const char* const names[] = { NULL, site->value_name };"
+"range-inner-loop	        held = names[i] && (name_has_alias(c, pe, names[i]) || name_part_is_held(c, pe, names[i]));	        held = names[i] && name_has_alias(c, pe, names[i]);"
+"range-visited	    if (site->visited) { return false; }	    if (site->visited) { return true; }"
+"range-new-search	        c->range_sites[i].visited = false;	        c->range_sites[i].visited = c->range_sites[i].visited || false;"
 # WHICH LOCALS A go CALL HOLDS. A row that reads false loses the retain that
 # makes RELEASE_OK safe. Go rows 1 and 3-7.
 "go-call-holds	            pf->go_calls[k].held[i] = local_escape_go_call_holds(les, k, slot);	            pf->go_calls[k].held[i] = local_escape_go_call_holds(les, k, slot) && false;"
@@ -154,7 +165,7 @@ MUTATIONS=(
 "self-append-alias	    if (r->binding_count > 1 || r->self_appended || addr_taken) {	    if (r->binding_count > 1 || addr_taken) {"
 # THE RANGE TEMPORARY. No record holds it, so has_alias cannot see it, and a
 # store in the loop body frees what the loop iterates. Rows 83 and 89.
-"range-store	    return range_rebinds_source(c, name);	    return range_rebinds_source(c, name) && false;"
+"range-store	    return range_rebinds_source(c, name) || range_gives_value(c, pe, name);	    return (range_rebinds_source(c, name) && false) || range_gives_value(c, pe, name);"
 # CONDITION 8. `set(&xs, v)` writes the caller's v into xs's slot, and no
 # record of xs says so. Rows 93-95 (row 96 stays ALIASED: p's record names
 # xs, and condition 7 still runs for an address-taken local).
@@ -186,7 +197,7 @@ MUTATIONS=(
 # them run. A gate whose work can shrink to nothing while its verdict holds
 # still is not a gate. Change this number in the same commit that adds or
 # removes a mutation, and give the reason in the message.
-EXPECTED_MUTATIONS=24
+EXPECTED_MUTATIONS=32
 [ "${#MUTATIONS[@]}" -eq "$EXPECTED_MUTATIONS" ] \
     || die "mutation table holds ${#MUTATIONS[@]} entries, expected $EXPECTED_MUTATIONS"
 

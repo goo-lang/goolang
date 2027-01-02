@@ -268,6 +268,20 @@ does not fail is no proof that its releases are correct.
   too, and it keeps its facts. A selector with no path gets the safe answer.
   Fixtures: examples/pkg_named_strings.goo, examples/pkg_alias_fmt.goo and
   tests/arc_uaf/std_package_alias.goo.
+  **`fmt` calls into the program** (#842, 2027-01-02). `fmt` keeps no argument, but it
+  calls the method `String` or `Error` of one, and such a method can store its receiver.
+  param_escape finds out if the package, or an earlier one, has a text method that keeps
+  its receiver (`ParamEscapeResult.text_method_keeps`). A result that comes from the
+  receiver (`return e.msg`) does not count, because `fmt` only reads it. If there is one,
+  each argument of `fmt` whose type can have a method escapes. It is one fact and not one
+  for each type: such a method is rare, and a search by type must know aliases, embedded
+  fields and the value in an interface. A function of an earlier package has a summary
+  that is older than the method, so its arguments get the same rule. THE COST is a leak of
+  the printed objects in such a program only: the releases of 1,062 programs did not
+  change. Two methods keep nothing and still count: one that stores a NEW value in its
+  receiver and returns that field (`c.cache = c.v + "x"; return c.cache`), and one that
+  calls `String` of an interface value, because the analysis cannot see that callee.
+  Fixtures: tests/arc_uaf/text_method_keeps.goo and examples/arena_text_method.goo.
   **A pointer-receiver METHOD VALUE is promoted like the call it stands for**
   (fix/method-value-promote, 2026-12-12). `f := t.reg; f()` with
   `func (t *T) reg() { G = t }` left G pointing at a dead stack slot on main:
@@ -506,9 +520,21 @@ does not fail is no proof that its releases are correct.
 - **A `range` variable is an element with a name (#887).** After `for _, x := range
   xs { s = x }` the local s holds an element, and no value that the plan records
   names xs. So the slice keeps its elements when another local holds what x holds
-  (`range_element_is_held`, which asks `has_alias` for x). The array still goes,
+  (`range_part_is_held`, which searches for holders of x). The array still goes,
   because x is a copy. A loop that only reads x keeps the release of the elements.
   Fixture: tests/arc_uaf/range_value_kept.goo.
+- **A `range` variable can hold the local itself (2027-01-02).** In `for _, x := range
+  []*Node{p} { s = x }` the literal holds p, and s holds the node of p after the loop.
+  `p = mk()` then released what s reads, also for a string, a map literal and the form
+  `for _, s = range`. `has_alias` for p now continues through the loop to the holders of
+  x, and through an inner loop over x. A search visits each loop one time: without that
+  rule, eight nested loops took minutes. A loop over the contents of p (`range p.list`,
+  `range xs[1:]`) gives parts of p and not p, so the object of p still goes. WHO ADDS THE
+  RELEASE OF PARTS must ask `range_part_is_held` too. Fixture:
+  tests/arc_uaf/range_holds_source.goo.
+- **A number holds no memory.** After `n := p.v` the local n is no holder of p, and the
+  type of the value proves it. Before 2027-01-02 each such read refused the release of p
+  at its next store, and `strings.TrimRight` leaked for that reason.
 - **A slice must not be released at an append if an element points into it (#888).**
   A store `xs[i] = v` marks nothing that xs holds already, because the value stays
   where it was. That is wrong for `xs[1] = T{sub: xs[:1]}`: an append moves the

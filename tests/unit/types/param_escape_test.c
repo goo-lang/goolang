@@ -729,6 +729,58 @@ static TestRow rows[] = {
         "}\n",
         { { "f", 1, { true }, false, false } }, 1
     },
+    {
+        // fmt calls String, and String keeps n (#842). The method stands after the function,
+        // so the fixpoint must come back to f.
+        48, "a String method keeps its receiver, so fmt.Println(n) does too -> true",
+        "package main\n"
+        "import \"fmt\"\n"
+        "type Node struct { v int }\n"
+        "var kept *Node\n"
+        "func f(n *Node, x any, list []*Node, v int) { fmt.Println(n, x, list, v) }\n"
+        "func g(s string, all []string, m map[string]int) { fmt.Println(s, all, m) }\n"
+        "func (n *Node) String() string { kept = n\n return \"node\" }\n",
+        { { "f", 4, { true, true, true, false }, false, false },
+          { "g", 3, { false, false, false }, false, false } }, 2
+    },
+    {
+        // The result goes to fmt and not to the caller, so `return n.name` keeps nothing.
+        49, "String and Error that keep nothing -> false",
+        "package main\n"
+        "import \"fmt\"\n"
+        "type Node struct { name string }\n"
+        "var kept *Node\n"
+        "func (n *Node) String() string { return n.name }\n"
+        "func (n *Node) Error() string { return \"no \" + n.name }\n"
+        "func (n *Node) Keep() string { kept = n\n return n.name }\n"
+        "func f(n *Node, x any, list []*Node) { fmt.Println(n, x, list) }\n",
+        { { "f", 3, { false, false, false }, false, false } }, 1
+    },
+    {
+        50, "an Error method keeps a part of a receiver that is a copy -> true",
+        "package main\n"
+        "import \"fmt\"\n"
+        "type Node struct { v int }\n"
+        "type Fault struct { at *Node }\n"
+        "var kept *Node\n"
+        "func (e Fault) Error() string { kept = e.at\n return \"fault\" }\n"
+        "func f(e Fault) string { return fmt.Sprintf(\"%v\", e) }\n",
+        { { "f", 1, { true }, false, false } }, 1
+    },
+    {
+        // `return n.name` marks n in the first pass, and the pass that finds `hold` marks no
+        // new parameter. Only the new fact about String asks for the pass that corrects f.
+        51, "a String method that keeps its receiver through two calls -> true",
+        "package main\n"
+        "import \"fmt\"\n"
+        "type Node struct { name string }\n"
+        "var kept *Node\n"
+        "func f(n *Node) { fmt.Println(n) }\n"
+        "func (n *Node) String() string { hold(n)\n return n.name }\n"
+        "func hold(n *Node) { store(n) }\n"
+        "func store(n *Node) { kept = n }\n",
+        { { "f", 1, { true }, false, false } }, 1
+    },
 };
 
 // returns_fresh rows (finding C2). A table of their own, because they assert
@@ -1200,6 +1252,52 @@ static void run_earlier_row(int row) {
     ast_node_free(second);
 }
 
+// A later package declares a String method that keeps its receiver. The summary of an earlier
+// function could not know that, and the function can give its argument to fmt.
+static void run_later_text_method_row(int row) {
+    goo_check_row(row, "a String method of a later package is not in an earlier summary");
+    static const char kFirst[] =
+        "package main\n"
+        "import \"fmt\"\n"
+        "type F struct { v int }\n"
+        "func (f *F) show(x any, n int) { fmt.Println(x, n) }\n"
+        "func main() { }\n";
+    static const char kSecond[] =
+        "package main\n"
+        "type F struct { v int }\n"
+        "type Node struct { v int }\n"
+        "var kept *Node\n"
+        "func (f *F) show(x any, n int) { }\n"
+        "func (n *Node) String() string { kept = n\n return \"node\" }\n"
+        "func caller(f *F, n *Node, v int) { f.show(n, v) }\n";
+    goo_check(parse_input(kFirst, "first.goo") == 0 && ast_root != NULL, "the first file parses");
+    ASTNode* first = ast_root;
+    ast_root = NULL;
+    goo_check(parse_input(kSecond, "second.goo") == 0 && ast_root != NULL, "the second file parses");
+    ASTNode* second = ast_root;
+    ast_root = NULL;
+    TypeChecker* checker = type_checker_new();
+    TypeChecker* later_checker = type_checker_new();
+    if (!first || !second || !checker || !later_checker) { return; }
+    seed_imports(checker, first);
+    goo_check(type_check_program(checker, first), "the first package is valid");
+    goo_check(type_check_program(later_checker, second), "the second package is valid");
+    CallExprNode* call = call_in(second, "caller");
+    ((SelectorExprNode*)call->function)->func_decl = function_named(first, "show");
+
+    ParamEscapeResult* earlier = param_escape_analyze(first);
+    ParamEscapeResult* after = param_escape_analyze_files(&second, 1, earlier);
+    goo_check(!param_escape_param_escapes(earlier, "show", 1), "no known method keeps x");
+    goo_check(param_escape_param_escapes(after, "caller", 1), "the node stays with String");
+    goo_check(!param_escape_param_escapes(after, "caller", 2), "an int has no method");
+
+    param_escape_chain_free(after);
+    type_checker_free(checker);
+    type_checker_free(later_checker);
+    ast_node_free(first);
+    ast_node_free(second);
+}
+
 // The results of the functions of an earlier package. As above, the calls of the second
 // package get their declarations by hand.
 static void run_earlier_result_row(int row) {
@@ -1275,7 +1373,7 @@ static void run_earlier_result_row(int row) {
 int main(void) {
     size_t n = sizeof(rows) / sizeof(rows[0]);
     size_t n_fresh = sizeof(fresh_rows) / sizeof(fresh_rows[0]);
-    goo_check_expect((int)(n + n_fresh + 3));
+    goo_check_expect((int)(n + n_fresh + 4));
 
     for (size_t r = 0; r < n; r++) {
         TestRow* row = &rows[r];
@@ -1370,6 +1468,7 @@ int main(void) {
     run_decl_row((int)(n + n_fresh + 1));
     run_earlier_row((int)(n + n_fresh + 2));
     run_earlier_result_row((int)(n + n_fresh + 3));
+    run_later_text_method_row((int)(n + n_fresh + 4));
 
     return goo_check_done("param-escape-test");
 }

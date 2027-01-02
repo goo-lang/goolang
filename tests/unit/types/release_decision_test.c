@@ -1451,13 +1451,9 @@ static TestRow rows[] = {
         "f", { { "xs", RELEASE_OK } }, 1
     },
     {
-        // THE PRICE OF AN UNTYPED SCAN. `n := xs[0]` copies an int and holds
-        // no pointer into the array, but this module has no types and cannot
-        // tell it from `n := xs[0]` on a [][]int, whose element shares
-        // nothing either, or from `p := &xs[0]` (row 86), which does. Any
-        // mention that is not a fresh value refuses. A row that relaxes this
-        // must bring the type that proves the copy.
-        91, "n := xs[0] names xs and is not fresh -> xs ALIASED (fail closed)",
+        // n is a copy of an int and holds no pointer into the array. The type of the value
+        // proves it. An element with a pointer still refuses (row 86 and row 183).
+        91, "n := xs[0] of a []int holds nothing -> xs OK",
         "package main\n"
         "func f() {\n"
         "    xs := []int{}\n"
@@ -1466,7 +1462,7 @@ static TestRow rows[] = {
         "    xs = append(xs, 2)\n"
         "    _ = n\n"
         "}\n",
-        "f", { { "xs", RELEASE_NO_ALIASED } }, 1
+        "f", { { "xs", RELEASE_OK } }, 1
     },
     {
         // ...and the prune that keeps it usable. `n := xs[0] + 1` is a `+`,
@@ -2825,6 +2821,130 @@ static TestRow rows[] = {
         "    xs[0] = t\n"
         "}\n",
         "f", { { "xs", RELEASE_OK } }, 1
+    },
+    {
+        // THE VARIABLES OF A RANGE LOOP ARE HOLDERS TOO. A literal holds p, k gets it from
+        // there, and s keeps it after the loop. The store then freed what s reads
+        // (tests/arc_uaf/range_holds_source.goo). Rows 183 to 191.
+        183, "for _, k := range []string{p} { s = k } -> p ALIASED",
+        "package main\n"
+        "func f(a string) int {\n"
+        "    p := a + \"1\"\n"
+        "    s := \"\"\n"
+        "    for _, k := range []string{p} { s = k }\n"
+        "    p = a + \"2\"\n"
+        "    return len(s) + len(p)\n"
+        "}\n",
+        "f", { { "p", RELEASE_NO_ALIASED } }, 1
+    },
+    {
+        184, "for _, s = range []string{p} -> p ALIASED",
+        "package main\n"
+        "func f(a string) int {\n"
+        "    p := a + \"1\"\n"
+        "    s := \"\"\n"
+        "    for _, s = range []string{p} { }\n"
+        "    p = a + \"2\"\n"
+        "    return len(s) + len(p)\n"
+        "}\n",
+        "f", { { "p", RELEASE_NO_ALIASED } }, 1
+    },
+    {
+        185, "for k := range map[string]int{p: 1} { s = k } -> p ALIASED",
+        "package main\n"
+        "func f(a string) int {\n"
+        "    p := a + \"1\"\n"
+        "    s := \"\"\n"
+        "    for k := range map[string]int{p: 1} { s = k }\n"
+        "    p = a + \"2\"\n"
+        "    return len(s) + len(p)\n"
+        "}\n",
+        "f", { { "p", RELEASE_NO_ALIASED } }, 1
+    },
+    {
+        186, "an inner loop gives s the part that holds p -> p ALIASED",
+        "package main\n"
+        "func f(a string) int {\n"
+        "    p := a + \"1\"\n"
+        "    s := \"\"\n"
+        "    for _, k := range [][]string{{p}} {\n"
+        "        for _, j := range k { s = j }\n"
+        "    }\n"
+        "    p = a + \"2\"\n"
+        "    return len(s) + len(p)\n"
+        "}\n",
+        "f", { { "p", RELEASE_NO_ALIASED } }, 1
+    },
+    {
+        // k holds j in one pair of loops and j holds k in the other, and a record is one name.
+        // A search with no end condition never stops.
+        187, "two loop variables that hold each other, and nobody keeps them -> p OK",
+        "package main\n"
+        "func f(a string) int {\n"
+        "    p := a + \"1\"\n"
+        "    n := 0\n"
+        "    for _, k := range []string{p} { for _, j := range []string{k} { n = n + len(j) } }\n"
+        "    for _, j := range []string{p} { for _, k := range []string{j} { n = n + len(k) } }\n"
+        "    p = a + \"2\"\n"
+        "    return n + len(p)\n"
+        "}\n",
+        "f", { { "p", RELEASE_OK } }, 1
+    },
+    {
+        188, "for _, k := range []string{p} that only reads k -> p OK",
+        "package main\n"
+        "func f(a string) int {\n"
+        "    p := a + \"1\"\n"
+        "    s := \"\"\n"
+        "    n := 0\n"
+        "    for _, k := range []string{p} { n = n + len(k) }\n"
+        "    _ = n\n"
+        "    p = a + \"2\"\n"
+        "    return len(s) + len(p)\n"
+        "}\n",
+        "f", { { "p", RELEASE_OK } }, 1
+    },
+    {
+        // The control for rows 183 to 186: s has a copy of the element, and not the array.
+        189, "for _, k := range xs { s = k } -> the array of xs is OK",
+        "package main\n"
+        "func f(a string) int {\n"
+        "    xs := []string{a}\n"
+        "    s := \"\"\n"
+        "    for _, k := range xs { s = k }\n"
+        "    xs = []string{\"b\"}\n"
+        "    return len(s) + len(xs)\n"
+        "}\n",
+        "f", { { "xs", RELEASE_OK } }, 1
+    },
+    {
+        // The search for q must visit the loop again, after the search for p.
+        190, "for _, k := range []string{p, q} { s = k } -> p and q ALIASED",
+        "package main\n"
+        "func f(a string) int {\n"
+        "    p := a + \"1\"\n"
+        "    q := a + \"2\"\n"
+        "    s := \"\"\n"
+        "    for _, k := range []string{p, q} { s = k }\n"
+        "    p = a + \"3\"\n"
+        "    q = a + \"4\"\n"
+        "    return len(s) + len(p) + len(q)\n"
+        "}\n",
+        "f", { { "p", RELEASE_NO_ALIASED }, { "q", RELEASE_NO_ALIASED } }, 2
+    },
+    {
+        // n is a number, so it holds no memory of p, and neither does m hold any of k.
+        191, "n := p.v, and m := k.v of a loop over p, then a store -> p OK",
+        "package main\n"
+        "type T struct { v int }\n"
+        "func f(a int) int {\n"
+        "    p := &T{v: a}\n"
+        "    n := p.v\n"
+        "    for _, k := range []*T{p} { m := k.v\n n += m }\n"
+        "    p = &T{v: n}\n"
+        "    return p.v\n"
+        "}\n",
+        "f", { { "p", RELEASE_OK } }, 1
     },
 };
 

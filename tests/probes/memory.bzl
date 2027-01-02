@@ -363,6 +363,7 @@ def memory_gates():
         "arena_shadowed_probe",
         "arena_hidden_address_probe",
         "arena_callee_is_variable",
+        "arena_text_method",
     ]
 
     # They run on the -O0 builds of the golden corpus (//examples:golden_build__*):

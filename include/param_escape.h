@@ -65,6 +65,8 @@ struct ParamEscapeResult {
     // The fixpoint hit its cap and every summary is a fail-closed guess.
     // returns_fresh_compute then proves nothing.
     bool fail_closed;
+    // A method String or Error of this package or of an earlier one keeps its receiver.
+    bool text_method_keeps;
     // The packages that were analysed before this one, or NULL. Only
     // param_escape_call_arguments reads it. Borrowed.
     ParamEscapeResult* earlier;
@@ -96,6 +98,12 @@ const ParamEscapeSummary* param_escape_lookup(const ParamEscapeResult* result, c
 const ParamEscapeSummary* param_escape_lookup_bare_call(const ParamEscapeResult* result,
                                                         const char* fn);
 bool param_escape_param_escapes(const ParamEscapeResult* result, const char* fn, size_t param_idx);
+
+// Can a call of the function that `decl` declares give an argument to a method String or Error
+// that keeps its receiver, and its summary does not say so? fmt calls these methods, and NULL
+// stands for a function of fmt. An earlier package has its summaries from a time when no such
+// method was known. True if `result` is NULL or if `decl` has no summary.
+bool param_escape_text_method_keeps(const ParamEscapeResult* result, const ASTNode* decl);
 
 // The summary of the function or method that the node `decl` declares. Two methods
 // of one name are two declarations, so this lookup does not mix their answers.

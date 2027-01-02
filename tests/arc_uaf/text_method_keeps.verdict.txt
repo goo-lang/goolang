@@ -1,0 +1,31 @@
+[arc?] Node__String: n -> RELEASE_NO_NO_BINDING
+[arc?] Failure__Error: f -> RELEASE_NO_NO_BINDING
+[arc?] List__String: l -> RELEASE_NO_NO_BINDING
+[arc?] pointer: v -> RELEASE_NO_NO_BINDING
+[arc?] pointer: n -> RELEASE_NO_ESCAPES
+[arc?] address: v -> RELEASE_NO_NO_BINDING
+[arc?] address: n -> RELEASE_NO_ESCAPES
+[arc?] printf: v -> RELEASE_NO_NO_BINDING
+[arc?] printf: f -> RELEASE_NO_ESCAPES
+[arc?] sprint: v -> RELEASE_NO_NO_BINDING
+[arc?] sprint: n -> RELEASE_NO_ESCAPES
+[arc?] sprint: s -> RELEASE_OK
+[arc] sprint: will release s at function exit (field=0, dtor=none)
+[arc?] element: v -> RELEASE_NO_NO_BINDING
+[arc?] element: n -> RELEASE_NO_ESCAPES
+[arc?] dynamic: v -> RELEASE_NO_NO_BINDING
+[arc?] dynamic: n -> RELEASE_NO_ESCAPES
+[arc?] dynamic: x -> RELEASE_NO_ESCAPES
+[arc?] show: x -> RELEASE_NO_NO_BINDING
+[arc?] helper: v -> RELEASE_NO_NO_BINDING
+[arc?] helper: n -> RELEASE_NO_ESCAPES
+[arc?] copied: v -> RELEASE_NO_NO_BINDING
+[arc?] copied: n -> RELEASE_NO_ESCAPES
+[arc?] copied: l -> RELEASE_NO_ESCAPES
+[arc?] fill: v -> RELEASE_NO_NO_BINDING
+[arc?] fill: a -> RELEASE_OK
+[arc] fill: will release a at function exit (field=-1, dtor=none)
+[arc?] fill: b -> RELEASE_OK
+[arc] fill: will release b at function exit (field=-1, dtor=none)
+[arc?] fill: f -> RELEASE_OK
+[arc] fill: will release f at function exit (field=-1, dtor=none)

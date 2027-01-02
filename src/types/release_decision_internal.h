@@ -127,6 +127,19 @@ typedef struct {
     bool      self_appended;
 } LocalRecord;
 
+// A `for key, value := range expr` loop. Its body has the entries begin to end of store_log.
+// A variable that the loop does not have is NULL. The names and the expression are borrowed.
+typedef struct {
+    ASTNode*    expr;
+    const char* key_name;
+    const char* value_name;
+    size_t      begin;
+    size_t      end;
+    // The search of has_alias or of range_part_is_held was here. Two loops can hold values of
+    // each other, and a second visit of each inner loop doubles the time for each level.
+    bool        visited;
+} RangeSite;
+
 typedef struct {
     LocalRecord* items;
     size_t       count;
@@ -234,8 +247,7 @@ typedef struct {
     const char** store_log;
     size_t       store_count;
     size_t       store_cap;
-    // value_name is the variable that gets each element, or NULL. Borrowed too.
-    struct { ASTNode* expr; const char* value_name; size_t begin; size_t end; } *range_sites;
+    RangeSite*   range_sites;
     size_t       range_count;
     size_t       range_cap;
 
@@ -333,8 +345,8 @@ void mark_shared_elems(Collected* c, const ParamEscapeResult* pe,
 // of `name`? True if an expression is not readable.
 bool has_alias(Collected* c, const ParamEscapeResult* pe, const char* name);
 
-// Does another local hold an element of `slice` that a range loop gave it?
-bool range_element_is_held(Collected* c, const ParamEscapeResult* pe, const char* slice);
+// Does another local hold a part of the value of `name` that a range loop gave it?
+bool range_part_is_held(Collected* c, const ParamEscapeResult* pe, const char* name);
 
 // Does the function take `&name`, or does a closure capture it? True for each name if
 // the scan was not complete.

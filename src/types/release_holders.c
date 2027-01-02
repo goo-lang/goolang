@@ -267,6 +267,7 @@ static bool range_rebinds_source(Collected* c, const char* name) {
 }
 
 static bool value_holds_local(Collected* c, const ParamEscapeResult* pe, ASTNode* v, const char* name);
+static bool range_gives_value(Collected* c, const ParamEscapeResult* pe, const char* name);
 
 static bool list_holds_local(Collected* c, const ParamEscapeResult* pe, ASTNode* list, const char* name) {
     for (ASTNode* v = list; v; v = v->next) {
@@ -348,7 +349,7 @@ static bool value_holds_local(Collected* c, const ParamEscapeResult* pe, ASTNode
 // COPIES -- and the daemon shape reclaimed nothing. The probe went from 32 bytes
 // back to 15,890. Reading the answer out of condition 2's own table is what
 // separates "names it" from "could still be holding it".
-bool has_alias(Collected* c, const ParamEscapeResult* pe, const char* name) {
+static bool name_has_alias(Collected* c, const ParamEscapeResult* pe, const char* name) {
     // Every name compared below goes to strcmp; decide() only asks for a
     // record's own name, which is never NULL.
     GOO_ASSERT(name != NULL);
@@ -357,7 +358,8 @@ bool has_alias(Collected* c, const ParamEscapeResult* pe, const char* name) {
         const bool own = strcmp(other->name, name) == 0;
         for (size_t j = 0; j < other->value_count; j++) {
             ASTNode* v = other->values[j];
-            if (!v) continue;                       // nothing bound, nothing held
+            // Nothing bound, or a number that the program read from the object (`n := p.v`).
+            if (!v || type_has_no_pointer(v->node_type)) continue;
             // Its own value is not a second holder (`s = s + "x"` copies), except
             // when it is built around the old one: after `head = &Node{next: head}`
             // the new node holds the node that this store would release.
@@ -396,24 +398,86 @@ bool has_alias(Collected* c, const ParamEscapeResult* pe, const char* name) {
             return true;
         }
     }
-    // The one unnamed holder that outlives a statement.
-    return range_rebinds_source(c, name);
+    // The one unnamed holder that outlives a statement, and what it gives to other locals.
+    return range_rebinds_source(c, name) || range_gives_value(c, pe, name);
 }
 
-// Does another local hold an element of `slice` that a range loop gave it? The value variable
-// of `for _, x := range xs` is an element with a name, and its record has a NULL value, so
-// has_alias for xs does not see `s = x`. The elements must not go with xs then (#887). The
-// array itself can, because x is a copy of the element.
-bool range_element_is_held(Collected* c, const ParamEscapeResult* pe, const char* slice) {
+// The values of `range xs` are copies of what xs holds, and so are those of `range p.list`,
+// `range xs[i]` and `range xs[1:]`. They can hold a part of the local, and not its own object.
+static bool range_reads_contents_of(const ASTNode* e, const char* name) {
+    while (e) {
+        switch (e->type) {
+            case AST_IDENTIFIER: {
+                const char* n = ((const IdentifierNode*)e)->name;
+                return n && strcmp(n, name) == 0;
+            }
+            case AST_SELECTOR_EXPR:    e = ((const SelectorExprNode*)e)->expr; break;
+            case AST_INDEX_EXPR:       e = ((const IndexExprNode*)e)->expr; break;
+            case AST_SLICE_INDEX_EXPR: e = ((const SliceIndexExprNode*)e)->expr; break;
+            default:                   return false;
+        }
+    }
+    return false;
+}
+
+static bool name_part_is_held(Collected* c, const ParamEscapeResult* pe, const char* name);
+
+// Does another local hold what the loop gave to its key or value variable? The records of these
+// variables have a NULL value, so the values of the other records do not lead to `site->expr`.
+//
+// ONE VISIT OF EACH LOOP IN A SEARCH. The answer to the search is true if one holder is found
+// on any way, so a loop that the search knows already adds nothing.
+static bool range_variable_is_held(Collected* c, const ParamEscapeResult* pe, RangeSite* site) {
+    if (site->visited) { return false; }
+    site->visited = true;
+    const char* const names[] = { site->key_name, site->value_name };
+    bool held = false;
+    for (size_t i = 0; i < sizeof names / sizeof names[0] && !held; i++) {
+        held = names[i] && (name_has_alias(c, pe, names[i]) || name_part_is_held(c, pe, names[i]));
+    }
+    return held;
+}
+
+// Does a range loop give the value of `name` to another local? After
+// `for _, k := range []*Node{p} { s = k }` the local s holds the node of p.
+static bool range_gives_value(Collected* c, const ParamEscapeResult* pe, const char* name) {
     for (size_t i = 0; i < c->range_count; i++) {
-        const char* value = c->range_sites[i].value_name;
-        bool unknown = false;
-        if (value && (expr_names_local(c->range_sites[i].expr, slice, &unknown) || unknown)
-            && has_alias(c, pe, value)) {
+        RangeSite* site = &c->range_sites[i];
+        if (!range_reads_contents_of(site->expr, name) && value_holds_local(c, pe, site->expr, name)
+            && range_variable_is_held(c, pe, site)) {
             return true;
         }
     }
     return false;
+}
+
+static bool name_part_is_held(Collected* c, const ParamEscapeResult* pe, const char* name) {
+    for (size_t i = 0; i < c->range_count; i++) {
+        bool unknown = false;
+        if ((expr_names_local(c->range_sites[i].expr, name, &unknown) || unknown)
+            && range_variable_is_held(c, pe, &c->range_sites[i])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void start_range_search(Collected* c) {
+    for (size_t i = 0; i < c->range_count; i++) {
+        c->range_sites[i].visited = false;
+    }
+}
+
+bool has_alias(Collected* c, const ParamEscapeResult* pe, const char* name) {
+    start_range_search(c);
+    return name_has_alias(c, pe, name);
+}
+
+// The elements must not go with xs if another local has one of them (#887). The array itself
+// can, because the loop variable is a copy of the element.
+bool range_part_is_held(Collected* c, const ParamEscapeResult* pe, const char* name) {
+    start_range_search(c);
+    return name_part_is_held(c, pe, name);
 }
 
 // Is `&name` taken anywhere in the function? Fails closed: an unreadable walk

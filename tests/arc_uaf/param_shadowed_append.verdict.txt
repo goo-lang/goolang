@@ -1,7 +1,12 @@
 [arc?] grow: a -> RELEASE_NO_NO_BINDING
 [arc?] grow: n -> RELEASE_NO_NO_BINDING
 [arc?] grow: i -> RELEASE_NO_LOOP_SCOPE
-[arc?] grow: a -> RELEASE_NO_ALIASED
+[arc?] grow: a -> RELEASE_OK
+[arc] grow: will release a at scope exit (field=0, dtor=none)
+[arc] grow: releases the array a self-append of a replaced
+[arc] grow: releases the array a self-append of a replaced
+[arc] grow: releases the array a self-append of a replaced
+[arc] grow: releases the array a self-append of a replaced
 [arc?] texts: p -> RELEASE_NO_NO_BINDING
 [arc?] texts: n -> RELEASE_NO_NO_BINDING
 [arc?] texts: i -> RELEASE_NO_LOOP_SCOPE

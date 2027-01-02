@@ -65,6 +65,39 @@ bool goo_callee_is_non_retaining(const ASTNode* call_function) {
     return false;
 }
 
+bool goo_callee_formats(const ASTNode* call_function) {
+    if (!call_function || call_function->type != AST_SELECTOR_EXPR) {
+        return false;
+    }
+    const char* path = ((const SelectorExprNode*)call_function)->package_path;
+    return path && strcmp(path, "fmt") == 0;
+}
+
+// `type L []string` has the name "L", and `[]string` has the name "[]string".
+static bool has_literal_name(const Type* t, const char* start) {
+    return t->name && strncmp(t->name, start, strlen(start)) == 0;
+}
+
+bool goo_type_can_have_text_method(const Type* t) {
+    if (!t) {
+        return true;
+    }
+    switch (t->kind) {
+        case TYPE_STRING:
+            return !t->name || strcmp(t->name, "string") != 0;
+        case TYPE_SLICE:
+            return !has_literal_name(t, "[") || goo_type_can_have_text_method(t->data.slice.element_type);
+        case TYPE_ARRAY:
+            return !has_literal_name(t, "[") || goo_type_can_have_text_method(t->data.array.element_type);
+        case TYPE_MAP:
+            return !has_literal_name(t, "map[") || goo_type_can_have_text_method(t->data.map.key_type)
+                   || goo_type_can_have_text_method(t->data.map.value_type);
+        default:
+            // A number or a bool holds no memory, so its method has nothing to keep.
+            return !(type_is_numeric(t) || t->kind == TYPE_BOOL || t->kind == TYPE_CHAR);
+    }
+}
+
 bool goo_call_makes_string(const CallExprNode* call) {
     if (!call || !call->function || call->function->type != AST_IDENTIFIER || call->callee_is_declared) {
         return false;

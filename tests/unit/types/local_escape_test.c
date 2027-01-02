@@ -1686,6 +1686,24 @@ static TestRow rows[] = {
                { .name = "a", .expected_escapes = false,
                  .expected_reasons = 0, .check_reasons = true } }, 3
     },
+    {
+        // fmt itself keeps nothing, but it calls String, and String keeps n (#842).
+        103, "fmt.Println(n) with a String method that keeps its receiver -> CALL_RETAIN",
+        "package main\n"
+        "import \"fmt\"\n"
+        "type Node struct { v int }\n"
+        "var kept *Node\n"
+        "func (n *Node) String() string { kept = n\n return \"node\" }\n"
+        "func f(s string) {\n"
+        "    n := &Node{v: 1}\n"
+        "    t := s + \"x\"\n"
+        "    fmt.Println(n, t)\n"
+        "}\n",
+        "f", { { .name = "n", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_CALL_RETAIN, .check_reasons = true },
+               { .name = "t", .expected_escapes = false,
+                 .expected_reasons = 0, .check_reasons = true } }, 2
+    },
 };
 
 

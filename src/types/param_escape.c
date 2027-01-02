@@ -47,6 +47,8 @@ typedef struct {
     FuncInfo* items;
     size_t    count;
     size_t    capacity;
+    // See ParamEscapeResult.text_method_keeps. Only set, never cleared, as each bit of `items`.
+    bool      text_method_keeps;
 } Registry;
 
 static void registry_free(Registry* reg) {
@@ -222,6 +224,26 @@ static bool param_declared_retention(const EscapeCtx* ctx, const ASTNode* decl,
                                        out_return_escapes);
 }
 
+// Is the summary of `decl` from a time when no text method that keeps its receiver was known?
+// True if no package from `last` on has a summary.
+static bool summary_is_older(const ParamEscapeResult* last, const ASTNode* decl) {
+    for (const ParamEscapeResult* r = last; r; r = r->earlier) {
+        if (param_escape_of_decl(r, decl)) { return !r->text_method_keeps; }
+    }
+    return true;
+}
+
+// The current iterate. A function of this package says it in its own summary.
+static bool param_text_method_keeps(const EscapeCtx* ctx, const ASTNode* decl) {
+    const ParamOwner* own = (const ParamOwner*)ctx->owner;
+    if (!own->reg->text_method_keeps && (!own->earlier || !own->earlier->text_method_keeps)) {
+        return false;
+    }
+    const size_t slot = decl_slot(decl, own->reg->count);
+    const bool here = slot < own->reg->count && &own->reg->items[slot].decl->base == decl;
+    return !decl || (!here && summary_is_older(own->earlier, decl));
+}
+
 static const EscapeHooks PARAM_HOOKS = {
     .bind = param_bind,
     // No expression is a source here: the sources are parameter NAMES, seeded
@@ -230,6 +252,7 @@ static const EscapeHooks PARAM_HOOKS = {
     .on_return = param_on_return,
     .callee_retention = param_callee_retention,
     .declared_retention = param_declared_retention,
+    .text_method_keeps = param_text_method_keeps,
     // At FUNCTION granularity a defer'd call runs as part of F's own teardown,
     // before the frame is gone, so it is an ordinary call rather than a
     // handover to a possibly-outlasting context. block_escape must answer
@@ -385,6 +408,14 @@ static void analyze_function_body(Registry* reg, const ParamEscapeResult* earlie
 // Public API
 // =============================================================================
 
+// Does fmt call `f` on an argument, and does `f` keep its receiver? A result that comes from the
+// receiver (`return e.msg`) goes to fmt, which reads it and keeps nothing.
+static bool is_text_method_that_keeps(const FuncInfo* f, const EscapeReasons* reasons) {
+    return f->decl->receiver && f->param_count == 1U
+           && (strcmp(f->name, "String") == 0 || strcmp(f->name, "Error") == 0)
+           && (reasons[0] & ~(EscapeReasons)ESCAPE_REASON_RETURN) != 0U;
+}
+
 ParamEscapeResult* param_escape_analyze(ASTNode* program) {
     return param_escape_analyze_files(&program, 1, NULL);
 }
@@ -441,6 +472,10 @@ ParamEscapeResult* param_escape_analyze_files(ASTNode* const* files, size_t file
                     changed = true;
                 }
             }
+            if (!reg.text_method_keeps && is_text_method_that_keeps(f, local_reasons)) {
+                reg.text_method_keeps = true;
+                changed = true;
+            }
             if (local_return_escapes && !f->return_escapes) {
                 f->return_escapes = true;
                 changed = true;
@@ -459,6 +494,7 @@ ParamEscapeResult* param_escape_analyze_files(ASTNode* const* files, size_t file
     }
     result->count = reg.count;
     result->earlier = earlier;
+    result->text_method_keeps = reg.text_method_keeps || (earlier && earlier->text_method_keeps);
     result->summaries = NULL;
     if (reg.count > 0) {
         result->summaries = calloc(reg.count, sizeof(ParamEscapeSummary));
@@ -568,6 +604,10 @@ static const ParamEscapeSummary* summary_in_packages(const ParamEscapeResult* re
         s = param_escape_of_decl(r, decl);
     }
     return s;
+}
+
+bool param_escape_text_method_keeps(const ParamEscapeResult* result, const ASTNode* decl) {
+    return !result || (result->text_method_keeps && (!decl || summary_is_older(result, decl)));
 }
 
 bool param_escape_call_arguments(const ParamEscapeResult* result, const ASTNode* decl,

@@ -593,6 +593,16 @@ static const ASTNode* selected_function(const CallExprNode* call) {
     return ((const SelectorExprNode*)call->function)->func_decl;
 }
 
+// Does a method String or Error of the program get `arg` through this call, and keep it? The
+// summary of the callee does not say so for fmt, which has none, and for a function of an
+// earlier package, whose summary is older than the method (#842).
+static bool text_method_keeps(const EscapeCtx* ctx, const CallExprNode* call, const ASTNode* arg) {
+    const ASTNode* selected = selected_function(call);
+    return (selected || goo_callee_formats(call->function))
+           && goo_type_can_have_text_method(arg->node_type)
+           && ctx->hooks->text_method_keeps(ctx, selected);
+}
+
 static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
     size_t n = ctx->slot_count;
 
@@ -701,6 +711,7 @@ static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
     // the analysis better, and one bit for all three said nothing about which a
     // reader was facing -- ADR 0005's own argument, applied a second time.
     // Measured before the split: 578 / 86 / 12 locals respectively.
+    const ASTNode* arg = call->args;
     for (i = 0; i < argc; i++) {
         bool retains;
         // The default is the EVIDENCED reason, so an arm that forgets to name
@@ -726,7 +737,10 @@ static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
             retains = true; // external/unregistered/no-summaries: pure-conservative
             why = ESCAPE_REASON_CALL_OPAQUE;
         }
-        if (retains) escape_mark(ctx, &arg_taints[i], why);
+        if (retains || text_method_keeps(ctx, call, arg)) {
+            escape_mark(ctx, &arg_taints[i], why);
+        }
+        arg = arg->next;
     }
 
     TaintSet result = escape_taint_new(n);

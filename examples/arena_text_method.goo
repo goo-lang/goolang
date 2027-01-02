@@ -1,0 +1,59 @@
+// fmt calls the method String or Error of an argument, and such a method can keep its
+// receiver. Then the object must not be in the arena, because the block frees it (#842).
+package main
+
+import "fmt"
+
+type Node struct{ v int }
+
+var kept *Node
+
+func (n *Node) String() string {
+	kept = n
+	return "node"
+}
+
+type Failure struct{ code int }
+
+var last *Failure
+
+func (f *Failure) Error() string {
+	last = f
+	return "failure"
+}
+
+func show(x any) { fmt.Println(x) }
+
+func printed(v int) {
+	arena {
+		n := &Node{v: v}
+		fmt.Println(n)
+	}
+}
+
+func byHelper(v int) {
+	arena {
+		f := new(Failure)
+		f.code = v
+		show(f)
+	}
+}
+
+func churn() int {
+	sum := 0
+	for i := 0; i < 20; i++ {
+		arena {
+			n := &Node{v: 100 + i}
+			f := &Failure{code: 200 + i}
+			sum += n.v + f.code
+		}
+	}
+	return sum
+}
+
+func main() {
+	printed(1)
+	fmt.Println(churn(), kept.v)
+	byHelper(2)
+	fmt.Println(churn(), last.code)
+}
