@@ -50,6 +50,9 @@ int call_codegen_name_is_user_shadowed(TypeChecker* checker, const char* name) {
 }
 
 bool codegen_call_is_conversion(TypeChecker* checker, const CallExprNode* call) {
+    if (call->is_conversion) {
+        return true;
+    }
     if (!call->function || (call->function->type != AST_IDENTIFIER)) {
         return false;
     }

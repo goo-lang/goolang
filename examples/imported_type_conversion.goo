@@ -1,0 +1,107 @@
+// A conversion to a type of an imported package. The expected output is from Go 1.27.4.
+package main
+
+import (
+	"./convpkg"
+	"fmt"
+	"image/color"
+	"image/color/palette"
+	"sort"
+	"time"
+)
+
+const wait = time.Duration(5) * 2
+
+const steps = convpkg.Count(3) + convpkg.Step
+
+var order = sort.IntSlice([]int{3, 1, 2})
+
+type mine struct{ X, Y int }
+
+// Two types with the private fields of an imported type.
+type mineA convpkg.A
+
+type stamp time.Time
+
+type adder struct{ IntSlice func(int) int }
+
+func note(s string, n int) int {
+	fmt.Print(s, " ")
+	return n
+}
+
+// view and owned return a slice with the array of xs.
+func view(xs []int) convpkg.List { return convpkg.List(xs) }
+
+func owned(n int) convpkg.List {
+	xs := make([]int, n)
+	for i := range xs {
+		xs[i] = i + 1
+	}
+	return convpkg.List(xs)
+}
+
+func label(b []byte) convpkg.Label {
+	s := string(b)
+	return convpkg.Label(s)
+}
+
+func pick(p color.Palette, c color.Color) int { return color.Palette(p).Index(c) }
+
+func main() {
+	// Numbers.
+	n := 7
+	d := time.Duration(n)
+	fmt.Println(int64(d), int64(wait), int64(time.Duration(2.0)), d == time.Duration(7))
+	big := 300
+	fmt.Println(convpkg.Small(big), convpkg.Meters(n).Double(), convpkg.Meters(1.5))
+	fmt.Println(int(steps), int(convpkg.Count(d)))
+
+	// A slice shares its array.
+	xs := []int{3, 1, 2}
+	sort.Sort(sort.IntSlice(xs))
+	fmt.Println(xs, sort.IntSlice(xs).Len(), order.Len())
+	l := convpkg.List(xs)
+	l[0] = 10
+	fmt.Println(xs[0], l.Sum(), view(xs).Sum())
+	total := 0
+	for i := 0; i < 50; i++ {
+		total += owned(i).Sum() + view(owned(3)).Sum()
+	}
+	fmt.Println(total)
+	fmt.Println(convpkg.List(nil) == nil, []int(nil) == nil)
+
+	// A map, a string and a bool.
+	m := map[string]int{"a": 1}
+	t := convpkg.Table(m)
+	t["b"] = 2
+	fmt.Println(len(m), t["a"]+m["b"])
+	name := label([]byte{104, 105})
+	fmt.Println(name, name.Len(), convpkg.Label("go") + name)
+	fmt.Println(convpkg.Flag(n > 3), convpkg.Flag(false))
+
+	// A struct with the same fields.
+	p := convpkg.Point(mine{1, 2})
+	fmt.Println(p.Sum(), convpkg.Pair(p).Y, mine(convpkg.Pair{5, 6}).X)
+	fmt.Println(convpkg.B(convpkg.NewA(9)).N())
+	a := mineA(convpkg.NewA(12))
+	fmt.Println(convpkg.B(convpkg.A(a)).N())
+	at := stamp(time.Now())
+	fmt.Println(time.Time(at).UnixNano() > 0)
+
+	// An interface holds the type of the conversion.
+	var v any = convpkg.Count(8)
+	_, isCount := v.(convpkg.Count)
+	_, isInt := v.(int)
+	fmt.Println(isCount, isInt)
+
+	// The operands run in order.
+	fmt.Println(int(convpkg.Count(note("first", 1)))-int(convpkg.Count(note("second", 2))), note("third", 3))
+
+	web := color.Palette(palette.WebSafe)
+	fmt.Println(len(web), web.Index(color.White), pick(palette.Plan9, color.Black))
+
+	// A local variable with the name of a package is not the package.
+	sort := adder{func(n int) int { return n + 1 }}
+	fmt.Println(sort.IntSlice(1))
+}

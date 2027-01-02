@@ -133,6 +133,10 @@ bool codegen_lower_package_call(CodeGenerator* codegen, TypeChecker* checker, AS
 // builtin_call_codegen.c
 #if LLVM_AVAILABLE
 
+// Lowers `T(x)` and `pkg.T(x)` for a declared type T (CallExprNode.is_conversion).
+ValueInfo* codegen_lower_declared_conversion(CodeGenerator* codegen, TypeChecker* checker,
+                                             ASTNode* expr, const CallExprNode* call);
+
 // The callee must be an identifier. Returns false when the call is not a builtin or
 // a conversion. If true, `*result` is NULL after a failure.
 bool codegen_lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,

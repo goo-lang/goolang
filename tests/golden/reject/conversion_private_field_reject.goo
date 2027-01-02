@@ -1,0 +1,11 @@
+// The field n of convpkg.A belongs to convpkg, and the field n of mine to this package.
+// Go: "cannot convert convpkg.NewA(9) (value of struct type convpkg.A) to type mine".
+package main
+
+import "./convpkg"
+
+type mine struct{ n int }
+
+func main() {
+	_ = mine(convpkg.NewA(9))
+}

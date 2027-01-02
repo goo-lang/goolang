@@ -99,6 +99,7 @@ _GOLDEN_PKG_DIRS = {
     "exported_variables_memory": ["exportvars"],
     "generic_pkg_comptime_probe": ["gencomptime"],
     "generic_pkg_probe": ["genericpkg"],
+    "imported_type_conversion": ["convpkg"],
     "goopkg_probe": ["goopkg"],
     "iface_target_pkg": ["ifacepkg"],
     "iface_target_wide": ["ifacewide"],

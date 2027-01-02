@@ -22,6 +22,7 @@ static Type* sync_make_opaque_struct(const TypeChecker* checker, Package* pkg, c
     result->data.struct_type.field_count = 1;
     result->data.struct_type.fields[0].name = xstrdup("_state");
     result->data.struct_type.fields[0].type = opaque_ptr;
+    result->data.struct_type.fields[0].package = pkg;
     result->data.struct_type.fields[0].offset = 0;
     result->data.struct_type.name = xstrdup(name);
     result->size = sizeof(void*);
@@ -210,6 +211,7 @@ static Type* time_make_time_struct(const TypeChecker* checker, Package* pkg) {
     result->data.struct_type.field_count = 1;
     result->data.struct_type.fields[0].name = xstrdup("_nanos");
     result->data.struct_type.fields[0].type = nanos_t;
+    result->data.struct_type.fields[0].package = pkg;
     result->data.struct_type.fields[0].offset = 0;
     result->data.struct_type.name = xstrdup("Time");
     result->size = sizeof(int64_t);

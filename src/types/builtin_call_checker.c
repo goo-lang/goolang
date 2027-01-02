@@ -1,6 +1,7 @@
 // Checks the calls that the language defines: the conversions, and builtins such
 // as new, make, append, copy, delete, min, max and error.
 #include "types.h"
+#include "qir_ownership.h"
 #include "src/types/const_fold.h"
 #include "src/types/const_range.h"
 #include "src/types/untyped_const.h"
@@ -499,8 +500,19 @@ static Type* check_named_operand(TypeChecker* checker, CallExprNode* call, ASTNo
          || untyped_const_adapt_shift(checker, call->args, named) < 0)) {
         return NULL; // error already emitted
     }
+    call->is_conversion = true;
     expr->node_type = named;
     return named;
+}
+
+// Does a conversion to the declared type `named` have a check and a lowering?
+//
+// Deliberately NOT here: a named INTERFACE. `I(x)` is an assignment
+// to an interface, and admitting it here would bypass satisfaction
+// checking.
+static bool converts_to(const Type* named) {
+    return named->kind == TYPE_SLICE || named->kind == TYPE_MAP || named->kind == TYPE_STRING ||
+           named->kind == TYPE_BOOL || named->kind == TYPE_STRUCT || type_is_numeric(named);
 }
 
 // Conversion to a NAMED type: `IntSlice(xs)`, `MyInt(n)`, `Spot(point)`.
@@ -514,10 +526,6 @@ static Type* check_named_operand(TypeChecker* checker, CallExprNode* call, ASTNo
 //
 // Builtin FUNCTIONS (len/append/...) also carry is_builtin, but their
 // Variable's type is TYPE_FUNCTION, which is not a convertible kind.
-//
-// Deliberately NOT handled: a named INTERFACE. `I(x)` is an assignment
-// to an interface, and admitting it here would bypass satisfaction
-// checking.
 static bool check_named_conversion(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
                                    const char* name, Type** result) {
     if (name_is_user_shadowed(checker, name)) {
@@ -525,11 +533,7 @@ static bool check_named_conversion(TypeChecker* checker, CallExprNode* call, AST
     }
     const Variable* tv = type_checker_lookup_variable(checker, name);
     Type* named = (tv && tv->is_builtin && tv->type) ? tv->type : NULL;
-    bool convertible_kind = named &&
-        (named->kind == TYPE_SLICE || named->kind == TYPE_MAP ||
-         named->kind == TYPE_STRING || named->kind == TYPE_BOOL ||
-         named->kind == TYPE_STRUCT || type_is_numeric(named));
-    if (!convertible_kind) {
+    if (!named || !converts_to(named)) {
         return false;
     }
     *result = check_named_operand(checker, call, expr, name, named);
@@ -1105,10 +1109,70 @@ static bool check_error_constructor(TypeChecker* checker, CallExprNode* call, AS
     return true;
 }
 
-// A call whose callee is an identifier that names a conversion or a builtin.
+// The type `pkg.T` that the selector names, or NULL.
+static Type* imported_type_of(TypeChecker* checker, SelectorExprNode* selector) {
+    const Package* package = type_checker_selector_package(checker, selector);
+    Scope* exports = package ? package->exports : NULL;
+    const Variable* named = exports ? scope_lookup_variable(exports, selector->selector) : NULL;
+    if (!named || !variable_names_type(named)) {
+        return NULL;
+    }
+    if (!checker->in_codegen) {   // the scope of the file has the imports
+        const IdentifierNode* base = (const IdentifierNode*)selector->expr;
+        selector->expr->node_type = type_checker_lookup_variable(checker, base->name)->type;
+    }
+    return named->type;
+}
+
+// The type that an expression names, or NULL when it names no type. The nodes of a type
+// name get their types here, because no other check visits them.
+static Type* named_type_of(TypeChecker* checker, ASTNode* e) {
+    Type* type = NULL;
+    if (e->type == AST_IDENTIFIER) {
+        const char* name = ((const IdentifierNode*)e)->name;
+        const Variable* named = type_checker_lookup_variable(checker, name);
+        if (!named) {
+            type = builtin_conversion_target(checker, name);
+        } else if (variable_names_type(named)) {
+            type = named->type;
+        } else {
+            // A variable or a function has the name.
+        }
+    } else if (e->type == AST_SELECTOR_EXPR) {
+        type = imported_type_of(checker, (SelectorExprNode*)e);
+    } else {
+        // No other expression names a type.
+    }
+    if (type) {
+        e->node_type = type;
+    }
+    return type;
+}
+
+// Conversion to a type of an imported package: `time.Duration(n)`.
+static bool check_imported_conversion(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
+                                      Type** result) {
+    const SelectorExprNode* callee = (const SelectorExprNode*)call->function;
+    Type* named = named_type_of(checker, call->function);
+    // The ownership check of qubits does not follow a conversion, so `qir.Qubit(q)` would
+    // give one qubit two owners.
+    if (!named || !converts_to(named) || type_is_qir_qubit(named)) {
+        return false;
+    }
+    char name[256];
+    (void)snprintf(name, sizeof(name), "%s.%s", ((const IdentifierNode*)callee->expr)->name,
+                   callee->selector);
+    *result = check_named_operand(checker, call, expr, name, named);
+    return true;
+}
+
+// A call whose callee names a conversion or a builtin.
 // The order of the forms is fixed.
 bool check_builtin_call(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
                                Type** result) {
+    if (call->function && call->function->type == AST_SELECTOR_EXPR) {
+        return check_imported_conversion(checker, call, expr, result);
+    }
     if (!call->function || call->function->type != AST_IDENTIFIER) {
         return false;
     }
@@ -1143,44 +1207,9 @@ bool check_builtin_call(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
     return check_error_constructor(checker, call, expr, name, result);
 }
 
-// The type that an expression names, or NULL when it names no type. The nodes of a type
-// name get their types here, because no other check visits them.
-static Type* named_type_of(const TypeChecker* checker, ASTNode* e) {
-    Scope* scope = checker->current_scope;
-    const char* name = NULL;
-    if (e->type == AST_IDENTIFIER) {
-        name = ((const IdentifierNode*)e)->name;
-    } else if (e->type == AST_SELECTOR_EXPR && ((const SelectorExprNode*)e)->expr->type == AST_IDENTIFIER) {
-        const SelectorExprNode* selector = (const SelectorExprNode*)e;
-        const Variable* package = scope_lookup_variable(
-            scope, ((const IdentifierNode*)selector->expr)->name);
-        if (!package || !package->package) {
-            return NULL;
-        }
-        selector->expr->node_type = package->type;
-        scope = package->package->exports;
-        name = selector->selector;
-    } else {
-        return NULL;
-    }
-    const Variable* named = scope_lookup_variable(scope, name);
-    Type* type = NULL;
-    if (named) {
-        const bool is_type = named->is_builtin && named->type && !named->package &&
-                             (named->type->kind != TYPE_FUNCTION);
-        type = is_type ? named->type : NULL;
-    } else if (scope == checker->current_scope) {
-        type = builtin_conversion_target(checker, name);
-    } else {
-        // The package does not export the name, and the check of the callee reports it.
-    }
-    e->node_type = type;
-    return type;
-}
-
 // `(*T)(nil)`. False when the call has another form, for example a call through a
 // pointer to a function.
-bool check_nil_pointer_conversion(const TypeChecker* checker, CallExprNode* call, ASTNode* expr) {
+bool check_nil_pointer_conversion(TypeChecker* checker, CallExprNode* call, ASTNode* expr) {
     ASTNode* callee = call->function;
     if (callee->type != AST_UNARY_EXPR || !is_nil_literal(call->args) || call->args->next) {
         return false;

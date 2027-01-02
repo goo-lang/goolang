@@ -1,0 +1,11 @@
+// A conversion would give the qubit a second owner. `r := q` moves it.
+package main
+
+import "qir"
+
+func main() {
+	q := qir.Alloc()
+	r := qir.Qubit(q)
+	qir.FreeZero(q)
+	qir.FreeZero(r)
+}

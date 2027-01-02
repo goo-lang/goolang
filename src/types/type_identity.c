@@ -93,6 +93,10 @@ static void put_struct(IdentityText* out, const Type* t) {
         // `(n int, err error)` and `(int, error)` are the same results.
         if (!t->data.struct_type.is_result_list) {
             put(out, field->is_embedded ? "embed " : "");
+            if (field->package) {
+                put(out, field->package->import_path);
+                put(out, ".");
+            }
             put(out, field->name ? field->name : "_");
             put(out, " ");
         }

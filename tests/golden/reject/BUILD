@@ -59,6 +59,12 @@ _REJECT_STEMS = sorted([s[:-len(".goo")] for s in _REJECT_SRCS])
 # imports "../escape" on purpose and needs no file: the compiler must refuse
 # the path.
 _REJECT_PKG_DIRS = {
+    "conversion_imported_count_reject": ["convpkg"],
+    "conversion_imported_elem_reject": ["convpkg"],
+    "conversion_imported_private_field_reject": ["convpkg"],
+    "conversion_imported_range_reject": ["convpkg"],
+    "conversion_private_element_reject": ["convpkg"],
+    "conversion_private_field_reject": ["convpkg"],
     "iface_unexported_method_reject": ["rejmarkpkg"],
     "init_cycle_pkg_reject": ["rejinitcycle"],
     "iface_unexported_value_reject": ["rejmarkpkg"],

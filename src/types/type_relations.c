@@ -167,7 +167,7 @@ bool type_struct_fields_equal(const Type* a, const Type* b) {
         const StructField* x = &a->data.struct_type.fields[i];
         const StructField* y = &b->data.struct_type.fields[i];
         if ((x->is_embedded != y->is_embedded) || (strcmp(x->name, y->name) != 0) ||
-            !type_equals(x->type, y->type)) {
+            (x->package != y->package) || !type_equals(x->type, y->type)) {
             return false;
         }
     }

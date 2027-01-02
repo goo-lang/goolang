@@ -303,6 +303,10 @@ typedef struct StructField {
     // `*Base`). Promotion (src/types/embedding.c) recurses only into flagged
     // members. Appended at the tail — rebuild needs `make clean`.
     int is_embedded;
+    // A field that is not exported belongs to the package that declares it, as in
+    // InterfaceMethod. NULL for an exported field and for a field of main. A type that is
+    // made from another one (`type Mine pkg.T`) keeps the fields, and so their package.
+    const struct Package* package;
 } StructField;
 
 // One variant of a tagged union: a named payload struct + its discriminant.
@@ -1148,6 +1152,10 @@ Package* type_checker_named_package(TypeChecker* checker, const char* name, cons
 
 // type_checker_named_package for the base of `base.member`.
 Package* type_checker_selector_package(TypeChecker* checker, SelectorExprNode* selector);
+
+// Does the variable stand for a declared type? The name of a type is in the scope as a
+// variable with that type.
+bool variable_names_type(const Variable* variable);
 
 // True for an import path with no Goo source: the compiler knows the package.
 bool type_checker_is_shim_import(const char* path);
