@@ -393,7 +393,7 @@ Goo covers a small part of Go's standard library. [`goostd/`](goostd/) holds pac
 Coverage against Go's official API manifest (`$GOROOT/api/go1*.txt`) is continuously measured and gated by `make stdlib-coverage-drift` and the Bazel test `//tests/probes:stdlib_smoke_coverage`:
 
 - **Each exported symbol of these packages** has a call in a golden fixture or in the test of its package. `scripts/check_stdlib_coverage.sh` checks this and lists the few exceptions.
-- **142 Go standard-library API symbols** across **17 Go packages** (`docs/stdlib-coverage.json`, matched by name against the `linux/amd64` lines of the Go 1.27.5 API manifest, out of 8,433), led by `math/bits` (**88.0%**), `math/rand` (**78.3%**), `sort` (**63.6%**), `unicode/utf8` (**31.6%**), `strings` (**31.1%**), `errors` (**28.6%**), `path/filepath` (**22.2%**), `strconv` (**15.8%**), and `fmt` (**13.8%**).
+- **320 Go standard-library API symbols** across **22 Go packages** (`docs/stdlib-coverage.json`, matched by name against the `linux/amd64` lines of the Go 1.27.5 API manifest, out of 8,433). 8 packages are complete: `cmp`, `container/heap`, `container/list`, `container/ring`, `encoding`, `image/color/palette`, `structs` and `unicode/utf16`. The next are `io` (**88.5%**), `math/bits` (**88.0%**), `math/rand` (**78.3%**), `strings` (**75.4%**), `image/color` (**64.7%**) and `sort` (**63.6%**).
 
 ### Go Test Corpus Pass Rate
 
