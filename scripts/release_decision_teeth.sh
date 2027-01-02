@@ -107,6 +107,9 @@ MUTATIONS=(
 "bound-elems	                             && bound_elems_are_owned(&c, pe, nm);	                             && (bound_elems_are_owned(&c, pe, nm) || true);"
 # A RANGE VARIABLE IS AN ELEMENT WITH A NAME (#887). Elem rows 64 and 65. The second entry
 # costs the release of each slice that a loop reads, row 66.
+# number-holds-nothing costs the release of each object with a number that the program read,
+# row 191.
+"number-holds-nothing	            if (!v || type_has_no_pointer(v->node_type)) continue;	            if (!v) continue;"
 "range-element-held	                             && !range_element_is_held(&c, pe, nm)	                             && !(range_element_is_held(&c, pe, nm) && false)"
 "range-element-always	            && has_alias(c, pe, value)) {	            && (has_alias(c, pe, value) || true)) {"
 # WHICH LOCALS A go CALL HOLDS. A row that reads false loses the retain that
@@ -186,7 +189,7 @@ MUTATIONS=(
 # them run. A gate whose work can shrink to nothing while its verdict holds
 # still is not a gate. Change this number in the same commit that adds or
 # removes a mutation, and give the reason in the message.
-EXPECTED_MUTATIONS=24
+EXPECTED_MUTATIONS=25
 [ "${#MUTATIONS[@]}" -eq "$EXPECTED_MUTATIONS" ] \
     || die "mutation table holds ${#MUTATIONS[@]} entries, expected $EXPECTED_MUTATIONS"
 

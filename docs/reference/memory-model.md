@@ -509,6 +509,9 @@ does not fail is no proof that its releases are correct.
   (`range_element_is_held`, which asks `has_alias` for x). The array still goes,
   because x is a copy. A loop that only reads x keeps the release of the elements.
   Fixture: tests/arc_uaf/range_value_kept.goo.
+- **A number holds no memory.** After `n := p.v` the local n is no holder of p, and the
+  type of the value proves it. Before 2027-01-02 each such read refused the release of p
+  at its next store, and `strings.TrimRight` leaked for that reason.
 - **A slice must not be released at an append if an element points into it (#888).**
   A store `xs[i] = v` marks nothing that xs holds already, because the value stays
   where it was. That is wrong for `xs[1] = T{sub: xs[:1]}`: an append moves the

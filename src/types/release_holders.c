@@ -357,7 +357,8 @@ bool has_alias(Collected* c, const ParamEscapeResult* pe, const char* name) {
         const bool own = strcmp(other->name, name) == 0;
         for (size_t j = 0; j < other->value_count; j++) {
             ASTNode* v = other->values[j];
-            if (!v) continue;                       // nothing bound, nothing held
+            // Nothing bound, or a number that the program read from the object (`n := p.v`).
+            if (!v || type_has_no_pointer(v->node_type)) continue;
             // Its own value is not a second holder (`s = s + "x"` copies), except
             // when it is built around the old one: after `head = &Node{next: head}`
             // the new node holds the node that this store would release.

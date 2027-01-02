@@ -1451,13 +1451,9 @@ static TestRow rows[] = {
         "f", { { "xs", RELEASE_OK } }, 1
     },
     {
-        // THE PRICE OF AN UNTYPED SCAN. `n := xs[0]` copies an int and holds
-        // no pointer into the array, but this module has no types and cannot
-        // tell it from `n := xs[0]` on a [][]int, whose element shares
-        // nothing either, or from `p := &xs[0]` (row 86), which does. Any
-        // mention that is not a fresh value refuses. A row that relaxes this
-        // must bring the type that proves the copy.
-        91, "n := xs[0] names xs and is not fresh -> xs ALIASED (fail closed)",
+        // n is a copy of an int and holds no pointer into the array. The type of the value
+        // proves it. An element with a pointer still refuses (row 86 and row 183).
+        91, "n := xs[0] of a []int holds nothing -> xs OK",
         "package main\n"
         "func f() {\n"
         "    xs := []int{}\n"
@@ -1466,7 +1462,7 @@ static TestRow rows[] = {
         "    xs = append(xs, 2)\n"
         "    _ = n\n"
         "}\n",
-        "f", { { "xs", RELEASE_NO_ALIASED } }, 1
+        "f", { { "xs", RELEASE_OK } }, 1
     },
     {
         // ...and the prune that keeps it usable. `n := xs[0] + 1` is a `+`,
@@ -2825,6 +2821,20 @@ static TestRow rows[] = {
         "    xs[0] = t\n"
         "}\n",
         "f", { { "xs", RELEASE_OK } }, 1
+    },
+    {
+        // n is a number, so it holds no memory of p, and neither does m hold any of k.
+        191, "n := p.v, and m := k.v of a loop over p, then a store -> p OK",
+        "package main\n"
+        "type T struct { v int }\n"
+        "func f(a int) int {\n"
+        "    p := &T{v: a}\n"
+        "    n := p.v\n"
+        "    for _, k := range []*T{p} { m := k.v\n n += m }\n"
+        "    p = &T{v: n}\n"
+        "    return p.v\n"
+        "}\n",
+        "f", { { "p", RELEASE_OK } }, 1
     },
 };
 
