@@ -1,4 +1,5 @@
 #include "codegen.h"
+#include "src/codegen/generic_instance.h"
 #include "src/codegen/instance_names.h"
 #include "src/codegen/package_values.h"
 #include "src/codegen/symbols.h"
@@ -198,6 +199,16 @@ static void mono_push_call(MonoCallRef** head, CallExprNode* call) {
     n->call = call;
     n->next = *head;
     *head = n;
+}
+
+// The function that a collected call names, or NULL.
+static Variable* nested_callee(TypeChecker* checker, const CallExprNode* call) {
+    if (call->type_arg_count > 0U) {
+        return codegen_generic_callee(checker, call);
+    }
+    ASTNode* function = call->function;
+    const IdentifierNode* callee = codegen_call_ident_callee(function);
+    return callee ? type_checker_lookup_variable(checker, callee->name) : NULL;
 }
 
 static void mono_free_calls(MonoCallRef* head) {
@@ -486,9 +497,7 @@ static int mono_instantiate(CodeGenerator* codegen, TypeChecker* checker,
                              Variable* tmpl_var, Type** args, size_t n,
                              int owns_args,
                              const int64_t* comptime_values, size_t comptime_value_n) {
-    char* sym = comptime_value_n > 0
-        ? codegen_mangle_combined_instance(tmpl_var->name, args, n, comptime_values, comptime_value_n)
-        : codegen_mangle_instance(tmpl_var->name, args, n);
+    char* sym = codegen_generic_symbol(tmpl_var, args, n, comptime_values, comptime_value_n);
     if (LLVMGetNamedFunction(codegen->module, sym) || mono_seen_has(*seen, sym)) {
         free(sym);
         if (owns_args) free(args);
@@ -515,15 +524,20 @@ static int mono_instantiate(CodeGenerator* codegen, TypeChecker* checker,
 
     FuncDeclNode* tmpl = (FuncDeclNode*)tmpl_var->generic_decl;
 
+    // The body names the declarations of the package of the function, and so do the nested calls.
+    Package* home = tmpl_var->generic_home;
+    const bool enters_home = home && (home != checker->current_package);
+    PackageOuter outer = {0};
+    if (enters_home) {
+        outer = codegen_enter_package(codegen, checker, home);
+    }
+
     MonoCallRef* calls = NULL;
     collect_generic_calls(tmpl->body, &calls);
     int ok = 1;
     for (MonoCallRef* nc = calls; nc && ok; nc = nc->next) {
         CallExprNode* ncall = nc->call;
-        IdentifierNode* ncall_ident = codegen_call_ident_callee(ncall->function);
-        if (!ncall_ident) continue;
-        Variable* nested_var = type_checker_lookup_variable(checker,
-            ncall_ident->name);
+        Variable* nested_var = nested_callee(checker, ncall);
 
         // Comptime+generic composition (sub-project 2), decision 7: a nested
         // COMBINED call (`kernel(4, x)` from inside another template's body,
@@ -615,6 +629,9 @@ static int mono_instantiate(CodeGenerator* codegen, TypeChecker* checker,
         ok = codegen_generate_function_instance(codegen, checker, tmpl, sym, args, n,
                                                 comptime_values, comptime_value_n);
     }
+    if (enters_home) {
+        codegen_leave_package(codegen, checker, outer);
+    }
     if (owns_args) free(args);
     return ok;
 }
@@ -694,15 +711,20 @@ static int comptime_instantiate(CodeGenerator* codegen, TypeChecker* checker,
     sn->next = *seen;
     *seen = sn;
 
+    // The body names the declarations of its own package, and main can have the same names. The
+    // nested calls below are names in that body too.
+    Package* const home = fn_var->owner_pkg;
+    PackageOuter outer = {0};
+    if (home) {
+        outer = codegen_enter_package(codegen, checker, home);
+    }
+
     MonoCallRef* calls = NULL;
     collect_generic_calls(tmpl->body, &calls);
     int ok = 1;
     for (MonoCallRef* nc = calls; nc && ok; nc = nc->next) {
         CallExprNode* ncall = nc->call;
-        IdentifierNode* ncall_ident = codegen_call_ident_callee(ncall->function);
-        if (!ncall_ident) continue;
-        Variable* nested_var = type_checker_lookup_variable(checker,
-            ncall_ident->name);
+        Variable* nested_var = nested_callee(checker, ncall);
         if (!nested_var) continue;
 
         // Comptime+generic composition (sub-project 2), decision 7: nested
@@ -763,14 +785,12 @@ static int comptime_instantiate(CodeGenerator* codegen, TypeChecker* checker,
     }
     mono_free_calls(calls);
 
-    if (!ok) return 0;
-    if (!fn_var->owner_pkg) {
-        return codegen_generate_comptime_function_instance(codegen, checker, tmpl, sym, values, n);
+    if (ok) {
+        ok = codegen_generate_comptime_function_instance(codegen, checker, tmpl, sym, values, n);
     }
-    // The body names the declarations of its own package, and main can have the same names.
-    const PackageOuter outer = codegen_enter_package(codegen, checker, fn_var->owner_pkg);
-    ok = codegen_generate_comptime_function_instance(codegen, checker, tmpl, sym, values, n);
-    codegen_leave_package(codegen, checker, outer);
+    if (home) {
+        codegen_leave_package(codegen, checker, outer);
+    }
     return ok;
 }
 

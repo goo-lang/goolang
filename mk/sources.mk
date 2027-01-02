@@ -132,6 +132,7 @@ CODEGEN_SRCS = \
 	$(SRCDIR)/codegen/function_values.c \
 	$(SRCDIR)/codegen/generator.c \
 	$(SRCDIR)/codegen/held_calls.c \
+	$(SRCDIR)/codegen/generic_instance.c \
 	$(SRCDIR)/codegen/instance_names.c \
 	$(SRCDIR)/codegen/interface_codegen.c \
 	$(SRCDIR)/codegen/interface_convert.c \

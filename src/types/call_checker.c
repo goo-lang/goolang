@@ -402,13 +402,19 @@ static void resolve_interface_callee(const SelectorExprNode* sel, const Type* st
 // exports scope to THIS func_type (identity) — true for source
 // exports, false for shim lookups (which are not in exports).
 // recv_offset=0: package functions carry no spliced receiver.
-static void resolve_package_callee(TypeChecker* checker, SelectorExprNode* sel,
-                                   const Type* func_type, CalleeSignature* sig) {
+//
+// Returns true when the call ends here, with its type in `*result`: a generic function.
+static bool resolve_package_callee(TypeChecker* checker, ASTNode* expr, SelectorExprNode* sel,
+                                   const Type* func_type, CalleeSignature* sig, Type** result) {
     Package* package = type_checker_selector_package(checker, sel);
     if (!package) {
-        return;
+        return false;
     }
     Variable* exp = scope_lookup_variable(package->exports, sel->selector);
+    if (exp && exp->is_generic) {
+        *result = type_check_generic_call(checker, expr, (CallExprNode*)expr, exp, sel->selector);
+        return true;
+    }
     if (exp && exp->type == func_type) {
         sig->check = true;
         sig->name = sel->selector;
@@ -428,16 +434,17 @@ static void resolve_package_callee(TypeChecker* checker, SelectorExprNode* sel,
         sig->check = true;
         sig->name = sel->selector;
     }
+    return false;
 }
 
 // A callee that is a selector: a method, an interface method or a package
-// function.
-static void resolve_selector_callee(TypeChecker* checker, CallExprNode* call,
-                                    const Type* func_type, CalleeSignature* sig) {
-    SelectorExprNode* sel = (SelectorExprNode*)call->function;
+// function. Returns as resolve_package_callee.
+static bool resolve_selector_callee(TypeChecker* checker, ASTNode* expr, const Type* func_type,
+                                    CalleeSignature* sig, Type** result) {
+    SelectorExprNode* sel = (SelectorExprNode*)((CallExprNode*)expr)->function;
     Type* st = sel->expr ? sel->expr->node_type : NULL;
     if (!st) {
-        return;
+        return false;
     }
     if (st->kind == TYPE_POINTER &&
         st->data.pointer.pointee_type &&
@@ -449,8 +456,9 @@ static void resolve_selector_callee(TypeChecker* checker, CallExprNode* call,
     } else if (st->kind == TYPE_INTERFACE) {
         resolve_interface_callee(sel, st, func_type, sig);
     } else if (st->kind == TYPE_PACKAGE && sel->expr->type == AST_IDENTIFIER) {
-        resolve_package_callee(checker, sel, func_type, sig);
+        return resolve_package_callee(checker, expr, sel, func_type, sig, result);
     }
+    return false;
 }
 
 // Decide whether to validate arity/arg types against the callee's
@@ -491,7 +499,7 @@ static bool resolve_callee_signature(TypeChecker* checker, ASTNode* expr, const 
         return resolve_identifier_callee(checker, call, expr, sig, result);
     }
     if (call->function->type == AST_SELECTOR_EXPR) {
-        resolve_selector_callee(checker, call, func_type, sig);
+        return resolve_selector_callee(checker, expr, func_type, sig, result);
     }
     return false;
 }

@@ -1,8 +1,6 @@
-diff --git a/src/codegen/monomorphize.c b/src/codegen/monomorphize.c
-index e7fa6bfb..836deecb 100644
 --- a/src/codegen/monomorphize.c
 +++ b/src/codegen/monomorphize.c
-@@ -770,6 +770,17 @@ static int mono_instantiate(CodeGenerator* codegen, TypeChecker* checker,
+@@ -627,6 +627,17 @@ static int mono_instantiate(CodeGenerator* codegen, TypeChecker* checker,
      if (ok) {
          ok = codegen_generate_function_instance(codegen, checker, tmpl, sym, args, n,
                                                  comptime_values, comptime_value_n);
@@ -18,5 +16,5 @@ index e7fa6bfb..836deecb 100644
 +                                                    comptime_values, comptime_value_n);
 +        }
      }
-     if (owns_args) free(args);
-     return ok;
+     if (enters_home) {
+         codegen_leave_package(codegen, checker, outer);

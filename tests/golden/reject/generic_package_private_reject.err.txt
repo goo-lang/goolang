@@ -1,0 +1,1 @@
+Package 'cmp' has no member 'isNaN'

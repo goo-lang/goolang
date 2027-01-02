@@ -1,0 +1,8 @@
+// The constraint of an imported generic function holds for its callers.
+package main
+
+import "cmp"
+
+func main() {
+	println(cmp.Compare([]int{1}, []int{2}))
+}

@@ -94,8 +94,9 @@ bool name_is_exported(const char* name) {
 //     until the whole body has been checked (package_export_filter runs
 //     last) — so the current-scope lookup is the correct source, and
 //     unexported methods are correctly callable intra-package.
-//   - owner NULL (a main-declared or anonymous/builtin receiver): current
-//     scope, today's behavior.
+//   - owner NULL (a main-declared or anonymous/builtin receiver): the scope of
+//     main. It is not the current one in an instance of an imported generic
+//     function, and the package there can have a type with the same name.
 Variable* type_checker_lookup_method(TypeChecker* checker, const Type* recv_type,
                                       const char* method_name, const char* mangled_name) {
     if (!checker || !mangled_name) {
@@ -110,6 +111,9 @@ Variable* type_checker_lookup_method(TypeChecker* checker, const Type* recv_type
             return NULL;
         }
         return scope_lookup_variable(owner->exports, mangled_name);
+    }
+    if (!owner && checker->current_package) {
+        return checker->main_scope ? scope_lookup_variable(checker->main_scope, mangled_name) : NULL;
     }
     return type_checker_lookup_variable(checker, mangled_name);
 }

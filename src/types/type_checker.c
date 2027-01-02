@@ -290,6 +290,10 @@ void package_export_filter(Scope* pkg_scope, Scope* exports, struct Package* own
         copy->is_builtin = v->is_builtin;
         copy->func_decl_node = v->func_decl_node;
         copy->owner_pkg = owner;
+        copy->is_generic = v->is_generic;
+        copy->generic_decl = v->generic_decl;
+        copy->type_param_count = v->type_param_count;
+        copy->generic_home = v->generic_home;
         copy->is_package_var = (v->decl_node != NULL) && (v->decl_node->type == AST_VAR_DECL);
         // Arc 12 (p): carry the folded-constant cache — this export copy is
         // what goo_lookup_pkg_const resolves `pkg.K` through, so without it

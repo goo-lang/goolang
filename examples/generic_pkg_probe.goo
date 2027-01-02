@@ -1,0 +1,52 @@
+// generic_pkg_probe: a call of a generic function that another package exports.
+//
+// The instance has the body of its own package: genericpkg, inner and main each have a
+// function twice, and the type item, and no call may reach the wrong one. The body also uses
+// a private generic function, a variable, a constant and the imports of that package.
+// The expected output is from Go 1.27.4.
+package main
+
+import (
+	"fmt"
+
+	"./genericpkg"
+	"./genericpkg/inner"
+)
+
+type item struct {
+	n     int
+	label string
+}
+
+func (it item) Name() string { return "item " + it.label }
+
+func twice[T any](x T) []T { return []T{x} }
+
+func Less[T any](x, y T) bool { return false }
+
+func biggest[T genericpkg.Ordered](a, b T) T { return genericpkg.Max(a, b) }
+
+func main() {
+	fmt.Println(genericpkg.Less(1, 2), genericpkg.Less("b", "a"), genericpkg.Less[float64](1, 2), Less(1, 2))
+	fmt.Println(genericpkg.Max(1, 5, 3), genericpkg.Max("z"), genericpkg.Max(1.5, 2.5))
+	fmt.Println(genericpkg.Twice(1), genericpkg.Twice("a"), len(twice(1)), inner.Count(1))
+	fmt.Println(genericpkg.Calls(), genericpkg.Biggest(), genericpkg.Start())
+	fmt.Println(genericpkg.First("", "x"), genericpkg.First(item{}, item{1, "a"}), inner.First(0, 2))
+	fmt.Println(genericpkg.Describe(item{1, "b"}), biggest(3, 4))
+
+	p := genericpkg.Box(41)
+	*p = *p + 1
+	q := genericpkg.Box(item{2, "q"})
+	keep := genericpkg.Keep("kept")
+	fmt.Println(*p, q.label, keep(), genericpkg.Fill("f"), len(genericpkg.Fill(item{})))
+
+	c := make(chan int)
+	go genericpkg.Send(func(n int) { c <- n }, 9)
+	fmt.Println(<-c)
+	defer fmt.Println("last")
+	d := make(chan string, 1)
+	func() {
+		defer genericpkg.Send(func(s string) { d <- s }, "deferred")
+	}()
+	fmt.Println(<-d)
+}

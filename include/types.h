@@ -433,6 +433,9 @@ typedef struct Variable {
     int is_generic;
     struct ASTNode* generic_decl;
     size_t type_param_count;
+    // The package that declares the generic function, also on the copy in its exports. NULL for
+    // package main. The body of an instance names the declarations of this package.
+    struct Package* generic_home;
     // Comptime value parameters (Task 2): the FuncDeclNode this Variable was
     // registered from (declare_function_signature), for EVERY function/method
     // Variable — not just generic templates (contrast generic_decl, which
@@ -828,6 +831,9 @@ void tc_fctx_reset(TcFunctionContext* ctx);
 // Type checker state
 struct TypeChecker {
     Scope* current_scope;
+    // The scope of package main while another package is current. The body of an instance of an
+    // imported generic function calls the methods of a type of main (type_checker_lookup_method).
+    Scope* main_scope;
     // The builtins as an imported package sees them. The entry package has its own copy,
     // because its `func max` takes the place of the builtin there. Owned.
     Scope* import_builtins;

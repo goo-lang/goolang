@@ -1,0 +1,9 @@
+// A generic function of a package is not a value yet.
+package main
+
+import "cmp"
+
+func main() {
+	f := cmp.Compare[int]
+	_ = f
+}

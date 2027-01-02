@@ -1,0 +1,25 @@
+// generic_pkg_comptime_probe: a function of a package with a type parameter AND a comptime
+// parameter. Go has no comptime, so the expected output is written by hand: Count gives n + 1,
+// double gives 2n. The functions of main with the same names give negative numbers.
+package main
+
+import (
+	"./gencomptime"
+	"fmt"
+)
+
+type pair struct{ name string }
+
+func Count[T any](comptime n int, x T) int { return -n }
+
+func double[T any](comptime n int, x T) int { return -n }
+
+// pick has one more type parameter than the function of the package with that name.
+func pick[A, B any](a A, b B) A { return a }
+
+func main() {
+	fmt.Println(gencomptime.Count(3, "a"), gencomptime.Count(4, "a"), gencomptime.Count(3, 1.5), Count(3, "a"))
+	fmt.Println(gencomptime.Count[string](7, "q"), gencomptime.Count(3, pair{"m"}))
+	fmt.Println(gencomptime.Nested(1), gencomptime.Plain(), double(5, 1))
+	fmt.Println(gencomptime.Picked(4, 1), pick(2, "z"))
+}
