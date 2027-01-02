@@ -1,0 +1,61 @@
+// The palettes of image/color/palette. The expected output is from Go 1.27.4.
+package main
+
+import (
+	"fmt"
+	"image/color"
+	"image/color/palette"
+)
+
+func show(name string, p color.Palette) {
+	fmt.Println(name, len(p))
+	for i, c := range p {
+		rgba, ok := c.(color.RGBA)
+		fmt.Println(i, rgba.R, rgba.G, rgba.B, rgba.A, ok)
+	}
+}
+
+// nearest prints the index and the value of the palette color that is closest to c.
+func nearest(name string, p color.Palette, c color.Color) {
+	r, g, b, a := p.Convert(c).RGBA()
+	fmt.Println(name, p.Index(c), r, g, b, a)
+}
+
+func main() {
+	var plan9 color.Palette = palette.Plan9
+	var web color.Palette = palette.WebSafe
+	show("Plan9", plan9)
+	show("WebSafe", web)
+
+	for _, c := range []color.Color{
+		color.Black,
+		color.White,
+		color.Transparent,
+		color.RGBA{0x33, 0x66, 0x99, 0xff},
+		color.RGBA{0x12, 0x34, 0x56, 0xff},
+		color.Gray{0x80},
+		color.NRGBA{0xff, 0x00, 0x80, 0x40},
+		color.YCbCr{0x40, 0xc0, 0x20},
+	} {
+		nearest("Plan9", plan9, c)
+		nearest("WebSafe", web, c)
+	}
+
+	// Each color of a palette finds itself: no color is in a palette two times.
+	self := 0
+	for i, c := range web {
+		if web.Index(c) == i {
+			self++
+		}
+	}
+	for i, c := range plan9 {
+		if plan9.Index(c) == i {
+			self++
+		}
+	}
+	fmt.Println("self", self)
+
+	// The variables are ordinary slices, so a program can write to them.
+	palette.WebSafe[0] = color.Gray{7}
+	fmt.Println(palette.WebSafe[0] == (color.Gray{7}), web[0] == palette.WebSafe[0])
+}

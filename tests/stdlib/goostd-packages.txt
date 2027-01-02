@@ -26,6 +26,7 @@ container/ring   goostd/container/ring   go
 encoding         goostd/encoding         go
 structs          goostd/structs          go
 image/color      goostd/image/color      go
+image/color/palette goostd/image/color/palette go
 lanes            goostd/lanes            goo-only
 far              -                       goo-only
 qir              -                       goo-only

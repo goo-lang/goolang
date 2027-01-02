@@ -4,7 +4,7 @@
   "api_coverage": {
     "note": "symbols a golden fixture or goostd test calls, per scripts/check_stdlib_coverage.sh (gate T-4)",
     "linux_amd64": {
-      "covered": 329,
+      "covered": 331,
       "total": 8433
     },
     "application": {
@@ -13,10 +13,10 @@
     }
   },
   "overall": {
-    "supported_symbols": 318,
+    "supported_symbols": 320,
     "total_symbols": 8433,
-    "pct": 3.77,
-    "packages_touched": 21,
+    "pct": 3.79,
+    "packages_touched": 22,
     "packages_total": 177
   },
   "packages": [
@@ -84,6 +84,17 @@
         "TextAppender",
         "TextMarshaler",
         "TextUnmarshaler"
+      ]
+    },
+    {
+      "package": "image/color/palette",
+      "status": "complete",
+      "supported": 2,
+      "total": 2,
+      "pct": 100.0,
+      "symbols": [
+        "Plan9",
+        "WebSafe"
       ]
     },
     {
