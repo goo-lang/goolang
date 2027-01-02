@@ -1,0 +1,14 @@
+--- a/goostd/image/color/color.go
++++ b/goostd/image/color/color.go
+@@ -334,8 +334,9 @@
+ 	// Considering these properties and the fact that this function is
+ 	// called in the hot paths (x,y loops), it is reduced to the below code
+ 	// which is slightly faster. See TestSqDiff for correctness check.
+-	d := x - y
+-	return (d * d) >> 2
++	d := new(uint32) // mutation: a block for each call
++	*d = x - y
++	return (*d * *d) >> 2
+ }
+ 
+ // Standard colors.

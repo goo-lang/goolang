@@ -4,7 +4,7 @@
   "api_coverage": {
     "note": "symbols a golden fixture or goostd test calls, per scripts/check_stdlib_coverage.sh (gate T-4)",
     "linux_amd64": {
-      "covered": 307,
+      "covered": 329,
       "total": 8433
     },
     "application": {
@@ -13,10 +13,10 @@
     }
   },
   "overall": {
-    "supported_symbols": 296,
+    "supported_symbols": 318,
     "total_symbols": 8433,
-    "pct": 3.51,
-    "packages_touched": 20,
+    "pct": 3.77,
+    "packages_touched": 21,
     "packages_total": 177
   },
   "packages": [
@@ -300,6 +300,37 @@
         "TrimRight",
         "TrimRightFunc",
         "TrimSuffix"
+      ]
+    },
+    {
+      "package": "image/color",
+      "status": "partial",
+      "supported": 22,
+      "total": 34,
+      "pct": 64.7,
+      "symbols": [
+        "Alpha",
+        "Alpha16",
+        "CMYK",
+        "CMYKModel",
+        "CMYKToRGB",
+        "Color",
+        "Gray",
+        "Gray16",
+        "Model",
+        "ModelFunc",
+        "NRGBA",
+        "NRGBA64",
+        "NYCbCrA",
+        "NYCbCrAModel",
+        "Palette",
+        "RGBA",
+        "RGBA64",
+        "RGBToCMYK",
+        "RGBToYCbCr",
+        "YCbCr",
+        "YCbCrModel",
+        "YCbCrToRGB"
       ]
     },
     {
