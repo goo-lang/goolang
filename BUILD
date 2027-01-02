@@ -379,6 +379,7 @@ test_suite(
         "//tests/probes:match_probe",
         "//tests/probes:cmp_heap_probe",
         "//tests/probes:math_exact_heap_probe",
+        "//tests/probes:utf16_heap_probe",
         "//tests/probes:math_float_bits_heap_probe",
         "//tests/probes:methods_probe",
         "//tests/probes:misra_r3_2_probe",

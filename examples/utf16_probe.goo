@@ -1,0 +1,58 @@
+// utf16_probe: Go's package unicode/utf16, unchanged. The expected output is from Go 1.27.4.
+package main
+
+import (
+	"fmt"
+	"unicode/utf16"
+)
+
+func showUnits(name string, units []uint16) {
+	fmt.Print(name, " ", len(units))
+	for _, u := range units {
+		fmt.Print(" ", u)
+	}
+	fmt.Println()
+}
+
+func showRunes(name string, runes []rune) {
+	fmt.Print(name, " ", len(runes))
+	for _, r := range runes {
+		fmt.Print(" ", r)
+	}
+	fmt.Println()
+}
+
+func main() {
+	// A letter, the last rune with one unit, the first and the last with two, a surrogate,
+	// and two values that are no runes.
+	runes := []rune{'a', 0xffff, 0x10000, 0x1f600, 0x10ffff, 0xd800, 0x110000, -1}
+	units := utf16.Encode(runes)
+	showUnits("encode", units)
+	showRunes("decode", utf16.Decode(units))
+
+	// A first half with no second one, in the middle and at the end, and a second half alone.
+	showRunes("broken", utf16.Decode([]uint16{0xd800, 'x', 0xdc00, 0xd83d, 0xde00, 0xd83d}))
+	showRunes("none", utf16.Decode(nil))
+	showUnits("none", utf16.Encode([]rune{}))
+
+	var grown []uint16
+	for _, r := range runes {
+		grown = utf16.AppendRune(grown, r)
+		fmt.Print(len(grown), " ")
+	}
+	fmt.Println()
+	showUnits("append", grown)
+
+	// More than the 64 runes that Decode has space for at the start.
+	long := make([]uint16, 0)
+	for i := 0; i < 100; i++ {
+		long = utf16.AppendRune(long, rune(0x1f600+i))
+	}
+	back := utf16.Decode(long)
+	fmt.Println(len(long), len(back), back[0] == 0x1f600, back[99] == 0x1f663)
+
+	for _, r := range runes {
+		r1, r2 := utf16.EncodeRune(r)
+		fmt.Println(r1, r2, utf16.RuneLen(r), utf16.IsSurrogate(r), utf16.DecodeRune(r1, r2))
+	}
+}

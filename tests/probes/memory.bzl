@@ -122,6 +122,18 @@ def memory_gates():
         },
     )
 
+    # The functions of utf16 on a rune allocate nothing. The slice that Encode or Decode returns
+    # stays. The program says why.
+    goo_valgrind_probe(
+        name = "utf16_heap_probe",
+        script = "//:scripts/heap_growth_probe.sh",
+        args = ["tests/probes/utf16_heap.goo", "pair", "appendRune=0", "encode=1", "decode=1"],
+        data = ["//:scripts/prebuilt_fixture.sh"],
+        fixtures = {
+            "heap": ("utf16_heap.goo", "on", []),
+        },
+    )
+
     # container/list leaks, and this gate holds the number of blocks that stay for one call
     # of each operation. The program says where each block comes from. A number that becomes
     # smaller is a repair: write the new number here.
