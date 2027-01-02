@@ -110,6 +110,18 @@ def memory_gates():
         },
     )
 
+    # cmp.Compare and cmp.Less allocate nothing. Each call of cmp.Or that names its values
+    # leaves the slice of the arguments, as each variadic call does.
+    goo_valgrind_probe(
+        name = "cmp_heap_probe",
+        script = "//:scripts/heap_growth_probe.sh",
+        args = ["tests/probes/cmp_heap.goo", "compare", "less", "or=1", "orSpread"],
+        data = ["//:scripts/prebuilt_fixture.sh"],
+        fixtures = {
+            "heap": ("cmp_heap.goo", "on", []),
+        },
+    )
+
     # container/list leaks, and this gate holds the number of blocks that stay for one call
     # of each operation. The program says where each block comes from. A number that becomes
     # smaller is a repair: write the new number here.

@@ -483,20 +483,14 @@ else
 	echo "self-test ok: (n) the unshipped dir is not in the ship list"
 fi
 
-# (o) deleting the unshipped row makes the check fail again. The tree is the
-# real one: cmp has its row, so removing it must give FAIL[goostd-dir].
-D="$TMP/o"
-fresh_copy "$D"
-if ! coverage_in "$D" >/dev/null; then
-	bad "(o) control: the unchanged tree must pass the coverage check"
+# (o) deleting the unshipped row makes the check fail again. The tree is the one
+# of (n), which its row accepts.
+sed -i '/^zzvend[[:space:]]-[[:space:]]unshipped[[:space:]]/d' "$D/goostd/VENDOR.tsv"
+if awk -F'\t' '$1=="zzvend" && $3=="unshipped" {f=1} END{exit !f}' "$D/goostd/VENDOR.tsv"; then
+	bad "(o) the mutation did not delete the zzvend unshipped row"
 else
-	sed -i '/^cmp[[:space:]]-[[:space:]]unshipped[[:space:]]/d' "$D/goostd/VENDOR.tsv"
-	if awk -F'\t' '$1=="cmp" && $3=="unshipped" {f=1} END{exit !f}' "$D/goostd/VENDOR.tsv"; then
-		bad "(o) the mutation did not delete the cmp unshipped row"
-	else
-		out=$(coverage_in "$D")
-		expect_msg "(o) the unshipped row of cmp deleted" $? "$out" 'FAIL\[goostd-dir\] goostd/cmp'
-	fi
+	out=$(coverage_in "$D")
+	expect_msg "(o) the unshipped row of zzvend deleted" $? "$out" 'FAIL\[goostd-dir\] goostd/zzvend'
 fi
 
 # (p) a row for a parent path only does not accept a nested dir, and a row

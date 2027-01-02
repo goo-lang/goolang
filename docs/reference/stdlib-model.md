@@ -13,6 +13,10 @@ Two layers, both gated by `scripts/check_stdlib_coverage.sh` in verify-core:
   `bytes`, ...): real Goo/Go source under `goostd/`, resolved via GOOROOT
   (bare import = GOOROOT-then-local; `./name` = source-dir only).
 
+`goostd/cmp` is the file of Go 1.27.4 with no change. Its `Ordered` names `uintptr`, which
+Goo does not have, so the term permits nothing. Go permits an interface, `error` or an array
+as the type argument of `cmp.Or`, and Goo refuses them with a message.
+
 `io.EOF` is one fixed object of the runtime (`goo_io_eof`), because the runtime
 returns it from C. The variable `EOF` of `goostd/io` holds that object from the
 start, so `err == io.EOF` is true for the end of a file and for a `Reader` in Goo.

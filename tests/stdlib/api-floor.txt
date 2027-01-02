@@ -1,1 +1,1 @@
-linux-amd64 296 application 296
+linux-amd64 300 application 300

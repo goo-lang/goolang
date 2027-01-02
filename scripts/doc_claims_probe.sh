@@ -90,8 +90,8 @@ if [ "${1:-}" = "--self-test" ]; then
 		'mkdir -p goostd/newvend third_party/go1.27.4-src/newvend && printf "package newvend\nfunc F() int { return 1 }\n" > goostd/newvend/n.go && cp goostd/newvend/n.go third_party/go1.27.4-src/newvend/n.go'
 	inject "an unshipped row for the parent path only" \
 		'mkdir -p goostd/container/absent && printf "package absent\nfunc F() int { return 1 }\n" > goostd/container/absent/absent.go && printf "container\t-\tunshipped\tparent only\n" >> goostd/VENDOR.tsv'
-	inject "the unshipped row of cmp deleted" \
-		'sed -i "/^cmp\t-\tunshipped\t/d" goostd/VENDOR.tsv'
+	inject "a vendored package deleted from the ship list" \
+		'sed -i "/^cmp /d" tests/stdlib/goostd-packages.txt'
 	# An empty ship list must be red for its OWN reason. Every package turns
 	# unclassified when the list is empty, so a bare red proves nothing here.
 	rm -rf "$W/m"; mk_tree "$W/m"
