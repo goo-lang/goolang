@@ -1,0 +1,51 @@
+[arc?] mk: v -> RELEASE_NO_NO_BINDING
+[arc?] value: v -> RELEASE_NO_NO_BINDING
+[arc?] value: p -> RELEASE_NO_ALIASED
+[arc?] value: c -> RELEASE_NO_NOT_OWNED
+[arc?] value: _ -> RELEASE_NO_NO_BINDING
+[arc?] value: k -> RELEASE_NO_LOOP_SCOPE
+[arc?] value: q -> RELEASE_OK
+[arc] value: will release q at function exit (field=-1, dtor=none)
+[arc?] assigned: v -> RELEASE_NO_NO_BINDING
+[arc?] assigned: p -> RELEASE_NO_ALIASED
+[arc?] assigned: c -> RELEASE_NO_NOT_OWNED
+[arc?] assigned: _ -> RELEASE_NO_NO_BINDING
+[arc?] assigned: .rv0 -> RELEASE_NO_LOOP_SCOPE
+[arc?] assigned: q -> RELEASE_OK
+[arc] assigned: will release q at function exit (field=-1, dtor=none)
+[arc?] inMap: v -> RELEASE_NO_NO_BINDING
+[arc?] inMap: p -> RELEASE_NO_ALIASED
+[arc?] inMap: c -> RELEASE_NO_NOT_OWNED
+[arc?] inMap: _ -> RELEASE_NO_NO_BINDING
+[arc?] inMap: k -> RELEASE_NO_LOOP_SCOPE
+[arc?] inMap: q -> RELEASE_OK
+[arc] inMap: will release q at function exit (field=-1, dtor=none)
+[arc?] key: v -> RELEASE_NO_NO_BINDING
+[arc?] key: p -> RELEASE_NO_ALIASED
+[arc?] key: c -> RELEASE_NO_NOT_OWNED
+[arc?] key: k -> RELEASE_NO_LOOP_SCOPE
+[arc?] key: q -> RELEASE_OK
+[arc] key: will release q at function exit (field=-1, dtor=none)
+[arc?] inArray: v -> RELEASE_NO_NO_BINDING
+[arc?] inArray: p -> RELEASE_NO_ALIASED
+[arc?] inArray: c -> RELEASE_NO_NOT_OWNED
+[arc?] inArray: _ -> RELEASE_NO_NO_BINDING
+[arc?] inArray: k -> RELEASE_NO_LOOP_SCOPE
+[arc?] inArray: q -> RELEASE_OK
+[arc] inArray: will release q at function exit (field=-1, dtor=none)
+[arc?] nested: s -> RELEASE_NO_NO_BINDING
+[arc?] nested: p -> RELEASE_NO_ALIASED
+[arc?] nested: last -> RELEASE_NO_NOT_OWNED
+[arc?] nested: _ -> RELEASE_NO_NO_BINDING
+[arc?] nested: k -> RELEASE_NO_LOOP_SCOPE
+[arc?] nested: _ -> RELEASE_NO_NO_BINDING
+[arc?] nested: j -> RELEASE_NO_LOOP_SCOPE
+[arc?] nested: q -> RELEASE_OK
+[arc] nested: will release q at function exit (field=0, dtor=none)
+[arc?] only: s -> RELEASE_NO_NO_BINDING
+[arc?] only: p -> RELEASE_OK
+[arc] only: will release p at function exit (field=0, dtor=none)
+[arc?] only: n -> RELEASE_NO_NOT_OWNED
+[arc?] only: _ -> RELEASE_NO_NO_BINDING
+[arc?] only: k -> RELEASE_NO_LOOP_SCOPE
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE

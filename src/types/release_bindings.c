@@ -136,10 +136,13 @@ static void note_range_site(Collected* c, const ForStmtNode* loop, size_t begin)
         c->range_sites = grown;
         c->range_cap = ncap;
     }
-    c->range_sites[c->range_count].expr = loop->range_expr;
-    c->range_sites[c->range_count].value_name = loop->value_name;
-    c->range_sites[c->range_count].begin = begin;
-    c->range_sites[c->range_count].end = c->store_count;
+    c->range_sites[c->range_count] = (RangeSite){
+        .expr = loop->range_expr,
+        .key_name = loop->key_name,
+        .value_name = loop->value_name,
+        .begin = begin,
+        .end = c->store_count,
+    };
     c->range_count++;
 }
 

@@ -2823,6 +2823,116 @@ static TestRow rows[] = {
         "f", { { "xs", RELEASE_OK } }, 1
     },
     {
+        // THE VARIABLES OF A RANGE LOOP ARE HOLDERS TOO. A literal holds p, k gets it from
+        // there, and s keeps it after the loop. The store then freed what s reads
+        // (tests/arc_uaf/range_holds_source.goo). Rows 183 to 191.
+        183, "for _, k := range []string{p} { s = k } -> p ALIASED",
+        "package main\n"
+        "func f(a string) int {\n"
+        "    p := a + \"1\"\n"
+        "    s := \"\"\n"
+        "    for _, k := range []string{p} { s = k }\n"
+        "    p = a + \"2\"\n"
+        "    return len(s) + len(p)\n"
+        "}\n",
+        "f", { { "p", RELEASE_NO_ALIASED } }, 1
+    },
+    {
+        184, "for _, s = range []string{p} -> p ALIASED",
+        "package main\n"
+        "func f(a string) int {\n"
+        "    p := a + \"1\"\n"
+        "    s := \"\"\n"
+        "    for _, s = range []string{p} { }\n"
+        "    p = a + \"2\"\n"
+        "    return len(s) + len(p)\n"
+        "}\n",
+        "f", { { "p", RELEASE_NO_ALIASED } }, 1
+    },
+    {
+        185, "for k := range map[string]int{p: 1} { s = k } -> p ALIASED",
+        "package main\n"
+        "func f(a string) int {\n"
+        "    p := a + \"1\"\n"
+        "    s := \"\"\n"
+        "    for k := range map[string]int{p: 1} { s = k }\n"
+        "    p = a + \"2\"\n"
+        "    return len(s) + len(p)\n"
+        "}\n",
+        "f", { { "p", RELEASE_NO_ALIASED } }, 1
+    },
+    {
+        186, "an inner loop gives s the part that holds p -> p ALIASED",
+        "package main\n"
+        "func f(a string) int {\n"
+        "    p := a + \"1\"\n"
+        "    s := \"\"\n"
+        "    for _, k := range [][]string{{p}} {\n"
+        "        for _, j := range k { s = j }\n"
+        "    }\n"
+        "    p = a + \"2\"\n"
+        "    return len(s) + len(p)\n"
+        "}\n",
+        "f", { { "p", RELEASE_NO_ALIASED } }, 1
+    },
+    {
+        // k holds j in one pair of loops and j holds k in the other, and a record is one name.
+        // A search with no end condition never stops.
+        187, "two loop variables that hold each other, and nobody keeps them -> p OK",
+        "package main\n"
+        "func f(a string) int {\n"
+        "    p := a + \"1\"\n"
+        "    n := 0\n"
+        "    for _, k := range []string{p} { for _, j := range []string{k} { n = n + len(j) } }\n"
+        "    for _, j := range []string{p} { for _, k := range []string{j} { n = n + len(k) } }\n"
+        "    p = a + \"2\"\n"
+        "    return n + len(p)\n"
+        "}\n",
+        "f", { { "p", RELEASE_OK } }, 1
+    },
+    {
+        188, "for _, k := range []string{p} that only reads k -> p OK",
+        "package main\n"
+        "func f(a string) int {\n"
+        "    p := a + \"1\"\n"
+        "    s := \"\"\n"
+        "    n := 0\n"
+        "    for _, k := range []string{p} { n = n + len(k) }\n"
+        "    _ = n\n"
+        "    p = a + \"2\"\n"
+        "    return len(s) + len(p)\n"
+        "}\n",
+        "f", { { "p", RELEASE_OK } }, 1
+    },
+    {
+        // The control for rows 183 to 186: s has a copy of the element, and not the array.
+        189, "for _, k := range xs { s = k } -> the array of xs is OK",
+        "package main\n"
+        "func f(a string) int {\n"
+        "    xs := []string{a}\n"
+        "    s := \"\"\n"
+        "    for _, k := range xs { s = k }\n"
+        "    xs = []string{\"b\"}\n"
+        "    return len(s) + len(xs)\n"
+        "}\n",
+        "f", { { "xs", RELEASE_OK } }, 1
+    },
+    {
+        // The search for q must visit the loop again, after the search for p.
+        190, "for _, k := range []string{p, q} { s = k } -> p and q ALIASED",
+        "package main\n"
+        "func f(a string) int {\n"
+        "    p := a + \"1\"\n"
+        "    q := a + \"2\"\n"
+        "    s := \"\"\n"
+        "    for _, k := range []string{p, q} { s = k }\n"
+        "    p = a + \"3\"\n"
+        "    q = a + \"4\"\n"
+        "    return len(s) + len(p) + len(q)\n"
+        "}\n",
+        "f", { { "p", RELEASE_NO_ALIASED }, { "q", RELEASE_NO_ALIASED } }, 2
+    },
+    {
         // n is a number, so it holds no memory of p, and neither does m hold any of k.
         191, "n := p.v, and m := k.v of a loop over p, then a store -> p OK",
         "package main\n"

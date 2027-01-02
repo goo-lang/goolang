@@ -506,9 +506,18 @@ does not fail is no proof that its releases are correct.
 - **A `range` variable is an element with a name (#887).** After `for _, x := range
   xs { s = x }` the local s holds an element, and no value that the plan records
   names xs. So the slice keeps its elements when another local holds what x holds
-  (`range_element_is_held`, which asks `has_alias` for x). The array still goes,
+  (`range_part_is_held`, which searches for holders of x). The array still goes,
   because x is a copy. A loop that only reads x keeps the release of the elements.
   Fixture: tests/arc_uaf/range_value_kept.goo.
+- **A `range` variable can hold the local itself (2027-01-02).** In `for _, x := range
+  []*Node{p} { s = x }` the literal holds p, and s holds the node of p after the loop.
+  `p = mk()` then released what s reads, also for a string, a map literal and the form
+  `for _, s = range`. `has_alias` for p now continues through the loop to the holders of
+  x, and through an inner loop over x. A search visits each loop one time: without that
+  rule, eight nested loops took minutes. A loop over the contents of p (`range p.list`,
+  `range xs[1:]`) gives parts of p and not p, so the object of p still goes. WHO ADDS THE
+  RELEASE OF PARTS must ask `range_part_is_held` too. Fixture:
+  tests/arc_uaf/range_holds_source.goo.
 - **A number holds no memory.** After `n := p.v` the local n is no holder of p, and the
   type of the value proves it. Before 2027-01-02 each such read refused the release of p
   at its next store, and `strings.TrimRight` leaked for that reason.

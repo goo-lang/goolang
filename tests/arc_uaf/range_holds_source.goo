@@ -1,0 +1,105 @@
+package main
+
+import "fmt"
+
+// A range loop over a literal gives its key or value variable what a local holds. After the
+// loop another variable can still hold it, so a new value of the local must not release it.
+
+type Node struct {
+	v    int
+	next *Node
+}
+
+func mk(v int) *Node { return &Node{v: v} }
+
+func value(v int) {
+	p := mk(v)
+	var c *Node
+	for _, k := range []*Node{p} {
+		c = k
+	}
+	p = mk(v + 1)
+	q := mk(v + 2)
+	fmt.Println("value", c.v, p.v, q.v)
+}
+
+// The range clause assigns to a variable that lives after the loop.
+func assigned(v int) {
+	p := mk(v)
+	var c *Node
+	for _, c = range []*Node{p} {
+	}
+	p = mk(v + 1)
+	q := mk(v + 2)
+	fmt.Println("assigned", c.v, p.v, q.v)
+}
+
+func inMap(v int) {
+	p := mk(v)
+	var c *Node
+	for _, k := range map[int]*Node{1: p} {
+		c = k
+	}
+	p = mk(v + 1)
+	q := mk(v + 2)
+	fmt.Println("inMap", c.v, p.v, q.v)
+}
+
+func key(v int) {
+	p := mk(v)
+	var c *Node
+	for k := range map[*Node]int{p: 1} {
+		c = k
+	}
+	p = mk(v + 1)
+	q := mk(v + 2)
+	fmt.Println("key", c.v, p.v, q.v)
+}
+
+func inArray(v int) {
+	p := mk(v)
+	var c *Node
+	for _, k := range [2]*Node{p, p} {
+		c = k
+	}
+	p = mk(v + 1)
+	q := mk(v + 2)
+	fmt.Println("inArray", c.v, p.v, q.v)
+}
+
+// The variable of the outer loop holds the value only for the inner loop.
+func nested(s string) {
+	p := s + "1"
+	last := ""
+	for _, k := range [][]string{{p}} {
+		for _, j := range k {
+			last = j
+		}
+	}
+	p = s + "2"
+	q := s + "3"
+	fmt.Println("nested", last, p, q)
+}
+
+// Nothing holds the value after the loop, so this p is released at its store.
+func only(s string) {
+	p := s + "1"
+	n := 0
+	for _, k := range []string{p} {
+		n += len(k)
+	}
+	p = s + "2"
+	fmt.Println("only", n, p)
+}
+
+func main() {
+	for i := 0; i < 2; i++ {
+		value(10 * i)
+		assigned(10 * i)
+		inMap(10 * i)
+		key(10 * i)
+		inArray(10 * i)
+		nested("text")
+		only("text")
+	}
+}
