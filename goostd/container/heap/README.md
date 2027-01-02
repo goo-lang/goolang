@@ -14,10 +14,6 @@ The other vendored packages come from go1.27.4, but this copy comes from go1.27.
 
 `heap_test.goo` holds the seven tests of Go. Its header names the lines that are different. `//tests/probes:package_test_probe` runs it.
 
-## Known limit
-
-`import h "container/heap"` does not compile. The compiler lets the import alias into the source of the package, where `h` is the name of a parameter. A different alias, such as `hp`, works. This is a defect of the compiler and not of this copy. A package of the user with a parameter `h` fails in the same way.
-
 ## Memory
 
 This package leaks in Goo, as far as an `int` element goes. Each change of an `int` to `any` makes a box of 24 bytes, and ARC does not free it. A push and a pop of one `int` thus leave two boxes.
