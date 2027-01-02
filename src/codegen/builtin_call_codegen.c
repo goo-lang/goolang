@@ -277,7 +277,7 @@ static ValueInfo* lower_append(CodeGenerator* codegen, TypeChecker* checker, AST
 // (conversion) rather than 105 (the user's function) — a silent
 // miscompile of code that is legal in Go.
 static ValueInfo* lower_numeric_conversion(CodeGenerator* codegen, TypeChecker* checker,
-                                           ASTNode* expr, CallExprNode* call) {
+                                           ASTNode* expr, const CallExprNode* call) {
     Type* target = expr->node_type;
     if (!target) {
         codegen_error(codegen, expr->pos, "conversion: missing resolved target type");
@@ -310,60 +310,28 @@ static LLVMValueRef struct_as(CodeGenerator* codegen, const ValueInfo* src, Type
     return type ? LLVMBuildLoad2(codegen->builder, type, address, "struct_conv_load") : NULL;
 }
 
-static bool lower_named_conversion(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
-                                   CallExprNode* call, const IdentifierNode* func_name,
-                                   ValueInfo** result) {
-    // Conversion to a NAMED type: `IntSlice(xs)`, `MyInt(n)`, `Spot(point)`.
-    // The checker admitted it and stamped the named target on the node
-    // (see its named-type conversion arm), so the only question here is
-    // how to lower it.
-    //
-    // The discriminator matches the checker's: an is_builtin Variable
-    // whose type is not a function is a TYPE NAME, not a value. Anything
-    // else falls through to the ordinary call path unchanged.
-    if (call->args && !call->args->next &&
-        !call_codegen_name_is_user_shadowed(checker, func_name->name)) {
-        Variable* tv = type_checker_lookup_variable(checker, func_name->name);
-        Type* named = (tv && tv->is_builtin && tv->type &&
-                       tv->type->kind != TYPE_FUNCTION) ? tv->type : NULL;
-        int convertible_kind = named &&
-            (named->kind == TYPE_SLICE || named->kind == TYPE_MAP ||
-             named->kind == TYPE_STRING || named->kind == TYPE_BOOL ||
-             named->kind == TYPE_STRUCT || type_is_numeric(named));
-        if (convertible_kind) {
-            Type* target = expr->node_type ? expr->node_type : named;
-            ValueInfo* src = codegen_generate_expression(codegen, checker, call->args);
-            if (!src) { *result = NULL; return true; }
-            if (target->kind == TYPE_STRUCT) {
-                LLVMValueRef value = struct_as(codegen, src, target);
-                value_info_free(src);
-                *result = value ? value_info_new(NULL, value, target) : NULL;
-                return true;
-            }
-            LLVMValueRef sval = src->llvm_value;
-            if (src->is_lvalue && src->goo_type) {
-                LLVMTypeRef st = codegen_type_to_llvm(codegen, src->goo_type);
-                if (st) sval = LLVMBuildLoad2(codegen->builder, st, sval, "nconv_load");
-            }
-            // A named AGGREGATE (slice/map/string) has the identical LLVM
-            // representation as its underlying type — the name exists only
-            // in the type system, to carry a method set. So the conversion
-            // is a pure retype with no instruction emitted. Only the
-            // numeric case can actually change bits, and it reuses the
-            // same helper the builtin conversion arm above uses rather
-            // than growing a second width-coercion rule.
-            LLVMValueRef out = sval;
-            if (type_is_numeric(target)) {
-                LLVMTypeRef to_l = codegen_type_to_llvm(codegen, target);
-                if (!to_l) { value_info_free(src); *result = NULL; return true; }
-                out = codegen_numeric_convert(codegen, sval, src->goo_type, target, to_l);
-            }
-            value_info_free(src);
-            *result = value_info_new(NULL, out, target);
-            return true;
-        }
+// Conversion to a declared type: `IntSlice(xs)`, `MyInt(n)`, `time.Duration(n)`.
+// The checker admitted it and stamped the target on the node.
+ValueInfo* codegen_lower_declared_conversion(CodeGenerator* codegen, TypeChecker* checker,
+                                             ASTNode* expr, const CallExprNode* call) {
+    Type* target = expr->node_type;
+    GOO_ASSERT(call->is_conversion && (target != NULL));
+    if (type_is_numeric(target)) {
+        return lower_numeric_conversion(codegen, checker, expr, call);
     }
-    return false;
+    ValueInfo* src = codegen_generate_expression(codegen, checker, call->args);
+    if (!src) { return NULL; }
+    LLVMValueRef value = src->llvm_value;
+    if (target->kind == TYPE_STRUCT) {
+        value = struct_as(codegen, src, target);
+    } else if (src->is_lvalue && src->goo_type) {
+        // A named slice, map or string has the LLVM type of its underlying type: the name
+        // exists only in the type system, to carry a method set. So the load is all.
+        LLVMTypeRef type = codegen_type_to_llvm(codegen, src->goo_type);
+        if (type) { value = LLVMBuildLoad2(codegen->builder, type, value, "nconv_load"); }
+    }
+    value_info_free(src);
+    return value ? value_info_new(NULL, value, target) : NULL;
 }
 
 static ValueInfo* lower_new(CodeGenerator* codegen, ASTNode* expr) {
@@ -964,9 +932,6 @@ bool codegen_lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker,
     if (codegen_is_numeric_type_name(func_name->name) && call->args && !call->args->next
         && !call_codegen_name_is_user_shadowed(checker, func_name->name)) {
         *result = lower_numeric_conversion(codegen, checker, expr, call);
-        return true;
-    }
-    if (lower_named_conversion(codegen, checker, expr, call, func_name, result)) {
         return true;
     }
     if (strcmp(func_name->name, "new") == 0) {

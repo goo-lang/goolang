@@ -88,9 +88,16 @@ Moved verbatim from `CLAUDE.md` on 2026-12-22. Update this file, not `CLAUDE.md`
   files, with Go's output format and exit status (see the section above)
 - **`io.Writer`**: `os.Stdout`/`os.Stderr` are real `*os.File` values, and
   `bytes.Buffer` is the second implementation. `fmt.Fprint/Fprintln/Fprintf`
-  take any writer, including a user-defined one. Conversion to a named
-  non-struct type (`IntSlice(x)`) works, so a named slice can carry a method
-  set the way Go's does.
+  take any writer, including a user-defined one.
+- **Conversion to a declared type**, of this package (`IntSlice(x)`) or of an
+  imported one (`time.Duration(n)`): a number, a string, a bool, a slice, a map
+  or a struct with the same fields. The result of a slice or a map conversion
+  shares the memory of its operand. Refused so far: an interface, a function and
+  a pointer type, `string(x)` and `bool(x)` for a declared string or bool, and a
+  conversion as the length of an array. `qir.Qubit(q)` is refused by design,
+  because it would give a qubit two owners. Gated by
+  `examples/imported_type_conversion.goo` and
+  `tests/golden/reject/conversion_*`.
 - **`==` and `!=` with an interface** on one side or on both, in an expression, in a `switch` and
   in a struct field: the same dynamic type and equal dynamic values. A dynamic type without `==`
   panics (`comparing uncomparable type T`). A comparison allocates nothing. `any == error` is

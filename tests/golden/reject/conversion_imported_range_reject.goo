@@ -1,0 +1,9 @@
+// Go: "cannot convert 300 (untyped int constant) to type convpkg.Small".
+package main
+
+import "./convpkg"
+
+func main() {
+	x := convpkg.Small(300)
+	_ = x
+}

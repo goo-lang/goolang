@@ -1,0 +1,8 @@
+// Go: "too many arguments in conversion to convpkg.Small".
+package main
+
+import "./convpkg"
+
+func main() {
+	_ = convpkg.Small(1, 2)
+}

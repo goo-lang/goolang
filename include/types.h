@@ -1149,6 +1149,10 @@ Package* type_checker_named_package(TypeChecker* checker, const char* name, cons
 // type_checker_named_package for the base of `base.member`.
 Package* type_checker_selector_package(TypeChecker* checker, SelectorExprNode* selector);
 
+// Does the variable stand for a declared type? The name of a type is in the scope as a
+// variable with that type.
+bool variable_names_type(const Variable* variable);
+
 // True for an import path with no Goo source: the compiler knows the package.
 bool type_checker_is_shim_import(const char* path);
 

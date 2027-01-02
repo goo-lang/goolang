@@ -1,0 +1,9 @@
+// Go: "cannot convert xs (variable of type []string) to type convpkg.List".
+package main
+
+import "./convpkg"
+
+func main() {
+	xs := []string{"a"}
+	_ = convpkg.List(xs)
+}

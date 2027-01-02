@@ -56,7 +56,7 @@ bool check_builtin_call(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
 
 // `(*T)(nil)`. False when the call has another form, for example a call through a
 // pointer to a function.
-bool check_nil_pointer_conversion(const TypeChecker* checker, CallExprNode* call, ASTNode* expr);
+bool check_nil_pointer_conversion(TypeChecker* checker, CallExprNode* call, ASTNode* expr);
 
 // call_checker.c
 

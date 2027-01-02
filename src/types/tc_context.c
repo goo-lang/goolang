@@ -137,6 +137,11 @@ Package* type_checker_selector_package(TypeChecker* checker, SelectorExprNode* s
     return type_checker_named_package(checker, name, &selector->package_path);
 }
 
+bool variable_names_type(const Variable* variable) {
+    return variable->is_builtin && variable->type && !variable->package &&
+           variable->type->kind != TYPE_FUNCTION;
+}
+
 // Linear search of the package registry by canonical import path.
 Package* type_checker_find_package(TypeChecker* checker, const char* import_path) {
     if (!checker || !import_path) {

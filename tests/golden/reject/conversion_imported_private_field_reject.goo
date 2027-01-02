@@ -1,0 +1,11 @@
+// The field n of convpkg.A and the field n of this package are not the same field.
+// Go: "cannot convert mine{…} (value of struct type mine) to type convpkg.A".
+package main
+
+import "./convpkg"
+
+type mine struct{ n int }
+
+func main() {
+	_ = convpkg.A(mine{1})
+}

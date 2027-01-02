@@ -81,7 +81,7 @@ static bool names_a_type(TypeChecker* checker, const char* name) {
                                            "uint", "uint8", "uint16", "uint32", "uint64", "byte" };
     const Variable* var = type_checker_lookup_variable(checker, name);
     if (var) {
-        return var->is_builtin && var->type && !var->package && var->type->kind != TYPE_FUNCTION;
+        return variable_names_type(var);
     }
     for (size_t i = 0; i < sizeof(builtin) / sizeof(builtin[0]); i++) {
         if (strcmp(name, builtin[i]) == 0) {
@@ -91,10 +91,17 @@ static bool names_a_type(TypeChecker* checker, const char* name) {
     return false;
 }
 
-// `uint(5)` and `len("abc")`.
+// `uint(5)`, `time.Duration(5)` and `len("abc")`.
 static bool ci_fold_typed_call(TypeChecker* checker, const CallExprNode* call, GooConstInt* out) {
     ASTNode* arg = call->args;
-    if (!checker || !call->function || call->function->type != AST_IDENTIFIER || !arg || arg->next) {
+    if (!checker || !call->function || !arg || arg->next) {
+        return false;
+    }
+    if (call->function->type == AST_SELECTOR_EXPR) {
+        const Variable* member = goo_lookup_pkg_const(checker, call->function);
+        return member && variable_names_type(member) && ci_fold(checker, arg, CI_TYPED, out);
+    }
+    if (call->function->type != AST_IDENTIFIER) {
         return false;
     }
     const char* name = ((const IdentifierNode*)call->function)->name;
