@@ -1,0 +1,1 @@
+operator < is not defined on T: its constraint comparable permits a type without it

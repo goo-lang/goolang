@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "xalloc.h"
+
 static_assert((int)TYPE_COUNT <= 64, "a TypeSet has one bit for each kind");
 
 static uint64_t kind_bit(TypeKind kind) {
@@ -26,6 +28,25 @@ bool type_set_add(TypeSet* set, const Type* basic, bool tilde) {
         set->has_unordered = true;
     }
     return true;
+}
+
+Type* type_set_comparable(void) {
+    static const TypeKind kinds[] = {
+        TYPE_BOOL,   TYPE_INT8,   TYPE_INT16,  TYPE_INT32,   TYPE_INT64,   TYPE_UINT8,
+        TYPE_UINT16, TYPE_UINT32, TYPE_UINT64, TYPE_FLOAT32, TYPE_FLOAT64, TYPE_STRING,
+        TYPE_CHAR,   TYPE_POINTER, TYPE_CHANNEL, TYPE_STRUCT,
+    };
+    uint64_t permitted = 0U;
+    for (size_t i = 0U; i < (sizeof(kinds) / sizeof(kinds[0])); i++) {
+        permitted |= kind_bit(kinds[i]);
+    }
+    Type* type = type_new(TYPE_INTERFACE);
+    type->data.interface.name = xstrdup("comparable");
+    type->data.interface.type_set = (TypeSet){.is_restricted = true,
+                                              .has_unordered = true,
+                                              .predeclared = permitted,
+                                              .defined = permitted};
+    return type;
 }
 
 static const TypeSet* set_of(const Type* type) {
@@ -58,11 +79,26 @@ bool type_set_contains(const TypeChecker* checker, const Type* constraint, const
         return have && ((have->predeclared & ~want->predeclared) == 0U) &&
                ((have->defined & ~want->defined) == 0U);
     }
+    // Only comparable has the structs, and not those with a field that == cannot compare.
+    if ((arg->kind == TYPE_STRUCT) && !type_struct_fields_comparable(arg)) {
+        return false;
+    }
     const uint64_t permitted = is_predeclared(checker, arg) ? want->predeclared : want->defined;
     return (permitted & kind_bit(arg->kind)) != 0U;
+}
+
+bool type_set_awaits(const Type* constraint, const Type* arg) {
+    const TypeSet* set = set_of(constraint);
+    const bool is_comparable = set && ((set->predeclared & kind_bit(TYPE_STRUCT)) != 0U);
+    return is_comparable && ((arg->kind == TYPE_INTERFACE) || (arg->kind == TYPE_ARRAY) ||
+                             type_is_error(arg));
 }
 
 bool type_set_is_ordered(const Type* constraint) {
     const TypeSet* set = set_of(constraint);
     return set && !set->has_unordered;
+}
+
+bool type_set_is_comparable(const Type* constraint) {
+    return set_of(constraint) != NULL;
 }

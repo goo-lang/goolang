@@ -1,0 +1,8 @@
+// The parameters before the variadic one need an argument.
+package main
+
+func f[T any](first T, rest ...int) {}
+
+func main() {
+	f()
+}

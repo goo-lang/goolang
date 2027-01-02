@@ -1,0 +1,1 @@
+operator == is not defined on T: its constraint any permits a type without it

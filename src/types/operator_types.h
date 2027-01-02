@@ -21,4 +21,11 @@ Type* type_check_logical_op(TypeChecker* checker, Type* left_type, Type* right_t
 // & | ^ &^ << >>. A shift has the type of its left operand.
 Type* type_check_bitwise_op(TypeChecker* checker, Type* left_type, const Type* right_type, Position pos);
 
+// Does a generic function have the operator on a value of its type parameter? Each type argument
+// must have it, so the constraint decides. True also when no operand is a type parameter. The
+// rule is for the operators only: Goo permits a switch on a `[T any]` value, and each instance
+// checks its own type (examples/switch_equality_goo.goo).
+bool type_check_parameter_comparison(TypeChecker* checker, const Type* left_type,
+                                     const Type* right_type, TokenType op, Position pos);
+
 #endif // GOO_TYPES_OPERATOR_TYPES_H

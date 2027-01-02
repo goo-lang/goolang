@@ -1,0 +1,8 @@
+// A slice has no ==.
+package main
+
+func eq[T comparable](a, b T) bool { return a == b }
+
+func main() {
+	eq([]int{1}, []int{1})
+}

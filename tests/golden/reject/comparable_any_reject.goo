@@ -1,0 +1,9 @@
+// Go permits an interface here. Goo does not yet, and says so.
+package main
+
+func eq[T comparable](a, b T) bool { return a == b }
+
+func main() {
+	var x any = 1
+	eq(x, x)
+}

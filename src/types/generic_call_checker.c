@@ -171,6 +171,54 @@ int type_check_capture_comptime_arg(TypeChecker* checker,
     return 1;
 }
 
+// The type that argument `index` of the call has in the signature. Each value for a variadic
+// parameter has the type of its elements, and `xs...` has the type of the parameter.
+static Type* generic_argument_type(const CallExprNode* call, const Type* signature, size_t index) {
+    const size_t last = signature->data.function.param_count - 1U;
+    const bool is_element =
+        signature->data.function.is_variadic && !call->has_spread && (index >= last);
+    Type* type = signature->data.function.param_types[is_element ? last : index];
+    return is_element ? type->data.slice.element_type : type;
+}
+
+// Has the call as many arguments as the signature takes? False after a message. After it,
+// generic_argument_type has an answer for each argument.
+static bool check_generic_arity(TypeChecker* checker, const CallExprNode* call, const Type* signature,
+                                size_t argc, const char* name, Position pos) {
+    const size_t declared = signature->data.function.param_count;
+    const bool is_variadic = signature->data.function.is_variadic;
+    if (call->has_spread && !is_variadic) {
+        type_error(checker, pos, "spread argument requires a variadic function");
+        return false;
+    }
+    if (is_variadic && !call->has_spread) {
+        if (argc + 1U < declared) {
+            type_error(checker, pos,
+                       "wrong number of arguments to %s: expected at least %zu, got %zu", name,
+                       declared - 1U, argc);
+            return false;
+        }
+        return true;
+    }
+    if (argc != declared) {
+        type_error(checker, pos, "wrong number of arguments to %s: expected %zu, got %zu", name,
+                   declared, argc);
+        return false;
+    }
+    return true;
+}
+
+// Is the type argument in the type set of its constraint? False after a message.
+static bool check_type_set(TypeChecker* checker, const Type* constraint, const Type* arg, Position pos) {
+    if (type_set_contains(checker, constraint, arg)) {
+        return true;
+    }
+    type_error(checker, pos, "%s does not satisfy %s%s", type_to_string(arg),
+               type_to_string(constraint),
+               type_set_awaits(constraint, arg) ? " (not supported yet)" : "");
+    return false;
+}
+
 // Give the untyped integer constant `a` the type of its type parameter `param`. False after
 // a message.
 static bool take_bound_type(TypeChecker* checker, ASTNode* a, const Type* param, Type* bound, Position pos) {
@@ -193,14 +241,16 @@ static bool take_bound_type(TypeChecker* checker, ASTNode* a, const Type* param,
 // common type: T is a rune in `f(1, 'a')`. False after a message.
 static bool bind_untyped_arguments(TypeChecker* checker, const CallExprNode* call, const Type* signature,
                                    Type** bindings, size_t binding_count, Position pos) {
-    ASTNode** constants = xmalloc((signature->data.function.param_count + (size_t)1) * sizeof(ASTNode*));
+    size_t argc = 0;
+    for (const ASTNode* a = call->args; a; a = a->next) { argc++; }
+    ASTNode** constants = xmalloc((argc + (size_t)1) * sizeof(ASTNode*));
     bool ok = true;
     for (size_t t = 0; ok && t < binding_count; t++) {
         const Type* param = NULL;
         size_t count = 0;
         size_t k = 0;
         for (ASTNode* a = call->args; a; a = a->next) {
-            const Type* declared = signature->data.function.param_types[k];
+            const Type* declared = generic_argument_type(call, signature, k);
             k++;
             if (declared && declared->kind == TYPE_PARAM && (size_t)declared->data.type_param.index == t &&
                 untyped_const_is_int(checker, a)) {
@@ -269,10 +319,7 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
     size_t argc = 0;
     for (ASTNode* a = call->args; a; a = a->next) argc++;
 
-    if (argc != pc) {
-        type_error(checker, expr->pos,
-                   "wrong number of arguments to %s: expected %zu, got %zu",
-                   callee_name, pc, argc);
+    if (!check_generic_arity(checker, call, gsig, argc, callee_name, expr->pos)) {
         // Fix round (T-C review, Finding 1): same pre-ownership leak as
         // above — this is the ordinarily-reachable trip, e.g.
         // `first[int](1)` where first expects 2 args.
@@ -309,7 +356,7 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
             return NULL;
         }
 
-        Type* pt = gsig->data.function.param_types[k];
+        Type* pt = generic_argument_type(call, gsig, k);
 
         // Comptime+generic composition (sub-project 2): a position whose
         // declared param is_comptime_param never binds a type parameter —
@@ -445,9 +492,7 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
         Type* bound = NULL;
         for (size_t p = 0; p < pc && !bound; p++)
             bound = generic_param_constraint(gsig->data.function.param_types[p], (int)i);
-        if (!type_set_contains(checker, bound, bindings[i])) {
-            type_error(checker, expr->pos, "%s does not satisfy %s",
-                       type_to_string(bindings[i]), type_to_string(bound));
+        if (!check_type_set(checker, bound, bindings[i], expr->pos)) {
             free(bindings);
             return NULL;
         }

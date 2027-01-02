@@ -24,8 +24,8 @@ type ordering interface {
 	~int | ~int8 | ~uint8 | ~uint64 | ~float32 | ~float64 | ~string
 }
 
-func equal[T any](x, y T) bool    { return x == y }
-func notEqual[T any](x, y T) bool { return x != y }
+func equal[T comparable](x, y T) bool    { return x == y }
+func notEqual[T comparable](x, y T) bool { return x != y }
 func less[T ordering](x, y T) bool     { return x < y }
 
 // A generic function that calls another one with its own T.
@@ -54,7 +54,7 @@ func ordered[T ordering](x, y T) string {
 	return fmt.Sprint(x < y, x <= y, x > y, x >= y)
 }
 
-func field[T any](xs []T) bool { return xs[0] == xs[1] }
+func field[T comparable](xs []T) bool { return xs[0] == xs[1] }
 
 func main() {
 	fmt.Println(equal(1, 1), equal("a", "b"), equal(1.5, 1.5), equal(true, false))

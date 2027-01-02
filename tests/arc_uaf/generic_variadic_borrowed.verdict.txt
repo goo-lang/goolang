@@ -1,0 +1,14 @@
+[arc?] or__string: vals -> RELEASE_NO_NO_BINDING
+[arc?] or__string: zero -> RELEASE_NO_NO_BINDING
+[arc?] or__string: _ -> RELEASE_NO_NO_BINDING
+[arc?] or__string: val -> RELEASE_NO_NO_BINDING
+[arc?] pick: a -> RELEASE_NO_NO_BINDING
+[arc?] pick: kept -> RELEASE_NO_NOT_OWNED
+[arc?] pick: fresh -> RELEASE_NO_NOT_OWNED
+[arc?] spread: parts -> RELEASE_NO_ESCAPES
+[arc?] main: a -> RELEASE_NO_ESCAPES
+[arc?] main: total -> RELEASE_NO_NOT_OWNED
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] main: s -> RELEASE_NO_NOT_OWNED
+[arc?] main: t -> RELEASE_OK
+[arc] main: will release t at function exit (field=0, dtor=none)

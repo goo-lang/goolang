@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "src/types/type_checker_internal.h"
+#include "src/types/type_set.h"
 
 // ---------------------------------------------------------------------------
 // Dependency order of package-level declarations (issues #504, #505)
@@ -240,6 +241,9 @@ Type* type_of_name(TypeChecker* checker, const char* name, Position pos) {
         // A name with is_builtin can be a declared function type (#769), so do not say
         // that it is not a type.
         const Variable* value = type_checker_lookup_variable(checker, name);
+        if (!value && (strcmp(name, "comparable") == 0)) {
+            return type_set_comparable();
+        }
         if (value && !value->is_builtin) {
             type_error(checker, pos, "'%s' is not a type", name);
         } else {

@@ -97,6 +97,11 @@ Moved verbatim from `CLAUDE.md` on 2026-12-22. Update this file, not `CLAUDE.md`
   type. `uintptr` is permitted and adds nothing, because Goo has no such type. A type set beside
   a method or an embedded interface is refused. Arithmetic on `T`, and a comparison of a `T` with
   a constant (`x > 0`), are refused too.
+- **`comparable`** as a constraint. `==` and `!=` on two values of `T` need it or a type set. Go
+  permits an interface, `error` or an array as the type argument, and Goo refuses them so far.
+  A `switch` on a `[T any]` value is permitted, which Go refuses, and each instance checks its type.
+- **Variadic generic functions**: `func Or[T comparable](vals ...T) T`, called with values or with
+  `xs...`. A `nil` beside another argument does not take its type (`Or(nil, p)` is refused).
 - **LLVM-based code generation** with real -O1/2/3 pipelines (differential
   gate proves -O2 IR differs and behavior matches)
 

@@ -297,6 +297,9 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
         case TOKEN_LE:
         case TOKEN_GT:
         case TOKEN_GE:
+            if (!type_check_parameter_comparison(checker, left_type, right_type, binary->operator, expr->pos)) {
+                return NULL;
+            }
             result_type = type_check_comparison_op(checker, left_type, right_type, binary->operator, expr->pos);
             break;
             
