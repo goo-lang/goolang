@@ -2,7 +2,7 @@
 
 #include "src/types/type_set.h"
 
-static const char* comparison_symbol(TokenType op) {
+const char* type_comparison_symbol(TokenType op) {
     switch (op) {
         case TOKEN_EQ: return "==";
         case TOKEN_NE: return "!=";
@@ -26,7 +26,7 @@ bool type_check_parameter_comparison(TypeChecker* checker, const Type* left_type
     }
     type_error(checker, pos,
                "operator %s is not defined on %s: its constraint %s permits a type without it",
-               comparison_symbol(op), type_to_string(parameter),
+               type_comparison_symbol(op), type_to_string(parameter),
                constraint ? type_to_string(constraint) : "any");
     return false;
 }
@@ -163,8 +163,7 @@ Type* type_check_comparison_op(TypeChecker* checker, Type* left_type, Type* righ
     }
 
     // iface == nil / nil == iface (RTTI follow-up): an interface value is
-    // comparable to nil, with == / != only (Go forbids ordering; v1 also
-    // defers interface-to-interface comparison). nil is TYPE_UNKNOWN. Codegen
+    // comparable to nil, with == / != only. nil is TYPE_UNKNOWN. Codegen
     // reads the {vtable, data} words and tests both null, mirroring the
     // type-switch `case nil:` path so the two agree.
     if ((op == TOKEN_EQ || op == TOKEN_NE) &&
@@ -216,27 +215,13 @@ Type* type_check_comparison_op(TypeChecker* checker, Type* left_type, Type* righ
         return NULL;
     }
 
-    // struct == struct where the struct is NON-comparable (has a slice/map/
-    // func field): Go rejects this statically ("invalid operation: a == b
-    // (struct containing []int cannot be compared)"). Without this arm the
-    // generic type_compatible fallback below would ACCEPT it (matching struct
-    // types are compatible) and hand codegen a comparison that has no lowering.
-    // An INTERFACE field is Go-legal but the v1 comparator cannot lower it, so
-    // it gets its own loud wall instead of a silent wrong result. A comparable
-    // struct falls through to the generic arm and codegen's struct comparator.
+    // struct == struct where a field has no `==`: Go refuses it. Without this arm
+    // the type_compatible fallback below would accept it, and codegen has no
+    // lowering for the field.
     if ((op == TOKEN_EQ || op == TOKEN_NE) &&
         left_type->kind == TYPE_STRUCT && right_type->kind == TYPE_STRUCT &&
         type_compatible(left_type, right_type)) {
-        int unsupported = 0;
-        const Type* bad = type_struct_uncomparable_field(left_type, &unsupported);
-        if (bad && unsupported) {
-            type_error(checker, pos,
-                      "invalid operation: %s %s %s (struct containing an interface field is not "
-                      "supported yet: comparing it needs a run-time dynamic compare)",
-                      type_to_string(left_type), op == TOKEN_EQ ? "==" : "!=",
-                      type_to_string(right_type));
-            return NULL;
-        }
+        const Type* bad = type_uncomparable_part(left_type);
         if (bad) {
             type_error(checker, pos,
                       "invalid operation: %s %s %s (struct containing %s cannot be compared)",
@@ -301,7 +286,7 @@ Type* type_check_comparison_op(TypeChecker* checker, Type* left_type, Type* righ
         // generate binary operation" (no ordering lowering exists for a
         // {i1,T} struct).
         if (op != TOKEN_EQ && op != TOKEN_NE) {
-            const char* op_str = comparison_symbol(op);
+            const char* op_str = type_comparison_symbol(op);
             Type* nullable_operand = type_is_nullable(left_type) ? left_type : right_type;
             type_error(checker, pos, "operator %s not defined on nullable type %s",
                       op_str, type_to_string(nullable_operand));

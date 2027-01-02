@@ -969,8 +969,7 @@ static bool map_key_type_is_valid(TypeChecker* checker, Type* key_type, Position
     // unconditionally, unlike struct keys below (whose comparability
     // depends on their field types). The uncomparable case here is a
     // DYNAMIC one (a `[]int`/func/map value stored in an `any` used
-    // as a key) and is handled by the vtable slot-0 panic-stub
-    // (codegen_get_or_emit_type_eq's uncomparable arm) at runtime,
+    // as a key) and is handled at runtime (goo_iface_equal),
     // Go-faithfully — NOT a compile error, so TYPE_INTERFACE must
     // NOT appear in the deferred-reject list below.
     //

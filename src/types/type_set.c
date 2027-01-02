@@ -80,7 +80,7 @@ bool type_set_contains(const TypeChecker* checker, const Type* constraint, const
                ((have->defined & ~want->defined) == 0U);
     }
     // Only comparable has the structs, and not those with a field that == cannot compare.
-    if ((arg->kind == TYPE_STRUCT) && !type_struct_fields_comparable(arg)) {
+    if ((arg->kind == TYPE_STRUCT) && type_uncomparable_part(arg)) {
         return false;
     }
     const uint64_t permitted = is_predeclared(checker, arg) ? want->predeclared : want->defined;

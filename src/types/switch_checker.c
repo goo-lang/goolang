@@ -111,16 +111,10 @@ static bool is_nil_literal(const ASTNode* node) {
 }
 
 // True if a switch can compare a tag of `tag` with a case value of `value`.
-// `==` accepts two interfaces and two enums here, and codegen then has no
-// instruction for them. A switch gives the reason and the form to use.
+// `==` accepts two enums here, and codegen then has no instruction for them. A
+// switch gives the reason and the form to use.
 static bool check_switch_pair(TypeChecker* checker, Type* tag, Type* value, Position pos) {
-    if (!type_check_comparison_op(checker, tag, value, TOKEN_EQ, pos)) {
-        return false;
-    }
-    if (tag->kind == TYPE_INTERFACE && value->kind == TYPE_INTERFACE) {
-        type_error(checker, pos,
-                   "switch cannot compare two interface values yet (%s and %s). Use a type switch.",
-                   type_to_string(tag), type_to_string(value));
+    if (!type_check_comparison(checker, tag, value, TOKEN_EQ, pos)) {
         return false;
     }
     if (tag->kind == TYPE_ENUM && value->kind == TYPE_ENUM) {
@@ -138,7 +132,7 @@ static bool check_switch_pair(TypeChecker* checker, Type* tag, Type* value, Posi
 //
 // A switch is a chain of `tag == case` tests, and codegen generates each test
 // as `==`. So each pair goes through the rule of `==`
-// (type_check_comparison_op), with one kind or two. First, an untyped constant
+// (type_check_comparison), with one kind or two. First, an untyped constant
 // takes the type of the tag if it fits (`case 300:` on an int8 tag is refused,
 // not truncated). A typed integer of another width is refused.
 //
@@ -211,7 +205,7 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
     // refuses. Go also refuses a struct tag that cannot be compared when no case
     // reads it. The cases of a refused tag get no second diagnostic.
     if (tag_type && tag_type->kind == TYPE_STRUCT &&
-        !type_check_comparison_op(checker, tag_type, tag_type, TOKEN_EQ, sw->tag->pos)) {
+        !type_check_comparison(checker, tag_type, tag_type, TOKEN_EQ, sw->tag->pos)) {
         tag_type = NULL;
         ok = 0;
     }

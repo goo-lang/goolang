@@ -1,6 +1,8 @@
 // Decides whether a type implements an interface.
 #include "types.h"
 #include "embedding.h"
+#include "src/types/operator_types.h"
+#include "src/types/type_checker_internal.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -287,4 +289,54 @@ int check_interface_assign(TypeChecker* checker, Type* src, Type* target,
                cname ? cname : type_to_string(src), iname,
                reason ? reason : "missing", method ? method : "?");
     return 0;
+}
+
+// Go: one operand must be assignable to the type of the other, and both types must
+// have `==`. An interface has it: a dynamic type without `==` panics at run time.
+static bool check_interface_comparison(TypeChecker* checker, Type* left_type, Type* right_type,
+                                       TokenType op, Position pos) {
+    if (op != TOKEN_EQ && op != TOKEN_NE) {
+        const Type* interface = (left_type->kind == TYPE_INTERFACE) ? left_type : right_type;
+        type_error(checker, pos, "operator %s is not defined on the interface %s",
+                   type_comparison_symbol(op), type_to_string(interface));
+        return false;
+    }
+    const char* method = NULL;
+    const char* reason = NULL;
+    if (left_type->kind == TYPE_INTERFACE && right_type->kind == TYPE_INTERFACE) {
+        if (type_interface_satisfied(checker, left_type, right_type, &method, &reason) ||
+            type_interface_satisfied(checker, right_type, left_type, &method, &reason)) {
+            return true;
+        }
+        type_error(checker, pos, "Cannot compare incompatible types %s and %s",
+                   type_to_string(left_type), type_to_string(right_type));
+        return false;
+    }
+    const bool left_is_interface = left_type->kind == TYPE_INTERFACE;
+    Type* interface = left_is_interface ? left_type : right_type;
+    Type* concrete = left_is_interface ? right_type : left_type;
+    // The constraint of a type parameter answers for it (type_check_parameter_comparison).
+    if (concrete->kind != TYPE_PARAM && type_uncomparable_part(concrete)) {
+        type_error(checker, pos, "invalid operation: %s %s %s (%s cannot be compared)",
+                   type_to_string(left_type), type_comparison_symbol(op), type_to_string(right_type),
+                   type_to_string(concrete));
+        return false;
+    }
+    return check_interface_assign(checker, concrete, interface, pos) != 0;
+}
+
+// A nil and a nullable have rules of their own in type_check_comparison_op.
+static bool compares_an_interface(const Type* left, const Type* right) {
+    return (left->kind == TYPE_INTERFACE || right->kind == TYPE_INTERFACE) &&
+           left->kind != TYPE_UNKNOWN && right->kind != TYPE_UNKNOWN &&
+           !type_is_nullable(left) && !type_is_nullable(right);
+}
+
+Type* type_check_comparison(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op,
+                            Position pos) {
+    if (!compares_an_interface(left_type, right_type)) {
+        return type_check_comparison_op(checker, left_type, right_type, op, pos);
+    }
+    return check_interface_comparison(checker, left_type, right_type, op, pos)
+        ? type_checker_get_builtin(checker, TYPE_BOOL) : NULL;
 }

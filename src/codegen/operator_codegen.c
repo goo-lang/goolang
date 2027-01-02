@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include "src/codegen/expression_codegen_internal.h"
+#include "src/codegen/interfaces.h"
 
 #if LLVM_AVAILABLE
 
@@ -986,10 +987,25 @@ static bool codegen_binary_shift(CodeGenerator* codegen, const BinaryOperands* o
     return true;
 }
 
+// Whether this is `==` or `!=` with an interface on one side or on both.
+static bool compares_interfaces(const BinaryOperands* ops) {
+    const Type* left = ops->left_val->goo_type;
+    const Type* right = ops->right_val->goo_type;
+    return (ops->op == TOKEN_EQ || ops->op == TOKEN_NE) && left && right &&
+           (left->kind == TYPE_INTERFACE || right->kind == TYPE_INTERFACE);
+}
+
 // Generate the operation from the operator and the types. Gives false after a
 // message, and `*result` stays NULL when no operation applies.
 static bool codegen_apply_operator(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
                                    const BinaryOperands* ops, LLVMValueRef* result) {
+    if (compares_interfaces(ops)) {
+        LLVMValueRef equal = codegen_interface_equal(codegen, checker, ops->left_val,
+                                                     ops->right_val, expr->pos);
+        if (!equal) { return false; }
+        *result = (ops->op == TOKEN_EQ) ? equal : LLVMBuildNot(codegen->builder, equal, "ifne");
+        return true;
+    }
     switch (ops->op) {
         // Arithmetic operators
         case TOKEN_PLUS:

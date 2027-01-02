@@ -35,6 +35,41 @@ static LLVMValueRef codegen_emit_string_eq(CodeGenerator* codegen, LLVMValueRef 
     return LLVMBuildAnd(b, len_eq, bytes_eq, "seq.eq");
 }
 
+// i1: two `error` values are equal when both are nil, or when both have the same
+// handle. `err == err` has the same rule (codegen_nullable_pair_eq).
+static LLVMValueRef emit_error_eq(CodeGenerator* codegen, LLVMValueRef va, LLVMValueRef vb) {
+    LLVMBuilderRef b = codegen->builder;
+    LLVMValueRef set_a = codegen_nullable_has_value(codegen, va);
+    LLVMValueRef set_b = codegen_nullable_has_value(codegen, vb);
+    LLVMValueRef both_or_none = LLVMBuildICmp(b, LLVMIntEQ, set_a, set_b, "erreq.state");
+    LLVMValueRef handle_a = LLVMBuildExtractValue(b, va, 1, "erreq.a");
+    LLVMValueRef handle_b = LLVMBuildExtractValue(b, vb, 1, "erreq.b");
+    LLVMValueRef same_handle = LLVMBuildICmp(b, LLVMIntEQ, handle_a, handle_b, "erreq.handle");
+    LLVMValueRef is_nil = LLVMBuildNot(b, set_a, "erreq.nil");
+    return LLVMBuildAnd(b, both_or_none, LLVMBuildOr(b, is_nil, same_handle, "erreq.value"), "erreq");
+}
+
+LLVMValueRef codegen_emit_interface_eq(CodeGenerator* codegen, LLVMValueRef a, LLVMValueRef b) {
+    LLVMValueRef equal_fn = LLVMGetNamedFunction(codegen->module, "goo_iface_equal");
+    if (!equal_fn) {
+        return NULL;
+    }
+    LLVMBuilderRef builder = codegen->builder;
+    LLVMTypeRef word = LLVMInt64TypeInContext(codegen->context);
+    LLVMValueRef a_data = LLVMBuildExtractValue(builder, a, 1, "ifeq.adata");
+    LLVMValueRef b_data = LLVMBuildExtractValue(builder, b, 1, "ifeq.bdata");
+    LLVMValueRef args[4] = {
+        LLVMBuildExtractValue(builder, a, 0, "ifeq.avt"),
+        LLVMBuildPtrToInt(builder, a_data, word, "ifeq.aword"),
+        LLVMBuildExtractValue(builder, b, 0, "ifeq.bvt"),
+        LLVMBuildPtrToInt(builder, b_data, word, "ifeq.bword"),
+    };
+    LLVMValueRef equal = LLVMBuildCall2(builder, LLVMGlobalGetValueType(equal_fn), equal_fn,
+                                        args, 4, "ifeq");
+    return LLVMBuildICmp(builder, LLVMIntNE, equal, LLVMConstInt(LLVMTypeOf(equal), 0, 0),
+                         "ifeq.bit");
+}
+
 // Emit `i1 (*pa == *pb)` for one value of Goo type `t`, where `pa`/`pb` are
 // pointers to two values of that type, inside comparator `fn`. The builder
 // may end in a DIFFERENT block than it started in (an array loop appends
@@ -119,6 +154,12 @@ static LLVMValueRef codegen_emit_value_eq_at(CodeGenerator* codegen, TypeChecker
     LLVMValueRef vb = LLVMBuildLoad2(codegen->builder, llty, pb, "fb");
     if (t->kind == TYPE_STRING) {
         return codegen_emit_string_eq(codegen, va, vb);
+    }
+    if (t->kind == TYPE_INTERFACE) {
+        return codegen_emit_interface_eq(codegen, va, vb);
+    }
+    if (type_is_error(t)) {
+        return emit_error_eq(codegen, va, vb);
     }
     if (t->kind == TYPE_FLOAT32 || t->kind == TYPE_FLOAT64) {
         // oeq: NaN is never equal to itself and +0 equals -0, as in Go.
@@ -243,187 +284,35 @@ LLVMValueRef codegen_get_or_emit_struct_key_eq(CodeGenerator* codegen, TypeCheck
     return fn;
 }
 
-// Interface-typed map keys, Task 1 (vtable ABI shift): synthesize (or return
-// the cached) per-concrete-type VALUE-equality comparator. It is stored as the
-// eq_fn field of the per-type descriptor that interface vtable slot 0 points at
-// (codegen_get_or_emit_type_desc, interface_codegen.c) —
-// `i32 @goo.typeeq.<id>(i64 a, i64 b)`. `a`/`b` are the two interface `data`
-// words for the SAME concrete type: the runtime only ever calls vtable
-// slot 0 after a vtable-pointer match (goo_iface_key_eq, a later task), so
-// both data words are guaranteed to be that one concrete's boxed
-// representation, exactly mirroring codegen_interface_box's two shapes:
-//   - TYPE_POINTER: boxed by aliasing (data IS the pointer, no heap copy) ->
-//     icmp eq the two i64 words directly.
-//   - integer/bool/char: boxed as a heap copy -> inttoptr each word to T*,
-//     load, icmp eq.
-//   - float32/float64: same shape, fcmp oeq (a NaN field is therefore never
-//     equal to itself, matching Go/IEEE-754 — not a bug).
-//   - string: inttoptr each word to the `{i8*,i64}` string aggregate, load,
-//     compare length, then memcmp (codegen_emit_string_eq).
-//   - struct (all fields comparator-safe): delegates STRAIGHT to
-//     codegen_get_or_emit_struct_key_eq (#129) — its i32(i64,i64)-over-ptr-
-//     to-heap-copy signature already matches a struct concrete's boxing
-//     exactly; not re-synthesized, and NOT cached in typeeq_cache_keys/vals
-//     (structeq_cache_keys/vals already memoizes it, so a second lookup here
-//     would just be a wasted linear scan ahead of the one structeq_cache
-//     already does).
-//   - struct with a slice/map/func/interface/array field (NON-comparable in
-//     Go): falls through to the uncomparable-panic stub below (arc3 Task 2).
-//     struct_key_eq cannot lower `==` over an aggregate field, and the eq_fn
-//     is baked into the descriptor eagerly at BOXING time — so delegating
-//     unconditionally crashed the verifier the moment such a struct was boxed
-//     into `any`, even without any comparison. Routing to the stub keeps
-//     boxing legal and defers the error to a runtime panic on an actual
-//     interface `==` (Go-faithful for a dynamic `any` operand).
-//   - slice/map/func (uncomparable dynamic types, reachable through
-//     `map[any]V` once a later task admits interface map keys): the single
-//     shared `i32 @goo.uncmpeq(i64,i64)` stub — calls
-//     `goo_panic("comparing uncomparable map key type")` and is
-//     `unreachable` (Go-faithful: Go panics comparing/hashing an
-//     uncomparable dynamic value, not a compile error). Any other concrete
-//     kind not yet reachable as an interface concrete (TYPE_ARRAY,
-//     TYPE_ENUM, TYPE_CHANNEL, ...) falls back to the same stub rather than
-//     miscompiling or crashing the compiler.
-// Cached by concrete Type* IDENTITY (typeeq_cache_keys/vals), mirroring
-// codegen_get_or_emit_struct_key_eq's cache. Saves/restores the caller's
-// builder insert position around emitting a new fn's body — codegen_
-// interface_vtable may synthesize this mid-expression (a vtable built while
-// generating some other function's body). Returns NULL on failure (the
-// concrete's LLVM type can't be resolved, or `goo_panic` isn't declared in
-// the module yet for the uncomparable-stub path).
-LLVMValueRef codegen_get_or_emit_type_eq(CodeGenerator* codegen, TypeChecker* checker,
-                                         Type* concrete) {
-    if (!codegen || !concrete) return NULL;
-
-    // Struct concretes: a struct whose fields are ALL comparator-safe gets
-    // its real per-field value comparator (no synthesis here, no typeeq_cache
-    // entry — see comment above). A struct with a slice/map/func/interface/
-    // array field is NON-comparable in Go: boxing it into `any` is legal, but
-    // codegen_get_or_emit_struct_key_eq would emit an illegal `icmp eq` over
-    // that aggregate field (a verifier crash at BOXING time — the eq_fn is
-    // baked eagerly into the type descriptor whether or not the value is ever
-    // compared). Route those to the shared uncomparable-panic stub instead
-    // (fall through to the !scalar_kind branch below): boxing then succeeds,
-    // and only an actual interface `==` on the boxed value panics at runtime
-    // ("comparing uncomparable ..."), which is Go-faithful — Go likewise
-    // defers the error to a runtime panic when the static type is `any`. The
-    // static-type case (both operands the concrete struct type) is walled
-    // earlier with a positioned diagnostic in type_check_comparison_op.
-    if (concrete->kind == TYPE_STRUCT && type_struct_fields_comparable(concrete)) {
+LLVMValueRef codegen_emit_type_eq(CodeGenerator* codegen, TypeChecker* checker, Type* concrete) {
+    GOO_ASSERT(codegen && concrete && !type_uncomparable_part(concrete));
+    // Its signature is the same, and it takes pointers to two values too.
+    if (concrete->kind == TYPE_STRUCT) {
         return codegen_get_or_emit_struct_key_eq(codegen, checker, concrete);
-    }
-
-    for (size_t i = 0; i < codegen->typeeq_cache_size; i++) {
-        if (codegen->typeeq_cache_keys[i] == concrete) {
-            return codegen->typeeq_cache_vals[i];
-        }
     }
 
     LLVMContextRef ctx = codegen->context;
     LLVMTypeRef i64 = LLVMInt64TypeInContext(ctx);
     LLVMTypeRef i32 = LLVMInt32TypeInContext(ctx);
-
-    const bool scalar_kind = (concrete->kind == TYPE_POINTER || type_is_integer(concrete) ||
-                              concrete->kind == TYPE_BOOL || concrete->kind == TYPE_CHAR ||
-                              concrete->kind == TYPE_FLOAT32 || concrete->kind == TYPE_FLOAT64 ||
-                              concrete->kind == TYPE_STRING);
-
-    if (!scalar_kind) {
-        // Uncomparable (slice/map/func) or any not-yet-reachable concrete
-        // kind: the single shared panic-stub, emitted at most once.
-        if (codegen->uncmpeq_fn) return codegen->uncmpeq_fn;
-
-        LLVMValueRef panic_fn = LLVMGetNamedFunction(codegen->module, "goo_panic");
-        if (!panic_fn) return NULL;
-
-        LLVMTypeRef param_types[2] = { i64, i64 };
-        LLVMTypeRef fnty = LLVMFunctionType(i32, param_types, 2, 0);
-        LLVMValueRef fn = LLVMAddFunction(codegen->module, "goo.uncmpeq", fnty);
-        if (!fn) return NULL;
-        // Register before emitting the body: this stub is shared by every
-        // uncomparable concrete, so a second caller (still inside this same
-        // synthesis) must see it already exists rather than trying to
-        // LLVMAddFunction the same symbol name twice.
-        codegen->uncmpeq_fn = fn;
-
-        LLVMBasicBlockRef saved = LLVMGetInsertBlock(codegen->builder);
-        LLVMBasicBlockRef entry = LLVMAppendBasicBlockInContext(ctx, fn, "entry");
-        LLVMPositionBuilderAtEnd(codegen->builder, entry);
-        LLVMValueRef msg = LLVMBuildGlobalStringPtr(
-            codegen->builder, "comparing uncomparable map key type", "uncmpeq_msg");
-        LLVMValueRef args[1] = { msg };
-        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(panic_fn), panic_fn, args, 1, "");
-        LLVMBuildUnreachable(codegen->builder);
-        if (saved) {
-            LLVMPositionBuilderAtEnd(codegen->builder, saved);
-        }
-        return fn;
-    }
+    LLVMTypeRef ptr = LLVMPointerTypeInContext(ctx, 0);
 
     char fname[64];
-    snprintf(fname, sizeof(fname), "goo.typeeq.%lu", codegen->typeeq_counter++);
+    (void)snprintf(fname, sizeof(fname), "goo.typeeq.%lu", codegen->typeeq_counter++);
     LLVMTypeRef param_types[2] = { i64, i64 };
-    LLVMTypeRef fnty = LLVMFunctionType(i32, param_types, 2, 0);
-    LLVMValueRef fn = LLVMAddFunction(codegen->module, fname, fnty);
-    if (!fn) return NULL;
+    LLVMValueRef fn = LLVMAddFunction(codegen->module, fname,
+                                      LLVMFunctionType(i32, param_types, 2, 0));
 
-    // Register in the cache before emitting the body, mirroring structeq's
-    // insert-before-body ordering (harmless here — a scalar/string/pointer
-    // eq body never recurses back into this same concrete — kept only for
-    // consistency with the sibling cache).
-    if (codegen->typeeq_cache_size == codegen->typeeq_cache_cap) {
-        size_t new_cap = codegen->typeeq_cache_cap ? codegen->typeeq_cache_cap * 2 : 8;
-        const Type** new_keys = realloc(codegen->typeeq_cache_keys, new_cap * sizeof(const Type*));
-        if (!new_keys) return NULL;
-        codegen->typeeq_cache_keys = new_keys;
-        LLVMValueRef* new_vals = realloc(codegen->typeeq_cache_vals, new_cap * sizeof(LLVMValueRef));
-        if (!new_vals) return NULL;
-        codegen->typeeq_cache_vals = new_vals;
-        codegen->typeeq_cache_cap = new_cap;
-    }
-    codegen->typeeq_cache_keys[codegen->typeeq_cache_size] = concrete;
-    codegen->typeeq_cache_vals[codegen->typeeq_cache_size] = fn;
-    codegen->typeeq_cache_size++;
-
+    // The caller can be in the middle of another function.
     LLVMBasicBlockRef saved = LLVMGetInsertBlock(codegen->builder);
-    LLVMBasicBlockRef entry = LLVMAppendBasicBlockInContext(ctx, fn, "entry");
-    LLVMPositionBuilderAtEnd(codegen->builder, entry);
-    LLVMValueRef a = LLVMGetParam(fn, 0);
-    LLVMValueRef b = LLVMGetParam(fn, 1);
-
-    LLVMValueRef eq_bit;
-    if (concrete->kind == TYPE_POINTER) {
-        eq_bit = LLVMBuildICmp(codegen->builder, LLVMIntEQ, a, b, "typeeq.ptreq");
-    } else if (concrete->kind == TYPE_STRING) {
-        LLVMTypeRef strty = codegen_type_to_llvm(codegen, concrete);
-        if (!strty) { LLVMPositionBuilderAtEnd(codegen->builder, saved); return NULL; }
-        LLVMTypeRef strptr = LLVMPointerType(strty, 0);
-        LLVMValueRef pa = LLVMBuildIntToPtr(codegen->builder, a, strptr, "typeeq.pa");
-        LLVMValueRef pb = LLVMBuildIntToPtr(codegen->builder, b, strptr, "typeeq.pb");
-        LLVMValueRef va = LLVMBuildLoad2(codegen->builder, strty, pa, "typeeq.va");
-        LLVMValueRef vb = LLVMBuildLoad2(codegen->builder, strty, pb, "typeeq.vb");
-        eq_bit = codegen_emit_string_eq(codegen, va, vb);
-    } else {
-        // integer/bool/char/float32/float64: deref both words as T*.
-        LLVMTypeRef ty = codegen_type_to_llvm(codegen, concrete);
-        if (!ty) { LLVMPositionBuilderAtEnd(codegen->builder, saved); return NULL; }
-        LLVMTypeRef typtr = LLVMPointerType(ty, 0);
-        LLVMValueRef pa = LLVMBuildIntToPtr(codegen->builder, a, typtr, "typeeq.pa");
-        LLVMValueRef pb = LLVMBuildIntToPtr(codegen->builder, b, typtr, "typeeq.pb");
-        LLVMValueRef va = LLVMBuildLoad2(codegen->builder, ty, pa, "typeeq.va");
-        LLVMValueRef vb = LLVMBuildLoad2(codegen->builder, ty, pb, "typeeq.vb");
-        if (concrete->kind == TYPE_FLOAT32 || concrete->kind == TYPE_FLOAT64) {
-            eq_bit = LLVMBuildFCmp(codegen->builder, LLVMRealOEQ, va, vb, "typeeq.feq");
-        } else {
-            eq_bit = LLVMBuildICmp(codegen->builder, LLVMIntEQ, va, vb, "typeeq.ieq");
-        }
+    LLVMPositionBuilderAtEnd(codegen->builder, LLVMAppendBasicBlockInContext(ctx, fn, "entry"));
+    LLVMValueRef pa = LLVMBuildIntToPtr(codegen->builder, LLVMGetParam(fn, 0), ptr, "typeeq.pa");
+    LLVMValueRef pb = LLVMBuildIntToPtr(codegen->builder, LLVMGetParam(fn, 1), ptr, "typeeq.pb");
+    LLVMValueRef equal = codegen_emit_value_eq_at(codegen, checker, fn, concrete, pa, pb);
+    if (equal) {
+        LLVMBuildRet(codegen->builder, LLVMBuildZExt(codegen->builder, equal, i32, "typeeq.r"));
     }
-
-    LLVMValueRef result32 = LLVMBuildZExt(codegen->builder, eq_bit, i32, "typeeq.r");
-    LLVMBuildRet(codegen->builder, result32);
-
     if (saved) {
         LLVMPositionBuilderAtEnd(codegen->builder, saved);
     }
-    return fn;
+    return equal ? fn : NULL;
 }

@@ -3,6 +3,7 @@
 #include "types.h"
 #include "src/types/const_fold.h"
 #include "src/types/operator_types.h"
+#include "src/types/type_checker_internal.h"
 #include "src/types/untyped_const.h"
 #include "src/types/expression_checker_internal.h"
 #include <string.h>
@@ -300,7 +301,7 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
             if (!type_check_parameter_comparison(checker, left_type, right_type, binary->operator, expr->pos)) {
                 return NULL;
             }
-            result_type = type_check_comparison_op(checker, left_type, right_type, binary->operator, expr->pos);
+            result_type = type_check_comparison(checker, left_type, right_type, binary->operator, expr->pos);
             break;
             
         // Logical operators

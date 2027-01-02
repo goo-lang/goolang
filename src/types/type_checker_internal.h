@@ -77,6 +77,13 @@ bool check_awaited_types(TypeChecker* checker);
 // Empties the list of the types that wait. A declaration that failed leaves one.
 void discard_waiting_types(TypeChecker* checker);
 
+// interface_checker.c
+
+// == != < <= > >= on two operands of any types. The result is bool, or NULL after a
+// diagnostic at `pos`.
+Type* type_check_comparison(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op,
+                            Position pos);
+
 // function_checker.c
 
 // Declares the type and the name of a function or method, and does not check its

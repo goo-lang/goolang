@@ -1,20 +1,17 @@
-diff --git a/src/codegen/equality.c b/src/codegen/equality.c
-index 859ee3ed..82e67d04 100644
---- a/src/codegen/equality.c
-+++ b/src/codegen/equality.c
-@@ -349,11 +349,10 @@ LLVMValueRef codegen_get_or_emit_type_eq(CodeGenerator* codegen, TypeChecker* ch
-         LLVMBasicBlockRef saved = LLVMGetInsertBlock(codegen->builder);
-         LLVMBasicBlockRef entry = LLVMAppendBasicBlockInContext(ctx, fn, "entry");
-         LLVMPositionBuilderAtEnd(codegen->builder, entry);
--        LLVMValueRef msg = LLVMBuildGlobalStringPtr(
--            codegen->builder, "comparing uncomparable map key type", "uncmpeq_msg");
--        LLVMValueRef args[1] = { msg };
--        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(panic_fn), panic_fn, args, 1, "");
--        LLVMBuildUnreachable(codegen->builder);
-+        /* RED CONTROL of iface-map-key-uncomparable-probe (exit code): the stub
-+         * says "not equal" and does not panic, so the program exits 0. */
-+        (void)panic_fn;
-+        LLVMBuildRet(codegen->builder, LLVMConstInt(i32, 0, 0));
-         if (saved) {
-             LLVMPositionBuilderAtEnd(codegen->builder, saved);
-         }
+diff --git a/src/runtime/runtime.c b/src/runtime/runtime.c
+--- a/src/runtime/runtime.c
++++ b/src/runtime/runtime.c
+@@ -1166,10 +1166,9 @@
+         return 0;
+     }
+     if (desc[0] == NULL) {
+-        char buf[320];
+-        (void)snprintf(buf, sizeof(buf), "runtime error: comparing uncomparable type %s",
+-                       (const char*)desc[1]);
+-        goo_panic(buf);
++        /* RED CONTROL of iface-map-key-uncomparable-probe (exit code): the
++         * comparison says "not equal" and does not panic, so the program exits 0. */
++        return 0;
+     }
+     // ISO C forbids an object-pointer to function-pointer cast; POSIX requires
+     // it (dlsym), so __extension__ marks this one as deliberate for -Wpedantic.

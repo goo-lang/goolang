@@ -464,16 +464,16 @@ uint64_t goo_hash_bytes(uint64_t h, const char* bytes, int64_t len);
 // ptr is not const: goo_map_set_sv_owning frees the bytes it points at.
 typedef struct GooStrKey { char* ptr; int64_t len; } GooStrKey;
 
-// Interface-typed map keys (Task 2): compare two boxed interface key slots.
-// Each slot is a pointer to a heap-copied `{void* vtable; void* data}` pair
-// (mirrors a struct key's "pointer to a heap copy" — codegen_map_key_to_slot's
-// TYPE_INTERFACE arm). Equality is Go's interface equality: same dynamic type
-// (vtable identity — see codegen_interface_vtable's per-(concrete,iface)
-// symbol-name caching, codegen/interface_codegen.c) AND equal dynamic value
-// (dispatched to vtable slot 0, the concrete's per-type value-equality
-// comparator synthesized by codegen_get_or_emit_type_eq). A NULL vtable is a
-// nil interface; two nils compare equal, nil vs. non-nil never does (falls
-// out of the `vta != vtb` check — NULL != any real vtable pointer).
+// Go's equality of two interface values, each given as its two words: the same
+// dynamic type and equal dynamic values. Two nil interfaces are equal. The two
+// static types can differ, so this compares the type descriptors (slot 0 of a
+// vtable) and not the vtables: a type has one vtable for each interface. Field 0
+// of the descriptor compares two values of the type. It is NULL for a type without
+// `==`, and then this panics, as Go does.
+int goo_iface_equal(void* a_vtable, int64_t a_data, void* b_vtable, int64_t b_data);
+
+// goo_iface_equal for two interface-typed map keys. Each slot is a pointer to a
+// heap copy of the `{vtable, data}` pair (codegen/map_key.c).
 int goo_iface_key_eq(int64_t a, int64_t b);
 
 // The vtable for the dynamic type behind `vtable` and the interface number

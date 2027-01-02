@@ -634,10 +634,7 @@ static LLVMValueRef codegen_get_or_emit_type_fmt(CodeGenerator* codegen, TypeChe
     // it stays on the type-name fallback, like every other not-yet-reused
     // kind). A struct field that is itself a slice/map is fine here: the
     // %v formatter below prints such fields correctly. Boxing such a struct
-    // no longer crashes — codegen_get_or_emit_type_eq routes a non-comparable
-    // struct's descriptor eq_fn to the uncomparable-panic stub instead of
-    // synthesizing an illegal icmp (arc3 Task 2), so this arm IS reached for
-    // that shape and formats it.
+    // does not crash: the descriptor of a non-comparable struct has no eq_fn.
     int is_struct = !pointer_form && concrete->kind == TYPE_STRUCT;
     // A slice or an array of an element that has no format keeps the type name,
     // and it is not an error as for a struct: the program can box such a value
@@ -805,11 +802,16 @@ static LLVMValueRef codegen_get_or_emit_type_desc(CodeGenerator* codegen, TypeCh
 
     LLVMTypeRef ptrty = iface_ptr_type(codegen);
 
-    // eq_fn: pointer-boxed form uses pointer identity; value form uses the
-    // per-type value comparator — same choice codegen_interface_vtable made.
-    LLVMValueRef eq_fn = pointer_form
-        ? iface_ptr_eq_fn(codegen)
-        : codegen_get_or_emit_type_eq(codegen, checker, concrete);
+    // eq_fn: the pointer form uses pointer identity, the value form the comparator of
+    // the type. NULL tells the runtime that the type has no `==`.
+    LLVMValueRef eq_fn;
+    if (pointer_form) {
+        eq_fn = iface_ptr_eq_fn(codegen);
+    } else if (type_uncomparable_part(concrete)) {
+        eq_fn = LLVMConstNull(ptrty);
+    } else {
+        eq_fn = codegen_emit_type_eq(codegen, checker, concrete);
+    }
     if (!eq_fn) {
         free(symbol);
         return NULL;
@@ -931,11 +933,15 @@ LLVMValueRef codegen_interface_vtable(CodeGenerator* codegen, TypeChecker* check
     return g;
 }
 
+// Where the copy of a boxed value goes. A box on the stack must not outlive the
+// function that made it.
+typedef enum { BOX_ON_HEAP, BOX_ON_STACK } BoxPlace;
+
 // Box a concrete value into an interface value { vtable, data }. `value` is the
 // loaded concrete LLVM value. Returns the interface struct value, or NULL.
-LLVMValueRef codegen_interface_box(CodeGenerator* codegen, TypeChecker* checker,
-                                   Type* iface, Type* concrete, LLVMValueRef value,
-                                   Position pos) {
+static LLVMValueRef interface_box_in(CodeGenerator* codegen, TypeChecker* checker,
+                                     Type* iface, Type* concrete, LLVMValueRef value,
+                                     BoxPlace place, Position pos) {
     // A nil literal boxes to the ZERO interface value {NULL vtable, NULL data}
     // — the nil interface — NOT a heap box of a null. codegen_generate_null_
     // literal types a bare `nil` as *void (or TYPE_UNKNOWN); either would
@@ -995,9 +1001,10 @@ LLVMValueRef codegen_interface_box(CodeGenerator* codegen, TypeChecker* checker,
     LLVMTypeRef llvm_T = codegen_type_to_llvm(codegen, concrete);
     if (!llvm_T) return NULL;
 
-    // Heap-box the concrete value so the interface can outlive the current frame.
-    LLVMValueRef size = LLVMSizeOf(llvm_T);
-    LLVMValueRef data = codegen_emit_alloc(codegen, size, ALLOC_KIND_DEFAULT, NULL);
+    // A heap box lets the interface outlive the current frame.
+    LLVMValueRef data = (place == BOX_ON_STACK)
+        ? codegen_create_entry_alloca(codegen, llvm_T, "iface.view")
+        : codegen_emit_alloc(codegen, LLVMSizeOf(llvm_T), ALLOC_KIND_DEFAULT, NULL);
     LLVMBuildStore(codegen->builder, value, data);
 
     LLVMTypeRef ifacety = codegen_type_to_llvm(codegen, iface);  // { ptr, ptr }
@@ -1005,6 +1012,33 @@ LLVMValueRef codegen_interface_box(CodeGenerator* codegen, TypeChecker* checker,
     iv = LLVMBuildInsertValue(codegen->builder, iv, vt, 0, "iface.vt");
     iv = LLVMBuildInsertValue(codegen->builder, iv, data, 1, "iface.data");
     return iv;
+}
+
+LLVMValueRef codegen_interface_box(CodeGenerator* codegen, TypeChecker* checker,
+                                   Type* iface, Type* concrete, LLVMValueRef value,
+                                   Position pos) {
+    return interface_box_in(codegen, checker, iface, concrete, value, BOX_ON_HEAP, pos);
+}
+
+LLVMValueRef codegen_interface_equal(CodeGenerator* codegen, TypeChecker* checker,
+                                     const ValueInfo* left, const ValueInfo* right, Position pos) {
+    const bool left_is_interface = left->goo_type->kind == TYPE_INTERFACE;
+    const bool right_is_interface = right->goo_type->kind == TYPE_INTERFACE;
+    GOO_ASSERT(left_is_interface || right_is_interface);
+    LLVMValueRef a = left->llvm_value;
+    LLVMValueRef b = right->llvm_value;
+    // The comparison reads the box and keeps nothing, so the box needs no allocation.
+    if (!left_is_interface) {
+        a = interface_box_in(codegen, checker, right->goo_type, left->goo_type, a, BOX_ON_STACK, pos);
+    } else if (!right_is_interface) {
+        b = interface_box_in(codegen, checker, left->goo_type, right->goo_type, b, BOX_ON_STACK, pos);
+    }
+    LLVMValueRef equal = (a && b) ? codegen_emit_interface_eq(codegen, a, b) : NULL;
+    if (!equal) {
+        codegen_error(codegen, pos, "internal: cannot build the comparison of %s and %s",
+                      type_to_string(left->goo_type), type_to_string(right->goo_type));
+    }
+    return equal;
 }
 
 // Dispatch `method_name(args)` through a loaded interface value. `iface_val` is
